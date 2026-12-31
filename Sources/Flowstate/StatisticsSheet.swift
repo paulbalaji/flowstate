@@ -25,7 +25,7 @@ struct StatisticsSheet: View {
             HStack {
                 Text("Shooting Statistics").font(.system(size: Style.title, weight: .medium))
                 Spacer()
-                Text(scope + "  ·  " + report.overall.size.label).font(.figures(Style.body)).captionInk().lineLimit(1)
+                Text(scope + "  ·  " + report.size.label).font(.figures(Style.body)).captionInk().lineLimit(1)
             }
             if photos.isEmpty {
                 EmptyMessage(title: "No photos in this view") {}
@@ -36,6 +36,7 @@ struct StatisticsSheet: View {
                     metric(report.rejected.formatted() + " rejected")
                     metric(report.unflagged.formatted() + " unflagged")
                 }
+                .help(report.divided ? "A photo is picked if its RAW or its JPEG is." : "")
                 HStack {
                     Text("Group by")
                     StudioPicker("Group by", selection: $field,

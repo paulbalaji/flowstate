@@ -604,6 +604,36 @@ private let longerChecks = [
           ShootingStats(lib.photos, by: .iso).overall.picks == 2 else { throw Failure("Picked counts both files of one photo") }
     lib.mark({ $0.flag = .reject }, on: [pair[1].id])
     guard lib.tally[.picks]?.photos == 2, lib.tally[.rejects]?.photos == 1 else { throw Failure("A lone JPEG lost its flag count") }
+    try checkPairStatistics(pair)
+}
+
+/// Three files of two photos. However the two files of the first one differ, it has one row and one flag.
+private func checkPairStatistics(_ photos: [Photo]) throws {
+    func stats(_ flags: [Flag], lengths: [Double?] = [nil, nil, nil], by field: MetadataField = .focalLength) throws -> ShootingStats {
+        let photos = try photos.enumerated().map { i, photo in
+            var photo = photo
+            photo.flag = flags[i]
+            photo.exif = try JSONDecoder().decode(CameraSettings.self, from: Data(lengths[i].map { #"{"focalLength":\#($0)}"# }?.utf8 ?? "{}".utf8))
+            return photo
+        }
+        let stats = ShootingStats(photos, by: field), rows = stats.counts.values
+        guard stats.size == PhotoCount(files: 3, pairs: 1), stats.overall.total == 2, rows.reduce(0, { $0 + $1.total }) == 2,
+              rows.reduce(0, { $0 + $1.picks }) == stats.overall.picks, stats.overall.picks + stats.rejected + stats.unflagged == 2 else {
+            throw Failure("Statistics count a photo twice: \(stats)")
+        }
+        return stats
+    }
+    for flags in [[Flag.pick, .reject, .pick], [.reject, .pick, .pick]] {
+        let divided = try stats(flags)
+        guard divided.overall.picks == 2, divided.rejected == 0, divided.overall.keeperRate == 1, divided.divided else { throw Failure("A pick does not win: \(divided)") }
+    }
+    let raws = try stats([.pick, .none, .pick])
+    guard raws.overall.picks == 2, raws.unflagged == 0, !raws.divided else { throw Failure("Picking only the RAW is not enough: \(raws)") }
+    guard try stats([.none, .reject, .none]).rejected == 1 else { throw Failure("A rejected JPEG is lost") }
+    for (lengths, rows) in [([nil, 35, 50], [35.0, 50]), ([35, nil, 50], [35, 50]), ([28, 35, 50], [28, 50])] as [([Double?], [Double])] {
+        let found = try stats([.none, .none, .none], lengths: lengths).counts.keys.sorted()
+        guard found == rows.map(MetadataValue.number) else { throw Failure("\(lengths) gives the rows \(found)") }
+    }
 }
 
 @MainActor private func checkSliderRail() throws {
@@ -4663,6 +4693,7 @@ private enum SecondDrive: String, CaseIterable {
     guard lib.visible.isEmpty, lib.photos.allSatisfy({ lib.visibleIndex($0.id) == nil }) else {
         throw Failure("An empty grid still finds photos")
     }
+    guard lib.selectionSummary == "Searching…" else { throw Failure("Before the first search has an answer, the window says \(lib.selectionSummary)") }
     lib.selected = Set(lib.visible.map(\.id))
     lib.mark { $0.rating = 4 }
     guard try project.savedPhotos().dropFirst().allSatisfy({ $0.rating == 0 }) else { throw Failure("Pending search rated a hidden photo") }
@@ -4695,7 +4726,6 @@ func checkMixedDeliveries(_ root: URL) throws {
     var photos = [Photo]()
     for folder in 0..<50 {
         let card = root.appending(path: "card-\(folder)")
-    guard lib.selectionSummary == "Searching…" else { throw Failure("Before the first search has an answer, the window says \(lib.selectionSummary)") }
         for name in ["single.jpg", "negative.DNG", "pair.jpg", "pair.DNG"] {
             photos.append(try workspacePhoto(card.appending(path: name), bytes: Data([UInt8(photos.count)])))
         }
@@ -7022,6 +7052,12 @@ private func checkImportSafety() throws -> Bool {
     try stage.click("Picked")
     lib.filter.search = "harbour"
     try says("0 of 1 picked photo matches “harbour”")
+    // One click leads out of a folder and its search.
+    lib.scope = .folder(photo.url.deletingLastPathComponent().path)
+    guard lib.selectedFolder != nil, lib.visible.isEmpty else { throw Failure("No folder with a search") }
+    try nextTurn("The folder did not show")
+    try stage.click("Show all photos")
+    guard lib.scope == .all, lib.visible.count == 12 else { throw Failure("Show all photos kept the search in a folder") }
     return true
 }
 
@@ -7054,12 +7090,6 @@ private func checkImportSafety() throws -> Bool {
     let copy = photo.copyVersion()
     try project.save([photo, copy])
     let library = try Library(project: project)
-    // One click leads out of a folder and its search.
-    lib.scope = .folder(photo.url.deletingLastPathComponent().path)
-    guard lib.selectedFolder != nil, lib.visible.isEmpty else { throw Failure("No folder with a search") }
-    try nextTurn("The folder did not show")
-    try stage.click("Show all photos")
-    guard lib.scope == .all, lib.visible.count == 12 else { throw Failure("Show all photos kept the search in a folder") }
     let undo = UndoManager()
     undo.groupsByEvent = false
     library.undo = undo
