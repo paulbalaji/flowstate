@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="At ISO 102,400 black hair turned purple. The cause was clipping the noise before averaging it.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-30T11:54:00Z">
+  <meta property="article:modified_time" content="2026-12-31T15:29:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.11.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/black-hair-that-came-out-purple/">
+  <meta property="og:title" content="Black hair that came out purple · flowstate">
+  <meta property="og:description" content="At ISO 102,400 black hair turned purple. The cause was clipping the noise before averaging it.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/black-hair-that-came-out-purple/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Black hair that came out purple, Colour. At ISO 102,400 black hair turned purple. The cause was clipping the noise before averaging it. Strands of dark hair, one lock of them purple">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="At ISO 102,400 black hair turned purple. The cause was clipping the noise before averaging it.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Black hair that came out purple · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/black-hair-that-came-out-purple/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-30T11:54:00Z">30 December 2026</time>, after <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-do-we-do-with-less-than-black">What do we do with less than black?</a></li>
+            <li><a href="#why-not-just-swap-the-two-steps">Why not just swap the two steps?</a></li>
+            <li><a href="#can-we-keep-the-brightness-and-just-fix-the-colour">Can we keep the brightness and just fix the colour?</a></li>
+            <li><a href="#what-does-lightroom-still-do-better">What does Lightroom still do better?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Black hair that came out purple</h1>
+        <p class="line">At ISO 102,400 black hair turned purple. The cause was clipping the noise before averaging it.</p>
+      </div>
+      <!-- story -->
+<p>Why was there so little green in a patch of black hair? At ISO 102,400 we got 47, 2, 59 for red, green and blue. That’s purple. In the first fix for 0.11.0 we got 16, 15, 17 for the same patch. The line that gave us the purple is still there.</p>
+<figure class="own" id="hair">
+  <style>
+  #hair .hr-row { display: flex; gap: var(--step); align-items: start }
+  #hair .hr-row div { flex: 1 }
+  #hair .hr-row i { display: block; height: 5.5rem; border: 1px solid var(--line) }
+  #hair .hr-row p { margin: var(--half) 0 0; font-size: .875rem }
+  </style>
+  <div class="hr-row">
+    <div><i style="background: rgb(47 2 59)"></i><p>Before: 47, 2, 59</p></div>
+    <div><i style="background: rgb(16 15 17)"></i><p>First fix: 16, 15, 17</p></div>
+  </div>
+  <figcaption>The average colour of one patch of hair in a <a href="https://froknowsphoto.com/canon-5d-mark-iv-real-world-review/">Canon EOS 5D Mark IV photo from FroKnowsPhoto</a> at ISO 102,400, with Colour Noise at 25. We drew the swatches from the average 8-bit sRGB values.</figcaption>
+</figure>
+<h2 id="what-do-we-do-with-less-than-black">What do we do with less than black?</h2>
+<p>Black on a sensor sits above zero. Take a patch with no light at all and noise scatters the readings either side of black. About half come in below it. You need those to cancel out the ones above.</p>
+<p>Here’s what we did with them during interpolation. Anything below black became black.</p>
+<figure class="code" data-file="Zig/preview.metal" data-lines="1983-1985" data-commit="605b8e06fc766ce16f16f2b8503199bdb90450a0">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/605b8e06fc766ce16f16f2b8503199bdb90450a0/Zig/preview.metal#L1983-L1985">Zig/preview.metal</a> <span>Lines 1983 to 1985</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">inline</span> <span class="t">int</span> <b class="w"><span class="f">scaled</span>(<span class="t">int</span> value, <span class="k">constant</span> <span class="t">Sensor</span> <b>&amp;s)</b></b> {
+</span><span class="l" style="--in:4">    <span class="t">int</span> span = <span class="n">16</span> * <b>(s.white - s.black);</b>
+</span><span class="l" style="--in:4"><mark>    <span class="t">int</span> a = <b class="w">clamp(value - <span class="n">16</span> * s.black, <span class="n">0</span>, span);</b></mark>
+</span><span class="l" style="--in:4">    …</span></code></pre>
+<figcaption>Correct for one pixel: a picture can’t hold less than no light. The trouble starts when the next step averages many of them. The line is still there after the fix.</figcaption>
+</figure>
+<p>Now average the lot. We’ve kept every step above black and replaced every step below it with zero. For the bell-shaped noise in the example below, that puts the average about 0.4 standard deviations above black.</p><p>Why purple? Start with the same noise in each channel. White balance turns up red and blue more than green. It turns up the bit we’ve left over as well.</p>
+<figure class="own" id="wedge">
+  <style>
+  #wedge [hidden] { display: none !important }
+  #wedge .wg-pick { display: flex; flex-wrap: wrap; gap: var(--half); margin: 0 0 var(--step) }
+  #wedge button { min-height: 2.75rem; padding: 0 .875rem; font: inherit; color: var(--bright); background: var(--ground); border: 1px solid var(--line); cursor: pointer }
+  #wedge button[aria-pressed=true] { border-color: var(--red) }
+  #wedge label { display: flex; flex-wrap: wrap; gap: var(--half); align-items: center; margin: 0 0 var(--step); font-size: .875rem }
+  #wedge input { min-height: 2.75rem; width: 12rem; margin: 0 }
+  #wedge .wg-tiles { display: grid; grid-template-columns: repeat(6, 1fr) }
+  #wedge .wg-tiles i { display: block; height: 4.5rem; border: 1px solid var(--line); border-left-width: 0 }
+  #wedge .wg-tiles i:first-child { border-left-width: 1px }
+  #wedge .wg-say { margin: var(--step) 0 0; min-height: 3em; color: var(--bright) }
+  #wedge.live .wg-static { display: none }
+  #wedge .wg-static th, #wedge .wg-static td { text-align: left; padding: .375rem .75rem .375rem 0; font-size: .875rem }
+  @media (max-width: 40rem) { #wedge .wg-say { min-height: 4.5em } }
+  </style>
+  <div class="wg-pick" role="group" aria-label="Order of the two steps" hidden>
+    <button type="button" data-first="1" aria-pressed="true">Clip, then average</button>
+    <button type="button" data-first="0" aria-pressed="false">Average, then clip</button>
+  </div>
+  <label hidden>Noise <input type="range" min="0" max="4" step="0.5" value="1"> <span class="wg-noise"></span></label>
+  <div class="wg-tiles" hidden><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <p class="wg-say" role="status" hidden></p>
+  <table class="wg-static">
+    <thead><tr><th>Grey patch, noise 1</th><th>Clip, then average</th><th>Average, then clip</th></tr></thead>
+    <tbody>
+      <tr><th>Black</th><td>88, 63, 76</td><td>0, 0, 0</td></tr>
+      <tr><th>0.5</th><td>103, 83, 94</td><td>70, 70, 72</td></tr>
+      <tr><th>1</th><td>116, 103, 110</td><td>100, 99, 100</td></tr>
+      <tr><th>2</th><td>144, 137, 140</td><td>139, 137, 138</td></tr>
+      <tr><th>4</th><td>188, 187, 187</td><td>188, 187, 187</td></tr>
+      <tr><th>8</th><td>255, 255, 255</td><td>255, 255, 255</td></tr>
+    </tbody>
+  </table>
+  <script>
+  {
+    const root = document.getElementById('wedge')
+    // The arithmetic of the figure. One 16 by 16 block holds 64 red, 128 green and 64 blue sites.
+    const gains = [2, 1, 1.5], sites = [64, 128, 64], blocks = 64, steps = [0, 0.5, 1, 2, 4, 8]
+    function noiseTable() {
+      let a = 20261230
+      const next = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
+      return steps.map(() => sites.map(n => Array.from({ length: n * blocks }, () => Math.sqrt(-2 * Math.log(1 - next())) * Math.cos(2 * Math.PI * next()))))
+    }
+    const noise = noiseTable()
+    // light: what a grey surface sends after white balance. A reading is light / gain + noise, and may fall below black (0).
+    function patch(step, sigma, clipFirst) {
+      return gains.map((gain, c) => {
+        const readings = noise[step][c].map(n => steps[step] / gain + sigma * n)
+        const mean = clipFirst ? readings.reduce((s, r) => s + Math.max(0, r), 0) / readings.length
+                               : Math.max(0, readings.reduce((s, r) => s + r, 0) / readings.length)
+        return mean * gain
+      })
+    }
+    const shown = v => { const x = Math.min(1, v / 8); return Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)) }
+    const slider = root.querySelector('input'), tiles = root.querySelectorAll('.wg-tiles i')
+    let first = true
+    function draw() {
+      const sigma = Number(slider.value), colours = steps.map((s, i) => patch(i, sigma, first).map(shown))
+      tiles.forEach((tile, i) => tile.style.background = 'rgb(' + colours[i].join(' ') + ')')
+      root.querySelector('.wg-noise').textContent = sigma.toFixed(1)
+      const [r, g, b] = colours[0]
+      root.querySelector('.wg-say').textContent = 'The black patch comes out as ' + r + ', ' + g + ', ' + b + '. ' +
+        (r > g + 4 && b > g + 4 ? 'Red and blue are above green: purple.' : 'No cast.')
+    }
+    root.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      first = b.dataset.first === '1'
+      root.querySelectorAll('button').forEach(o => o.setAttribute('aria-pressed', String(o === b)))
+      draw()
+    }))
+    slider.addEventListener('input', draw)
+    root.querySelectorAll('[hidden]').forEach(e => e.removeAttribute('hidden'))
+    root.classList.add('live')
+    draw()
+  }
+  </script>
+  <figcaption>Six grey patches from black to white, each the average of 64 blocks of noisy readings. <span class="play">Swap the order, then raise the noise.</span> This is the arithmetic of the cause and nothing else: made-up white balance of 2, 1 and 1.5, bell-shaped noise from a fixed seed, no camera profile and no tone curve.</figcaption>
+</figure>
+<h2 id="why-not-just-swap-the-two-steps">Why not just swap the two steps?</h2>
+<p>Try the second button. That looks like the fix. We’d already tried two versions of it.</p>
+<p>Before 0.4.0 we tried keeping the readings below black through white balance and the colour matrix on five Leica Q3 files from <a href="https://www.fotopolis.pl/">Fotopolis</a>. The shadows in all five went greener and yellower, the opposite of what we’d expected. We compared 16 by 16 blocks in Fit with the same areas in the export. The mean absolute difference went from 2.68 to 3.67 steps on a scale of 0 to 255. Even the export of a <a href="https://foto-download.heise.de/df1904/html/kameras.htm">GR III photo from c’t</a> at ISO 100 changed by up to 13 steps. On two imports per build of one 60 MP Q3 file, peak resident memory rose 84%, from 822 to 1,514 MiB.</p>
+<p>What if we average first and clip the result, as in the example? On flat blocks of 32 by 32 in the hair we got 4, 2, 6. We’d nearly got rid of the cast and made the hair much too dark. The average for red was already below black before we clipped it.</p>
+<h2 id="can-we-keep-the-brightness-and-just-fix-the-colour">Can we keep the brightness and just fix the colour?</h2>
+<p>That’s what we did in 0.11.0. We take blocks of 16 by 16 and average the readings before clipping. We also count how many fell below black.</p>
+<figure class="code" data-file="Zig/raw_shadows.zig" data-lines="98-131" data-commit="605b8e06fc766ce16f16f2b8503199bdb90450a0">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/605b8e06fc766ce16f16f2b8503199bdb90450a0/Zig/raw_shadows.zig#L98-L131">Zig/raw_shadows.zig</a> <span>Lines 98 to 131</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">var</span> sum: <b><span class="f">@Vector</span>(<span class="n">4</span>, <span class="t">u32</span>)</b> = <b><span class="f">@splat</span>(<span class="n">0</span>);</b>
+</span><span class="l"><span class="k">var</span> below: <b><span class="f">@Vector</span>(<span class="n">4</span>, <span class="t">u32</span>)</b> = <b><span class="f">@splat</span>(<span class="n">0</span>);</b>
+</span><span class="l">…
+</span><span class="l" style="--in:8">        sum += p;
+</span><span class="l" style="--in:8">        below <b>+=</b> <b><span class="f">@intFromBool</span>(p</b> &lt; <b><span class="f">@as</span>(<span class="f">@Vector</span>(<span class="n">4</span>, <span class="t">u16</span>),</b> <b><span class="f">@splat</span>(s.black)));</b>
+</span><span class="l">…
+</span><span class="l"><b><i>//</i></b><i> Require actual losses as well as modelled uncertainty. Stop</i>
+</span><span class="l"><b><i>//</i></b><i> once any channel clears two standard deviations.</i>
+</span><span class="l"><mark><span class="k">const</span> amount = <b class="w"><b>smooth((centre[<span class="n">3</span>] - <span class="n">0.05</span>)</b> / <span class="n">0.2</span>)</b> * <b>smooth((<span class="n">2</span> - snr) / <span class="n">1.25</span>);</b></mark></span></code></pre>
+<figcaption>In the first fix we subtract black from the average, so it can be negative. <code>centre[3]</code> is the share of readings below black, <code>snr</code> the strongest channel against its noise.</figcaption>
+</figure>
+<p>The noise filter can use those averages for colour while each pixel keeps its brightness. But how do we tell black hair from a dark red cloth?</p><p>Look at the two halves of the marked line. The first fades the correction in as the share below black goes from 5% to 25%. The second fades it back out as the strongest channel goes from 0.75 to 2 times its noise. A weak colour goes towards grey unless the block gives us enough evidence to keep it. The red cloth stayed red.</p>
+<p>Our first fix switched on above ISO 1600. Before we shipped 0.11.0 we replaced that cut-off with a gradual fade based on read noise. The five cameras we’d measured noise for were the 5D Mark IV, R6 Mark III, α7 IV, GR III and Q3.</p>
+<h2 id="what-does-lightroom-still-do-better">What does Lightroom still do better?</h2>
+<p>The hair was neutral grey in the Lightroom Classic 16.1 export from 27 December. We reset the Canon file to defaults from another 5D Mark IV and used Adobe Color, As Shot, Sharpening 40, Colour 25 and Luminance 0. Lightroom keeps more colour in dark <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Leica Q3 shadows</a> and gives smoother skin. On one Q3 photo we still have a fainter yellow patch. On a <a href="https://foto-download.heise.de/df1904/html/kameras.htm">GR III chart</a> we still have a coloured edge.</p>
+<aside>
+<p><strong>Since then, 31 December, 0.15.0.</strong> Here’s a similar purple cast in a public photo from a Canon EOS 6D. From the code we’d expect the 6D to take the general CR2 path, which skips this fix. We haven’t traced the cause on this camera.</p>
+<figure class="toggle">
+  <div><p>ISO 100</p><img src="/blog/black-hair-that-came-out-purple/seat-iso-100.jpg" width="1344" height="896" alt="The dark corner of a colour chart and a black car seat under it, both close to black"></div>
+  <div><p>ISO 102,400</p><img src="/blog/black-hair-that-came-out-purple/seat-iso-102400.jpg" width="1344" height="896" alt="The same corner with heavy noise. The chart’s frame and the seat are purple."></div>
+  <figcaption>1,344 by 896 pixels of each photo, untouched import. A 96 by 96 block on the chart’s frame averages 14, 20, 24 at ISO 100 and 34, 23, 42 at ISO 102,400. Two exposures of one scene, not a before and after. <cite>Photo: Peter Wemmert, RawNIND, CC0</cite></figcaption>
+</figure>
+</aside>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/the-camera-clock-we-refused-to-correct/" rel="prev"><span>Previous</span> <strong>The camera clock we refused to correct</strong></a>
+      <a class="next" href="/blog/three-themes-that-looked-like-one/" rel="next"><span>Next</span> <strong>Three themes that looked like one</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
