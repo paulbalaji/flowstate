@@ -162,7 +162,7 @@
             <div><span>0.15.0</span><svg class="new" width="65.359%"><rect width="100%" height="100%"/></svg><span>4,251 MB</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="30.751%" x2="30.751%" y2="100%"/><text class="between" x="30.751%" y="100%" dy="1.4em">2,000</text><line x1="61.503%" x2="61.503%" y2="100%"/><text class="between" x="61.503%" y="100%" dy="1.4em">4,000</text><line x1="92.254%" x2="92.254%" y2="100%"/><text x="92.254%" y="100%" dy="1.4em">6,000 MB</text></svg>
           </div>
-          <figcaption>Shorter is better. Highest memory use across the runs, including setup.</figcaption>
+          <figcaption>Shorter is better. Peak physical footprint of the app across the runs, including setup.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -241,7 +241,7 @@
             <div><span>0.15.0</span><svg class="new" width="90.665%"><rect width="100%" height="100%"/></svg><span>37.3 ms</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="24.322%" x2="24.322%" y2="100%"/><text class="between" x="24.322%" y="100%" dy="1.4em">10</text><line x1="48.644%" x2="48.644%" y2="100%"/><text x="48.644%" y="100%" dy="1.4em">20</text><line x1="72.966%" x2="72.966%" y2="100%"/><text class="between" x="72.966%" y="100%" dy="1.4em">30</text><line x1="97.288%" x2="97.288%" y2="100%"/><text x="97.288%" y="100%" dy="1.4em">40 ms</text></svg>
           </div>
-          <figcaption>Shorter is better. Slowest 5% left out. 19 RAWs export in the background. From moving the slider to a finished picture.</figcaption>
+          <figcaption>Shorter is better. 19 RAWs export in the background. We timed each step from moving the slider to the finished draw. Across all runs, 95% of the steps took this long or less.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -279,7 +279,7 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">How long each job took</h2>
-        <p>We ran each job two or three times on both versions, on an M5 Pro with 48&nbsp;GB, and swapped which version went first. We show the average of two runs, or the middle of three where the first two disagreed or the difference was small. Differences below 5% count as level. We round gains down and losses up, and show a small gain as a percentage. For 8&nbsp;GB and 16&nbsp;GB we used the limits flowstate sets itself on those Macs. We haven’t tested on a real one.</p>
+        <p>After a warm-up we alternated the two versions on an M5 Pro with 48&nbsp;GB. For most jobs we show the average of two runs, or the middle of three if the first two disagreed or the gain was small. We ran some unchanged jobs once per version, the arrow keys six times and the first zoom nine times. We tried Stop 16 times per version. Differences below 5% count as level. We round gains down and losses up, and show a small gain as a percentage. For 8&nbsp;GB and 16&nbsp;GB we used the limits flowstate sets itself on those Macs. We haven’t tested on a real one.</p>
         <p>We used pre-release builds. Files were on the internal SSD. We measure the older version again for each release, so its figures can differ a little from the post before.</p>
         <p><a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.15.0.json">Measurements and method</a></p>
       </div>

@@ -63,7 +63,7 @@
 <p>We saved a 9° crop, asked the app to quit and read the project back. The angle was 4°. Our fix for losing edits on Quit had worked. It had saved the earlier crop over the one we’d just made.</p>
 <p>We caught this in testing. Both fixes went into 0.9.0, so the version that brought back the old crop never shipped.</p>
 <p>flowstate stores edits in a SQLite database in the project folder. While Crop is open, we keep the angle and frame as a pending edit. Closing the tool or leaving the photo triggers a save.</p>
-<p>Here’s how the old crop came back, in five steps. The queue in the middle is our first fix, and the sections below get to it.</p>
+<p>Here’s how the old crop came back, in five steps. Our first fix kept a crop in the queue until the save worked.</p>
   <figure class="walk">
     <ol>
       <li>

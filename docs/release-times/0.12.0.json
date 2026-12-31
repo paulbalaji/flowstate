@@ -155,7 +155,7 @@
       ],
       "unit": "ms",
       "step": 5,
-      "how": "We dragged Amount, Detail and Smoothness. For each slider we measured 60 steps after the first move. The bars show the slowest of the three with the slowest 5% of steps left out. Each step includes the redraw."
+      "how": "Under Noise Reduction we dragged Colour and the Detail and Smoothness sliders below it. For each slider we measured 60 steps after the first move. The bars show the slowest of the three. 95% of its steps took this long or less, including the redraw."
     }
   },
   "work": {
@@ -557,7 +557,7 @@
         },
         {
           "id": "jpeg",
-          "name": "Edited JPEG at Fit",
+          "name": "Golden Valley, edited JPEG at Fit",
           "ms": [
             138.733,
             138.054

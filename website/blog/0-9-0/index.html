@@ -131,7 +131,7 @@
     <section class="boasts" aria-label="The biggest gains over 0.8.1">
         <!-- times: boasts -->
         <ul>
-          <li><strong>25x faster</strong> Colour Noise after the first step on a Leica Q3 RAW, with the limits for 8&nbsp;GB<span>397 ms down to 15.4 ms</span></li>
+          <li><strong>25x faster</strong> Dragging Colour under Noise Reduction after the first step on a Leica Q3 RAW, with the limits for 8&nbsp;GB<span>397 ms down to 15.4 ms</span></li>
           <li><strong>74% less</strong> Memory still in use after 20 TIFFs<span>6,244 MB down to 1,611 MB</span></li>
           <li><strong>69% less</strong> Peak memory for 20 TIFFs, with the limits for 8&nbsp;GB<span>7,138 MB down to 2,155 MB</span></li>
           <li><strong>24% less</strong> Size of 20 JPEGs at 80% instead of 92%<span>357 MB down to 270 MB</span></li>
@@ -142,8 +142,8 @@
 
     <section class="measured timings" aria-labelledby="noise-title">
       <div>
-        <h2 id="noise-title">Colour Noise keeps up</h2>
-        <p>Drag Colour under Noise Reduction on a RAW, and the photo now follows. The graphics chip does the work, and flowstate keeps the RAW open during the drag.</p>
+        <h2 id="noise-title">Dragging Colour under Noise Reduction</h2>
+        <p>Drag the slider on a RAW, and the photo now follows. The graphics chip does the work, and flowstate keeps the RAW open during the drag.</p>
         <p>With the limits for 8&nbsp;GB, each step took about three times as long in 0.8.0 and 0.8.1 as in 0.7.0. The first step still has to reopen the RAW and still takes longer than in 0.7.0.</p>
         <p>The table has those first steps, the middle of four drags on the same photos.</p>
       </div>
@@ -189,7 +189,7 @@
         <p>Below 100% quality, macOS saves the colours of a JPEG at half the resolution. We now write these JPEGs ourselves and keep all of it.</p>
         <p>New exports start at 80% instead of 92%. Settings you’ve saved keep theirs, and at 92% the files are larger than before.</p>
         <p><a href="/features/export/">How to export</a></p>
-        <p>For the charts from here on, we exported the same 14 RAWs and 6 JPEGs with edits at full size. JPEGs use each version’s default, 92% in 0.8.1 and 80% in 0.9.0. TIFFs are in Display P3. We show the middle of five runs.</p>
+        <p>For the charts from here on, we exported the same 14 RAWs and 6 JPEGs with edits at full size. JPEGs use each version’s default, 92% in 0.8.1 and 80% in 0.9.0, except where a chart says both at 92%. TIFFs are in Display P3. We show the middle of five runs, and for peak memory the highest.</p>
       </div>
         <!-- times: export -->
         <figure class="times bars">
@@ -365,7 +365,7 @@
     <section class="prose" id="before" aria-labelledby="before-title">
       <h2 id="before-title">Before you update</h2>
       <div>
-        <p>If you added photos without naming a project, 0.9.0 moves your edits into a project called Photos in Pictures → flowstate. If the move takes a moment, you’ll see “Moving your project and making a backup…” The backup, <strong>Photos Backup</strong>, is in the same folder. If the name was taken, look for Photos 2.</p>
+        <p>If you added photos without naming a project, 0.9.0 moves your edits into a project called Photos in Pictures → flowstate. If the move takes a moment, you’ll see “Moving your project and making a backup…” The backup, <strong>Photos Backup</strong>, is in the same folder. If Photos was taken, look for Photos 2 and Photos 2 Backup.</p>
         <p>If flowstate can’t write to Pictures, the project goes into your home folder instead. You’ll still find it in Projects.</p>
         <p>You can go back to 0.7.0, 0.8.0 or 0.8.1: it opens <strong>Photos</strong> with your latest edits, so leave the backup alone. 0.6.0 and earlier can’t open these projects.</p>
         <p>Updating from 0.6.0 or earlier? Read <a href="/blog/0-7-0/#before">the notes for 0.7.0</a> first.</p>

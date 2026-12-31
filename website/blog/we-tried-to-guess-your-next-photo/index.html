@@ -162,7 +162,7 @@
 <tr><th>Peak physical footprint,&nbsp;MB</th><td>2,297</td><td>2,522</td><td>+35%</td></tr>
 </tbody>
 </table>
-<figcaption>Processor time rose 42.3%, peak memory 9.8%. Summed over all 100 steps the trial cost 6.7&nbsp;s. Without the trial nothing is opened ahead, and the paired change is measured against it.</figcaption>
+<figcaption>Processor time rose 42.3%, peak memory 9.8%. Summed over all 100 steps the trial cost 6.7&nbsp;s. Without the trial we read the neighbouring camera previews ahead. With it we opened one RAW ahead instead. The paired change compares each step with the same step without the trial.</figcaption>
 </figure>
 <p>We didn’t check isolated key presses, other cameras, high ISO, a real display or Lightroom.</p>
 <p>Could we keep the preview reads and only start on a RAW if we think it’ll be ready in time, given how fast you’re stepping and how long those files take to open? We left that question open. We kept the preview reads and the trial never shipped.</p>

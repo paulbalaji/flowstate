@@ -59,7 +59,7 @@
     <section class="prose" id="now" aria-labelledby="now-title">
       <h2 id="now-title">What to try</h2>
       <div>
-        <p>If you see speckles, raise <strong>Colour</strong> under Noise Reduction in Develop. New RAWs start at 25. Check fine edges at 100% as you go, because a high setting also takes colour out of thin lines.</p>
+        <p>If you see speckles, raise <strong>Colour</strong> under Noise Reduction in Develop. New RAWs start at 25. On the Leica Q3 and Ricoh GR III, the noise reduction changes gradually with ISO. Check fine edges at 100% as you go, because a high setting also takes colour out of thin lines.</p>
         <p>Wait until the loading label has gone. With light edits, fine detail stays on screen as you drag Colour at 100% or 200%.</p>
         <p>At Fit, a noisy RAW can look different while you hold the Sharpening slider. Let go to see the detail you’ll get in the export.</p>
         <p>If a Leica Q3 file has missing or conflicting ISO readings, you’ll see a notice under <strong>Profile</strong>.</p>
@@ -73,7 +73,7 @@
     <section class="prose" id="fine" aria-labelledby="fine-title">
       <h2 id="fine-title">Thin branches and woven cloth</h2>
       <div>
-        <p>Even in bright light, they can show coloured dots. On RAWs from most cameras flowstate clears some of them for you. <a href="/blog/0-13-0/#detail">See the difference at 100%</a></p>
+        <p>Even in bright light, they can show coloured dots. On RAWs from most cameras flowstate clears some of them for you. <a href="/blog/0-13-0/#detail">See the enlarged detail</a></p>
         <p>It doesn’t do this for Fujifilm X-Trans files, the smaller mRAW and sRAW files from Canon or linear DNGs, where every pixel already has all its colours.</p>
       </div>
     </section>
@@ -81,16 +81,16 @@
     <section class="prose" id="done" aria-labelledby="done-title">
       <h2 id="done-title">Skin and stage lights</h2>
       <div>
-        <p id="violet">Strong blue and violet light keeps its colour at any ISO. Before <a href="/blog/0-6-0/">0.6.0</a> it could turn black.</p>
+        <p id="violet">Since <a href="/blog/0-6-0/">0.6.0</a>, strong blue and violet lights no longer turn black at any ISO.</p>
         <p id="skin">In many RAWs shot at ISO 1600 or above, dark skin keeps more of its natural colour, and freckles, blush and lips fade less. With Colour on, skin and cloth show fewer coloured patches at very high ISO, and black hair looks less purple.</p>
-        <p>Photos you imported before 0.4.0 keep Colour at 0, so raise it if you see speckles.</p>
+        <p>RAWs you imported before 0.4.0 keep their settings. Colour started at 0, so try raising it if you see speckles.</p>
       </div>
     </section>
 
     <section class="prose" id="far" aria-labelledby="far-title">
       <h2 id="far-title">Next to Lightroom</h2>
       <div>
-        <p>Expect a different look. When we last compared 13 photos, in 0.3.0, none matched Lightroom closely in both Colour and Monochrome. Monochrome exports came closest.</p>
+        <p>Expect a different look. In 0.3.0 we compared 13 photos with Lightroom, in Colour and Monochrome, in Develop and in the export. None came close in all four. Monochrome exports came closest. That was before the changes above.</p>
         <p>The ISO settings we’ve checked vary by camera. <a href="/features/raw/">See the list</a></p>
       </div>
     </section>

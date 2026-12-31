@@ -104,7 +104,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Masks** sit in a row above their sliders, leaving the photo clear. The smallest window shows five whole sliders. Point at a thumbnail to see the area it covers. At **Fit**, drag on the photo to draw your first linear gradient.
-- On Macs with at least 24 GB of memory, **Copy** can open up to four files at once from the internal drive. This uses more memory. In our test with 92 RAWs and one JPEG, the first photo took about as long to open in Develop and the last took about half the time.
+- On Macs with at least 24 GB of memory, **Copy** can open up to three files at once from the internal drive, or four with 36 GB or more. This uses more memory. In our test with 92 RAWs and one JPEG, the first photo took about as long to open in Develop and the last took about half the time.
 - **Import** and **Library** count a RAW and JPEG pair as one photo and two files. One tick selects both in Import. If the project already has one file, **Add** brings in the other.
 - Photos in **Import** and **Try** grow to fill each row, with more room for filenames.
 - **Import** shows **Choose files or folders…** once and names the drive you’re waiting for.
@@ -340,7 +340,7 @@ The times below are medians on an M5 Pro with 48 GB of memory. Expect less from 
 ### Known issues
 
 - **flowstate can freeze:** this can happen when you scroll or open Projects while photos are still loading, most likely while adding. 0.7.0 doesn’t have this problem. Fixed in 0.8.1.
-- **Colour Noise on Macs with 8 GB:** just after you open a RAW, dragging this slider can be slower than in 0.7.0. We ran an M5 Pro with the limits flowstate uses for 8 GB. Each step took 392 ms instead of 132 with a Leica Q3 RAW, and 269 instead of 86 with a Canon EOS R6 Mark III RAW. A fix is planned for 0.9.0.
+- **Colour Noise on Macs with 8 GB:** just after you open a RAW, dragging this slider can be slower than in 0.7.0. We ran an M5 Pro with the limits flowstate uses for 8 GB. After the first step, the median went from 132 to 392 ms with a Leica Q3 RAW, and from 86 to 269 ms with a Canon EOS R6 Mark III RAW. A fix is planned for 0.9.0.
 
 ## [0.7.0] - 2026-12-28
 

@@ -63,14 +63,14 @@
       <h2 id="while-title">While Copy runs</h2>
       <div>
         <p>Rate or edit the first photo while Copy continues. Grid shows each shot once flowstate has checked its files, in both folders if you chose two. Leave the card connected until Copy finishes.</p>
-        <p>If you stop a copy, the report lists the checked files that aren’t in the project yet. Run Copy again to add them. Nothing is copied twice.</p>
+        <p>If you stop a copy, the report lists the checked files that aren’t in the project yet. Run Copy again to add them. If you choose the same folder, flowstate skips identical copies.</p>
       </div>
     </section>
 
     <section class="prose" id="pairs" aria-labelledby="pairs-title">
       <h2 id="pairs-title">RAW and JPEG pairs</h2>
       <div>
-        <p>A RAW and a JPEG with the same name in one folder share a thumbnail and a tick. IMG_0042.NEF and img_0042.jpg count as one photo and two files. If a third file has the same name, all three stay separate.</p>
+        <p>A RAW and a JPEG with the same name in one folder share a thumbnail and a tick. IMG_0042.NEF and img_0042.jpg count as one photo and two files. If a third photo has the same name, all three stay separate.</p>
         <p>If the project has only one of the two, Add brings in the other. Copy checks both files at each destination. In Library, press S to open the stack and edit either file. <a href="/features/export/#pairs">Which one does Export use?</a></p>
       </div>
     </section>
@@ -79,13 +79,13 @@
       <h2 id="options-title">Import options</h2>
       <ul>
         <li><strong>A second copy</strong> Choose <strong>Second copy…</strong> to make another checked copy. If you pick the drive with the originals or the first copy, you’ll see a warning. Choose a separate drive to enable Import.</li>
-        <li><strong>Several photographers</strong> Click a photographer you’ve imported before, and Import goes back to the folder you used for them. If only one of them has used this camera in the project, the list says so. You can filter by photographer later.</li>
+        <li><strong>Several photographers</strong> Click a photographer you’ve imported before, and Import goes back to the folder you used for them, with or without a subfolder. If only one of them has used this camera in the project, the list says so. You can filter by photographer later.</li>
         <li><strong>Free space</strong> Under the destination you see the size of your selection and the free space on the drive. If the photos won’t fit, the copy won’t start.</li>
         <li><strong>Half a pair</strong> If you stopped when only one file of a pair was in the project, choose its folder again to keep the two together. If the folder is missing or the name is taken, the other file can appear as a separate photo.</li>
         <li><strong>In order</strong> While Add runs, earlier shots can appear at the end of Grid. Choose Capture time again to sort them.</li>
         <li><strong>A lost drive</strong> If a drive disconnects during Add, flowstate tries the missing photos again when it’s back.</li>
         <li><strong>Lossless JPEGs</strong> Some cameras and apps save JPEGs with lossless coding. They open too.</li>
-        <li><strong>Several at once</strong> On the internal drive, Copy can open two RAWs at a time with 16&nbsp;GB of memory and up to four with 24&nbsp;GB. With a file over 128&nbsp;MiB in the selection, it copies one at a time.</li>
+        <li><strong>Several at once</strong> After the first two photos, Copy can open several RAWs at once on the internal drive, with or without JPEGs: two with 16&nbsp;GB of memory, up to three with 24&nbsp;GB and up to four with 36&nbsp;GB or more. If a file over 128&nbsp;MiB is waiting to open, flowstate opens that batch one at a time.</li>
         <li><strong>New photos</strong> Tick <strong>Track this folder</strong> when you add a folder. For a card or USB stick, use File → Track Folder… New photos wait for your review.</li>
       </ul>
     </section>

@@ -172,7 +172,7 @@
     <id>https://flowstate.rocks/blog/a-small-mask-in-the-way/</id>
     <published>2026-12-30T16:34:00Z</published>
     <updated>2026-12-31T13:35:00Z</updated>
-    <summary>A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.</summary>
+    <summary>A photo too big for the memory limit may run alone. With 24 MB kept for a brightness limit, it never could.</summary>
   </entry>
   <entry>
     <title>0.11.2 Release Notes</title>
@@ -684,7 +684,7 @@
     <id>https://flowstate.rocks/blog/one-app-for-every-apple-silicon-mac/</id>
     <published>2026-12-26T22:10:00Z</published>
     <updated>2026-12-31T14:13:00Z</updated>
-    <summary>Five compiler targets, one hand-written matrix loop and a hardware JPEG encoder on one M5 Pro.</summary>
+    <summary>Five compiler targets, a hand-written loop for Arm’s matrix extension, a hardware JPEG encoder and one M5 Pro.</summary>
   </entry>
   <entry>
     <title>One grey patch, two answers at Shadows +50</title>

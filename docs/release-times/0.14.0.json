@@ -296,7 +296,7 @@
     "memory": {
       "unit": "MB",
       "step": 1000,
-      "how": "Highest memory use across three runs, including setup. In a separate export test with one worker and the memory limits for a 16 GB Mac, peak memory rose by 14 to 19%. We measured 2,512 to 2,622 MB in 0.13.0 and 2,990 MB in 0.14.0."
+      "how": "Peak physical footprint of the app across three runs, including setup. In a separate export test with one worker and the memory limits for a 16 GB Mac, peak memory rose by 14 to 19%. We measured 2,512 to 2,622 MB in 0.13.0 and 2,990 MB in 0.14.0."
     }
   },
   "table": [
@@ -322,7 +322,7 @@
         },
         {
           "id": "oneFit",
-          "name": "First photo on screen, one folder",
+          "name": "First photo drawn at Fit, one folder",
           "ms": [
             6141.416,
             537.123
@@ -335,7 +335,7 @@
             810.96,
             802.473
           ],
-          "includes": "From starting Copy until the photo was drawn at Fit. It had accepted the rating a moment before."
+          "includes": "From starting Copy until the draw was complete, off screen at 1,920 × 1,280 pixels. The rating went through just before."
         },
         {
           "id": "oneSecond",
@@ -413,7 +413,7 @@
         },
         {
           "id": "twoFit",
-          "name": "First photo on screen, two folders",
+          "name": "First photo drawn at Fit, two folders",
           "ms": [
             7576.116,
             580.141
@@ -426,7 +426,7 @@
             834.504,
             814.253
           ],
-          "includes": "From starting Copy until the photo was drawn at Fit. It had accepted the rating a moment before."
+          "includes": "From starting Copy until the draw was complete, off screen at 1,920 × 1,280 pixels. The rating went through just before."
         },
         {
           "id": "twoSecond",
@@ -516,7 +516,7 @@
             193.103,
             218.842
           ],
-          "includes": "From a list of 100 files to 100 thumbnails at 640 pixels. We used 46 photos more than once."
+          "includes": "From a list of 100 files to 100 thumbnails at 640 pixels. We made the files from 46 photos by giving each JPEG a different comment."
         },
         {
           "id": "arrows",
@@ -533,7 +533,7 @@
             1382.65,
             1907.331
           ],
-          "includes": "Both versions used full-size previews on 15 of 16 steps."
+          "includes": "Both versions showed full detail on 15 of the 16 steps. On the third, both showed Fit."
         },
         {
           "id": "cr3",
