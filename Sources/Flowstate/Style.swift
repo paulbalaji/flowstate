@@ -301,12 +301,16 @@ struct TabRow<T: Hashable>: View {
 struct EmptyMessage<Actions: View>: View {
     let title: String
     var detail = ""
+    /// The title starts with a number.
+    var counted = false
     @ViewBuilder let actions: Actions
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(title).font(.system(size: Style.title, weight: .medium)).foregroundStyle(Color.ink)
-                .lineLimit(1).truncationMode(.middle)
+            Group {
+                if counted { Figures(title, size: 40).font(.system(size: Style.heading)) }
+                else { Text(title).font(.system(size: Style.title, weight: .medium)) }
+            }.foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle).help(title)
             if !detail.isEmpty { Text(detail).font(.system(size: Style.body)).captionInk().multilineTextAlignment(.center) }
             HStack(spacing: 6) { actions }.buttonStyle(StudioButtonStyle()).padding(.top, 10)
         }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)

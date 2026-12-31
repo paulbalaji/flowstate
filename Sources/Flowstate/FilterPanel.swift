@@ -37,12 +37,39 @@ struct FilterPanel: View {
     }
 
     var activeTitle: String {
-        if let name = lib.smartCollection?.name { return "Filtered · " + name }
-        var parts = ["Filtered", rating, lib.filter.search, lib.filter.credit]
-        for field in MetadataField.allCases where lib.metadata.ranges[field] != nil {
-            parts.append(field.rawValue + " " + summary(field))
+        (["Filtered"] + (lib.smartCollection.map { [$0.name] } ?? parts)).joined(separator: " · ")
+    }
+
+    private var parts: [String] {
+        let ranges = MetadataField.allCases.filter { lib.metadata.ranges[$0] != nil }.map { $0.rawValue + " " + summary($0) }
+        return ([rating, lib.filter.search, lib.filter.credit] + ranges).filter { !$0.isEmpty }
+    }
+
+    /// Of how many photos none is here, and what was asked of them. Several filters go on a line of their own.
+    var nothing: (title: String, detail: String) {
+        let scope = lib.scope
+        let here = scope == .unavailable ? lib.unavailableCount : lib.selectedFolder.map(lib.photoCount) ?? lib.tally[scope] ?? .zero
+        if here.photos == 0 {
+            let all = lib.tally[.all] ?? .zero, one = all.photos == 1
+            let what = switch scope {
+            case .picks: "picked"
+            case .rejects: "rejected"
+            case .duplicates: one ? "a duplicate" : "duplicates"
+            default: "in " + scope.title
+            }
+            return ("0 of \(all.short) \(one ? "is" : "are") \(what)", "")
         }
-        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+        let kind = switch scope {
+        case .picks: "picked "
+        case .rejects: "rejected "
+        case .duplicates: "duplicate "
+        case .unavailable: "unavailable "
+        default: ""
+        }
+        let place = scope == .all || !kind.isEmpty ? "" : " in " + scope.title, one = here.photos == 1
+        let name = lib.smartCollection?.name ?? (parts == [lib.filter.search] ? lib.filter.search : nil)
+        return ("0 of \(here.photos.formatted()) \(kind)\(one ? "photo" : "photos")\(place) \(one ? "matches" : "match") " + (name.map { "“\($0)”" } ?? "the filters"),
+                name == nil ? parts.joined(separator: " · ") : "")
     }
 
     private struct RatingFilter: Hashable { let stars: Int, exact: Bool }

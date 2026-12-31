@@ -1033,9 +1033,12 @@ struct Workspace: View {
                     .padding(.top, appearance.frame.edge - appearance.frame.side)
                     .padding(.bottom, state.toolbar ? appearance.frame.gap : 0)
             }
+        } else if lib.searchPending {
+            // Nothing has been looked through yet.
+            Color.clear
         } else if let folder = lib.selectedFolder {
-            let filtered = lib.filter != SavedFilter(name: "")
-            EmptyMessage(title: (filtered ? "No matching photos in " : "No photos in ") + FolderRow.label(folder)) {
+            let filtered = lib.filter != SavedFilter(name: ""), nothing = FilterPanel(lib: lib).nothing
+            EmptyMessage(title: filtered ? nothing.title : "No photos in " + FolderRow.label(folder), detail: filtered ? nothing.detail : "", counted: filtered) {
                 if !lib.includeSubfolders && lib.hasNestedPhotos {
                     Button("Show photos in subfolders") { lib.includeSubfolders = true }
                 }
@@ -1045,8 +1048,9 @@ struct Workspace: View {
                 Button("Show all photos") { lib.scope = .all }
             }
         } else {
-            let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0
-            EmptyMessage(title: !checked ? "No matching photos" : lib.checkingOriginals ? "Checking originals…" : "Every original is available") {
+            let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0, nothing = FilterPanel(lib: lib).nothing
+            EmptyMessage(title: !checked ? nothing.title : lib.checkingOriginals ? "Checking originals…" : "Every original is available",
+                         detail: checked ? "" : nothing.detail, counted: !checked) {
                 Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
         }

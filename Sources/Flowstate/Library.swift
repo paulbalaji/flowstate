@@ -1218,7 +1218,7 @@ final class Library {
 
     private(set) var savedFilters: [SavedFilter]
     @ObservationIgnored private var searchStarted = false
-    private var searchPending: Bool { !filter.search.isEmpty && model.search == nil }
+    var searchPending: Bool { !filter.search.isEmpty && model.search == nil }
     var filter = SavedFilter(name: "") {
         didSet {
             burstOffer = nil

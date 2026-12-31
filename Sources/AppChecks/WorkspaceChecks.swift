@@ -430,6 +430,7 @@ private let longerChecks = [
     check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
     check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
     check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
+    check("An empty Library says how many photos it looked through") { try checkNothingFound(root) }
     check("Library panels stay in place and readable in every appearance") { try checkLibraryAppearance(root) }
     check("Develop panels stay in place and readable in every appearance") { try checkDevelopAppearance(root) }
     check("Masks stays readable in Dark and Shell on any photo") { try checkMaskAppearance(root, transparent: true, in: [.dark, .shell]) }
@@ -6990,6 +6991,35 @@ private func checkImportSafety() throws -> Bool {
     guard lib.visible.map(\.id) == [photos[0].id] else { throw Failure("A click did not filter to ISO 100") }
     try click("400", modifiers: .shift)
     guard lib.visible.map(\.id) == photos.prefix(3).map(\.id) else { throw Failure("Shift-click did not show ISO 100 through 400") }
+    return true
+}
+
+@MainActor private func checkNothingFound(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let project = try Project.fixture(at: root.appending(path: "Nothing"))
+    let photo = try workspacePhoto(root.appending(path: "nothing.jpg"), bytes: Data([1]))
+    // The first search through this many photos takes longer than a frame.
+    try project.save([photo] + (0..<1024).map { _ in photo.copyVersion() })
+    let stage = try Stage(Library(project: project)), lib = stage.lib, all = 1025.formatted()
+    defer { stage.close() }
+    func says(_ sentence: String) throws {
+        try waitFor("Not \(sentence), but \(stage.spoken.texts)") { stage.spoken.texts.contains(sentence) }
+    }
+    lib.filter.search = "harbour"
+    try says("0 of \(all) photos match “harbour”")
+    lib.filter.credit = "Alex"
+    try says("0 of \(all) photos match the filters")
+    try says("harbour · Alex")
+    try stage.click("Show all photos")
+    guard lib.visible.count == 1025 else { throw Failure("Show all photos kept a filter") }
+    try stage.click("Rejected")
+    try says("0 of \(all) photos are rejected")
+    try stage.click("Show all photos")
+    lib.selected = [photo.id]
+    lib.mark { $0.flag = .pick }
+    try stage.click("Picked")
+    lib.filter.search = "harbour"
+    try says("0 of 1 picked photo matches “harbour”")
     return true
 }
 
