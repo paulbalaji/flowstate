@@ -423,6 +423,9 @@ private let longerChecks = [
     check("A panorama that is too large is refused before a photo is read, and two can merge at once") { try checkPanoramas(root, .limits) }
     check("A panorama takes edits like its photos and survives Check Originals and Try Again") { try checkPanoramas(root, .afterwards) }
     check("A panorama keeps the time that Library shows for its first photo") { try checkPanoramas(root, .time) }
+    check("Merge to Double Exposure lays one photo over another by hand and by key, and the file is what the window showed") { try checkDoubles(root, .window) }
+    check("A double exposure that can’t be read, saved or finished says so and leaves nothing behind") { try checkDoubles(root, .trouble) }
+    check("A double exposure takes edits, snapshots and copies like any photo") { try checkDoubles(root, .afterwards) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
     check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }
@@ -2428,7 +2431,8 @@ func menuStep(_ name: String) {
     }
     let transform = CommandLine.arguments.last.flatMap(TransformRun.init(rawValue:))
     let panorama = CommandLine.arguments.last.flatMap(PanoramaRun.init)
-    if transform != nil || panorama != nil || CommandLine.arguments.last == "Export" {
+    let double = CommandLine.arguments.last.flatMap(DoubleRun.init)
+    if transform != nil || panorama != nil || double != nil || CommandLine.arguments.last == "Export" {
         // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
         let order = Flowstate.goBehind
         Flowstate.goBehind = {
@@ -2437,7 +2441,7 @@ func menuStep(_ name: String) {
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
                     do {
-                        if let transform { try checkTransformTransfers(projects, transform) } else if let panorama { try checkPanorama(projects, panorama) } else { try checkExportVisits(projects) }
+                        if let transform { try checkTransformTransfers(projects, transform) } else if let panorama { try checkPanorama(projects, panorama) } else if let double { try checkDouble(projects, double) } else { try checkExportVisits(projects) }
                         exit(0)
                     }
                     catch { print(error.localizedDescription); exit(1) }

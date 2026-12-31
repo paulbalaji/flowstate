@@ -1,0 +1,396 @@
+import AppKit
+@testable import Flowstate
+@testable import Grain
+
+enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards" }
+
+/// DOUBLE_PHOTOS and DOUBLE_PICTURES try real photos and keep what the window shows.
+@MainActor func checkDoubles(_ root: URL, _ run: DoubleRun) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: run.rawValue), home = base.appending(path: "Home"), shoot = base.appending(path: "Shoot")
+    for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let project = try Project.fixture(at: home)
+    try project.save([])
+    var list = ProjectList(home: home)
+    _ = list.opened(project.file, identity: ProjectIdentity(at: project.file), bookmark: nil)
+    for (i, name) in ["Couple", "Cove", "Swans"].enumerated() {
+        try turningRAW(yaw: 0.3 * Double(i), scene: UInt64(i + 1)).write(to: shoot.appending(path: name + ".dng"))
+    }
+    try plainPicture(768, 512, white: 0.4).write(to: shoot.appending(path: "Wall.jpg"))
+    let output = base.appending(path: "Double.txt")
+    defer { if CommandLine.arguments.last == "double" { print((try? String(contentsOf: output, encoding: .utf8)) ?? "") } }
+    try runInApp([run.rawValue], home: home, output: output, environment: ["DOUBLE_SHOOT": shoot.path])
+    return true
+}
+
+@MainActor func checkDouble(_ projects: Projects, _ run: DoubleRun) throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let folder = environment["DOUBLE_PHOTOS"] ?? environment["DOUBLE_SHOOT"] else { throw Failure("No photos") }
+    let files = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil).sorted { $0.lastPathComponent < $1.lastPathComponent }
+    let shoot = try Shoot(projects, files)
+    defer { shoot.stage.close() }
+    switch run {
+    case .window: try useTheWindow(shoot, pictures: environment["DOUBLE_PICTURES"].map { URL(fileURLWithPath: $0) })
+    case .trouble: try meetTrouble(shoot)
+    case .afterwards: try editTheResult(shoot)
+    }
+}
+
+private extension Shoot {
+    var session: DoubleSession {
+        get throws {
+            guard let session = lib.double else { throw Failure("The window is closed: \(lib.error ?? lib.status)") }
+            return session
+        }
+    }
+
+    /// The first name is the current photo.
+    func double(_ names: [String]) throws {
+        try pick(names)
+        let frame = try photo(names[0]).id
+        _ = lib.select(lib.selected, current: frame)
+        try nextTurn("The menu follows the selection")
+        try menu("Merge to Double Exposure…")
+        try waitFor("No picture of the double exposure: \(stage.spoken.texts)") { stage.spoken.contains("Preview of the double exposure") }
+        guard try session.frame.id == frame else { throw Failure("\(try session.frame.name) gives the frame instead of \(names[0])") }
+        menuStep("Double exposure of \(names)")
+    }
+
+    /// The light of both originals is in, and the picture has it.
+    func settled() throws {
+        try waitFor("The picture never settles") {
+            guard let double = try session.exposure else { return false }
+            return double.first.whole && double.second.whole
+        }
+    }
+
+    func closed(_ step: String) throws { try waitFor("\(step) left the window open") { lib.sheet == nil && lib.double == nil } }
+
+    func place(_ name: String) throws -> CGRect {
+        let frame = stage.window.convertFromScreen(stage.spoken.frame(name))
+        guard frame.width > 0 else { throw Failure("Nothing on screen is called \(name): \(stage.spoken.labels)") }
+        return frame
+    }
+
+    /// Down, along these steps and up. `held` runs before the release.
+    func drag(from: CGPoint, _ steps: [CGSize], modifiers: NSEvent.ModifierFlags = [], held: () throws -> Void = {}) throws {
+        stage.window.passDoubleClickTime()
+        try stage.window.send(.leftMouseDown, at: from, modifiers: modifiers)
+        var end = from
+        for step in steps {
+            end = CGPoint(x: end.x + step.width, y: end.y + step.height)
+            try stage.window.send(.leftMouseDragged, at: end, modifiers: modifiers)
+            try nextTurn("The drag did not arrive")
+        }
+        try held()
+        try stage.window.send(.leftMouseUp, at: end, modifiers: modifiers)
+        try nextTurn("The release did not arrive")
+    }
+
+    func scroll(_ by: Int32, at point: CGPoint) throws {
+        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: by, wheel2: 0, wheel3: 0) else { throw Failure("No scroll") }
+        let screen = stage.window.convertPoint(toScreen: point)
+        event.location = CGPoint(x: screen.x, y: (NSScreen.screens.first?.frame.height ?? 0) - screen.y)
+        event.setIntegerValueField(CGEventField(rawValue: 51) ?? .mouseEventWindowUnderMousePointer, value: Int64(stage.window.windowNumber))
+        guard let scroll = NSEvent(cgEvent: event), let view = stage.window.contentView?.hitTest(point) else { throw Failure("No scroll") }
+        view.scrollWheel(with: scroll)
+        try nextTurn("The scroll did not arrive")
+    }
+}
+
+@MainActor private func useTheWindow(_ shoot: Shoot, pictures: URL?) throws {
+    let stage = shoot.stage, lib = shoot.lib, count = lib.photos.count
+    let raws = shoot.files.filter { $0.pathExtension != "jpg" }.prefix(3), names = raws.map(\.lastPathComponent)
+    let stem = raws.prefix(2).map { $0.deletingPathExtension().lastPathComponent }.joined(separator: "-")
+    let originals = try shoot.files.map { try Data(contentsOf: $0) }
+    func expect(_ holds: Bool, _ failure: @autoclosure () throws -> String) throws { if !holds { throw Failure(try failure()) } }
+
+    // One photo makes none.
+    try shoot.pick([names[0]])
+    if case .success = Result(catching: { try shoot.menu("Merge to Double Exposure…") }) { throw Failure("The menu is on for one photo") }
+
+    // The current photo gives the frame, wherever it stands.
+    try shoot.double([names[1], names[0], names[2]])
+    try expect(shoot.session.second.name == names[0], "\(try shoot.session.second.name) lies over it")
+    try stage.key(53, "\u{1b}")
+    try shoot.closed("Escape")
+
+    try shoot.double(names)
+    let session = try shoot.session
+    try expect(session.second.name == names[1] && session.share == 70 && session.place.fills && stage.spoken.texts.contains("70") && stage.spoken.texts.contains("30"),
+               "It starts with \(session.second.name), \(session.share), \(session.place)")
+    try expect(stage.spoken.contains("Drag to move \(raws[1].deletingPathExtension().lastPathComponent), scroll to size it"), "No hint: \(stage.spoken.texts)")
+
+    try shoot.settled()
+    try shoot.picture("double-filled", in: pictures)
+
+    // The slider, by hand.
+    let rail = try shoot.place("How much of the first photo"), knob = { (value: Double) in
+        CGPoint(x: rail.minX + DoubleSession.scale.layout(100 - value, width: rail.width).centre, y: rail.midY)
+    }
+    try shoot.drag(from: knob(70), [CGSize(width: 3, height: 0), CGSize(width: knob(40).x - knob(70).x - 3, height: 0)])
+    try expect(abs(session.share - 40) < 2, "A drag to 40 set \(session.share)")
+    try shoot.drag(from: knob(session.share), [CGSize(width: 3, height: 0), CGSize(width: 400, height: 0)])
+    try expect(session.share == 10, "The right end is \(session.share)")
+    try shoot.drag(from: knob(10), [CGSize(width: -3, height: 0), CGSize(width: knob(50.8).x - knob(10).x + 3, height: 0)])
+    try expect(session.share == 50, "Close to the middle it rests at \(session.share)")
+    stage.window.passDoubleClickTime()
+    for count in 1...2 { try stage.window.click(knob(30), count: count) }
+    try expect(session.share == 70, "A double-click sets \(session.share)")
+    try shoot.drag(from: knob(70), [CGSize(width: -20, height: 0)]) {
+        try expect(session.share > 72, "The drag did not arrive")
+        try stage.key(53, "\u{1b}")
+        try expect(lib.sheet == .double && session.share == 70, "Escape during a drag leaves \(session.share), \(String(describing: lib.sheet))")
+    }
+    try expect(session.share == 70 && !session.held, "After Escape the drag goes on")
+
+    // The second photo, by hand.
+    let picture = try shoot.place("Preview of the double exposure"), middle = CGPoint(x: picture.midX, y: picture.midY)
+    try shoot.drag(from: middle, [CGSize(width: 2, height: 0)])
+    try expect(session.place.fills, "A click moves the photo")
+    try shoot.drag(from: middle, [CGSize(width: 30, height: 0), CGSize(width: picture.width / 4 - 30, height: -picture.height / 5)]) {
+        try expect(session.outlined, "No line shows where the photo ends")
+        for (code, letter) in [(UInt16(7), "x"), (124, "\u{f703}"), (36, "\r")] { _ = try? stage.sendKey(code, letter) }
+        try expect(session.frame.name == names[0] && session.second.name == names[1] && lib.job == nil, "A key works during a drag")
+    }
+    let moved = session.place
+    try expect(abs(moved.x - 0.25) < 0.02 && abs(moved.y - 0.2) < 0.02, "Dragged to \(moved)")
+    try shoot.drag(from: middle, [CGSize(width: -80, height: 30)]) {
+        try expect(session.place != moved, "The drag did not arrive")
+        try stage.key(53, "\u{1b}")
+    }
+    try expect(session.place == moved && lib.sheet == .double, "Escape leaves the photo at \(session.place) instead of \(moved)")
+    try shoot.scroll(50, at: middle)
+    try expect(session.place.size > 1.1, "Scrolling up gives \(session.place)")
+    let large = session.place
+    try shoot.settled()
+    try shoot.picture("double-moved", in: pictures)
+
+    // Every pair keeps its place. X trades the two, twice is as before.
+    try stage.key(124, "\u{f703}")
+    try expect(session.second.name == names[2] && session.place.fills, "The next photo is \(session.second.name) at \(session.place)")
+    try stage.key(124, "\u{f703}")
+    try expect(session.second.name == names[2], "The row goes on after its end")
+    try stage.key(123, "\u{f702}")
+    try expect(session.second.name == names[1] && session.place == large, "Back at \(session.second.name) its place is \(session.place)")
+    try stage.key(7, "x")
+    try expect(session.frame.name == names[1] && session.second.name == names[0] && session.share == 70 && session.place.fills, "X gives \(session.frame.name), \(session.place)")
+    try expect(session.partners.map(\.name) == [names[0], names[2]], "After X the row shows \(session.partners.map(\.name))")
+    try stage.click("Swap")
+    try expect(session.frame.name == names[0] && session.place == large, "Swapped twice gives \(session.frame.name), \(session.place)")
+    try stage.click(names[2])
+    try expect(session.second.name == names[2], "A click chose \(session.second.name)")
+    try stage.key(123, "\u{f702}")
+    try stage.click("Fill Frame")
+    try expect(session.place.fills && !stage.spoken.contains("Fill Frame"), "Fill Frame leaves \(session.place)")
+    try shoot.scroll(-50, at: middle)
+    stage.window.passDoubleClickTime()
+    for count in 1...2 { try stage.window.click(middle, count: count) }
+    try expect(session.place.fills, "A double-click leaves \(session.place)")
+
+    // Escape and a click beside the window write nothing.
+    try stage.key(53, "\u{1b}")
+    try shoot.closed("Escape")
+    try shoot.double(names)
+    try expect(shoot.session.share == 70, "The next window starts at \(try shoot.session.share)")
+    try stage.window.click(CGPoint(x: 6, y: 300))
+    try shoot.closed("A click beside it")
+    try expect(try shoot.extra().isEmpty && lib.photos.count == count, "Cancel left \(try shoot.extra())")
+
+    // The file is what the window showed, and the originals stay as they are.
+    for name in [stem + ".dng", stem + "-2.dng"] {
+        try shoot.double(names)
+        let now = try shoot.session
+        let picture = try shoot.place("Preview of the double exposure"), middle = CGPoint(x: picture.midX, y: picture.midY)
+        try shoot.drag(from: middle, [CGSize(width: 10, height: 0), CGSize(width: picture.width / 5, height: 20)])
+        try shoot.scroll(-30, at: middle)
+        try shoot.settled()
+        guard let double = now.exposure else { throw Failure("No light") }
+        let shown = try shoot.finished("No picture") { try await double.picture(edge: 2048) }
+        try stage.key(36, "\r")
+        try shoot.closed("Return")
+        try waitFor("The merge did not end: \(lib.status)") { lib.job == nil }
+        let made = try shoot.photo(name), first = try shoot.photo(names[0])
+        try expect(lib.status == "Saved \(name)" && lib.selected == [made.id] && lib.active?.id == made.id && !made.hasEdits && made.digest.count == 64
+                   && made.width == first.width && made.height == first.height && made.capture == first.displayCapture,
+                   "\(name): \(lib.error ?? lib.status), \(made.width) × \(made.height), “\(made.capture)” for “\(first.displayCapture)”")
+        let file = try EngineFrame(Data(contentsOf: made.url)).preview(.rawDefaults).image(.rawDefaults, edge: 0, geometryOnly: false)
+        let far = try farthest(shown, file)
+        try expect(far <= 3, "\(name) differs from the window by \(far) of 255")
+        menuStep("\(name) differs from the window by \(far) of 255")
+    }
+    try expect(try shoot.extra() == [stem + "-2.dng", stem + ".dng"], "The folder has \(try shoot.extra())")
+    try expect(try shoot.files.map { try Data(contentsOf: $0) } == originals, "An original changed")
+}
+
+/// The largest difference of two pictures of one size.
+private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
+    func bytes(_ image: CGImage) throws -> [UInt8] {
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw Failure("No context") }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let data = context.data else { throw Failure("No pixels") }
+        return Array(UnsafeRawBufferPointer(start: data, count: image.width * image.height * 4))
+    }
+    guard a.width == b.width, a.height == b.height else { throw Failure("\(a.width) × \(a.height) and \(b.width) × \(b.height)") }
+    return zip(try bytes(a), try bytes(b)).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
+}
+
+@MainActor private func meetTrouble(_ shoot: Shoot) throws {
+    let stage = shoot.stage, lib = shoot.lib, manager = FileManager.default, pair = ["Couple.dng", "Cove.dng"], count = lib.photos.count
+    func clean(_ step: String) throws {
+        guard try shoot.extra().isEmpty, lib.photos.count == count, lib.job == nil else { throw Failure("\(step) left \(try shoot.extra()), \(lib.photos.count) photos") }
+        menuStep(step)
+    }
+    func fails(_ step: String, _ sentence: String) throws {
+        guard let error = lib.error, error.contains(sentence) else { throw Failure("\(step) says \(lib.error ?? lib.status)") }
+        try stage.key(53, "\u{1b}")
+        try waitFor("Escape left the message") { lib.error == nil }
+        try clean(step)
+    }
+    func merge() throws {
+        try stage.click("Merge")
+        try waitFor("The merge did not end: \(lib.status)") { lib.job == nil }
+    }
+
+    // A photo that can't be read says why. The next one works again.
+    try shoot.double(["Couple.dng", "Swans.dng", "Wall.jpg"])
+    let sentence = "Wall.jpg isn’t a RAW photo. A double exposure needs RAW photos."
+    try stage.key(124, "\u{f703}")
+    try waitFor("Instead of “\(sentence)” the window says \(stage.spoken.texts)") { stage.spoken.texts.contains(sentence) }
+    try stage.key(36, "\r")
+    try stage.click("Merge")
+    guard lib.sheet == .double, lib.job == nil else { throw Failure("Merge works for a JPEG") }
+    try stage.key(123, "\u{f702}")
+    try waitFor("The picture did not come back: \(stage.spoken.texts)") { stage.spoken.contains("Preview of the double exposure") }
+    try stage.click("Cancel")
+    try shoot.closed("Cancel")
+    try clean("A JPEG")
+
+    // Nobody may write there.
+    try shoot.double(pair)
+    guard chmod(shoot.folder.path, 0o555) == 0 else { throw Failure("Cannot change permissions") }
+    defer { chmod(shoot.folder.path, 0o755) }
+    try merge()
+    chmod(shoot.folder.path, 0o755)
+    try fails("A folder without permission", "Can’t write to “Shoot” on “")
+
+    // The drive goes away while the window is open. The window still shows both, Merge says what is missing.
+    try shoot.double(pair)
+    let away = shoot.folder.deletingLastPathComponent().appending(path: "Away")
+    try manager.moveItem(at: shoot.folder, to: away)
+    try merge()
+    try manager.moveItem(at: away, to: shoot.folder)
+    try fails("A drive that is gone", "Couple.dng isn’t available. Reconnect its drive and try again.")
+
+    // The drive fills up while the file grows.
+    try shoot.double(pair)
+    MergedFile.room.withLock { $0 = 1_000_000 }
+    defer { MergedFile.room.withLock { $0 = .max } }
+    try merge()
+    MergedFile.room.withLock { $0 = .max }
+    try fails("A full drive", " is full. Free up space and try again. Originals are safe. No partial file was saved.")
+
+    // Stop and Quit while the file is there but not finished.
+    let quitting = Quitting()
+    quitting.projects = shoot.projects
+    func hold(_ then: () throws -> Void) throws {
+        try shoot.double(pair)
+        try shoot.settled()
+        // The first photo's look and read, then the second one's look.
+        try shoot.holding(3) { gate, held in
+            try stage.click("Merge")
+            try waitFor("The merge did not start: \(lib.status)") { held() }
+            guard lib.status == "Merging 2 photos…", try !shoot.extra().isEmpty, lib.photos.count == count else { throw Failure("While merging: \(lib.status), \(try shoot.extra())") }
+            try then()
+            gate.signal()
+        }
+    }
+    try hold {
+        try stage.click("Stop")
+    }
+    try waitFor("Stop left \((try? shoot.extra()) ?? [])") { try shoot.extra().isEmpty && lib.job == nil }
+    guard lib.status == "Cancelled", lib.error == nil else { throw Failure("Stop says \(lib.error ?? lib.status)") }
+    try clean("Stop")
+    var answer: Bool?
+    try hold {
+        quitting.ask = { _ in true }
+        quitting.end = { answer = $0 }
+        guard quitting.applicationShouldTerminate(NSApp) == .terminateLater else { throw Failure("Quit did not wait for the merge") }
+    }
+    try waitFor("Quit did not end the merge") { answer == true }
+    try waitFor("Quit left \((try? shoot.extra()) ?? [])") { try shoot.extra().isEmpty }
+}
+
+@MainActor private func editTheResult(_ shoot: Shoot) throws {
+    let stage = shoot.stage, lib = shoot.lib, pair = ["Couple.dng", "Cove.dng"], name = "Couple-Cove.dng"
+    func merge(_ names: [String]) throws -> Photo {
+        try shoot.double(names)
+        try stage.key(36, "\r")
+        try waitFor("The merge did not end: \(lib.status)") { lib.sheet == nil && lib.job == nil }
+        guard let made = lib.active, lib.error == nil, !names.contains(made.name) else { throw Failure("Merge says \(lib.error ?? lib.status)") }
+        return made
+    }
+    // Edits of the two stay with them, quarter turns count.
+    lib.change([try shoot.photo(pair[0]).id], editsOnly: true) { $0.edits.exposure = 1 }
+    lib.autoSync = true
+    let made = try merge(pair)
+    func exposures() -> [Double] { (pair + [name]).map { name in lib.photos.first { $0.name == name }?.edits.exposure ?? -1 } }
+    guard made.name == name, !made.hasEdits, exposures() == [1, 0, 0] else { throw Failure("Merge changed edits: \(exposures())") }
+    try stage.key(6, "z", .command)
+    try nextTurn("Undo")
+    guard FileManager.default.fileExists(atPath: made.url.path), lib.photos.contains(where: { $0.id == made.id }) else { throw Failure("Undo removed the double exposure") }
+    lib.change([try shoot.photo(pair[0]).id], editsOnly: true) { $0.edits.exposure = 1 }
+
+    // Copy, Auto Sync and Sync work as with any photo.
+    try shoot.click(pair[0])
+    try shoot.menu("Copy Settings…")
+    try stage.click("Copy")
+    try shoot.click(name)
+    try shoot.menu("Paste Settings")
+    try waitFor("Paste did not reach it") { exposures() == [1, 0, 1] }
+    lib.autoSync = false
+    try shoot.pick([name, pair[1]])
+    _ = lib.select(lib.selected, current: made.id)
+    try stage.click("Develop")
+    try waitFor("No Sync") { stage.spoken.contains("Sync…") }
+    try stage.click("Sync…")
+    try stage.click("Modified")
+    try stage.click("Sync")
+    try waitFor("Sync sent \(exposures())") { exposures() == [1, 1, 1] }
+
+    // A snapshot, a virtual copy and another profile.
+    _ = lib.select([made.id])
+    lib.beginSnapshot()
+    try waitFor("No window for the snapshot") { lib.sheet == .snapshot }
+    lib.saveSnapshot("Before")
+    lib.change([made.id], editsOnly: true) { $0.edits.exposure = -1; $0.edits.profile = .mono }
+    try waitFor("It does not open in Develop: \(lib.error ?? "")") { stage.spoken.frame("Exposure").width > 0 }
+    guard let saved = try shoot.photo(name).snapshots?.first else { throw Failure("No snapshot") }
+    lib.applySnapshot(saved)
+    try waitFor("The snapshot gives \(exposures())") { try exposures() == [1, 1, 1] && shoot.photo(name).edits.profile == .colour }
+    try stage.click("Library")
+
+    // An upright frame, a virtual copy over its own original, and a double exposure in another one.
+    try shoot.pick(["Swans.dng"])
+    try stage.key(30, "]", .command)
+    try waitFor("The photo did not turn") { lib.photos.first { $0.name == "Swans.dng" }?.edits.turns == 1 }
+    let upright = try merge(["Swans.dng", name])
+    guard upright.name == "Swans-Couple-Cove.dng", upright.height > upright.width, upright.edits.turns == 0 else { throw Failure("\(upright.name) is \(upright.width) × \(upright.height)") }
+    try shoot.pick([pair[0]])
+    try shoot.menu("Create Virtual Copy")
+    guard let copy = lib.active, copy.virtualCopy != nil else { throw Failure("No virtual copy") }
+    let original = try shoot.photo(pair[0])
+    _ = lib.select([original.id, copy.id], current: original.id)
+    try nextTurn("The menu follows the selection")
+    try shoot.menu("Merge to Double Exposure…")
+    try waitFor("No picture with a virtual copy: \(stage.spoken.texts)") { stage.spoken.contains("Preview of the double exposure") }
+    try stage.key(36, "\r")
+    try waitFor("The merge did not end: \(lib.status)") { lib.sheet == nil && lib.job == nil }
+    guard lib.active?.name == "Couple-Couple.dng", lib.error == nil else { throw Failure("A photo over itself says \(lib.error ?? lib.status)") }
+
+    // It is no part of a panorama.
+    try shoot.pick([name, pair[0]])
+    try shoot.menu("Merge to Panorama…")
+    try waitFor("A panorama of it says \(stage.spoken.texts)") { stage.spoken.texts.contains("\(name) is already a double exposure. Choose at least two single photos.") }
+}
