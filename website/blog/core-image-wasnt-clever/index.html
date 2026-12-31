@@ -117,7 +117,7 @@
 <p>Did we beat Core Image? The total time for each version included about 5&nbsp;ms outside the GPU work. Include the waits and we’re at 6.9 against 7.0&nbsp;ms. We have medians of ten calls and no spread for the GPU times. We don’t know how Core Image evaluates its curves.</p>
 <h2 id="how-often-did-the-last-bit-change">How often did the last bit change?</h2>
 <p>On the Fit picture we checked 8,386,560 channel values against double precision. Core Image was off by one step in 8,218, our exact curves in 57 and the fast ones in 114. None missed by more than one step.</p>
-<p>On 31 December we wrote a separate test just for greys for this post. We ran all 65,536 possible 16-bit greys through both versions on an M5 Pro running macOS 27.3.1. Before rounding we got different floats for 29,837 levels. Against double precision the worst error of either version was 0.000053 of one 8-bit step.</p>
+<p>For this post we wrote a separate test just for greys, on 31 December. We ran all 65,536 possible 16-bit greys through both versions on an M5 Pro running macOS 27.3.1. Before rounding we got different floats for 29,837 levels. Against double precision the worst error of either version was 0.000053 of one 8-bit step.</p>
 <figure class="own" id="curve">
   <style>
   #curve [hidden] { display: none !important }
@@ -129,19 +129,22 @@
   #curve .cv-key { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .75rem 0 0; padding: 0; list-style: none; font-size: .8125rem }
   #curve .cv-key b { display: inline-block; width: .75rem; height: .1875rem; margin-right: .375rem; vertical-align: middle }
   #curve .cv-say { margin: 1rem 0 0; color: var(--bright) }
-  #curve table { margin-top: 1rem }
-  #curve th, #curve td { text-align: right; padding: .375rem .75rem .375rem 0; font-size: .875rem }
-  #curve th:first-child { text-align: left }
-  @media (max-width: 40rem) { #curve .cv-say { } }
+  #curve .cv-axis { margin: 0; font-size: .8125rem }
+  #curve svg + .cv-axis { margin-top: var(--half); text-align: right }
+  #curve table { margin-top: var(--step) }
+  #curve thead th { color: var(--text) }
+  #curve th { color: var(--bright) }
   </style>
   <div class="cv-zoom" role="group" aria-label="Magnify the error" hidden>
     <button type="button" data-zoom="1" aria-pressed="true">As it is</button>
-    <button type="button" data-zoom="1000" aria-pressed="false">Error × 1,000</button>
-    <button type="button" data-zoom="1000000" aria-pressed="false">Error × 1,000,000</button>
+    <button type="button" data-zoom="1000" aria-pressed="false">× 1,000</button>
+    <button type="button" data-zoom="1000000" aria-pressed="false">× 1,000,000</button>
   </div>
+  <p class="cv-axis" hidden>↑ 8-bit code out</p>
   <svg viewBox="0 0 340 200" role="img" aria-label="The conversion curve from 16-bit grey levels to 8-bit codes, with the error of each version drawn above it" hidden>
     <path class="cv-base"/><path class="cv-exact"/><path class="cv-fast"/>
   </svg>
+  <p class="cv-axis" hidden>16-bit grey in, 0 to 65,535 →</p>
   <ul class="cv-key" hidden>
     <li><b style="background:#6b6b6b"></b>Double precision, computed here</li>
     <li><b style="background:var(--bright)"></b>Exact curves on the chip</li>
@@ -169,7 +172,7 @@
       return 255 * (g > 0.0031308 ? 1.055 * Math.pow(g, 1 / 2.4) - 0.055 : 12.92 * g)
     }
     const say = {
-      1: 'Three lines, and you see one. Both versions follow double precision to within 0.000054 of a step.',
+      1: 'Three lines, and you see one. The worst error of either version is 0.000053 of a step.',
       1000: 'Still one line. A thousand times larger, the worst error is about a twentieth of a step.',
       1000000: 'A million times larger the errors show, up to 53 steps high on this chart. The fast curves are further off in the darker half. Towards white the two agree.'
     }

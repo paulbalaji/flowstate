@@ -62,7 +62,7 @@
       <!-- story -->
   <p>We limited the queue to eight unsaved changes and lost 500 ratings with one keypress. In our second attempt at background saves we held up a commit, rated the whole selection and killed the app. At 204&nbsp;ms, just before the kill, the notice hadn’t appeared yet.</p>
   <p>A change carries a submission time, a name and a closure, <code>write: @Sendable (Project) throws -&gt; Void</code>. Nothing in that type limits the number of rows we can write.</p>
-  <p>In an earlier synchronous build, rating 500 photos at once took a median of 3.56&nbsp;ms because we waited for SQLite to save before returning. With the first limit on the background queue we returned in 0.20&nbsp;ms. Those are medians of 42 and 28 changes respectively on a quiet Mac with a generated project of 320 by 200 pixel JPEGs. The timing notes don’t give the Mac model or macOS version. If the drive stalls you can keep working, but you can now see edits that aren’t on disk.</p>
+  <p>In an earlier synchronous build, rating 500 photos at once took a median of 3.56&nbsp;ms because we waited for SQLite to save before returning. With the first limit on the background queue we returned in 0.20&nbsp;ms. Both are medians, of 42 changes the first way and 28 the second, on a quiet Mac. The project was generated, with JPEGs of 320 by 200 pixels. The timing notes don’t give the Mac model or macOS version. If the drive stalls you can keep working, but you can now see edits that aren’t on disk.</p>
 
   <h2 id="what-if-the-drive-never-answers">What if the drive never answers?</h2>
   <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-31" data-commit="783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275">
@@ -99,12 +99,12 @@
     <table>
       <thead><tr><td></td><th>Changes waiting</th><th>Ratings lost</th><th>Notice shown</th></tr></thead>
       <tbody>
-        <tr><th>7 rating keys, 1 photo each</th><td>7</td><td>7</td><td>no</td></tr>
-        <tr><th>50 rating keys, 1 photo each</th><td>8</td><td>8</td><td>yes</td></tr>
+        <tr><th>7 keys, 1 photo each</th><td>7</td><td>7</td><td>no</td></tr>
+        <tr><th>50 keys, 1 photo each</th><td>8</td><td>8</td><td>yes</td></tr>
         <tr><th>1 key, 500 photos</th><td>1</td><td>500</td><td>no</td></tr>
       </tbody>
     </table>
-    <figcaption>The first limit with the commit held. We checked the notice within a third of a second, then killed the app. 1,000 generated photos, events sent to the real window. On restart none of the ratings were in the project.</figcaption>
+    <figcaption>Rating keys pressed, with the first limit and the commit held. We checked the notice within a third of a second, then killed the app. 1,000 generated photos, events sent to the real window. On restart none of the ratings were in the project.</figcaption>
   </figure>
 
   <h2 id="should-we-count-each-photo-separately">Should we count each photo separately?</h2>
@@ -148,7 +148,7 @@
 <figcaption>The released version. <code>limit</code> is 8.</figcaption>
   </figure>
   <figure class="diagram">
-    <svg data-card height="178" role="img" aria-label="A time line from the oldest waiting change: no notice until half a second, then Saving, and editing paused from three seconds. Eight waiting changes pause editing at once">
+    <svg data-card height="94" role="img" aria-label="A time line from the oldest waiting change: no notice until half a second, then Saving, and editing paused from three seconds. Eight waiting changes pause editing at once">
       <text class="head" x="0" y="14">Since the oldest waiting change</text>
       <rect class="fill" x="2.941%" y="30" width="14.706%" height="30"/>
       <rect class="box" x="17.647%" y="30" width="73.529%" height="30"/>
@@ -158,12 +158,8 @@
       <text class="dim" x="2.941%" y="86" text-anchor="middle">0</text>
       <text class="dim" x="17.647%" y="86" text-anchor="middle">0.5 s</text>
       <text class="dim" x="91.176%" y="86" text-anchor="middle">3 s</text>
-      <text class="dim" x="2.941%" y="112">Grey: nothing on screen yet.</text>
-      <text x="2.941%" y="134">Red: Saving… 1 change · Editing paused</text>
-      <text x="2.941%" y="156">Eight changes waiting: paused at once,</text>
-      <text x="2.941%" y="174">whatever the clock says.</text>
     </svg>
-    <figcaption>The two limits in 0.11.0, to scale. Drawn from the code above, not a picture of the app.</figcaption>
+    <figcaption>The two limits in 0.11.0, to scale. Grey: nothing on screen yet. Red: Saving… 1 change · Editing paused. With eight changes waiting we pause at once, whatever the clock says. Drawn from the code above, not a picture of the app.</figcaption>
   </figure>
   <p>The notice now appears after half a second, or straight away if we pause editing. Editing still pauses at eight changes or three seconds. You can carry on browsing and zooming.</p>
   <ul>

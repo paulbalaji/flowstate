@@ -60,11 +60,11 @@
       </div>
       <!-- story -->
 <p>We tried to make a white plate white and added 2,442 edges to the photo. Can you see any of them? Every one is grey 254 next to grey 255.</p>
-<p>We dropped the rule before 0.1.0, partly because it added edges where there hadn’t been any. The build is gone. On 31 December we put the rule back together from the notes of 24 December and tried it in the 0.15.0 engine on 12 public-domain photos. That’s where the 2,442 comes from.</p>
+<p>We dropped the rule before 0.1.0, partly because it added edges where there hadn’t been any. The build is gone. We put the rule back together on 31 December from the notes of 24 December and tried it in the 0.15.0 engine on 12 public-domain photos. That’s where the 2,442 comes from.</p>
 <figure class="compare pixels" style="--across: 90">
   <div><p>Without the rule</p><img src="/blog/edges-too-small-to-see/before.png" width="720" height="480" alt="A patch of almost white pixels with no visible structure"></div>
   <div><p>With the rule</p><img src="/blog/edges-too-small-to-see/rule.png" width="720" height="480" alt="The same patch, which looks the same"></div>
-  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> 90 by 60 pixels of a plate of rice, enlarged, in Monochrome, built again for this post. There are 243 new edges inside this crop, counting pairs across and down. 3,881 of its 5,400 pixels differ, each by one level. <cite>Photo: ddddavid-he, CC0</cite></figcaption>
+  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> 90 by 60 pixels of a plate of rice, enlarged, in Monochrome, built again for this post. There are 243 new edges inside this crop, counting pairs across and down. 3,881 of its 5,400 pixels differ, each by one level. <cite>Photo: <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, CC0</cite></figcaption>
 </figure>
 <h2 id="why-wasnt-the-plate-white">Why wasn’t the plate white?</h2>
 <p>We still don’t know. Once all three channels hit the limit of the 16-bit image, those values can’t tell us how much brighter the plate was. We wanted white there. In Monochrome we got 99.39% on this photo. We haven’t traced the missing 0.61%.</p>

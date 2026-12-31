@@ -444,6 +444,17 @@ CONTROL = re.compile(r"(?:input|select|button|\[type=[^\]]*\])(?::[\w-]+(?:\([^)
 LOOK = re.compile(r"(?:^|;)\s*(?:background|border|box-shadow|outline|appearance|accent-color|color|opacity|height|min-height|padding|font)[\w-]*\s*:")
 
 
+# Classes of style.css that a demo may use too.
+SHARED = {"formula"}
+
+
+def bare(css):
+    """The classes that a rule of style.css names without saying where. Such a rule would reach into any demo."""
+    selectors = re.findall(r"([^{};]+)\{", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
+    single = re.compile(r"(?:^|,)\s*\.([\w-]+)(?:[:\[.][^\s>+~,]*)?\s*(?=,|$)")
+    return {name for selector in selectors for name in single.findall(selector)} - SHARED
+
+
 def problems(story, releases):
     """What is wrong with one story, apart from what every page has to keep to."""
     place, body = story.path, DRAWN.sub("", story.body)
@@ -475,6 +486,12 @@ def problems(story, releases):
             if CONTROL.search(selector.strip()) and LOOK.search(rules):
                 yield f"{place}: “{' '.join(selector.split())}” changes how a control looks. style.css draws all of them, so only place them"
     figures = FIGURE.findall(body)
+    reaching = bare(story.file.parents[2].joinpath("style.css").read_text())
+    for tag, names, inside, _ in figures:
+        if "own" in names.split():
+            used = {name for given in re.findall(r'<[a-z][^>]* class="([^"]*)"', re.sub(r"<script.*?</script>", "", inside, flags=re.S)) for name in given.split()}
+            for name in sorted(used & reaching):
+                yield f"{place} has the class “{name}” in a demo, and style.css has a rule for it. Start the name with the id of the figure"
     if not figures:
         yield f"{place} needs at least one figure"
     if body.count("<figure") != len(figures):

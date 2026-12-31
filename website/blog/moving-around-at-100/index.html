@@ -159,7 +159,7 @@
 <p>A quarter is a trade. From the starting point a third move to the right falls off the kept area and pays the full price once, after which the area is centred again.</p>
 
 <h2 id="why-we-reverted-it">Why we reverted it</h2>
-<p>The first version did all of the above. We timed it off screen on an M5 Pro with 48&nbsp;GiB. On the Q3 at ISO 100 a second move took 17.30&nbsp;ms instead of 635.74, on the 32.7&nbsp;MP Sony α7 IV at ISO 100 it took 15.10 instead of 351.44. Processor time for that Q3 move fell from 3.4&nbsp;s to 0.02&nbsp;s. The worst peak increase was 183&nbsp;MB and made the very first move at worst 2.5% slower.</p>
+<p>The first version did all of the above. We timed it off screen on an M5 Pro with 48&nbsp;GB. On the Q3 at ISO 100 a second move took 17.30&nbsp;ms instead of 635.74, on the 32.7&nbsp;MP Sony α7 IV at ISO 100 it took 15.10 instead of 351.44. Processor time for that Q3 move fell from 3.4&nbsp;s to 0.02&nbsp;s. The worst peak increase was 183&nbsp;MB and made the very first move at worst 2.5% slower.</p>
 <p>We also time slider drags and allow at most a 5% rise in the 95th percentile. On the Q3 at ISO 12,500, Sharpening went from 8.25 to 9.24&nbsp;ms, up 12% across both run orders. That ruled this version out.</p>
 <p>Two variants went the same way. Keeping the whole developed photo instead of a quarter added 725&nbsp;MB. Cutting the quarter out on one thread instead of several slowed the Sony’s first move by 3.65%.</p>
 
@@ -184,7 +184,7 @@
 <tr><th>α7 IV ISO 12,800, move right after Sharpening</th><td>394.58</td><td>387.67</td></tr>
 </tbody>
 </table>
-<figcaption>The second version against the build before it. M5 Pro with 48&nbsp;GiB, drawn off screen at 1,920&nbsp;×&nbsp;1,280 and timed until Metal had finished, without putting it in a window. Medians of five alternating pairs, ten at ISO 100. Pairs disturbed by other work were run again.</figcaption>
+<figcaption>The second version against the build before it. M5 Pro with 48&nbsp;GB, drawn off screen at 1,920&nbsp;×&nbsp;1,280 and timed until Metal had finished, without putting it in a window. Medians of five alternating pairs, ten at ISO 100. Pairs disturbed by other work were run again.</figcaption>
 </figure>
 <p>We traced the ISO 12,500 Q3 file to <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> and the ISO 12,800 Sony file to <a href="https://www.dkamera.de/testbericht/sony-alpha-7-iv/beispielaufnahmen.html">dkamera.de</a>. We can’t link the two ISO 100 files or confirm the macOS version for these runs.</p>
 <p>The bottom two rows show what we gave up. Move straight after an edit and we’re back to developing the whole photo. All 15 slider cases passed, with a worst increase of 0.82&nbsp;ms at the 95th percentile. The first move was at worst 2.66% slower. Across seven cameras the pixels matched in 132 sections and 33 exported TIFFs.</p>

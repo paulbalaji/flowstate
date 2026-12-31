@@ -84,7 +84,7 @@
 <div><p>One row short</p><img data-card="50% 50% 1.5" src="/blog/999-percent-of-the-sky/horizon-one-row-short.png" width="900" height="600" alt="The same sky and ground with a thin bright line running all along the edge between them"></div>
 <figcaption><span class="play">Drag the line, or use the arrow keys.</span> 300 by 200 pixels of the drawn horizon, enlarged, sky one stop darker. With the mask one row short, the row it missed keeps its old brightness.</figcaption>
 </figure>
-<p>Even half a row left a line 19 levels brighter than the sky above it. Miss two rows and we’re back to about the brightness we started with.</p>
+<p>Even half a row left a line 19 levels brighter than the sky above it. Miss two rows and the line is at 213, as bright as the sky was before we darkened it.</p>
 
 <h2 id="how-can-you-miss-the-whole-horizon-and-still-get-99-9">How can you miss the whole horizon and still get 99.9%?</h2>
 <p>Our drawn sky covers 1,927,556 pixels. A row across the picture accounts for 2,400 of them. Divide 2,400 by 1,927,556 and you get the 0.00125 we lost from a score of 1.</p>
@@ -202,7 +202,7 @@
 <p>On that softer edge the first row made much less difference. The overlap alone couldn’t tell us that.</p>
 
 <h2 id="what-would-we-check-before-shipping-it">What would we check before shipping it?</h2>
-<p>We didn’t ship a button to select the sky. Edges like these were one reason. In 0.11.0 you can draw a gradient down from the sky and use <a href="/blog/0-11-0/">Limit to</a> to keep it within a range of brightness or colour.</p>
+<p>We didn’t ship a button to select the sky. Edges like these were one reason. In 0.11.0 you can draw a gradient down from the sky and keep it within a range of brightness or colour with <a href="/blog/0-11-0/">Limit to</a>.</p>
 <p>We can measure what happens when you use the mask. Darken the sky and compare the strip at the edge with the sky beside it. That’s where the 198 against 156 came from. What we haven’t measured is how far apart those numbers can get before you see a line at a given zoom and edge softness.</p>
       <!-- /story -->
       </article>

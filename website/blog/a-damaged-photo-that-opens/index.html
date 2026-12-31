@@ -69,10 +69,9 @@
 <figure class="own" id="tear">
   <style>
   #tear .tear-name { color: var(--bright); font-weight: 600 }
-  #tear input[type=range] { max-width: 30rem }
   #tear .tear-pics { display: grid; gap: 1rem; margin-top: var(--step) }
   #tear .tear-pics p { font-size: .875rem }
-  #tear img, #tear canvas { display: block; width: 100%; max-width: 40rem; height: auto; aspect-ratio: 2; margin-top: .375rem; image-rendering: pixelated }
+  #tear img, #tear canvas { display: block; width: 100%; height: auto; aspect-ratio: 2; margin-top: .375rem; image-rendering: pixelated }
   #tear .tear-say { margin-top: var(--step); color: var(--bright) }
   #tear figcaption { margin-top: var(--step) }
   </style>
@@ -81,7 +80,7 @@
     <div class="tear-whole"><p>As written</p><img src="/blog/a-damaged-photo-that-opens/intact.png" width="640" height="320" alt="A smooth ramp from dark to light with a fine checker pattern"></div>
     <div><p data-longest="Refused now. What the reader got without the check" class="tear-label">Second block one byte early</p><img data-card src="/blog/a-damaged-photo-that-opens/one-byte.png" width="640" height="320" alt="The same ramp in the upper half, vertical stripes of noise in the lower half"></div>
   </div>
-  <p data-longest="The second block is bytes 3,583 to 5,118. The first block ends at 3,583, so they share one byte. Without the check for overlaps this opens, with 1,024 of 2,048 samples wrong. With it the file is refused." class="tear-say">The second block is bytes 3,583 to 5,118. The first block ends at 3,583, so they share one byte. Without the check for overlaps this opens, with 1,024 of 2,048 samples wrong. With it the file is refused.</p>
+  <p data-longest="The second block is bytes 3,583 to 5,118. The first block ends at 3,583, so they share one byte. Without the check for overlaps this opens, with 1,024 of the 2,048 raw samples wrong, before any colour. With it the file is refused." class="tear-say">The second block is bytes 3,583 to 5,118. The first block ends at 3,583, so they share one byte. Without the check for overlaps this opens, with 1,024 of the 2,048 raw samples wrong, before any colour. With it the file is refused.</p>
   <figcaption>The samples of a made-up DNG as grey values, before any colour: 64&nbsp;×&nbsp;32, enlarged. The page packs them into 5,120 bytes as the format does and reads each block back from its own start. Move the start by three bytes, which is two whole samples, and the samples in the lower half move by two places, wrapping across rows.</figcaption>
   <script>
   {
@@ -120,7 +119,7 @@
       const second = `The second block is bytes ${show(v.starts[1])} to ${show(v.starts[1] + LEN - 1)}. `
       if (delta === 0) return second + 'It begins just after the first one ends. The photo opens with or without the new check, and it is right.'
       if (!v.inside) return second + `The file ends at byte ${show(FILE - 1)}, so the block runs past it. The old check already refused that.`
-      return second + `The first block ends at ${show(FIRST + LEN - 1)}, so they share ${-delta === 1 ? 'one byte' : -delta + ' bytes'}. Without the check for overlaps this opens, with ${show(v.changed)} of 2,048 samples wrong. With it the file is refused.`
+      return second + `The first block ends at ${show(FIRST + LEN - 1)}, so they share ${-delta === 1 ? 'one byte' : -delta + ' bytes'}. Without the check for overlaps this opens, with ${show(v.changed)} of the 2,048 raw samples wrong, before any colour. With it the file is refused.`
     }
     const figure = document.getElementById('tear')
     const slider = figure.querySelector('input'), output = figure.querySelector('output'), say = figure.querySelector('.tear-say'), label = figure.querySelector('.tear-label')

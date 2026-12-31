@@ -145,7 +145,7 @@
 </span><span class="l" style="--in:4"><span class="in">    </span>for file in <b class="w">sorted((<wbr>ROOT<wbr>.parent / <b>"docs").glob("*.md")):</b></b>
 </span><span class="l" style="--in:8"><span class="in">        </span>if file<wbr>.name <b>!=</b> UNCUT and (<wbr>words := len(<wbr>file<wbr>.read_text()<wbr>.split())) &gt; DIARY:
 </span><span class="l" style="--in:12"><b><span class="in">            </span>w</b>rong<wbr>.append(<wbr>f"docs/<wbr>{file<wbr>.name} has <b>{words}</b> words. Keep what is true today and move trials and measurements to the issue or commit")</span></code></pre>
-<figcaption>The failure message is the rule. It counts words the way Python splits them, which can differ a little from <code>wc -w</code>.</figcaption>
+<figcaption>Lines 32, 33 and 336 to 338 of the file. The failure message is the rule. It counts words the way Python splits them, which can differ a little from <code>wc -w</code>.</figcaption>
 </figure>
   <p>Why 4,000? We don’t have a calculation for it. The longest page it applied to had 2,352 words after the cut. That left it room to grow by 70%. We could still write 3,900 words about yesterday’s experiments and pass.</p>
   <p>There’s an exception in there for the study of Apple silicon. It had 5,799 words and we’d left it alone. The comment says “still to be cut”.</p>
