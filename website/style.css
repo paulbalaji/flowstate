@@ -478,6 +478,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .app > h2 { grid-area: 1 / 1 / span 9; margin-top: calc((1cap - 1lh) / 2) }
   .app > h2 + p { margin-top: calc((1cap - 1lh) / 2) }
   .app > h2 ~ .bar { margin-top: -.625rem }
+  .app > :first-child:not(:has(+ p, + legend + p)) ~ .bar { margin-top: calc((1cap - 1lh) / 2 - .625rem) }
 }
 /* What stands next to each other starts at the same height: the letters of a first line, or the upper edge of a picture. */
 @media (min-width: 62.51rem) {

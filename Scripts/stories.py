@@ -148,7 +148,7 @@ def bars(tag, body):
     left = max(map(len, names)) * .5 + .75 if len(names) > 1 else 0
     room = max(len(number) + number.count("%") for number in numbers) * .5 + 1
     lines = []
-    for tick, label in [(0, "0"), (total, short(total))] if total else marks(longest, unit, 324 - 16 * (left + room)):
+    for tick, label in [(0, "0"), (total, short(total))] if total else marks(longest, unit, 284 - 16 * (left + room)):
         place = f"{100 * tick / longest:.3f}%"
         lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{label}</text>')
     drawn.append(f'          <svg class="axis">{"".join(lines)}</svg>')

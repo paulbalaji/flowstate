@@ -159,7 +159,7 @@
         <p>For cameras on <a href="/features/raw/#cameras">our list</a>, colour comes from a measured sensor or the calibration in the file. If a file has none we can use, flowstate estimates it, and Develop tells you. Metadata says when we haven’t checked the camera.</p>
       </div>
       <figure class="drag-map">
-        <picture><source media="(max-width: 40rem)" srcset="/photos/format-map-tall.svg"><img src="/photos/format-map.svg" loading="lazy" width="696" height="532" alt="A DNG or ARW says what it knows about its sensor: colour pattern, black and white levels, white balance, crop and orientation. Its colour then comes from a measured sensor, from calibration in the file or, new in 0.11.0, from an average of measured sensors. All three lead to one picture in Develop and Export."></picture>
+        <picture><source media="(max-width: 40rem)" srcset="/photos/format-map-tall.svg" width="354" height="520"><img src="/photos/format-map.svg" loading="lazy" width="696" height="532" alt="A DNG or ARW says what it knows about its sensor: colour pattern, black and white levels, white balance, crop and orientation. Its colour then comes from a measured sensor, from calibration in the file or, new in 0.11.0, from an average of measured sensors. All three lead to one picture in Develop and Export."></picture>
         <figcaption>In 0.10.0, only RAWs from seven cameras could start down this path. If the pixels are missing or unclear, flowstate doesn’t open the RAW and says why.</figcaption>
       </figure>
     </section>
@@ -250,7 +250,7 @@
             <p>Release Exposure and move to the next photo <strong>18% less</strong></p>
             <div><span>0.10.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>1,397 ms</span></div>
             <div><span>0.11.0</span><svg class="new" width="81.964%"><rect width="100%" height="100%"/></svg><span>1,145 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.803%" x2="35.803%" y2="100%"/><text class="between" x="35.803%" y="100%" dy="1.4em">500 ms</text><line x1="71.607%" x2="71.607%" y2="100%"/><text x="71.607%" y="100%" dy="1.4em">1,000 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.803%" x2="35.803%" y2="100%"/><text class="between" x="35.803%" y="100%" dy="1.4em">500</text><line x1="71.607%" x2="71.607%" y2="100%"/><text x="71.607%" y="100%" dy="1.4em">1,000 ms</text></svg>
           </div>
           <figcaption>Shorter is better. Time added across processor cores. The middle of three runs. From letting go of the slider to seeing the next photo at Fit with the right arrow key.</figcaption>
         </figure>
@@ -265,7 +265,7 @@
             <p>Edit at 100% during a 20-photo export <strong>21% less</strong></p>
             <div><span>0.10.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>2,540 MB</span></div>
             <div><span>0.11.0</span><svg class="new" width="78.799%"><rect width="100%" height="100%"/></svg><span>2,002 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="39.364%" x2="39.364%" y2="100%"/><text x="39.364%" y="100%" dy="1.4em">1,000 MB</text><line x1="78.729%" x2="78.729%" y2="100%"/><text x="78.729%" y="100%" dy="1.4em">2,000 MB</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="39.364%" x2="39.364%" y2="100%"/><text class="between" x="39.364%" y="100%" dy="1.4em">1,000</text><line x1="78.729%" x2="78.729%" y2="100%"/><text x="78.729%" y="100%" dy="1.4em">2,000 MB</text></svg>
           </div>
           <figcaption>Shorter is better. Highest memory footprint of the whole app, including setup, over three runs. We adjusted Exposure and Colour under Noise Reduction and painted a mask during the export.</figcaption>
         </figure>

@@ -92,7 +92,7 @@
         <p>In 0.9.0, flowstate drew the gradient on a smaller copy of the whole photo and enlarged the part you could see. Now the graphics chip draws the gradient straight onto the pixels in view, using its position on the whole photo.</p>
       </div>
       <figure class="drag-map">
-        <picture><source media="(max-width: 40rem)" srcset="/photos/drag-map-tall.svg"><img src="/photos/drag-map.svg" width="696" height="472" alt="In 0.9.0 the graphics chip applies Exposure and the gradient to the Fit preview and enlarges part of it. In 0.10.0 the processor gives it the area in view and the position of the gradient on the whole RAW. It draws that area at full detail over Fit."></picture>
+        <picture><source media="(max-width: 40rem)" srcset="/photos/drag-map-tall.svg" width="354" height="450"><img src="/photos/drag-map.svg" width="696" height="472" alt="In 0.9.0 the graphics chip applies Exposure and the gradient to the Fit preview and enlarges part of it. In 0.10.0 the processor gives it the area in view and the position of the gradient on the whole RAW. It draws that area at full detail over Fit."></picture>
         <figcaption>Dragging Exposure with a gradient on an open RAW at 100%. Both versions have the original in memory.</figcaption>
       </figure>
     </section>
@@ -169,7 +169,7 @@
         <p>Now you’ll see <strong>Waiting for</strong> and the drive’s name when a photo takes a while to load. Other photos can load while you wait. Leave the drive connected to finish the export or choose <strong>Stop</strong> to cancel. <a href="/features/projects/#drives">Add, Locate Original and Try</a> name the drive too.</p>
       </div>
       <figure class="drag-map">
-        <picture><source media="(max-width: 40rem)" srcset="/photos/drive-wait-tall.svg"><img src="/photos/drive-wait.svg" width="696" height="212" alt="While Export waits for a drive, other photos can load. Export continues when the drive wakes up unless you choose Stop."></picture>
+        <picture><source media="(max-width: 40rem)" srcset="/photos/drive-wait-tall.svg" width="354" height="198"><img src="/photos/drive-wait.svg" width="696" height="212" alt="While Export waits for a drive, other photos can load. Export continues when the drive wakes up unless you choose Stop."></picture>
         <figcaption>We simulated a sleeping drive by holding up reads of the originals.<!-- wake --> After 8 seconds the drive answered. All 20 JPEGs exported.<!-- /wake --></figcaption>
       </figure>
     </section>
@@ -228,7 +228,7 @@
             <p>Add 100 RAWs in place <strong>level</strong></p>
             <div><span>0.9.0</span><svg class="old" width="7.421%"><rect width="100%" height="100%"/></svg><span>2.53 s</span></div>
             <div><span>0.10.0</span><svg class="new" width="7.596%"><rect width="100%" height="100%"/></svg><span>2.59 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="29.364%" x2="29.364%" y2="100%"/><text x="29.364%" y="100%" dy="1.4em">10 s</text><line x1="58.728%" x2="58.728%" y2="100%"/><text x="58.728%" y="100%" dy="1.4em">20 s</text><line x1="88.091%" x2="88.091%" y2="100%"/><text x="88.091%" y="100%" dy="1.4em">30 s</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="29.364%" x2="29.364%" y2="100%"/><text x="29.364%" y="100%" dy="1.4em">10</text><line x1="58.728%" x2="58.728%" y2="100%"/><text x="58.728%" y="100%" dy="1.4em">20</text><line x1="88.091%" x2="88.091%" y2="100%"/><text x="88.091%" y="100%" dy="1.4em">30 s</text></svg>
           </div>
           <figcaption>Shorter is better. With Second copy, both versions checked all 100 files in each folder and opened the same 92. They couldn’t open the other eight. Add ends when the project has saved the details of all the originals.</figcaption>
         </figure>
@@ -249,7 +249,7 @@
             <p>100 HEICs in Grid <strong>2.3x faster</strong></p>
             <div><span>0.9.0</span><svg class="old" width="37.560%"><rect width="100%" height="100%"/></svg><span>5.84 s</span></div>
             <div><span>0.10.0</span><svg class="new" width="15.706%"><rect width="100%" height="100%"/></svg><span>2.44 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="32.139%" x2="32.139%" y2="100%"/><text x="32.139%" y="100%" dy="1.4em">5 s</text><line x1="64.278%" x2="64.278%" y2="100%"/><text x="64.278%" y="100%" dy="1.4em">10 s</text><line x1="96.417%" x2="96.417%" y2="100%"/><text x="96.417%" y="100%" dy="1.4em">15 s</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="32.139%" x2="32.139%" y2="100%"/><text x="32.139%" y="100%" dy="1.4em">5</text><line x1="64.278%" x2="64.278%" y2="100%"/><text x="64.278%" y="100%" dy="1.4em">10</text><line x1="96.417%" x2="96.417%" y2="100%"/><text x="96.417%" y="100%" dy="1.4em">15 s</text></svg>
           </div>
           <figcaption>Shorter is better. From asking for all 100 thumbnails until the last one was ready. The Mac may have the files in memory.</figcaption>
         </figure>
@@ -279,7 +279,7 @@
             <p>Start a Brush stroke <strong>2.8x faster</strong></p>
             <div><span>0.9.0</span><svg class="old" width="93.849%"><rect width="100%" height="100%"/></svg><span>500 ms</span></div>
             <div><span>0.10.0</span><svg class="new" width="33.479%"><rect width="100%" height="100%"/></svg><span>178 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="18.787%" x2="18.787%" y2="100%"/><text class="between" x="18.787%" y="100%" dy="1.4em">100 ms</text><line x1="37.574%" x2="37.574%" y2="100%"/><text x="37.574%" y="100%" dy="1.4em">200 ms</text><line x1="56.361%" x2="56.361%" y2="100%"/><text class="between" x="56.361%" y="100%" dy="1.4em">300 ms</text><line x1="75.148%" x2="75.148%" y2="100%"/><text x="75.148%" y="100%" dy="1.4em">400 ms</text><line x1="93.935%" x2="93.935%" y2="100%"/><text class="between" x="93.935%" y="100%" dy="1.4em">500 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="18.787%" x2="18.787%" y2="100%"/><text class="between" x="18.787%" y="100%" dy="1.4em">100</text><line x1="37.574%" x2="37.574%" y2="100%"/><text class="between" x="37.574%" y="100%" dy="1.4em">200</text><line x1="56.361%" x2="56.361%" y2="100%"/><text class="between" x="56.361%" y="100%" dy="1.4em">300</text><line x1="75.148%" x2="75.148%" y2="100%"/><text class="between" x="75.148%" y="100%" dy="1.4em">400</text><line x1="93.935%" x2="93.935%" y2="100%"/><text x="93.935%" y="100%" dy="1.4em">500 ms</text></svg>
           </div>
           <figcaption>Shorter is better. From starting Add to the first edited picture, from asking for Fit to the finished picture, or from starting Brush to the first stroke. Excludes screen refresh.</figcaption>
         </figure>
@@ -306,7 +306,7 @@
             <p>Export two RAWs and four virtual copies <strong>1.1x faster</strong></p>
             <div><span>0.9.0</span><svg class="old" width="68.348%"><rect width="100%" height="100%"/></svg><span>1.51 s</span></div>
             <div><span>0.10.0</span><svg class="new" width="57.434%"><rect width="100%" height="100%"/></svg><span>1.27 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="45.268%" x2="45.268%" y2="100%"/><text x="45.268%" y="100%" dy="1.4em">1 s</text><line x1="90.536%" x2="90.536%" y2="100%"/><text x="90.536%" y="100%" dy="1.4em">2 s</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="45.268%" x2="45.268%" y2="100%"/><text x="45.268%" y="100%" dy="1.4em">1</text><line x1="90.536%" x2="90.536%" y2="100%"/><text x="90.536%" y="100%" dy="1.4em">2 s</text></svg>
           </div>
           <figcaption>Shorter is better. Until the last step, edited thumbnail or full-size JPEG. For 15 of 16 steps in each version we saw the camera’s full-size preview. The other step ended when Loupe stopped moving. Exports include preparation and writing.</figcaption>
         </figure>
@@ -331,7 +331,7 @@
             <p>Export two RAWs and four virtual copies <strong>32% less</strong></p>
             <div><span>0.9.0</span><svg class="old" width="35.792%"><rect width="100%" height="100%"/></svg><span>5.86 s</span></div>
             <div><span>0.10.0</span><svg class="new" width="24.191%"><rect width="100%" height="100%"/></svg><span>3.96 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="30.551%" x2="30.551%" y2="100%"/><text x="30.551%" y="100%" dy="1.4em">5 s</text><line x1="61.102%" x2="61.102%" y2="100%"/><text x="61.102%" y="100%" dy="1.4em">10 s</text><line x1="91.653%" x2="91.653%" y2="100%"/><text x="91.653%" y="100%" dy="1.4em">15 s</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="30.551%" x2="30.551%" y2="100%"/><text x="30.551%" y="100%" dy="1.4em">5</text><line x1="61.102%" x2="61.102%" y2="100%"/><text x="61.102%" y="100%" dy="1.4em">10</text><line x1="91.653%" x2="91.653%" y2="100%"/><text x="91.653%" y="100%" dy="1.4em">15 s</text></svg>
           </div>
           <figcaption>Shorter is better. Time added across processor cores over the same work.</figcaption>
         </figure>
@@ -355,7 +355,7 @@
             <p>Start a Brush stroke <strong>38% less</strong></p>
             <div><span>0.9.0</span><svg class="old" width="97.032%"><rect width="100%" height="100%"/></svg><span>757 ms</span></div>
             <div><span>0.10.0</span><svg class="new" width="60.135%"><rect width="100%" height="100%"/></svg><span>469 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.627%" x2="25.627%" y2="100%"/><text class="between" x="25.627%" y="100%" dy="1.4em">200 ms</text><line x1="51.255%" x2="51.255%" y2="100%"/><text x="51.255%" y="100%" dy="1.4em">400 ms</text><line x1="76.882%" x2="76.882%" y2="100%"/><text class="between" x="76.882%" y="100%" dy="1.4em">600 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.627%" x2="25.627%" y2="100%"/><text class="between" x="25.627%" y="100%" dy="1.4em">200</text><line x1="51.255%" x2="51.255%" y2="100%"/><text class="between" x="51.255%" y="100%" dy="1.4em">400</text><line x1="76.882%" x2="76.882%" y2="100%"/><text x="76.882%" y="100%" dy="1.4em">600 ms</text></svg>
           </div>
           <figcaption>Shorter is better. Time added across processor cores, in milliseconds.</figcaption>
         </figure>
@@ -435,7 +435,7 @@
             <p>Export two RAWs and four virtual copies <strong>level</strong></p>
             <div><span>0.9.0</span><svg class="old" width="90.394%"><rect width="100%" height="100%"/></svg><span>4,011 MB</span></div>
             <div><span>0.10.0</span><svg class="new" width="92.906%"><rect width="100%" height="100%"/></svg><span>4,122 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="22.536%" x2="22.536%" y2="100%"/><text class="between" x="22.536%" y="100%" dy="1.4em">1,000 MB</text><line x1="45.073%" x2="45.073%" y2="100%"/><text x="45.073%" y="100%" dy="1.4em">2,000 MB</text><line x1="67.609%" x2="67.609%" y2="100%"/><text class="between" x="67.609%" y="100%" dy="1.4em">3,000 MB</text><line x1="90.145%" x2="90.145%" y2="100%"/><text x="90.145%" y="100%" dy="1.4em">4,000 MB</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="22.536%" x2="22.536%" y2="100%"/><text class="between" x="22.536%" y="100%" dy="1.4em">1,000</text><line x1="45.073%" x2="45.073%" y2="100%"/><text class="between" x="45.073%" y="100%" dy="1.4em">2,000</text><line x1="67.609%" x2="67.609%" y2="100%"/><text class="between" x="67.609%" y="100%" dy="1.4em">3,000</text><line x1="90.145%" x2="90.145%" y2="100%"/><text x="90.145%" y="100%" dy="1.4em">4,000 MB</text></svg>
           </div>
           <figcaption>Shorter is better. Highest memory use across three runs, including opening the files for the test.</figcaption>
         </figure>

@@ -80,7 +80,7 @@
             <p>Leica Q3, 60 MP, all edits <strong>2.6x faster</strong></p>
             <div><span>0.14.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>6.50 s</span></div>
             <div><span>0.15.0</span><svg class="new" width="37.077%"><rect width="100%" height="100%"/></svg><span>2.41 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="30.758%" x2="30.758%" y2="100%"/><text x="30.758%" y="100%" dy="1.4em">2 s</text><line x1="61.515%" x2="61.515%" y2="100%"/><text x="61.515%" y="100%" dy="1.4em">4 s</text><line x1="92.273%" x2="92.273%" y2="100%"/><text x="92.273%" y="100%" dy="1.4em">6 s</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="30.758%" x2="30.758%" y2="100%"/><text x="30.758%" y="100%" dy="1.4em">2</text><line x1="61.515%" x2="61.515%" y2="100%"/><text x="61.515%" y="100%" dy="1.4em">4</text><line x1="92.273%" x2="92.273%" y2="100%"/><text x="92.273%" y="100%" dy="1.4em">6 s</text></svg>
           </div>
           <figcaption>Shorter is better. JPEGs at full size, from Return to the finished file.</figcaption>
         </figure>
@@ -94,7 +94,7 @@
         <p>For most edits, 0.14.0 made a working copy of the whole photo and took each adjustment across all of it. For a 60 MP Leica Q3 RAW that copy alone needs 724 MB, before the finished picture.</p>
         <p>0.15.0 works on a strip of up to 256 rows. It reads the strip and the rows around it from the RAW, makes every adjustment, puts the strip into the finished picture and moves on. Some adjustments need to know the whole photo. flowstate measures it for them first.</p>
         <figure class="drag-map">
-          <picture><source media="(max-width: 40rem)" srcset="/photos/strip-map-tall.svg"><img src="/photos/strip-map.svg" loading="lazy" width="696" height="374" alt="For most edits, 0.14.0 made a working copy of the whole photo and took each adjustment across all of it before it wrote the finished picture. 0.15.0 measures the photo once, then makes every adjustment on one strip, places it in the finished picture and moves on to the next strip. A slider you move gets its turn between two strips."></picture>
+          <picture><source media="(max-width: 40rem)" srcset="/photos/strip-map-tall.svg" width="354" height="425"><img src="/photos/strip-map.svg" loading="lazy" width="696" height="374" alt="For most edits, 0.14.0 made a working copy of the whole photo and took each adjustment across all of it before it wrote the finished picture. 0.15.0 measures the photo once, then makes every adjustment on one strip, places it in the finished picture and moves on to the next strip. A slider you move gets its turn between two strips."></picture>
           <figcaption>Dark red marks the rows around a strip that sharpening, Texture and other adjustments have to see. If you move a slider in Develop, flowstate finishes drawing it before it sends the next strip.</figcaption>
         </figure>
       </div>
@@ -125,7 +125,7 @@
             <p>20 RAWs with Texture, Clarity, Dehaze and Noise Reduction <strong>level</strong></p>
             <div><span>0.14.0</span><svg class="old" width="29.416%"><rect width="100%" height="100%"/></svg><span>3.30 s</span></div>
             <div><span>0.15.0</span><svg class="new" width="30.301%"><rect width="100%" height="100%"/></svg><span>3.40 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="17.819%" x2="17.819%" y2="100%"/><text class="between" x="17.819%" y="100%" dy="1.4em">2 s</text><line x1="35.639%" x2="35.639%" y2="100%"/><text x="35.639%" y="100%" dy="1.4em">4 s</text><line x1="53.458%" x2="53.458%" y2="100%"/><text class="between" x="53.458%" y="100%" dy="1.4em">6 s</text><line x1="71.278%" x2="71.278%" y2="100%"/><text x="71.278%" y="100%" dy="1.4em">8 s</text><line x1="89.097%" x2="89.097%" y2="100%"/><text class="between" x="89.097%" y="100%" dy="1.4em">10 s</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="17.819%" x2="17.819%" y2="100%"/><text class="between" x="17.819%" y="100%" dy="1.4em">2</text><line x1="35.639%" x2="35.639%" y2="100%"/><text class="between" x="35.639%" y="100%" dy="1.4em">4</text><line x1="53.458%" x2="53.458%" y2="100%"/><text class="between" x="53.458%" y="100%" dy="1.4em">6</text><line x1="71.278%" x2="71.278%" y2="100%"/><text class="between" x="71.278%" y="100%" dy="1.4em">8</text><line x1="89.097%" x2="89.097%" y2="100%"/><text x="89.097%" y="100%" dy="1.4em">10 s</text></svg>
           </div>
           <figcaption>Shorter is better. Full-size JPEGs on a 48 GB Mac.</figcaption>
         </figure>
@@ -160,7 +160,7 @@
             <p>50 RAWs and 50 JPEGs <strong>level</strong></p>
             <div><span>0.14.0</span><svg class="old" width="67.578%"><rect width="100%" height="100%"/></svg><span>4,395 MB</span></div>
             <div><span>0.15.0</span><svg class="new" width="65.359%"><rect width="100%" height="100%"/></svg><span>4,251 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="30.751%" x2="30.751%" y2="100%"/><text class="between" x="30.751%" y="100%" dy="1.4em">2,000 MB</text><line x1="61.503%" x2="61.503%" y2="100%"/><text x="61.503%" y="100%" dy="1.4em">4,000 MB</text><line x1="92.254%" x2="92.254%" y2="100%"/><text class="between" x="92.254%" y="100%" dy="1.4em">6,000 MB</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="30.751%" x2="30.751%" y2="100%"/><text class="between" x="30.751%" y="100%" dy="1.4em">2,000</text><line x1="61.503%" x2="61.503%" y2="100%"/><text class="between" x="61.503%" y="100%" dy="1.4em">4,000</text><line x1="92.254%" x2="92.254%" y2="100%"/><text x="92.254%" y="100%" dy="1.4em">6,000 MB</text></svg>
           </div>
           <figcaption>Shorter is better. Highest memory use across the runs, including setup.</figcaption>
         </figure>
@@ -192,7 +192,7 @@
             <p>50 RAWs and 50 JPEGs <strong>level</strong></p>
             <div><span>0.14.0</span><svg class="old" width="71.118%"><rect width="100%" height="100%"/></svg><span>95.5 s</span></div>
             <div><span>0.15.0</span><svg class="new" width="72.228%"><rect width="100%" height="100%"/></svg><span>97.0 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="29.776%" x2="29.776%" y2="100%"/><text x="29.776%" y="100%" dy="1.4em">40 s</text><line x1="59.551%" x2="59.551%" y2="100%"/><text x="59.551%" y="100%" dy="1.4em">80 s</text><line x1="89.327%" x2="89.327%" y2="100%"/><text x="89.327%" y="100%" dy="1.4em">120 s</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="29.776%" x2="29.776%" y2="100%"/><text class="between" x="29.776%" y="100%" dy="1.4em">40</text><line x1="59.551%" x2="59.551%" y2="100%"/><text class="between" x="59.551%" y="100%" dy="1.4em">80</text><line x1="89.327%" x2="89.327%" y2="100%"/><text x="89.327%" y="100%" dy="1.4em">120 s</text></svg>
           </div>
           <figcaption>Shorter is better. Total processor time across cores for each job.</figcaption>
         </figure>
@@ -239,7 +239,7 @@
             <p>Drag Colour under Noise Reduction at 100%, 8 GB limits <strong>level</strong></p>
             <div><span>0.14.0</span><svg class="old" width="94.579%"><rect width="100%" height="100%"/></svg><span>38.9 ms</span></div>
             <div><span>0.15.0</span><svg class="new" width="90.665%"><rect width="100%" height="100%"/></svg><span>37.3 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="24.322%" x2="24.322%" y2="100%"/><text x="24.322%" y="100%" dy="1.4em">10 ms</text><line x1="48.644%" x2="48.644%" y2="100%"/><text x="48.644%" y="100%" dy="1.4em">20 ms</text><line x1="72.966%" x2="72.966%" y2="100%"/><text x="72.966%" y="100%" dy="1.4em">30 ms</text><line x1="97.288%" x2="97.288%" y2="100%"/><text x="97.288%" y="100%" dy="1.4em">40 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="24.322%" x2="24.322%" y2="100%"/><text class="between" x="24.322%" y="100%" dy="1.4em">10</text><line x1="48.644%" x2="48.644%" y2="100%"/><text x="48.644%" y="100%" dy="1.4em">20</text><line x1="72.966%" x2="72.966%" y2="100%"/><text class="between" x="72.966%" y="100%" dy="1.4em">30</text><line x1="97.288%" x2="97.288%" y2="100%"/><text x="97.288%" y="100%" dy="1.4em">40 ms</text></svg>
           </div>
           <figcaption>Shorter is better. Slowest 5% left out. 19 RAWs export in the background. From moving the slider to a finished picture.</figcaption>
         </figure>
@@ -268,7 +268,7 @@
             <p>Total waiting time <strong>1.4x faster</strong></p>
             <div><span>0.12.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>40.8 s</span></div>
             <div><span>0.15.0</span><svg class="new" width="70.913%"><rect width="100%" height="100%"/></svg><span>28.9 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="24.522%" x2="24.522%" y2="100%"/><text x="24.522%" y="100%" dy="1.4em">10 s</text><line x1="49.044%" x2="49.044%" y2="100%"/><text x="49.044%" y="100%" dy="1.4em">20 s</text><line x1="73.566%" x2="73.566%" y2="100%"/><text x="73.566%" y="100%" dy="1.4em">30 s</text><line x1="98.088%" x2="98.088%" y2="100%"/><text x="98.088%" y="100%" dy="1.4em">40 s</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="24.522%" x2="24.522%" y2="100%"/><text class="between" x="24.522%" y="100%" dy="1.4em">10</text><line x1="49.044%" x2="49.044%" y2="100%"/><text x="49.044%" y="100%" dy="1.4em">20</text><line x1="73.566%" x2="73.566%" y2="100%"/><text class="between" x="73.566%" y="100%" dy="1.4em">30</text><line x1="98.088%" x2="98.088%" y2="100%"/><text x="98.088%" y="100%" dy="1.4em">40 s</text></svg>
           </div>
           <figcaption>Shorter is better. One run per version on an internal SSD with the memory limits for a 16 GB Mac. We copied 92 RAWs to one folder, rated 60, checked every tenth photo at 100%, edited Exposure on six and synced the last edit to 24 others. We waited for Copy to finish and exported 30 JPEGs. We left out the time you’d spend judging each photo.</figcaption>
         </figure>

@@ -140,7 +140,7 @@ These come from full window captures of 0.9.0 with the window’s own buttons, a
 | `wall-two` | Two projects | 1700 × 926 at (0, 64) of the 2560 capture |
 | `top-081`, `top-090` | Library in 0.8.1 and 0.9.0, both 1320 points wide. For 0.8.1, give the capture tool a titled window called flowstate and draw the view around its content | 2640 × 330 at (0, 0) |
 
-The files ending in `-sketch.svg`, `drag-map.svg`, `drive-wait.svg`, `copy-map.svg`, `strip-map.svg` and `format-map.svg` are drawings, 696 wide with labels at 15 units. Each has a `-tall.svg` for phones, 390 wide with labels at 13 or 14. Say so under any picture of something that isn’t in the app yet.
+The files ending in `-sketch.svg`, `drag-map.svg`, `drive-wait.svg`, `copy-map.svg`, `strip-map.svg` and `format-map.svg` are drawings, 696 wide with labels at 15 units. Each has a `-tall.svg` for phones, 354 wide with labels at 14, except `blur-sketch.svg`. Say so under any picture of something that isn’t in the app yet.
 
 ### The two comparisons in 0.10.0
 
