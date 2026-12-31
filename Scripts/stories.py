@@ -17,9 +17,6 @@ import release_times
 HUB = "https://github.com/paulbalaji/flowstate"
 TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests", "How it’s made": "made"}
 # What a reader sees for a topic. Short, so that all of them fit on two rows of a phone.
-# What stands above a topic's stories once it is chosen on /blog/: a line, and a plain sentence saying who speaks. Only a
-# topic that has a story shows it. "How it’s made" speaks as "I"; everything else on the site as "we".
-ABOVE = {"How it’s made": ("We’re each other’s force multipliers.", "How flowstate gets made, by me and a team of AI agents.")}
 SHORT = {"Colour and detail": "Colour", "Files and safety": "Files", "How we test": "Testing"}
 
 
@@ -365,13 +362,9 @@ COVER = "cover.svg"
 
 def listing(stories):
     """The list, newest first: the newest large, the next few with large covers, the rest with small ones. A topic in the address
-    leaves only its stories and keeps that shape, without a script: website/style.css counts within the topic. A topic
-    in ABOVE has its line over its stories then, and only then."""
+    leaves only its stories and keeps that shape, without a script: website/style.css counts within the topic."""
     used = [(short, name, count) for name, short in TOPICS.items() if (count := sum(story.topic == name for story in stories))]
     rules = " ".join(f".stories:has(#{short}:target) li:not(.{short}) {{ display: none }}" for short, _, _ in used)
-    above = [(short, *ABOVE[name]) for short, name, _ in used if name in ABOVE]
-    rules += "".join(f" .stories:has(#{short}:target) .above.{short} {{ display: block }}" for short, _, _ in above)
-    above = "".join(f'\n      <p class="above {short}"><strong>{escape(line)}</strong> {escape(who)}</p>' for short, line, who in above)
     links = "\n".join(f'        <a href="#{short}"><span id="{short}">{label(name)}</span> <small>{count}</small></a>' for short, name, count in used)
     rows = []
     for place, story in enumerate(sorted(stories, key=lambda story: story.published, reverse=True)):
@@ -388,7 +381,7 @@ def listing(stories):
       <nav class="topics" aria-label="Topics">
         <a href="#all"><span id="all">All</span> <small>{len(stories)}</small></a>
 {links}
-      </nav>{above}
+      </nav>
       <ol>
 {rows}
       </ol>
