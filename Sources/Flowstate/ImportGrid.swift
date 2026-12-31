@@ -132,10 +132,10 @@ final class ImportSelection {
 
     func selectKnown(_ enabled: Bool, offline: Bool = true) {
         interval = nil
-        let all = tiles.filter { known[$0] != nil }, away = offline || knownOffline == 0 ? [] : all.filter(shots.offline)
-        select(all, enabled)
-        select(away, false)
-        knownSelected = enabled && away.count < all.count
+        let some = tiles.filter { known[$0] != nil && (offline || !shots.offline($0)) }
+        guard !some.isEmpty else { return }
+        select(some, enabled)
+        knownSelected = enabled
     }
 
     func selectAll(_ enabled: Bool) {
@@ -206,7 +206,8 @@ final class ImportSelection {
                 self?.show(found, shots)
                 self?.others = Self.label(others)
                 self?.places = ImportedPhotos.places(shots.known.values)
-                if let self { selectKnown(secondCopy, offline: false) }
+                self?.selectKnown(false)
+                if let self, secondCopy { selectKnown(true, offline: false) }
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.error = error.localizedDescription

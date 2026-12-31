@@ -4,13 +4,13 @@ import Foundation
 extension Checks {
     /// The same card again, in every way a person can choose the folders. The card C has one shot: shot.dng, shot.jpg and shot.xmp.
     /// F, S and T are three drives, M and N the folders F and T on drive S. "F" is the whole shot there, "F.jpg" its JPEG and "F-2.jpg" the one with a number.
-    /// `ticked` is how Import starts. `byHand` ticks a photo that Import marks as already in.
+    /// `ticked` is how Import starts. `byHand` ticks a photo that Import marks as already in. `from` is a drive that Copy reads instead of the card.
     private static func cardAgain(_ root: URL, engine: Imaging, jpeg: Data) async throws {
         let manager = FileManager.default, photos = ["dng", "jpg"], shot = photos + ["xmp"], raw = jpeg + Data([1])
         let bytes = ["dng": raw, "jpg": jpeg, "xmp": Data([2])], other = Data(repeating: 7, count: jpeg.count)
         var wrong = [String](), trials = 0
         func again(_ what: String, copies: String = "F S", project: String = "F", after change: ((String) -> URL) throws -> Void = { _ in },
-                   to folders: String, ticked: Bool = false, byHand: Bool = false, rows: String = "", files: String = "") async throws {
+                   from source: String = "C", to folders: String, ticked: Bool = false, byHand: Bool = false, rows: String = "", files: String = "") async throws {
             trials += 1
             let base = root.appending(path: "Again \(trials)")
             defer { try? manager.removeItem(at: base) }
@@ -41,7 +41,8 @@ extension Checks {
                 return photo
             }
             try change(url)
-            let card = try manager.contentsOfDirectory(atPath: drives[0].path).sorted().map { drives[0].appending(path: $0) }.filter { $0.pathExtension != "xmp" }
+            let card = try manager.contentsOfDirectory(atPath: url(source).path).sorted().map { url(source).appending(path: $0) }
+                .filter { photos.contains($0.pathExtension) }
             let before = try contents(), chosen = folders.split(separator: " ").map { url(String($0)) }
             try await CardImport.$testDrives.withValue(drives) {
                 let known = try await ImportedPhotos.find(card, in: saved, audit: OriginalAudit(cache: base, receipts: receipts),
@@ -105,6 +106,14 @@ extension Checks {
         try await again("only the RAW, and it has changed", copies: "T.dng", project: "T.dng", after: { try Data(repeating: 7, count: raw.count).write(to: $0("T.dng")) },
                         to: "F S", ticked: true, rows: "F", files: "F S")
         try await again("the pair in two folders", copies: "F S T.dng", project: "T.dng F.jpg", to: "T", files: "T.jpg T.xmp")
+
+        // Added where they are, on a drive of their own. Or Copy reads the backup instead of the card.
+        try await again("added where they are", copies: "T", project: "T", to: "F S", files: "S")
+        try await again("added where they are, that drive is away", copies: "T", project: "T", after: { try manager.moveItem(at: $0("T"), to: $0("T").appendingPathExtension("away")) },
+                        to: "F S", byHand: true, rows: "F", files: "F S")
+        try await again("from the backup", from: "S", to: "F T", files: "T")
+        try await again("from the backup, the drive is away", after: unplug, from: "S", to: "T", byHand: true, rows: "T", files: "T")
+        try await again("from the backup, lost", after: lose, from: "S", to: "F", ticked: true, files: "F")
 
         // Stop fell between the two halves of the pair, or before both.
         for folders in ["F S", "S F", "S", "F"] { try await again("stopped, to \(folders)", project: "F.dng", to: folders, ticked: true, rows: "F.jpg") }

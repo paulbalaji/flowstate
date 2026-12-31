@@ -3893,12 +3893,12 @@ private struct LateField: View {
         throw Failure("DROP 1 was copied again: \(try names(drop2)), \(lib.status)")
     }
 
-    // The drive with DROP 1 goes away and comes back.
+    // The folder DROP 1 goes away and comes back. Its drive stays, so its photos count as lost.
     let away = base.appending(path: "Away")
     try manager.moveItem(at: drop1, to: away)
     try stage.open(card, "Import 2 photos")
     guard spoken.texts.contains("2 photos are already in DROP 2"), spoken.isSelected(pair), !spoken.isSelected("6.jpg") else {
-        throw Failure("Import trusts a drive that is away: \(spoken.texts)")
+        throw Failure("Import trusts a folder that is gone: \(spoken.texts)")
     }
     try stage.click("Library")
     try manager.moveItem(at: away, to: drop1)
@@ -4330,11 +4330,12 @@ private enum SecondDrive: String, CaseIterable {
         guard lib.error == nil else { throw Failure("Copy: \(lib.error ?? "")") }
     }
     /// What Import leaves without a tick when the card comes back.
-    func unticked(_ files: [URL]? = nil, secondCopy: Bool = false) throws -> [String] {
+    func unticked(_ files: [URL]? = nil, secondCopy: Bool = false, then click: (ImportSelection) -> Void = { _ in }) throws -> [String] {
         let grid = ImportSelection()
         grid.secondCopy = secondCopy
         grid.scan(files ?? few, folderCount: 1, in: lib)
         try waitFor("The scan did not finish") { !grid.scanning }
+        click(grid)
         return grid.files.filter { !grid.isSelected($0) }.map(\.lastPathComponent)
     }
     func expect(_ names: [String], _ what: String, secondCopy: Bool = false) throws {
@@ -4352,6 +4353,10 @@ private enum SecondDrive: String, CaseIterable {
     try manager.moveItem(at: out, to: home)
     for second in [false, true] {
         note { try CardImport.$testDrives.withValue([out]) { try expect(["a.jpg", "b.jpg", "c.jpg"], "The drive is away", secondCopy: second) } }
+    }
+    note {
+        let names = try CardImport.$testDrives.withValue([out]) { try unticked { $0.selectKnown(true); $0.secondCopy = true } }
+        guard names.isEmpty else { throw Failure("Choosing a second copy takes away ticks made by hand: \(names)") }
     }
     note { try expect([], "The folder is gone from a connected drive") }
     try manager.moveItem(at: home, to: out)
