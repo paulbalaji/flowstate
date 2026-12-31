@@ -131,44 +131,44 @@
 
 <h2 id="why-did-a-jpeg-get-a-say-in-how-we-read-raws">Why did a JPEG get a say in how we read RAWs?</h2>
 <p>We made the decision just after opening the first file. Here’s the four-reader build before the fix.</p>
-<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1089" data-commit="7b957a2c63fd73aaf849211962d2b28c1fcd8d3c" data-long>
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1089" data-commit="7b957a2c63fd73aaf849211962d2b28c1fcd8d3c">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7b957a2c63fd73aaf849211962d2b28c1fcd8d3c/Sources/Grain/Import.swift#L1080-L1089">Sources/Grain/Import.swift</a> <span>Lines 1080 to 1089</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">guard</span> destination != <span class="k">nil</span>, engine.memory &gt;= <span class="n">24</span> &lt;&lt; <span class="n">30</span>, items.count &gt; <span class="n">2</span>,
-      items.dropFirst().allSatisfy({
-          $0.stamp.identity.device == first.stamp.identity.device &amp;&amp; $0.stamp.size &lt;= <span class="n">128</span> &lt;&lt; <span class="n">20</span> &amp;&amp;
-<mark>          <span class="t">Imaging</span>.raw.contains($0.url.pathExtension.lowercased())</mark>
-      }), <span class="t">Imaging</span>.internalDrive(first.url) <span class="k">else</span> {
-    <span class="k">for</span> i <span class="k">in</span> items.indices.dropFirst() {
-        <span class="k">guard</span> <span class="k">try</span> <span class="k">await</span> visit(i, items[i]) <span class="k">else</span> { <span class="k">return</span> }
-    }
-    <span class="k">return</span>
-}</code></pre>
+<pre><code><span class="l"><span class="k">guard</span> destination <b>!=</b> <span class="k">nil</span>, engine.memory <b>&gt;=</b> <span class="n">24</span> &lt;&lt; <span class="n">30</span>, items.count &gt; <span class="n">2</span>,
+</span><span class="l" style="--in:6"><b>      i</b>tems.dropFirst().allSatisfy({
+</span><span class="l" style="--in:10"><b>          $</b>0.stamp.identity.device <b>==</b> first.stamp.identity.device <b>&amp;&amp;</b> <b>$0.stamp.size</b> &lt;= <span class="n">128</span> &lt;&lt; <span class="n">20</span> <b>&amp;&amp;</b>
+</span><span class="l" style="--in:10"><mark><b>          <span class="t">I</span></b><span class="t">maging</span>.raw.contains($0.url.pathExtension.lowercased())</mark>
+</span><span class="l" style="--in:6">      <b>}),</b> <span class="t">Imaging</span>.internalDrive(first.url) <span class="k">else</span> {
+</span><span class="l" style="--in:4">    <span class="k">for</span> i <span class="k">in</span> items.indices.dropFirst() {
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">try</span> <span class="k">await</span> visit(i, items[i]) <span class="k">else</span> { <span class="k">return</span> }
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4">    <span class="k">return</span>
+</span><span class="l">}</span></code></pre>
 <figcaption>Copy needs at least three files and 24 GiB of memory. The first copy must be on an internal drive. Every subsequent file must be a RAW of at most 128 MiB on that same device. The first file skips the type and size checks.</figcaption>
 </figure>
 <p>Why not just drop the RAW check? Copy reserved 32 bytes per pixel for 64 million pixels, plus the file size. That allows 2.048 GB for pixels. A 200 megapixel JPEG panorama, for example, would need a reservation of 6.4 GB for those alone.</p>
 <p>We’d been timing this on a set made up entirely of RAWs. When we spotted the problem in <code>allSatisfy</code>, we added the fourth RAW’s matching JPEG straight after it.</p>
 
 <h2 id="let-jpegs-in-and-check-their-dimensions">Let JPEGs in and check their dimensions</h2>
-<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1087" data-commit="040f260cdc351e73f8138cc6996858289abaf761" data-long>
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1087" data-commit="040f260cdc351e73f8138cc6996858289abaf761">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/040f260cdc351e73f8138cc6996858289abaf761/Sources/Grain/Import.swift#L1080-L1087">Sources/Grain/Import.swift</a> <span>Lines 1080 to 1087</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">let</span> remaining = items.dropFirst()
-<span class="k">guard</span> destination != <span class="k">nil</span>, engine.memory &gt;= <span class="n">24</span> &lt;&lt; <span class="n">30</span>, items.count &gt; <span class="n">2</span>,
-<mark>      remaining.contains(where: { <span class="t">Imaging</span>.raw.contains($0.url.pathExtension.lowercased()) }),</mark>
-      remaining.allSatisfy({ item <span class="k">in</span>
-          <span class="k">let</span> ext = item.url.pathExtension.lowercased()
-          <span class="k">return</span> item.stamp.identity.device == first.stamp.identity.device &amp;&amp; item.stamp.size &lt;= <span class="n">128</span> &lt;&lt; <span class="n">20</span> &amp;&amp;
-<mark>              (<span class="t">Imaging</span>.raw.contains(ext) || ext == <span class="s">"jpg"</span> || ext == <span class="s">"jpeg"</span>)</mark>
-      }), <span class="t">Imaging</span>.internalDrive(first.url) <span class="k">else</span> {</code></pre>
+<pre><code><span class="l"><span class="k">let</span> remaining = items.dropFirst()
+</span><span class="l"><span class="k">guard</span> destination <b>!=</b> <span class="k">nil</span>, engine.memory <b>&gt;=</b> <span class="n">24</span> &lt;&lt; <span class="n">30</span>, items.count &gt; <span class="n">2</span>,
+</span><span class="l" style="--in:6"><mark>      remaining.contains(where: { <span class="t">Imaging</span>.raw.contains($0.url.pathExtension.lowercased()) <b>}),</b></mark>
+</span><span class="l" style="--in:6">      remaining.allSatisfy({ item <span class="k">in</span>
+</span><span class="l" style="--in:10">          <span class="k">let</span> ext = item.url.pathExtension.lowercased()
+</span><span class="l" style="--in:10">          <span class="k">return</span> item.stamp.identity.device <b>==</b> first.stamp.identity.device <b>&amp;&amp;</b> item.stamp.size &lt;= <span class="n">128</span> &lt;&lt; <span class="n">20</span> <b>&amp;&amp;</b>
+</span><span class="l" style="--in:14"><mark><b>              (</b><span class="t">Imaging</span>.raw.contains(ext) <b>||</b> ext <b>==</b> <span class="s">"jpg"</span> <b>||</b> ext <b>==</b> <span class="s">"jpeg"</span>)</mark>
+</span><span class="l" style="--in:6">      <b>}),</b> <span class="t">Imaging</span>.internalDrive(first.url) <span class="k">else</span> {</span></code></pre>
 <figcaption>After the first file, we need at least one RAW and every other file must be a RAW or JPEG. A TIFF later in the batch still sends the remainder through the serial loop.</figcaption>
 </figure>
 <p>Add already reads the header to import a file in place. Copy now reuses that read to get a JPEG’s dimensions before queuing it.</p>
-<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1119-1123" data-commit="040f260cdc351e73f8138cc6996858289abaf761" data-long>
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1119-1123" data-commit="040f260cdc351e73f8138cc6996858289abaf761">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/040f260cdc351e73f8138cc6996858289abaf761/Sources/Grain/Import.swift#L1119-L1123">Sources/Grain/Import.swift</a> <span>Lines 1119 to 1123</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// A JPEG beside a RAW can be larger than the 64 MP RAW allowance.</i>
-<span class="k">let</span> raw = <span class="t">Imaging</span>.raw.contains(item.url.pathExtension.lowercased())
-<mark><span class="k">let</span> pixels = raw ? <span class="n">64e6</span> : max(<span class="n">64e6</span>, <span class="k">await</span> <span class="t">Imaging</span>.headerPixels(item.url) ?? <span class="n">0</span>)</mark>
-<span class="k">let</span> bytes = <span class="t">UInt64</span>(min(<span class="n">12e9</span>, pixels * <span class="n">32</span> + <span class="t">Double</span>(item.stamp.size)))
-<span class="k">let</span> release = <span class="k">await</span> <span class="t">PhotoBudget</span>.start(.importing, bytes: bytes, memory: engine.memory)</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> A JPEG beside a RAW can be larger than the 64 MP RAW allowance.</i>
+</span><span class="l"><span class="k">let</span> raw = <span class="t">Imaging</span>.raw.contains(item.url.pathExtension.lowercased())
+</span><span class="l"><mark><span class="k">let</span> pixels = raw ? <span class="n">64e6</span> : max(<span class="n">64e6</span>, <span class="k">await</span> <span class="t">Imaging</span>.headerPixels(item.url) <b>??</b> <span class="n">0</span>)</mark>
+</span><span class="l"><span class="k">let</span> bytes = <span class="t">UInt64</span>(min(<span class="n">12e9</span>, pixels * <span class="n">32</span> + <span class="t">Double</span>(item.stamp.size)))
+</span><span class="l"><span class="k">let</span> release = <span class="k">await</span> <span class="t">PhotoBudget</span>.start(.importing, bytes: bytes, memory: engine.memory)</span></code></pre>
 <figcaption>RAWs skip the header read. A missing JPEG size leaves the 64 megapixel estimate in place. The reservation, including file size, is capped at 12 GB.</figcaption>
 </figure>
 

@@ -114,16 +114,16 @@
 
 <p>What if we’re sharing that inode? A separate test program compared the whole file with the original. Before writing each date it checked the inode at the path, the length and the 19 bytes plus 64 either side.</p>
 
-<figure class="code" data-language="c" data-long>
-<pre tabindex="0"><code>CHECK(pread(base,a,<span class="n">147</span>,here-<span class="n">64</span>)==<span class="n">147</span>);
-…
-CHECK(!fstat(f,&amp;x) &amp;&amp; !stat(path,&amp;y) &amp;&amp; x.st_ino==y.st_ino &amp;&amp; x.st_size==at);
-CHECK(pread(f,b,<span class="n">147</span>,here-<span class="n">64</span>)==<span class="n">147</span> &amp;&amp; !memcmp(a,b,<span class="n">147</span>));
-<mark><span class="k">if</span>(j==field) {</mark>
-<mark>    puts(<span class="s">"checked"</span>);</mark>
-<mark>    <span class="k">if</span>(getchar()!=<span class="s">'w'</span>) exit(<span class="n">2</span>);</mark>
-<mark>}</mark>
-CHECK(pwrite(f,new,<span class="n">19</span>,here)==<span class="n">19</span>);</code></pre>
+<figure class="code" data-language="c">
+<pre><code><span class="l"><b>C</b>HECK(pread(base,a,<span class="n">147</span>,here-<span class="n">64</span>)==<span class="n">147</span>);
+</span><span class="l">…
+</span><span class="l"><b>CHECK(!fstat(f,&amp;x)</b> <b>&amp;&amp;</b> <b>!stat(path,&amp;y)</b> <b>&amp;&amp;</b> <b>x.st_ino==y.st_ino</b> <b>&amp;&amp;</b> <b>x.st_size==at);</b>
+</span><span class="l"><b>C</b>HECK(pread(f,b,<span class="n">147</span>,here-<span class="n">64</span>)==<span class="n">147</span> <b>&amp;&amp;</b> <b>!memcmp(a,b,<span class="n">147</span>));</b>
+</span><span class="l"><mark><span class="k">if</span>(j==field) {</mark>
+</span><span class="l" style="--in:4"><mark>    puts(<span class="s">"checked"</span>);</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="k">if</span>(getchar()!=<span class="s">'w'</span>) exit(<span class="n">2</span>);</mark>
+</span><span class="l"><mark>}</mark>
+</span><span class="l"><b>C</b>HECK(pwrite(f,new,<span class="n">19</span>,here)==<span class="n">19</span>);</span></code></pre>
 <figcaption>From the test program. The marked lines let us pause between the last read and the write.</figcaption>
 </figure>
 
@@ -308,41 +308,41 @@ CHECK(pwrite(f,new,<span class="n">19</span>,here)==<span class="n">19</span>);<
 
 <p>Another program can already have your RAW open when we check it. With <code>O_CREAT | O_EXCL</code> we get a new temporary file that nobody had open, though another program could still find it in the folder. Since 0.11.0 we correct that copy when you export <strong>Original RAW</strong> or <strong>JPEG + RAW</strong>.</p>
 
-<figure class="code" data-file="Sources/Grain/CaptureTime.swift" data-lines="200-215" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
+<figure class="code" data-file="Sources/Grain/CaptureTime.swift" data-lines="200-215" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Grain/CaptureTime.swift#L200-L215">Sources/Grain/CaptureTime.swift</a> <span>Lines 200 to 215</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// Only called on the exclusive temporary file, never on a source URL.</i>
-<i>// Keep the verified original in memory until the copy passes readback.</i>
-<span class="k">func</span> <span class="f">writeCorrectedRAW</span>(<span class="k">in</span> file: <span class="t">FileHandle</span>, original: <span class="t">Data</span>) <span class="k">throws</span> -> <span class="t">Data</span>? {
-    <span class="k">var</span> target = displayCapture
-    <span class="k">let</span> fields = <span class="t">Self</span>.clockFields(original)
-    …
-    <span class="k">try</span> file.write(contentsOf: original)
-    <span class="k">let</span> correction = <span class="t">Data</span>(target.utf8)
-<mark>    <span class="k">for</span> field <span class="k">in</span> fields {</mark>
-<mark>        <span class="k">try</span> file.seek(toOffset: <span class="t">UInt64</span>(field.offset))</mark>
-<mark>        <span class="k">try</span> file.write(contentsOf: correction)</mark>
-<mark>    }</mark>
-    <span class="k">try</span> <span class="t">Imaging</span>.flush(file.fileDescriptor)
-    <span class="k">try</span> file.seek(toOffset: <span class="n">0</span>)
-    <span class="k">let</span> copy = <span class="k">try</span> <span class="t">Imaging</span>.readFile(file, limit: original.count)
-    <span class="k">guard</span> copy.count == original.count <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> Only called on the exclusive temporary file, never on a source URL.</i>
+</span><span class="l"><b><i>//</i></b><i> Keep the verified original in memory until the copy passes readback.</i>
+</span><span class="l"><span class="k">func</span> <span class="f">writeCorrectedRAW</span>(<span class="k">in</span> file: <span class="t">FileHandle</span>, original: <span class="t">Data</span>) <span class="k">throws</span> <b>-></b> <span class="t">Data</span>? {
+</span><span class="l" style="--in:4">    <span class="k">var</span> target = displayCapture
+</span><span class="l" style="--in:4">    <span class="k">let</span> fields = <span class="t">Self</span>.clockFields(original)
+</span><span class="l" style="--in:4">    …
+</span><span class="l" style="--in:4">    <span class="k">try</span> file.write(contentsOf: original)
+</span><span class="l" style="--in:4">    <span class="k">let</span> correction = <span class="t">Data</span>(target.utf8)
+</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> field <span class="k">in</span> fields {</mark>
+</span><span class="l" style="--in:8"><mark>        <span class="k">try</span> file.seek(toOffset: <span class="t">UInt64</span>(field.offset))</mark>
+</span><span class="l" style="--in:8"><mark>        <span class="k">try</span> file.write(contentsOf: correction)</mark>
+</span><span class="l" style="--in:4"><mark>    }</mark>
+</span><span class="l" style="--in:4">    <span class="k">try</span> <span class="t">Imaging</span>.flush(file.fileDescriptor)
+</span><span class="l" style="--in:4">    <span class="k">try</span> file.seek(toOffset: <span class="n">0</span>)
+</span><span class="l" style="--in:4">    <span class="k">let</span> copy = <span class="k">try</span> <span class="t">Imaging</span>.readFile(file, limit: original.count)
+</span><span class="l" style="--in:4">    <span class="k">guard</span> copy.count <b>==</b> original.count <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }</span></code></pre>
 <figcaption>We find the offsets in the same buffer we write to the temporary file.</figcaption>
 </figure>
 
 <p>We read it back and check the dates and every byte between them.</p>
 
-<figure class="code" data-file="Zig/capture.zig" data-lines="174-183" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
+<figure class="code" data-file="Zig/capture.zig" data-lines="174-183" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Zig/capture.zig#L174-L183">Zig/capture.zig</a> <span>Lines 174 to 183</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">var</span> start: <span class="t">usize</span> = <span class="n">0</span>;
-<span class="k">for</span> ((fields <span class="k">orelse</span> <span class="k">return</span> <span class="k">false</span>)[<span class="n">0</span>..count]) |field| {
-    <span class="k">const</span> p = field.offset;
-    <span class="k">if</span> (p &lt; start <span class="k">or</span> p &gt; len <span class="k">or</span> len - p &lt; <span class="n">20</span>) <span class="k">return</span> <span class="k">false</span>;
-<mark>    <span class="k">if</span> (!std.mem.eql(<span class="t">u8</span>, original[start..p], result[start..p]) <span class="k">or</span></mark>
-        !std.mem.eql(<span class="t">u8</span>, original[p..][<span class="n">0</span>..<span class="n">19</span>], &amp;field.old) <span class="k">or</span>
-        !std.mem.eql(<span class="t">u8</span>, result[p..][<span class="n">0</span>..<span class="n">19</span>], time)) <span class="k">return</span> <span class="k">false</span>;
-    start = p + <span class="n">19</span>;
-}
-<span class="k">if</span> (!std.mem.eql(<span class="t">u8</span>, original[start..], result[start..])) <span class="k">return</span> <span class="k">false</span>;</code></pre>
+<pre><code><span class="l"><span class="k">var</span> start: <span class="t">usize</span> = <span class="n">0</span>;
+</span><span class="l"><span class="k">for</span> ((fields <span class="k">orelse</span> <span class="k">return</span> <span class="k">false</span>)[<span class="n">0</span>..count]) <b>|field|</b> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> p = field.offset;
+</span><span class="l" style="--in:4">    <span class="k">if</span> (p &lt; start <span class="k">or</span> p &gt; len <span class="k">or</span> len - p &lt; <span class="n">20</span>) <span class="k">return</span> <span class="k">false</span>;
+</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> original[start..p], result[start..p]) <span class="k">or</span></mark>
+</span><span class="l" style="--in:8">        <b>!std.mem.eql(<span class="t">u8</span>,</b> original[p..][<span class="n">0</span>..<span class="n">19</span>], <b>&amp;field.old)</b> <span class="k">or</span>
+</span><span class="l" style="--in:8">        <b>!std.mem.eql(<span class="t">u8</span>,</b> result[p..][<span class="n">0</span>..<span class="n">19</span>], time)) <span class="k">return</span> <span class="k">false</span>;
+</span><span class="l" style="--in:4">    start = p + <span class="n">19</span>;
+</span><span class="l">}
+</span><span class="l"><span class="k">if</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> original[start..], result[start..])) <span class="k">return</span> <span class="k">false</span>;</span></code></pre>
 <figcaption>Every byte outside the dates has to be the original’s, including each closing zero.</figcaption>
 </figure>
 

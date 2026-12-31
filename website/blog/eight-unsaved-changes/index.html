@@ -65,14 +65,14 @@
   <p>In an earlier synchronous build, rating 500 photos at once took a median of 3.56 ms because we waited for SQLite to save before returning. With the first limit on the background queue we returned in 0.20 ms. Those are medians of 42 and 28 changes respectively on a quiet Mac with a generated project of 320 by 200 pixel JPEGs. The timing notes don’t give the Mac model or macOS version. If the drive stalls you can keep working, but you can now see edits that aren’t on disk.</p>
 
   <h2 id="what-if-the-drive-never-answers">What if the drive never answers?</h2>
-  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-31" data-commit="783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275" data-long>
+  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-31" data-commit="783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275/Sources/Grain/ProjectSaves.swift#L26-L31">Sources/Grain/ProjectSaves.swift</a> <span>Lines 26 to 31</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">package</span> <span class="k">func</span> <span class="f">submit</span>(_ name: <span class="t">String</span>, _ write: <span class="k">@escaping</span> <span class="k">@Sendable</span> (<span class="t">Catalogue</span>) <span class="k">throws</span> -&gt; <span class="t">Void</span>) <span class="k">throws</span> {
-    <span class="k">guard</span> !sealed <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"The project is closing."</span>) }
-    revision &amp;+= <span class="n">1</span>
-<mark>    changes.append(<span class="t">Change</span>(name: name, write: write))</mark>
-    <span class="k">if</span> !running { advance() }
-}</code></pre>
+<pre><code><span class="l"><span class="k">package</span> <span class="k">func</span> <span class="f">submit</span>(_ name: <span class="t">String</span>, _ write: <b><span class="k">@escaping</span></b> <b><span class="k">@Sendable</span></b> (<span class="t">Catalogue</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">Void</span>) <span class="k">throws</span> {
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <b>!sealed</b> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"The project is closing."</span>) }
+</span><span class="l" style="--in:4">    revision &amp;+= <span class="n">1</span>
+</span><span class="l" style="--in:4"><mark>    changes.append(<span class="t">Change</span>(name: name, write: write))</mark>
+</span><span class="l" style="--in:4">    <span class="k">if</span> !running { advance() }
+</span><span class="l">}</span></code></pre>
 <figcaption>The first version. Every edit is accepted, and one writer works through the list in order.</figcaption>
   </figure>
   <p>The workspace calls <code>submit</code>, updates the photo on screen and registers Undo. A serial queue takes the changes one at a time. If a write fails, the queue stops with the failed change at its head and everything behind it kept, and Try Again resumes from there.</p>
@@ -80,16 +80,16 @@
   <p>The stall and the kill were both forced.</p>
 
   <h2 id="why-eight-changes-or-three-seconds">Why eight changes or three seconds?</h2>
-  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="30-59" data-commit="5f0f90a6fcc318aec790392d219781c40a325c2f" data-long>
+  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="30-59" data-commit="5f0f90a6fcc318aec790392d219781c40a325c2f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/5f0f90a6fcc318aec790392d219781c40a325c2f/Sources/Grain/ProjectSaves.swift#L30-L59">Sources/Grain/ProjectSaves.swift</a> <span>Lines 30 to 59</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">let</span> age = first.submitted.duration(to: .now)
-<mark>paused = changes.count &gt;= <span class="n">8</span> || age &gt;= .seconds(<span class="n">3</span>)</mark>
-<span class="k">if</span> paused || age &gt;= .seconds(<span class="n">1</span>) {
-    <span class="k">let</span> count = changes.count == <span class="n">1</span> ? <span class="s">"1 change"</span> : <span class="s">"\(</span>changes.count<span class="s">) changes"</span>
-    notice = <span class="s">"Saving… "</span> + count + (paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
-} <span class="k">else</span> { notice = <span class="k">nil</span> }
-…
-<span class="k">guard</span> !paused <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Wait for the project to finish saving."</span>) }</code></pre>
+<pre><code><span class="l"><span class="k">let</span> age = first.submitted.duration(to: .now)
+</span><span class="l"><mark>paused = changes.count <b>&gt;=</b> <span class="n">8</span> <b>||</b> age <b>&gt;=</b> .seconds(<span class="n">3</span>)</mark>
+</span><span class="l"><span class="k">if</span> paused <b>||</b> age <b>&gt;=</b> .seconds(<span class="n">1</span>) {
+</span><span class="l" style="--in:4">    <span class="k">let</span> count = changes.count <b>==</b> <span class="n">1</span> ? <span class="s">"1 change"</span> : <b><span class="s">"\(</span>changes.count<span class="s">)</span></b><span class="s"> changes"</span>
+</span><span class="l" style="--in:4">    notice = <span class="s">"Saving… "</span> + count + (paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
+</span><span class="l">} <span class="k">else</span> { notice = <span class="k">nil</span> }
+</span><span class="l">…
+</span><span class="l"><span class="k">guard</span> <b>!paused</b> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Wait for the project to finish saving."</span>) }</span></code></pre>
 <figcaption>The first limit. <code>first</code> is the oldest change still waiting.</figcaption>
   </figure>
   <p>The numbers came from measuring healthy saves. Across ratings, slider drags, adding 1,000 photos and exporting 500, the longest save took 18.77 ms and there was never more than one change waiting. Eight leaves room for a burst of keys. One second is over 50 times the longest save we saw, so the notice shouldn’t flicker on a working drive. Three seconds stops editing even if only one change is stuck.</p>
@@ -108,43 +108,43 @@
   </figure>
 
   <h2 id="should-we-count-each-photo-separately">Should we count each photo separately?</h2>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1837-1842" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1837-1842" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/Library.swift#L1837-L1842">Sources/Flowstate/Library.swift</a> <span>Lines 1837 to 1842</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">private</span> <span class="k">func</span> <span class="f">saveMarks</span>(_ marks: [<span class="t">Photo</span>.<span class="t">Mark</span>], at slots: [<span class="t">Int</span>]) {
-    <span class="k">guard</span> <span class="k">let</span> (slots, marks) = changes(at: slots, marks, same: { $0.mark == $1 }) <span class="k">else</span> { <span class="k">return</span> }
-    burstOffer = <span class="k">nil</span>
-    <span class="k">do</span> {
-        <span class="k">let</span> records = slots.map { photos[$0] }
-<mark>        <span class="k">try</span> project.saves.submit(records[<span class="n">0</span>].name) { <span class="k">try</span> $0.saveMarks(marks, in: records) }</mark></code></pre>
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">saveMarks</span>(_ marks: [<span class="t">Photo</span>.<span class="t">Mark</span>], at slots: [<span class="t">Int</span>]) {
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> (slots, marks) = changes(at: slots, marks, same: { <b>$0.mark</b> <b>==</b> <b>$1</b> <b>})</b> <span class="k">else</span> { <span class="k">return</span> }
+</span><span class="l" style="--in:4">    burstOffer = <span class="k">nil</span>
+</span><span class="l" style="--in:4">    <span class="k">do</span> {
+</span><span class="l" style="--in:8">        <span class="k">let</span> records = slots.map { <b>photos[$0]</b> }
+</span><span class="l" style="--in:8"><mark>        <span class="k">try</span> project.saves.submit(records[<span class="n">0</span>].name) { <span class="k">try</span> <b>$0.saveMarks(marks,</b> in: records) }</mark></span></code></pre>
 <figcaption>Stars and flags in 0.11.0. <code>marks</code> and <code>records</code> include only photos whose marks change.</figcaption>
   </figure>
   <p>Undo needs to reverse one keypress. If the save fails we name the first photo and retry the lot together. All 500 rows go into one transaction. Count the keypress as 500 changes and the first eight photos fill the queue. What do we do with the other 492?</p>
   <p>We’d sized the queue around how many changes we saw waiting on a healthy drive. We hadn’t asked how big one change could be.</p>
 
   <h2 id="when-does-0-11-0-stop-accepting-edits">When does 0.11.0 stop accepting edits?</h2>
-  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-68" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
+  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-68" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Grain/ProjectSaves.swift#L26-L68">Sources/Grain/ProjectSaves.swift</a> <span>Lines 26 to 68</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// Date both deadlines from the oldest change, even when it arrived</i>
-<i>// during a read. Further edits must not restart the clock.</i>
-<span class="k">private</span> <span class="k">func</span> <span class="f">updateProgress</span>() {
-    <span class="k">guard</span> <span class="k">let</span> first = changes.first, failure == <span class="k">nil</span> <span class="k">else</span> {
-        notice = <span class="k">nil</span>
-        paused = <span class="k">false</span>
-        <span class="k">return</span>
-    }
-<mark>    <span class="k">let</span> showAfter = <span class="t">Duration</span>.milliseconds(<span class="n">500</span>)</mark>
-    <span class="k">let</span> age = first.submitted.duration(to: .now)
-    paused = changes.count &gt;= limit || age &gt;= .seconds(<span class="n">3</span>)
-    <span class="k">if</span> paused || age &gt;= showAfter {
-        <span class="k">let</span> count = changes.count == <span class="n">1</span> ? <span class="s">"1 change"</span> : <span class="s">"\(</span>changes.count<span class="s">) changes"</span>
-        notice = <span class="s">"Saving… "</span> + count + (paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
-    } <span class="k">else</span> { notice = <span class="k">nil</span> }
-…
-    <i>// A pause stops new edits. Leave room for the release of a gesture</i>
-    <i>// already on screen, even if the batch ahead of it just failed.</i>
-    <span class="k">guard</span> !paused || finishingGesture &amp;&amp; changes.count &lt;= limit <span class="k">else</span> {
-        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Wait for the project to finish saving."</span>)
-    }</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> Date both deadlines from the oldest change, even when it arrived</i>
+</span><span class="l"><b><i>//</i></b><i> during a read. Further edits must not restart the clock.</i>
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">updateProgress</span>() {
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> first = changes.first, failure <b>==</b> <span class="k">nil</span> <span class="k">else</span> {
+</span><span class="l" style="--in:8">        notice = <span class="k">nil</span>
+</span><span class="l" style="--in:8">        paused = <span class="k">false</span>
+</span><span class="l" style="--in:8">        <span class="k">return</span>
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> showAfter = <span class="t">Duration</span>.milliseconds(<span class="n">500</span>)</mark>
+</span><span class="l" style="--in:4">    <span class="k">let</span> age = first.submitted.duration(to: .now)
+</span><span class="l" style="--in:4">    paused = changes.count <b>&gt;=</b> limit <b>||</b> age <b>&gt;=</b> .seconds(<span class="n">3</span>)
+</span><span class="l" style="--in:4">    <span class="k">if</span> paused <b>||</b> age <b>&gt;=</b> showAfter {
+</span><span class="l" style="--in:8">        <span class="k">let</span> count = changes.count <b>==</b> <span class="n">1</span> ? <span class="s">"1 change"</span> : <b><span class="s">"\(</span>changes.count<span class="s">)</span></b><span class="s"> changes"</span>
+</span><span class="l" style="--in:8">        notice = <span class="s">"Saving… "</span> + count + (paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
+</span><span class="l" style="--in:4">    } <span class="k">else</span> { notice = <span class="k">nil</span> }
+</span><span class="l">…
+</span><span class="l" style="--in:4">    <b><i>//</i></b><i> A pause stops new edits. Leave room for the release of a gesture</i>
+</span><span class="l" style="--in:4">    <b><i>//</i></b><i> already on screen, even if the batch ahead of it just failed.</i>
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <b>!paused</b> <b>||</b> finishingGesture <b>&amp;&amp;</b> changes.count &lt;= limit <span class="k">else</span> {
+</span><span class="l" style="--in:8">        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Wait for the project to finish saving."</span>)
+</span><span class="l" style="--in:4">    }</span></code></pre>
 <figcaption>The released version. <code>limit</code> is 8.</figcaption>
   </figure>
   <figure class="diagram">

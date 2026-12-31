@@ -64,14 +64,14 @@
 <p>Every queued photo starts out marked <code>.waiting</code>. Success clears the mark. Failure changes it to <code>.unfinished</code>, which is also what Cancel should do to every photo still waiting.</p>
 
   <h2 id="we-already-had-an-unfinished-photo">We already had an unfinished photo</h2>
-  <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="2078-2083" data-commit="c2852a9af9abd1e676130f205a7af27d13f2a763" data-long>
+  <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="2078-2083" data-commit="c2852a9af9abd1e676130f205a7af27d13f2a763">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c2852a9af9abd1e676130f205a7af27d13f2a763/Sources/Flowstate/WorkspaceChecks.swift#L2078-L2083">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 2078 to 2083</span></p><!-- /drawn -->
-<pre tabindex="0"><code>lib.export(to: folder, options: <span class="t">ExportOptions</span>())
-<span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.001</span>))
-<span class="k">for</span> _ <span class="k">in</span> <span class="n">0</span>..&lt;<span class="n">200</span> <span class="k">where</span> lib.exporting.count &lt; <span class="n">2</span> &amp;&amp; lib.job != <span class="k">nil</span> { <span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.0005</span>)) }
-<mark>lib.job?.cancel()</mark>
-<span class="k">try</span> finish()
-<mark><span class="k">guard</span> !lib.exporting.isEmpty, lib.exporting.values.allSatisfy({ $0 == .unfinished }) <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"After Cancel \(</span>lib.exporting<span class="s">)"</span>) }</mark></code></pre>
+<pre><code><span class="l">lib.export(to: folder, options: <span class="t">ExportOptions</span>())
+</span><span class="l"><span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.001</span>))
+</span><span class="l"><span class="k">for</span> _ <span class="k">in</span> <span class="n">0</span>..&lt;<span class="n">200</span> <span class="k">where</span> lib.exporting.count &lt; <span class="n">2</span> <b>&amp;&amp;</b> lib.job <b>!=</b> <span class="k">nil</span> { <span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.0005</span>)) }
+</span><span class="l"><mark>lib.job?.cancel()</mark>
+</span><span class="l"><span class="k">try</span> finish()
+</span><span class="l"><mark><span class="k">guard</span> <b>!lib.exporting.isEmpty,</b> lib.exporting.values.allSatisfy({ <b>$0</b> <b>==</b> .unfinished <b>})</b> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"After Cancel </span><b><span class="s">\(</span>lib.exporting<span class="s">)"</span>)</b> }</mark></span></code></pre>
 <figcaption>The test before the change. It runs on the main actor and turns the run loop by hand so that the export can make progress.</figcaption>
   </figure>
 <p>The test sets up two 24 by 16 pixel JPEGs but only writes the first original. We export once to check the missing original leaves exactly one unfinished mark.</p>
@@ -79,26 +79,26 @@
 
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="978-983" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/Library.swift#L978-L983">Sources/Flowstate/Library.swift</a> <span>Lines 978 to 983</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">func</span> <span class="f">run</span>(_ operation: <span class="k">@escaping</span> <span class="k">@MainActor</span> () <span class="k">async</span> <span class="k">throws</span> -&gt; <span class="t">Void</span>) {
-    <span class="k">guard</span> job == <span class="k">nil</span> <span class="k">else</span> { <span class="k">return</span> }
-    job = <span class="t">Task</span> {
-<mark>        <span class="k">defer</span> { job = <span class="k">nil</span> }</mark>
-        <span class="k">do</span> { <span class="k">try</span> <span class="k">await</span> operation() }
-        <span class="k">catch</span> <span class="k">is</span> <span class="t">CancellationError</span> { status = <span class="s">"Cancelled"</span> }</code></pre>
+<pre><code><span class="l"><span class="k">func</span> <span class="f">run</span>(_ operation: <b><span class="k">@escaping</span></b> <b><span class="k">@MainActor</span></b> () <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">Void</span>) {
+</span><span class="l" style="--in:4">    <span class="k">guard</span> job <b>==</b> <span class="k">nil</span> <span class="k">else</span> { <span class="k">return</span> }
+</span><span class="l" style="--in:4">    job = <span class="t">Task</span> {
+</span><span class="l" style="--in:8"><mark>        <span class="k">defer</span> { job = <span class="k">nil</span> }</mark>
+</span><span class="l" style="--in:8">        <span class="k">do</span> { <span class="k">try</span> <span class="k">await</span> operation() }
+</span><span class="l" style="--in:8">        <span class="k">catch</span> <span class="k">is</span> <span class="t">CancellationError</span> { status = <span class="s">"Cancelled"</span> }</span></code></pre>
 <figcaption>The app’s side: how a job starts and ends.</figcaption>
   </figure>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1104-1115" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193" data-long>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1104-1115" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/Library.swift#L1104-L1115">Sources/Flowstate/Library.swift</a> <span>Lines 1104 to 1115</span></p><!-- /drawn -->
-<pre tabindex="0"><code>    <span class="k">let</span> plans = <span class="k">try</span> <span class="k">await</span> worker.planDelivery(items, options: options)
-<mark>    exporting = <span class="t">Dictionary</span>(plans.flatMap(\.photoIDs).map { ($0, .waiting) }) { first, _ <span class="k">in</span> first }</mark>
-    <i>// Cancelled or stopped before its turn.</i>
-    <span class="k">defer</span> { exporting = exporting.mapValues { _ <span class="k">in</span> .unfinished } }
-…
-    <span class="k">for</span> (index, plan) <span class="k">in</span> plans.enumerated() {
-        <span class="k">try</span> <span class="t">Task</span>.checkCancellation()
-        status = <span class="s">"Exporting \(</span>index + <span class="n">1</span><span class="s">) of \(</span>plans.count<span class="s">)"</span>
-        <span class="k">let</span> report = <span class="k">try</span> <span class="k">await</span> worker.deliver(plan, folder: folder, options: options)
-        <span class="k">for</span> id <span class="k">in</span> plan.photoIDs { exporting[id] = report.failedIDs.contains(id) ? .unfinished : <span class="k">nil</span> }</code></pre>
+<pre><code><span class="l" style="--in:4">    <span class="k">let</span> plans = <span class="k">try</span> <span class="k">await</span> worker.planDelivery(items, options: options)
+</span><span class="l" style="--in:4"><mark>    exporting = <span class="t">Dictionary</span>(plans.flatMap(\.photoIDs).map { <b>($0,</b> .waiting) <b>})</b> { first, _ <span class="k">in</span> first }</mark>
+</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Cancelled or stopped before its turn.</i>
+</span><span class="l" style="--in:4">    <span class="k">defer</span> { exporting = exporting.mapValues { _ <span class="k">in</span> .unfinished } }
+</span><span class="l">…
+</span><span class="l" style="--in:4">    <span class="k">for</span> (index, plan) <span class="k">in</span> plans.enumerated() {
+</span><span class="l" style="--in:8">        <span class="k">try</span> <span class="t">Task</span>.checkCancellation()
+</span><span class="l" style="--in:8">        status = <span class="s">"Exporting </span><b><span class="s">\(</span>index</b> + <span class="n">1</span><span class="s">) of </span><b><span class="s">\(</span>plans.count<span class="s">)"</span></b>
+</span><span class="l" style="--in:8">        <span class="k">let</span> report = <span class="k">try</span> <span class="k">await</span> worker.deliver(plan, folder: folder, options: options)
+</span><span class="l" style="--in:8">        <span class="k">for</span> id <span class="k">in</span> plan.photoIDs { exporting[id] = report.failedIDs.contains(id) ? .unfinished : <span class="k">nil</span> }</span></code></pre>
 <figcaption>The body of the export. The marked line is what we call publishing the queue.</figcaption>
   </figure>
 <p>We can only see both marks between the assignment to <code>exporting</code> and the first successful delivery. Miss it and we’re back down to one. We can sit there until the task’s <code>defer</code> sets <code>job</code> to <code>nil</code>.</p>
@@ -215,21 +215,21 @@
   </figure>
 
   <h2 id="cancel-when-we-publish-the-queue">Cancel when we publish the queue</h2>
-  <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="2086-2098" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193" data-long>
+  <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="2086-2098" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/WorkspaceChecks.swift#L2086-L2098">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 2086 to 2098</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// Cancel as the queue is published, before either file can finish.</i>
-<i>// Otherwise a fast export could pass with only the missing original marked.</i>
-<span class="k">let</span> cancelled = root.appending(path: <span class="s">"Cancelled"</span>)
-<span class="k">try</span> <span class="t">FileManager</span>.default.createDirectory(at: cancelled, withIntermediateDirectories: <span class="k">false</span>)
-<mark>_ = withObservationTracking { lib.exporting } onChange: {</mark>
-<mark>    <span class="t">MainActor</span>.assumeIsolated { lib.job?.cancel() }</mark>
-<mark>}</mark>
-lib.export(to: cancelled, options: <span class="t">ExportOptions</span>())
-<span class="k">try</span> finish()
-<span class="k">guard</span> lib.exporting == [photos[<span class="n">0</span>].id: .unfinished, photos[<span class="n">1</span>].id: .unfinished],
-      <span class="k">try</span> <span class="t">FileManager</span>.default.contentsOfDirectory(atPath: cancelled.path).isEmpty <span class="k">else</span> {
-    <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"After Cancel \(</span>lib.exporting<span class="s">)"</span>)
-}</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> Cancel as the queue is published, before either file can finish.</i>
+</span><span class="l"><b><i>//</i></b><i> Otherwise a fast export could pass with only the missing original marked.</i>
+</span><span class="l"><span class="k">let</span> cancelled = root.appending(path: <span class="s">"Cancelled"</span>)
+</span><span class="l"><span class="k">try</span> <span class="t">FileManager</span>.default.createDirectory(at: cancelled, withIntermediateDirectories: <span class="k">false</span>)
+</span><span class="l"><mark>_ = withObservationTracking { lib.exporting } onChange: {</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="t">MainActor</span>.assumeIsolated { <b>lib.job?.cancel()</b> }</mark>
+</span><span class="l"><mark>}</mark>
+</span><span class="l">lib.export(to: cancelled, options: <span class="t">ExportOptions</span>())
+</span><span class="l"><span class="k">try</span> finish()
+</span><span class="l"><span class="k">guard</span> lib.exporting <b>==</b> [photos[<span class="n">0</span>].id: .unfinished, photos[<span class="n">1</span>].id: .unfinished],
+</span><span class="l" style="--in:6">      <span class="k">try</span> <span class="t">FileManager</span>.default.contentsOfDirectory(atPath: cancelled.path).isEmpty <span class="k">else</span> {
+</span><span class="l" style="--in:4">    <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"After Cancel </span><b><span class="s">\(</span>lib.exporting<span class="s">)"</span>)</b>
+</span><span class="l">}</span></code></pre>
 <figcaption>The same step after the change.</figcaption>
   </figure>
 <p><code>Library</code> is <code>@Observable</code>. Reading <code>lib.exporting</code> inside <code>withObservationTracking</code> registers interest in the <a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0395-observability.md">first change</a> to that property. Here that’s the assignment that publishes the queue.</p>
@@ -238,17 +238,17 @@ lib.export(to: cancelled, options: <span class="t">ExportOptions</span>())
 <p>We now require both photo IDs. We also check that a fresh destination folder stays empty. We’d been reusing the folder with the first export in it.</p>
 
   <h2 id="why-we-still-poll-for-completion">Why we still poll for completion</h2>
-  <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="8-16" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193" data-long>
+  <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="8-16" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/WorkspaceChecks.swift#L8-L16">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 8 to 16</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// Keep the main actor running while background work publishes its result.</i>
-<i>// Send each action once and fail if the expected state never arrives.</i>
-<span class="k">@MainActor</span> <span class="k">private</span> <span class="k">func</span> <span class="f">waitFor</span>(_ failure: <span class="t">String</span>, _ ready: () -&gt; <span class="t">Bool</span>) <span class="k">throws</span> {
-    <span class="k">let</span> deadline = <span class="t">ContinuousClock</span>.now + .seconds(<span class="n">10</span>)
-    <span class="k">while</span> !ready() {
-        <span class="k">guard</span> <span class="t">ContinuousClock</span>.now &lt; deadline <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(failure) }
-        <span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.01</span>))
-    }
-}</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> Keep the main actor running while background work publishes its result.</i>
+</span><span class="l"><b><i>//</i></b><i> Send each action once and fail if the expected state never arrives.</i>
+</span><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">private</span> <span class="k">func</span> <span class="f">waitFor</span>(_ failure: <span class="t">String</span>, _ ready: () <b>-&gt;</b> <span class="t">Bool</span>) <span class="k">throws</span> {
+</span><span class="l" style="--in:4">    <span class="k">let</span> deadline = <span class="t">ContinuousClock</span>.now + .seconds(<span class="n">10</span>)
+</span><span class="l" style="--in:4">    <span class="k">while</span> !ready() {
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="t">ContinuousClock</span>.now &lt; deadline <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(failure) }
+</span><span class="l" style="--in:8">        <span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.01</span>))
+</span><span class="l" style="--in:4">    }
+</span><span class="l">}</span></code></pre>
 <figcaption>The helper that replaced the fixed sleeps and the counted loops in the same change.</figcaption>
   </figure>
 <p>Both waiting marks can come and go between polls. Once <code>lib.job == nil</code>, though, it stays that way until we start another job. We can afford to be late checking that, so we kept the poll with a ten-second deadline.</p>

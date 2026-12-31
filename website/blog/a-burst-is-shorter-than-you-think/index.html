@@ -68,33 +68,33 @@
 <p>The Canon and Nikon files in our sample had two digits of precision, or 10 ms. The one iPhone file had three. The parser gives each digit its place value, so <code>5</code>, <code>50</code> and <code>500</code> all mean half a second. After the sixth digit <code>place</code> is zero. We still check the remaining characters but they add nothing to the time.</p>
 <figure class="code" data-file="Zig/bursts.zig" data-lines="36-46" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Zig/bursts.zig#L36-L46">Zig/bursts.zig</a> <span>Lines 36 to 46</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">fn</span> <span class="f">timestamp</span>(date: []<span class="k">const</span> <span class="t">u8</span>, fraction: []<span class="k">const</span> <span class="t">u8</span>) <span class="t">i64</span> {
-    <span class="k">const</span> seconds = capture.parse(date) <span class="k">orelse</span> <span class="k">return</span> -<span class="n">1</span>;
-    <span class="k">var</span> us: <span class="t">i64</span> = <span class="n">0</span>;
-<mark>    <span class="k">var</span> place: <span class="t">i64</span> = <span class="n">100000</span>;</mark>
-    <span class="k">for</span> (fraction) |digit| {
-        <span class="k">if</span> (!std.ascii.isDigit(digit)) <span class="k">return</span> -<span class="n">1</span>;
-        us += place * (digit - <span class="s">'0'</span>);
-        place = <span class="f">@divTrunc</span>(place, <span class="n">10</span>);
-    }
-    <span class="k">return</span> seconds * <span class="n">1000000</span> + us;
-}</code></pre>
+<pre><code><span class="l"><span class="k">fn</span> <span class="f">timestamp</span>(date: []<span class="k">const</span> <span class="t">u8</span>, fraction: []<span class="k">const</span> <span class="t">u8</span>) <span class="t">i64</span> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> seconds = capture.parse(date) <span class="k">orelse</span> <span class="k">return</span> <b>-<span class="n">1</span>;</b>
+</span><span class="l" style="--in:4">    <span class="k">var</span> us: <span class="t">i64</span> = <span class="n">0</span>;
+</span><span class="l" style="--in:4"><mark>    <span class="k">var</span> place: <span class="t">i64</span> = <span class="n">100000</span>;</mark>
+</span><span class="l" style="--in:4">    <span class="k">for</span> (fraction) |digit| {
+</span><span class="l" style="--in:8">        <span class="k">if</span> (!std.ascii.isDigit(digit)) <span class="k">return</span> <b>-<span class="n">1</span>;</b>
+</span><span class="l" style="--in:8">        us <b>+=</b> place * (digit - <span class="s">'0'</span>);
+</span><span class="l" style="--in:8">        place = <b><span class="f">@divTrunc</span>(place,</b> <span class="n">10</span>);
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4">    <span class="k">return</span> seconds * <span class="n">1000000</span> + us;
+</span><span class="l">}</span></code></pre>
 <figcaption>Microseconds in an <code>i64</code>. A fraction with anything but digits in it makes the whole time invalid.</figcaption>
 </figure>
 
 
 <h2 id="which-shots-belong-together">Which shots belong together?</h2>
 <p>We sort by source, then capture time, then filename without its extension. A source normally includes the folder, camera make and model, and body serial number. If two cameras of the same make and model both omit the serial number, we can’t tell them apart in one folder. When an import finds shots from the same card already in another folder, it can group those with the new shots.</p>
-<figure class="code" data-file="Zig/bursts.zig" data-lines="105-112" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f" data-long>
+<figure class="code" data-file="Zig/bursts.zig" data-lines="105-112" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Zig/bursts.zig#L105-L112">Zig/bursts.zig</a> <span>Lines 105 to 112</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">const</span> valid = first.source.length != <span class="n">0</span> <span class="k">and</span> first.time &gt;= <span class="n">0</span> <span class="k">and</span> first.fraction.length &gt; <span class="n">0</span> <span class="k">and</span> (end == i + <span class="n">1</span> <span class="k">or</span> pair);
-<span class="k">if</span> (!valid <span class="k">or</span> (shots &gt; <span class="n">0</span> <span class="k">and</span> (!std.mem.eql(<span class="t">u8</span>, first.source.read(bytes), frames[i - <span class="n">1</span>].source.read(bytes)) <span class="k">or</span>
-<mark>    first.time - frames[i - <span class="n">1</span>].time &gt; <span class="n">350000</span>)))</mark>
-{
-    <span class="k">if</span> (shots &gt;= <span class="n">3</span>) suggest(frames[start..i], start + <span class="n">1</span>, &amp;given);
-    start = i;
-    shots = <span class="n">0</span>;
-}</code></pre>
+<pre><code><span class="l"><span class="k">const</span> valid = first.source.length <b>!=</b> <span class="n">0</span> <span class="k">and</span> first.time <b>&gt;=</b> <span class="n">0</span> <span class="k">and</span> first.fraction.length &gt; <span class="n">0</span> <span class="k">and</span> (end <b>==</b> i + <span class="n">1</span> <span class="k">or</span> pair);
+</span><span class="l"><span class="k">if</span> <b>(!valid</b> <span class="k">or</span> (shots &gt; <span class="n">0</span> <span class="k">and</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> first.source.read(bytes), frames[i - <span class="n">1</span>].source.read(bytes)) <span class="k">or</span>
+</span><span class="l" style="--in:4"><mark>    first.time - frames[i - <span class="n">1</span>].time &gt; <span class="n">350000</span>)))</mark>
+</span><span class="l">{
+</span><span class="l" style="--in:4">    <span class="k">if</span> (shots <b>&gt;=</b> <span class="n">3</span>) suggest(frames[start..i], start + <span class="n">1</span>, <b>&amp;given);</b>
+</span><span class="l" style="--in:4">    start = i;
+</span><span class="l" style="--in:4">    shots = <span class="n">0</span>;
+</span><span class="l">}</span></code></pre>
 <figcaption>Where a run breaks. In the automatic pass, <code>end == i + 1</code> means the timestamp is unique for this source. A tie is allowed for one RAW and one JPEG with matching filename stems. They count as one shot.</figcaption>
 </figure>
 <p>We need at least three shots, but only neighbours have to be within 350 ms of each other. The burst itself can run much longer. A missing model, a missing fraction or an ambiguous tie breaks the run and leaves those frames out. To offer a new stack after import we need a newly added, unstacked frame.</p>
