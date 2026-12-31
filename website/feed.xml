@@ -4,7 +4,7 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T14:21:00Z</updated>
+  <updated>2026-12-31T14:31:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>We held the export back for a drag nobody made</title>
@@ -311,6 +311,14 @@
     <summary>Preparing the next RAW in advance was right on 80 of 100 steps and ready on 26. It paid on one camera only.</summary>
   </entry>
   <entry>
+    <title>Which highlights did we actually save?</title>
+    <link href="https://flowstate.rocks/blog/we-saved-the-highlights/"/>
+    <id>https://flowstate.rocks/blog/we-saved-the-highlights/</id>
+    <published>2026-12-28T10:55:00Z</published>
+    <updated>2026-12-31T14:31:00Z</updated>
+    <summary>We got rid of every pure white pixel in a photo of clouds. The difference showed up under lamps.</summary>
+  </entry>
+  <entry>
     <title>Nothing got faster, only the order changed</title>
     <link href="https://flowstate.rocks/blog/only-the-order-changed/"/>
     <id>https://flowstate.rocks/blog/only-the-order-changed/</id>
@@ -399,6 +407,14 @@
     <summary>Keys that work while you drag on macOS 27, and a fix for a hang in tall windows. Press Esc to cancel a drag without letting go.</summary>
   </entry>
   <entry>
+    <title>The 8.4° rotation we were right to ignore</title>
+    <link href="https://flowstate.rocks/blog/missing-edits-none-missing/"/>
+    <id>https://flowstate.rocks/blog/missing-edits-none-missing/</id>
+    <published>2026-12-27T17:20:00Z</published>
+    <updated>2026-12-31T14:31:00Z</updated>
+    <summary>We almost reported a lost edit because we’d checked which corrections were stored and missed the mode.</summary>
+  </entry>
+  <entry>
     <title>The empty pixels in a Leica file</title>
     <link href="https://flowstate.rocks/blog/the-empty-pixels-in-a-leica-file/"/>
     <id>https://flowstate.rocks/blog/the-empty-pixels-in-a-leica-file/</id>
@@ -445,6 +461,14 @@
     <published>2026-12-27T11:40:00Z</published>
     <updated>2026-12-31T14:21:00Z</updated>
     <summary>A photo’s capture time was read in the wrong place twice. Where it is read now, and what that gave up.</summary>
+  </entry>
+  <entry>
+    <title>Contrast +50 pulled every camera pair further apart</title>
+    <link href="https://flowstate.rocks/blog/one-preset-pulls-your-cameras-apart/"/>
+    <id>https://flowstate.rocks/blog/one-preset-pulls-your-cameras-apart/</id>
+    <published>2026-12-27T09:45:00Z</published>
+    <updated>2026-12-31T14:31:00Z</updated>
+    <summary>Contrast alone widened the colour difference between two cameras in 14 of 14 pairs, by 9% on average at +50.</summary>
   </entry>
   <entry>
     <title>80,000 random edits and 3,616 sudden deaths</title>
@@ -517,5 +541,13 @@
     <published>2026-12-26T22:10:00Z</published>
     <updated>2026-12-31T14:13:00Z</updated>
     <summary>Five compiler targets, one hand-written SME loop and a hardware JPEG encoder on one M5 Pro.</summary>
+  </entry>
+  <entry>
+    <title>One grey patch, two answers at Shadows +50</title>
+    <link href="https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/"/>
+    <id>https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/</id>
+    <published>2026-12-26T22:00:00Z</published>
+    <updated>2026-12-31T14:31:00Z</updated>
+    <summary>The same grey patch comes out of Shadows +50 at 0.3747 on black and at 0.2256 on white.</summary>
   </entry>
 </feed>

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Contrast alone widened the colour difference between two cameras in 14 of 14 pairs, by 9% on average at +50.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T09:45:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:31:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.3.1">
+  <meta property="og:url" content="https://flowstate.rocks/blog/one-preset-pulls-your-cameras-apart/">
+  <meta property="og:title" content="Contrast +50 pulled every camera pair further apart · flowstate">
+  <meta property="og:description" content="Contrast alone widened the colour difference between two cameras in 14 of 14 pairs, by 9% on average at +50.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/one-preset-pulls-your-cameras-apart/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Contrast +50 pulled every camera pair further apart, Colour. Contrast alone widened the colour difference between two cameras in 14 of 14 pairs, by 9% on average at +50. The colour difference between two cameras at Contrast 0 and at +50, 9% wider">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Contrast alone widened the colour difference between two cameras in 14 of 14 pairs, by 9% on average at +50.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Contrast +50 pulled every camera pair further apart · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/one-preset-pulls-your-cameras-apart/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-27T09:45:00Z">27 December 2026</time>, after <a href="/blog/0-3-1/">0.3.1</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-if-we-move-just-one-slider">What if we move just one slider?</a></li>
+            <li><a href="#does-it-work-in-reverse">Does it work in reverse?</a></li>
+            <li><a href="#what-does-the-slope-have-to-do-with-colour">What does the slope have to do with colour?</a></li>
+            <li><a href="#would-you-make-a-preset-for-each-camera">Would you make a preset for each camera?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Contrast +50 pulled every camera pair further apart</h1>
+        <p class="line">Contrast alone widened the colour difference between two cameras in 14 of 14 pairs, by 9% on average at +50.</p>
+      </div>
+      <!-- story -->
+<p>We wanted to know which part of a preset made two cameras disagree more about the colour of the same chart. We could get it to happen without touching a colour slider. Contrast +50 did it in 14 of 14 pairs.</p>
+<p>The mean colour difference went from 2.84 to 3.09. That’s 9%. We can’t tell you whether you’d notice it. What interested us was that it went the same way every time.</p>
+
+<h2 id="what-if-we-move-just-one-slider">What if we move just one slider?</h2>
+<p>We first saw this with three bundles of settings we’d put together for a test. For this post we ran it again on the last day of December with flowstate 0.15.0 and Contrast alone. All the measurements below come from that run.</p>
+<p>The files are public raw files of two test scenes that contain a colour chart: the studio scene of <a href="https://www.dpreview.com/">DPReview</a>, in daylight and in low light, and the test scene of <a href="https://www.heise.de/ct/">c’t</a>. Four cameras, the Canon EOS 5D Mark IV and R6 Mark III, the Ricoh GR III and the Sony α7 IV, give 12 photos.</p>
+<p>Both Sony files from DPReview had the model name blanked out. We put it back in memory. Without it flowstate opens the photos but doesn’t know which camera took them.</p>
+<p>We developed each photo with the Colour profile and Colour Noise at 25. Before touching Contrast we set white balance and exposure to make one grey patch neutral at L* 50. Then we left both alone. How close were the other 23 patches?</p>
+<p>For each pair of cameras in the same light we measured the colour difference, ΔE00, on each patch. The lower the number, the closer the match.</p>
+<p>We get 14 pairs but they’re far from independent. Each camera comes up several times and both scenes are in a studio.</p>
+
+<h2 id="does-it-work-in-reverse">Does it work in reverse?</h2>
+<figure class="bars" data-unit="ΔE00" data-change="no">
+      <!-- drawn --><div class="times" style="--version: 6.75rem; --label: 5.5rem" aria-hidden="true">
+        <div>
+          <p>Mean of 14 pairs</p>
+          <div><span>Contrast −50</span><svg class="old" width="78.806%"><rect width="100%" height="100%"/></svg><span>2.64 ΔE00</span></div>
+          <div><span>0</span><svg class="old" width="84.776%"><rect width="100%" height="100%"/></svg><span>2.84 ΔE00</span></div>
+          <div><span>+50</span><svg class="old" width="92.239%"><rect width="100%" height="100%"/></svg><span>3.09 ΔE00</span></div>
+          <div><span>+100</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>3.35 ΔE00</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="29.851%" x2="29.851%" y2="100%"/><text x="29.851%" y="100%" dy="1.4em">1</text><line x1="59.701%" x2="59.701%" y2="100%"/><text x="59.701%" y="100%" dy="1.4em">2</text><line x1="89.552%" x2="89.552%" y2="100%"/><text x="89.552%" y="100%" dy="1.4em">3 ΔE00</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>Contrast −50</th><th>0</th><th>+50</th><th>+100</th></tr></thead>
+<tbody>
+<tr><th>Mean of 14 pairs</th><td>2.64</td><td>2.84</td><td>3.09</td><td>3.35</td></tr>
+</tbody>
+</table>
+<figcaption>Mean colour difference between two cameras over 23 chart patches, flowstate 0.15.0. Lower means the cameras agree more.</figcaption>
+</figure>
+<p>At all seven settings we tried from +10 to +100, every pair was further apart than at 0. At +35 the mean was 3.01. Go the other way, to −20, −35 or −50, and all 14 came closer together.</p>
+<figure class="table">
+<table>
+<thead><tr><th>Pair</th><th>Contrast 0</th><th>+50</th><th>+100</th></tr></thead>
+<tbody>
+<tr><th>Daylight: 5D Mark IV and R6 Mark III</th><td>1.58</td><td>1.60</td><td>1.62</td></tr>
+<tr><th>Daylight: 5D Mark IV and GR III</th><td>3.01</td><td>3.32</td><td>3.66</td></tr>
+<tr><th>Daylight: 5D Mark IV and α7 IV</th><td>1.54</td><td>1.65</td><td>1.75</td></tr>
+<tr><th>Daylight: R6 Mark III and GR III</th><td>3.94</td><td>4.24</td><td>4.58</td></tr>
+<tr><th>Daylight: R6 Mark III and α7 IV</th><td>1.96</td><td>2.05</td><td>2.15</td></tr>
+<tr><th>Daylight: GR III and α7 IV</th><td>3.13</td><td>3.46</td><td>3.79</td></tr>
+<tr><th>Low light: 5D Mark IV and R6 Mark III</th><td>2.41</td><td>2.66</td><td>2.95</td></tr>
+<tr><th>Low light: 5D Mark IV and GR III</th><td>3.94</td><td>4.37</td><td>4.75</td></tr>
+<tr><th>Low light: 5D Mark IV and α7 IV</th><td>1.78</td><td>2.04</td><td>2.35</td></tr>
+<tr><th>Low light: R6 Mark III and GR III</th><td>4.00</td><td>4.18</td><td>4.32</td></tr>
+<tr><th>Low light: R6 Mark III and α7 IV</th><td>2.44</td><td>2.60</td><td>2.73</td></tr>
+<tr><th>Low light: GR III and α7 IV</th><td>3.15</td><td>3.34</td><td>3.46</td></tr>
+<tr><th>Second scene, ISO 100: GR III and α7 IV</th><td>3.61</td><td>4.02</td><td>4.53</td></tr>
+<tr><th>Second scene, ISO 6400: GR III and α7 IV</th><td>3.28</td><td>3.74</td><td>4.31</td></tr>
+</tbody>
+</table>
+<figcaption>All 14 pairs, ΔE00. The first six are the first scene in daylight, the next six the same scene in low light. The two Canons in daylight hardly move.</figcaption>
+</figure>
+<p>The pairs that started furthest apart didn’t always move the most. Take the two Canons. At +100 in daylight the difference barely moved, from 1.58 to 1.62. In low light it went from 2.41 to 2.95.</p>
+
+<h2 id="what-does-the-slope-have-to-do-with-colour">What does the slope have to do with colour?</h2>
+<p>Turn Contrast up and we darken tones below the middle and brighten the ones above it. That makes the curve steeper around the middle. Its slope tells us roughly what it’ll do to two tones that start close together.</p>
+<p class="formula">f(x + d) − f(x) ≈ f′(x) × d</p>
+<p>Call the value one camera gives a patch x and the other x + d. Where the slope is 1.4, the gap on the way out is about 1.4 times as big. The curve has no way of knowing whether that difference was detail in the photo or a disagreement between cameras.</p>
+<figure class="code" data-file="Zig/develop_tone.zig" data-lines="52-57" data-commit="811fe75bf8ee423b82a75bc5e41c1241cf61ff70">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/811fe75bf8ee423b82a75bc5e41c1241cf61ff70/Zig/develop_tone.zig#L52-L57">Zig/develop_tone.zig</a> <span>Lines 52 to 57</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">fn</span> <span class="f">adjust</span>(linear: <span class="t">f64</span>, ev: <span class="t">f64</span>, s: <span class="t">f64</span>) <span class="t">f64</span> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> t = std.math.pow(<span class="t">f64</span>, linear, <span class="n">1</span> / ev);
+</span><span class="l" style="--in:4">    <span class="k">const</span> w = <span class="n">1</span> - <b><span class="f">@abs</span>(<span class="n">2</span> * t - <span class="n">1</span>);</b>
+</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> g = <span class="k">if</span> <b>(s &gt;= <span class="n">0</span>)</b> <span class="n">1</span> + <span class="n">0.76</span> * s * w <span class="k">else</span> <span class="n">1</span> / <b>(<span class="n">1</span> + (<span class="f">@exp2</span>(-s) - <span class="n">1</span>) * w);</b></mark>
+</span><span class="l" style="--in:4">    <span class="k">return</span> std.math.pow(<span class="t">f64</span>, <b class="w">std.math.clamp(<span class="n">0.5</span> + <b>(t - <span class="n">0.5</span>)</b> * g, <span class="n">0</span>, <span class="n">1</span>),</b> ev);
+</span><span class="l">}</span></code></pre>
+<figcaption>Contrast in flowstate 0.3.1, the same six lines as in 0.15.0. <code>t</code> is the tone on a scale where the pivot sits at one half, <code>s</code> is the slider divided by 100. In the middle <code>w</code> is 1, so +50 gives a slope of 1.38 there and +100 gives 1.76.</figcaption>
+</figure>
+<figure class="own" id="steeper">
+<style>
+#steeper svg { display: block; width: 100%; max-width: 30rem; height: auto }
+#steeper .axis { stroke: var(--line); stroke-width: 1 }
+#steeper .even { stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 4 }
+#steeper .curve { stroke: var(--bright) }
+#steeper .guide { stroke: var(--text); stroke-width: 1 }
+#steeper .gap { stroke-width: 5 }
+#steeper label { display: grid; gap: .25rem; margin-top: .75rem; color: var(--bright) }
+#steeper input { width: 100%; min-height: 2.75rem; margin: 0; outline-offset: -2px }
+#steeper p { font-variant-numeric: tabular-nums; min-height: 4.5em; margin-top: .75rem }
+#steeper [hidden] { display: none !important }
+</style>
+<svg data-card viewBox="0 0 320 290" role="img" aria-label="A contrast curve drawn over a diagonal. Two tones close together on the bottom axis come out further apart on the left axis">
+<path class="wire axis" d="M40 20 V260 H300"/>
+<path class="wire even" d="M40 260 L300 20"/>
+<path class="wire curve" id="steeper-curve" d="M40.0 260.0 L44.1 257.6 L48.1 255.2 L52.2 252.6 L56.2 250.0 L60.3 247.3 L64.4 244.4 L68.4 241.5 L72.5 238.6 L76.6 235.5 L80.6 232.3 L84.7 229.0 L88.8 225.7 L92.8 222.2 L96.9 218.7 L100.9 215.1 L105.0 211.4 L109.1 207.6 L113.1 203.7 L117.2 199.7 L121.2 195.7 L125.3 191.5 L129.4 187.3 L133.4 183.0 L137.5 178.6 L141.6 174.0 L145.6 169.4 L149.7 164.8 L153.8 160.0 L157.8 155.1 L161.9 150.2 L165.9 145.1 L170.0 140.0 L174.1 134.9 L178.1 129.8 L182.2 124.9 L186.2 120.0 L190.3 115.2 L194.4 110.6 L198.4 106.0 L202.5 101.4 L206.6 97.0 L210.6 92.7 L214.7 88.5 L218.8 84.3 L222.8 80.3 L226.9 76.3 L230.9 72.4 L235.0 68.6 L239.1 64.9 L243.1 61.3 L247.2 57.8 L251.2 54.3 L255.3 51.0 L259.4 47.7 L263.4 44.5 L267.5 41.4 L271.6 38.5 L275.6 35.6 L279.7 32.7 L283.8 30.0 L287.8 27.4 L291.9 24.8 L295.9 22.4 L300.0 20.0"/>
+<path class="wire guide" id="steeper-guide" d="M164.8 260 V146.6 H40 M175.2 260 V133.4 H40"/>
+<path class="wire on gap" id="steeper-in" d="M164.8 263 H175.2"/>
+<path class="wire on gap" id="steeper-out" d="M37 146.6 V133.4"/>
+<text x="170" y="282" text-anchor="middle">tone before</text>
+<text x="40" y="13">tone after</text>
+</svg>
+<label hidden>Contrast <input type="range" id="steeper-contrast" min="-50" max="100" step="5" value="50"></label>
+<label hidden>Where the two tones sit <input type="range" id="steeper-where" min="0.06" max="0.94" step="0.02" value="0.5"></label>
+<p id="steeper-say" role="status">Contrast +50, in the middle: two tones 0.040 apart come out 0.055 apart, 36% further.</p>
+<figcaption>The curve from the code above, running in the page. The dashed line is Contrast 0. The red mark on the bottom axis is the difference between two cameras going in, the red mark on the left is what comes out. <span class="play">Move the slider, then move the pair towards black or white, where the curve is flatter than the dashed line.</span></figcaption>
+<script>
+{
+  // The middle of adjust() in Zig/develop_tone.zig, on the tone scale t.
+  const adjust = (t, s) => {
+    const w = 1 - Math.abs(2 * t - 1), g = s >= 0 ? 1 + .76 * s * w : 1 / (1 + (2 ** -s - 1) * w)
+    return Math.min(1, Math.max(0, .5 + (t - .5) * g))
+  }
+  const contrast = document.getElementById('steeper-contrast'), where = document.getElementById('steeper-where'), say = document.getElementById('steeper-say')
+  const x = t => (40 + 260 * t).toFixed(1), y = t => (260 - 240 * t).toFixed(1), set = (id, d) => document.getElementById('steeper-' + id).setAttribute('d', d)
+  const draw = () => {
+    const s = contrast.value / 100, a = +where.value - .02, b = +where.value + .02, low = adjust(a, s), high = adjust(b, s), gap = high - low
+    set('curve', 'M' + Array.from({ length: 65 }, (_, i) => x(i / 64) + ' ' + y(adjust(i / 64, s))).join(' L'))
+    set('guide', `M${x(a)} 260 V${y(low)} H40 M${x(b)} 260 V${y(high)} H40`)
+    set('in', `M${x(a)} 263 H${x(b)}`); set('out', `M37 ${y(low)} V${y(high)}`)
+    const change = Math.round(gap / .04 * 100 - 100), place = +where.value < .26 ? 'near black' : +where.value > .74 ? 'near white' : Math.abs(where.value - .5) < .03 ? 'in the middle' : 'between'
+    say.textContent = 'Contrast ' + (s > 0 ? '+' : s < 0 ? '−' : '') + Math.abs(contrast.value) + ', ' + place + ': two tones 0.040 apart come out ' + gap.toFixed(3) + ' apart, ' + (change === 0 ? 'no change' : Math.abs(change) + '% ' + (change > 0 ? 'further' : 'closer')) + '.'
+  }
+  contrast.addEventListener('input', draw); where.addEventListener('input', draw)
+  for (const hidden of document.querySelectorAll('#steeper [hidden]')) hidden.hidden = false
+}
+</script>
+</figure>
+<p>Why did we measure 9% if the slope in the middle went up 38%? For a start the 23 patches span the range. Near black and white the curve flattens out and brings tones closer together. We haven’t broken the 9% down by patch.</p>
+<p>We’ve also assumed both photos get the same curve. On a RAW we set the pivot from the photo itself. Two cameras can give us different pivots and we haven’t checked how much that contributed.</p>
+
+<h2 id="would-you-make-a-preset-for-each-camera">Would you make a preset for each camera?</h2>
+<p>You could tune the preset until the two photos agreed. What happens when you want to use a different preset?</p>
+<p>We’d have to do the same work again for each camera. We’d sooner get the two renderings of the chart closer together before you apply anything.</p>
+<p>On the steep part of the same curve, halve a small difference going in and you roughly halve it coming out. How close do we need to get?</p>
+<p>These four cameras started at a mean of 2.84. Our 14 pairs from two studio scenes don’t tell us what you’d get at a wedding in mixed light.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/80000-random-edits/" rel="prev"><span>Previous</span> <strong>80,000 random edits and 3,616 sudden deaths</strong></a>
+      <a class="next" href="/blog/we-only-wanted-the-date/" rel="next"><span>Next</span> <strong>We only wanted the date</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

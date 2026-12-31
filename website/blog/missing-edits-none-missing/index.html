@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="We almost reported a lost edit because we’d checked which corrections were stored and missed the mode.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T17:20:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:31:00Z">
+  <meta property="article:section" content="Files and safety">
+  <meta property="article:tag" content="0.5.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/missing-edits-none-missing/">
+  <meta property="og:title" content="The 8.4° rotation we were right to ignore · flowstate">
+  <meta property="og:description" content="We almost reported a lost edit because we’d checked which corrections were stored and missed the mode.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/missing-edits-none-missing/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The 8.4° rotation we were right to ignore, Files. We almost reported a lost edit because we’d checked which corrections were stored and missed the mode. A picture and the outline of a correction that was stored but never applied">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="We almost reported a lost edit because we’d checked which corrections were stored and missed the mode.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>The 8.4° rotation we were right to ignore · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/missing-edits-none-missing/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-27T17:20:00Z">27 December 2026</time>, after <a href="/blog/0-5-0/">0.5.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#which-correction-did-you-use">Which correction did you use?</a></li>
+            <li><a href="#why-would-we-report-a-missing-edit">Why would we report a missing edit?</a></li>
+            <li><a href="#read-the-mode-first">Read the mode first</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>The 8.4° rotation we were right to ignore</h1>
+        <p class="line">We almost reported a lost edit because we’d checked which corrections were stored and missed the mode.</p>
+      </div>
+      <!-- story -->
+<p>We found a file with an 8.4° rotation stored in it. Import the photo without rotating it and you’ve got it right. The file had a result for Level and a separate field saying the correction was off.</p>
+<p>Our catalogue importer could have reported a missing edit where there wasn’t one. We caught that before catalogue import shipped in 0.5.0. There was no such check in 0.4.0. The picture below shows what you’d get if you made the opposite mistake and applied an unused correction.</p>
+<figure class="compare">
+  <div><p>As taken</p><img data-card src="/blog/missing-edits-none-missing/as-taken.jpg" width="1344" height="896" alt="A grey house wall with four windows, its edges and window frames upright"></div>
+  <div><p>Correction applied</p><img src="/blog/missing-edits-none-missing/with-the-unused-correction.jpg" width="1344" height="896" alt="The same wall leaning outwards towards the top, with white wedges where the picture no longer fills the frame"></div>
+  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> A wall that was straight, and the same picture with a vertical correction it never needed. The correction is ours, a correction like the unused one, and not a value Lightroom stored for this photo. It moves nine points across the picture by a median of 33.5 px and at most 60 px, at 1,620 px wide. <cite>Photo: RawDB, CC0</cite></figcaption>
+</figure>
+<h2 id="which-correction-did-you-use">Which correction did you use?</h2>
+<p>Lightroom calls this Upright. You can choose Auto, Full, Level, Vertical or Guided, where you draw the lines yourself. Each result is a 3 by 3 matrix, nine numbers that say where a point ends up in the picture.</p>
+<p>Look in a catalogue or a sidecar beside the photo and you can find six slots, <code>UprightTransform_0</code> to <code>UprightTransform_5</code>. The field that tells you which one to use is <code>PerspectiveUpright</code>. It goes from 0 to 5. At 0 you ignore the lot.</p>
+<figure class="code" data-language="text">
+<pre><code><span class="l"><mark>crs:PerspectiveUpright="0"</mark>
+</span><span class="l">crs:UprightTransformCount="6"
+</span><span class="l"><b>c</b>rs:UprightTransform_0="1,0,0,0,1,0,0,0,1"
+</span><span class="l">…
+</span><span class="l"><b>c</b>rs:UprightTransform_3="0.9893,-0.0974,0.0541,0.2191,0.9893,-0.1042,0,0,1"
+</span><span class="l">…
+</span><span class="l"><b>c</b>rs:UprightTransform_5="1,0,0,0,1,0,0,0,1"</span></code></pre>
+<figcaption>How such a record looks. We wrote these lines ourselves: slot 3, Level, is a turn of 8.4° in a 3:2 picture, and <code>1,0,0,0,1,0,0,0,1</code> means no change. The marked line says none of it is in use.</figcaption>
+</figure>
+<p>Why keep the results when you’ve switched Upright off? We don’t know. We wanted to see how often we could find both in the same file.</p>
+<p>Of 122 public sidecars we read on GitHub, 113 had Upright off. Four of those still had a correction stored. We’d gone looking for examples, so you can’t use that to say how common it is.</p>
+<p>We measured three of the four, all from the same <a href="https://github.com/havassy/fotoblog">repository on GitHub</a> and written by Camera Raw 17.2. Each had four results. Apply the 8.4° Level correction by mistake and the median movement of nine points across a picture 1,620 px wide would be 59 px. In the other two files it would be 19 px and 2 px.</p>
+<h2 id="why-would-we-report-a-missing-edit">Why would we report a missing edit?</h2>
+<p>A catalogue includes settings you’ve never touched. If we listed every inactive control as an edit we’d failed to carry over, how would you find the ones you’d actually lost? We had a function to recognise what we could safely leave out of the report.</p>
+<figure class="code wide" data-file="Zig/preset.zig" data-lines="194-208" data-commit="3cbd001a747647ef7dc5de31b64d1bc6b18b1d74">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/3cbd001a747647ef7dc5de31b64d1bc6b18b1d74/Zig/preset.zig#L194-L208">Zig/preset.zig</a> <span>Lines 194 to 208</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> A catalogue stores the complete current state, including inactive groups,</i>
+</span><span class="l"><b><i>//</i></b><i> cached legacy controls and metadata. Only report actual omissions.</i>
+</span><span class="l"><span class="k">fn</span> <b><span class="f">inactive</span>(node: *<span class="k">const</span> <span class="t">Node</span>)</b> <span class="t">bool</span> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> k = node.key;
+</span><span class="l" style="--in:4">    …
+</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <b class="w">(std.mem.startsWith(<span class="t">u8</span>, k, <span class="s">"Upright"</span>)</b> <span class="k">and</span> <b>!oneOf(k,</b> <b>&amp;.{</b> <span class="s">"UprightTransform_5"</span>, <span class="s">"UprightMode"</span> <b>}))</b> <span class="k">return</span> <span class="k">true</span>;</mark></span></code></pre>
+<figcaption>Before the fix. Everything whose name starts with Upright is inactive, with two exceptions.</figcaption>
+</figure>
+<p>We read the old code to work this out. We didn’t run the old importer. The comment says to report actual omissions. The line below it lets slots 0 to 4 through as inactive but makes an exception for slot 5.</p>
+<p>Where does it check whether you’ve selected slot 5? It doesn’t. <code>PerspectiveUpright</code> doesn’t even start with <code>Upright</code>. For a record like the one above we’d expect a warning about slot 5 even though the mode is off and the matrix in that slot wouldn’t move a single point.</p>
+<h2 id="read-the-mode-first">Read the mode first</h2>
+<p>In 0.5.0 we could apply perspective corrections as well as report them. The choice of slot now decides what happens to the picture.</p>
+<figure class="code wide" data-file="Zig/preset.zig" data-lines="214-231" data-commit="666d1118a70c3a2d0b169ae70bb25d829d56cea3">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/666d1118a70c3a2d0b169ae70bb25d829d56cea3/Zig/preset.zig#L214-L231">Zig/preset.zig</a> <span>Lines 214 to 231</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Classic can retain all six candidate matrices even on untouched photos.</i>
+</span><span class="l"><b><i>//</i></b><i> Only the selected mode is an edit. Never infer it from guides or a digest.</i>
+</span><span class="l"><span class="k">fn</span> <span class="f">upright</span>(root: <b>*<span class="k">const</span></b> <span class="t">Node</span>, seen: std.<span class="t">StringHashMapUnmanaged</span>(<span class="t">bool</span>)) !?<span class="f">@import</span>(<span class="s">"perspective.zig"</span>).<span class="t">Matrix</span> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> mode = root.child(<span class="s">"PerspectiveUpright"</span>) <span class="k">orelse</span> root.child(<span class="s">"UprightMode"</span>) <span class="k">orelse</span> <span class="k">return</span> <span class="k">null</span>;
+</span><span class="l" style="--in:4">    …
+</span><span class="l" style="--in:4">    <span class="k">const</span> value = <span class="k">try</span> <b>scalar(mode, <span class="n">0</span>, <span class="n">5</span>);</b>
+</span><span class="l" style="--in:4">    <span class="k">if</span> <b>(<span class="f">@floor</span>(value) != value)</b> <span class="k">return</span> invalid;
+</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <b>(value == <span class="n">0</span>)</b> <span class="k">return</span> <span class="f">@import</span>(<span class="s">"perspective.zig"</span>).identity;</mark>
+</span><span class="l" style="--in:4">    <span class="k">var</span> key = <b><span class="s">"UprightTransform_0"</span>.*;</b>
+</span><span class="l" style="--in:4">    <b>key[key.len - <span class="n">1</span>]</b> <b>+=</b> <b><span class="f">@intFromFloat</span>(value);</b>
+</span><span class="l" style="--in:4">    <span class="k">const</span> matrix = <b>root.child(&amp;key)</b> <span class="k">orelse</span> <span class="k">return</span> invalid;
+</span><span class="l" style="--in:4">    …
+</span><span class="l" style="--in:4">    <span class="k">if</span> (entries.next() <b>!=</b> <span class="k">null</span> <span class="k">or</span> !<span class="f">@import</span>(<span class="s">"perspective.zig"</span>).valid(result)) <span class="k">return</span> invalid;
+</span><span class="l" style="--in:4">    <span class="k">return</span> result;
+</span><span class="l">}</span></code></pre>
+<figcaption>Since 0.5.0. The mode is read first and its number becomes the last character of the slot’s name. Mode 0 returns the matrix for no change without looking at any slot.</figcaption>
+</figure>
+<p>With the mode off there’s nothing to do or report. If you’ve picked a slot with a usable correction we apply it and report what we carried over. A matrix that leaves the photo alone doesn’t need an entry in the catalogue import report.</p>
+<p>What if the slot you chose is missing or the matrix is invalid, say with a row of zeros? We leave the picture alone and tell you we skipped the correction.</p>
+<p>The test keeps slot 5 in the file and tries three versions. Leave the mode out, set it to 0, then set it to 5. Only the last one should move a point.</p>
+<figure class="own" id="upright">
+  <style>
+    #upright fieldset { border: 0; margin: 0 0 .5rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0 1.25rem }
+    #upright .group { margin: 0 }
+    #upright label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem }
+    #upright input { width: 1.5rem; height: 1.5rem; margin: 0 }
+    #upright svg { display: block; width: 100%; max-width: 30rem; height: auto }
+    #upright svg rect { fill: none; stroke: var(--line); stroke-width: 1 }
+    #upright svg line { stroke: var(--line); stroke-width: 1 }
+    #upright svg path { fill: none; stroke: var(--bright); stroke-width: 1.5 }
+    #upright svg circle { fill: var(--red) }
+    #upright [role=status] { margin: .5rem 0 0 }
+  </style>
+  <p class="group">PerspectiveUpright</p>
+  <fieldset aria-label="PerspectiveUpright">
+    <label><input type="radio" name="upright-mode" value="0" checked> 0 Off</label>
+    <label><input type="radio" name="upright-mode" value="1"> 1 Auto</label>
+    <label><input type="radio" name="upright-mode" value="2"> 2 Full</label>
+    <label><input type="radio" name="upright-mode" value="3"> 3 Level</label>
+    <label><input type="radio" name="upright-mode" value="4"> 4 Vertical</label>
+    <label><input type="radio" name="upright-mode" value="5"> 5 Guided</label>
+  </fieldset>
+  <p class="group">Read by</p>
+  <fieldset aria-label="Read by">
+    <label><input type="radio" name="upright-reader" value="since" checked> Since 0.5.0</label>
+    <label><input type="radio" name="upright-reader" value="before"> Before the fix</label>
+  </fieldset>
+  <svg viewBox="0 0 240 160" role="img" aria-label="A 3:2 picture with nine points, and where the selected correction puts its outline and the points"><rect x="30" y="20" width="180" height="120"/><line x1="75" y1="20" x2="75" y2="140"/><line x1="30" y1="50" x2="210" y2="50"/><line x1="120" y1="20" x2="120" y2="140"/><line x1="30" y1="80" x2="210" y2="80"/><line x1="165" y1="20" x2="165" y2="140"/><line x1="30" y1="110" x2="210" y2="110"/><path d="M30.0 20.0L210.0 20.0L210.0 140.0L30.0 140.0Z"/><path d="M75 50L75.0 50.0"/><circle cx="75.0" cy="50.0" r="3"/><path d="M75 80L75.0 80.0"/><circle cx="75.0" cy="80.0" r="3"/><path d="M75 110L75.0 110.0"/><circle cx="75.0" cy="110.0" r="3"/><path d="M120 50L120.0 50.0"/><circle cx="120.0" cy="50.0" r="3"/><path d="M120 80L120.0 80.0"/><circle cx="120.0" cy="80.0" r="3"/><path d="M120 110L120.0 110.0"/><circle cx="120.0" cy="110.0" r="3"/><path d="M165 50L165.0 50.0"/><circle cx="165.0" cy="50.0" r="3"/><path d="M165 80L165.0 80.0"/><circle cx="165.0" cy="80.0" r="3"/><path d="M165 110L165.0 110.0"/><circle cx="165.0" cy="110.0" r="3"/></svg>
+  <p role="status">Since 0.5.0, mode 0 (Off): the picture stays as it is. The report lists nothing.</p>
+  <figcaption><span class="play">Change the mode, then the reader.</span> The record on this page stores slots 0, 3, 4 and 5. Slot 3 is the turn of 8.4° and gives the 59 px of the public file. Slot 4 is made up, slots 0 and 5 hold no change, and 1 and 2 are missing on purpose. The page picks the slot the way <code>upright</code> does and reports the way a catalogue import does. It’s a drawing of where the matrix puts nine points, not the app’s picture, which also trims the empty corners.</figcaption>
+  <script>
+    {
+      // The file on this page. Slots 0 and 5 hold "no change", as in the public file.
+      // Slot 3 is a turn of 8.4 degrees in a 3:2 photo. Slot 4 is made up. Slots 1 and 2 are left out on purpose.
+      const turn = (deg, aspect) => { const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180); return [c, -s / aspect, .5 - .5 * c + .5 * s / aspect, s * aspect, c, .5 - .5 * c - .5 * s * aspect, 0, 0, 1] }
+      const stored = { UprightTransform_0: [1, 0, 0, 0, 1, 0, 0, 0, 1], UprightTransform_3: turn(8.4, 1.5), UprightTransform_4: [1.07, .012, -.041, 0, 1.085, -.03, 0, .11, 1], UprightTransform_5: [1, 0, 0, 0, 1, 0, 0, 0, 1] }
+      const names = ['Off', 'Auto', 'Full', 'Level', 'Vertical', 'Guided']
+      const same = m => m.every((v, i) => v === [1, 0, 0, 0, 1, 0, 0, 0, 1][i])
+      // Zig/preset.zig at 666d1118, upright(): the mode picks the slot, and 0 means no change.
+      const upright = (file, mode) => {
+        if (mode === 0) return [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        const matrix = file['UprightTransform_' + mode]
+        if (!matrix || matrix.length !== 9 || !matrix.every(Number.isFinite)) return null
+        return matrix
+      }
+      // The same file at 3cbd001a: nothing is applied, and inactive() decides what counts as left out.
+      const before = (file, mode) => {
+        const said = []
+        if (mode !== 0) said.push('PerspectiveUpright')
+        for (const key in file) if (!(key.startsWith('Upright') && key !== 'UprightTransform_5' && key !== 'UprightMode')) said.push(key)
+        return { matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], said }
+      }
+      const since = (file, mode) => {
+        const matrix = upright(file, mode)
+        if (!matrix) return { matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], skipped: true, said: ['PerspectiveUpright'] }
+        return { matrix, said: [], used: !same(matrix) }
+      }
+      const map = (m, u, v) => { const w = m[6] * u + m[7] * v + m[8]; return [(m[0] * u + m[1] * v + m[2]) / w, (m[3] * u + m[4] * v + m[5]) / w] }
+      // Nine points at a quarter, half and three quarters, in a picture 1,620 px wide and 1,080 px high.
+      const moved = m => { const d = []; for (const u of [.25, .5, .75]) for (const v of [.25, .5, .75]) { const p = map(m, u, v); d.push(Math.hypot((p[0] - u) * 1620, (p[1] - v) * 1080)) } d.sort((a, b) => a - b); return { median: d[4], most: d[8] } }
+      const show = (mode, old) => {
+        const r = (old ? before : since)(stored, mode), m = r.matrix, far = moved(m)
+        const X = u => 30 + 180 * u, Y = v => 20 + 120 * v, P = (u, v) => { const p = map(m, u, v); return X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1) }
+        let svg = `<rect x="30" y="20" width="180" height="120"/>`
+        for (const t of [.25, .5, .75]) svg += `<line x1="${X(t)}" y1="20" x2="${X(t)}" y2="140"/><line x1="30" y1="${Y(t)}" x2="210" y2="${Y(t)}"/>`
+        svg += `<path d="M${P(0, 0)}L${P(1, 0)}L${P(1, 1)}L${P(0, 1)}Z"/>`
+        for (const u of [.25, .5, .75]) for (const v of [.25, .5, .75]) svg += `<path d="M${X(u)} ${Y(v)}L${P(u, v)}"/><circle cx="${P(u, v).replace(' ', '" cy="')}" r="3"/>`
+        const what = old ? 'Before the fix' : 'Since 0.5.0'
+        const picture = far.most < .5 ? 'the picture stays as it is' : `nine points move by a median of ${Math.round(far.median)} px and at most ${Math.round(far.most)} px, in a picture 1,620 px wide`
+        const report = r.skipped ? 'The report says the correction was skipped: this mode has no stored result.' : r.said.length ? `The report lists ${r.said.join(' and ')} as left out.` : r.used ? 'The report lists the correction as carried over.' : 'The report lists nothing.'
+        return { svg, say: `${what}, mode ${mode} (${names[mode]}): ${picture}. ${report}` }
+      }
+      const figure = document.getElementById('upright'), svg = figure.querySelector('svg'), say = figure.querySelector('[role=status]')
+      const draw = () => {
+        const r = show(+figure.querySelector('[name=upright-mode]:checked').value, figure.querySelector('[name=upright-reader]:checked').value === 'before')
+        svg.innerHTML = r.svg
+        say.textContent = r.say
+      }
+      figure.addEventListener('input', draw)
+      draw()
+    }
+  </script>
+</figure>
+<p>Leave the mode at 0 and switch readers. The grid stays put. Only the old rule reports a missing edit. Now select mode 3. This time the old reader really would have missed an edit, but it still lists slot 5 alongside the field that matters.</p>
+<aside>
+<p><strong>Since then</strong> We tried the settings from the 8.4° file in flowstate 0.15.0 on a <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">CC0 photo</a> of 32,294,400 pixels. With the corrections stored and mode 0 we got exactly the same picture as we did without them. The difference was 0 pixels.</p>
+<p>Set the mode to 3 and 32,288,858 pixels changed.</p>
+</aside>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/the-empty-pixels-in-a-leica-file/" rel="prev"><span>Previous</span> <strong>The empty pixels in a Leica file</strong></a>
+      <a class="next" href="/blog/why-you-cant-edit-without-your-drive/" rel="next"><span>Next</span> <strong>Why you can’t edit without your drive</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
