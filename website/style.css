@@ -1,5 +1,10 @@
 /* Neutral greys only, nothing near white. Colour comes from the photographs.
    Red marks the one that is current: the chosen picture and the released version. */
+/* The grid. Every page has four columns between its margins, --col from the start of one to the next. The first starts at
+   --side, on the line of the name in the header. A story has its facts and its parts in the first, and everything else starts
+   on the line of the second: the text takes two columns, and what needs more room grows to the right into the fourth.
+   Down the page: --half between a name and what it names, --step between paragraphs, --block around a figure and --part
+   before a heading. .build/lanes/tools/edges.mjs --check finds what starts anywhere else. */
 :root {
   color-scheme: dark;
   --ground: #0e0e0e;
@@ -10,6 +15,11 @@
   --gutter: clamp(1.125rem, 2.5vw, 2.25rem);
   --side: max(var(--gutter), (100vw - 96rem) / 2);
   --gap: clamp(3.5rem, 8.5vw, 8.5rem);
+  --col: calc((100vw - 2 * var(--side) + var(--gutter)) / 4);
+  --half: .625rem;
+  --step: 1.25rem;
+  --block: 2.5rem;
+  --part: 3.75rem;
   --big: 600 clamp(1.75rem, 2.7vw, 2.75rem)/1.08 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   color: var(--text);
@@ -268,6 +278,10 @@ figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
 th { padding: .5rem 0; text-align: left; font-weight: 400 }
 td, thead th { padding: .5rem 0 .5rem 1rem; text-align: right }
+/* Numbers end on one line. What names the rows starts on the line of the text, and so does its heading. */
+th, td { vertical-align: baseline }
+thead :is(th, td) { vertical-align: bottom }
+thead :is(th, td):first-child { padding-left: 0; text-align: left }
 tbody [scope=rowgroup] { padding-top: 1.25rem; color: var(--bright); font-weight: 600 }
 tbody tr:not(:first-child) > * { border-top: 1px solid var(--line) }
 td:last-child { color: var(--bright) }
@@ -518,41 +532,61 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   header nav { gap: clamp(.5rem, 5.5vw - .7rem, 1.25rem); font-size: clamp(.8125rem, 3.9vw, .9375rem) }
 }
 
-/* Stories. One calm column for the text. Wide figures reach out on both sides, and everything starts on the same line. */
-.story { --column: 42rem; --reach: 11rem; display: grid; grid-template-columns: [page-start] minmax(var(--gutter), 1fr) [wide-start] minmax(0, var(--reach)) [text-start] min(var(--column), 100% - 2 * var(--gutter)) [text-end] minmax(0, var(--reach)) [wide-end] minmax(var(--gutter), 1fr) [page-end]; padding-top: clamp(2.5rem, 6vw, 5.5rem); color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
+/* Stories. What belongs beside one stands in the first column and stays in view. On anything smaller than a laptop its facts
+   stand above the title in one line, and the list of its parts goes. */
+.post { padding: clamp(2.5rem, 6vw, 5.5rem) var(--side) 0 }
+.margin .when { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0 0 var(--step) }
+.margin .when a { display: inline; margin: 0 }
+.margin .when time { white-space: nowrap }
+.margin nav { display: none }
+/* One calm column for the text, and everything starts on its line. Wide figures and long code reach further to the right. */
+.story { --column: min(42rem, 100%); display: grid; grid-template-columns: [text-start] var(--column) [text-end] minmax(0, 1fr) [wide-end]; color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
 .story > * { grid-column: text; min-width: 0 }
-.story > .wide { grid-column: wide }
-.story > .topic { grid-column: text-start / wide-end; display: block; margin-bottom: 1rem }
+.story > :is(p, ul, ol) { max-width: 40rem }
+.story > :is(.topic, .wide, [data-long]) { grid-column: text-start / wide-end }
+.story > .topic { display: block }
 .story h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05; max-width: 15em }
-.story .when { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font-size: 1rem }
-.story .when a { margin: 0 }
-.story .when time { white-space: nowrap }
-.story .topic .line { margin-top: 1.25rem; max-width: 36rem }
-.story > :is(p, ul, ol) { margin-top: 1.25rem }
-.story > h2 { margin-top: 3rem; font-size: 1.625rem; line-height: 1.2; letter-spacing: -.02em }
-.story > h2 + p { margin-top: .75rem }
+.story .topic .line { margin-top: var(--step); max-width: 36rem }
+@media (min-width: 62.5rem) {
+  .post { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter) }
+  .story { --column: calc(2 * var(--col) - var(--gutter)) }
+  .margin { position: sticky; top: var(--block); align-self: start; max-height: calc(100svh - 2 * var(--block)); overflow-y: auto; scrollbar-width: none }
+  .margin .when { display: block; margin: 0 }
+  .margin .when > * { display: block; width: fit-content; text-wrap: balance }
+  .margin nav { display: block; margin-top: var(--block); font-size: .9375rem; line-height: 1.4 }
+  .margin li + li { margin-top: var(--half) }
+  .margin nav a { display: block; padding: 0; text-wrap: balance }
+  .margin ol { scroll-target-group: auto }
+  .margin nav a:target-current { color: var(--bright) }
+  /* The facts and the title start at the same height. */
+  .margin .when, .story h1 { margin-top: calc((1cap - 1lh) / 2) }
+}
+.story > :is(p, ul, ol) { margin-top: var(--step) }
+.story > :is(.topic, figure, aside) + :is(p, ul, ol) { margin-top: var(--block) }
+.story > h2 { margin-top: var(--part); scroll-margin-top: var(--block); font-size: 1.625rem; line-height: 1.2; letter-spacing: -.02em }
+.story > h2 + :is(p, ul, ol) { margin-top: var(--half) }
 .story > ul { list-style: disc; padding-left: 1.25rem }
 .story > ol { list-style: decimal; padding-left: 1.5rem }
-.story > :is(ul, ol) > li + li { margin-top: .5rem }
+.story > :is(ul, ol) > li + li { margin-top: var(--half) }
 .story li::marker { color: var(--text) }
 .story code { font: .875em/1.5 ui-monospace, Menlo, monospace; color: var(--bright); overflow-wrap: anywhere }
 .story .option { white-space: nowrap }
 .story kbd { padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); font-size: .9375em }
 .formula { font: 1rem/1.6 ui-monospace, Menlo, monospace; color: var(--bright) }
-.story > .formula { margin-block: 1.75rem; padding-left: 1.25rem; border-left: 1px solid #4a4a4a }
-.story figure { margin-block: 2.5rem 1.5rem; padding: 0; font-size: 1rem; line-height: 1.5 }
-.story figure + figure { margin-top: 2rem }
-.story figcaption { color: var(--text); margin-top: 1rem }
+.story > .formula { padding-left: var(--step); border-left: 1px solid #4a4a4a }
+.story figure { margin-top: var(--block); padding: 0; font-size: 1rem; line-height: 1.5 }
+.story > h2 + figure { margin-top: var(--step) }
+.story figcaption { color: var(--text); max-width: 40rem; margin-top: var(--step) }
 .story cite { font-style: normal; display: block }
 /* What to do with a figure that can be played with. */
 @media (scripting: none) { .story .play { display: none } }
-.story aside { margin-top: 2.5rem; padding: 1.25rem 0; border-block: 1px solid var(--line); font-size: 1rem; line-height: 1.5 }
-.story aside p + p { margin-top: .75rem }
+.story aside { margin-top: var(--block); padding: var(--step) 0; border-block: 1px solid var(--line); font-size: 1rem; line-height: 1.5 }
+.story aside p + p { margin-top: var(--half) }
 .story aside strong:first-child { display: block }
 
 /* Before and after. Without the script the two pictures follow each other. */
-.compare > div + div { margin-top: 1rem }
-.compare div > p { margin-bottom: .5rem; color: var(--bright); font-size: .875rem }
+.compare > div + div { margin-top: var(--step) }
+.compare div > p { margin-bottom: var(--half); color: var(--bright); font-size: .875rem }
 .pixels img { image-rendering: pixelated }
 .compare .both { --cut: 50%; position: relative; display: grid; overflow: hidden; touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none }
 .compare .both > * { grid-area: 1 / 1; margin: 0 }
@@ -581,15 +615,14 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .plot path.mid { stroke: #8a8a8a; stroke-dasharray: 5 4 }
 .plot circle.new { fill: var(--red) }
 .plot circle:is(.old, .mid) { fill: #8a8a8a }
-.plot .key { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: 1.25rem; color: var(--bright); font-size: .875rem }
+.plot .key { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: var(--step); color: var(--bright); font-size: .875rem }
 .plot .key:empty { display: none }
 .plot .key span::before { content: ""; display: inline-block; width: 1.25rem; margin-right: .5rem; vertical-align: .25em; border-top: 3px solid #8a8a8a }
 .plot .key .mid::before { border-top-style: dashed }
 .plot .key .new::before { border-color: var(--red) }
 .plot svg + p { margin-top: 2.25rem; padding-left: var(--left); text-align: center; font-size: .875rem }
-.story details { margin-top: 1rem; font-size: .875rem }
+.story details { margin-top: var(--step); font-size: .875rem }
 .story summary { width: fit-content; padding: .5rem 0; cursor: pointer; color: var(--bright) }
-.story details table { margin-top: .25rem }
 
 /* Drawings. They are 340 units wide, and any larger their text would outgrow the text around them. */
 .story :is(.diagram, .walk, .toggle) svg[viewBox] { display: block; width: 100%; max-width: 26rem; height: auto }
@@ -610,38 +643,51 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 /* Steps, and states of one thing. The script shows one at a time in the space of the largest, so nothing below moves. */
 .walk ol { counter-reset: step }
 .walk li { counter-increment: step }
-.walk li + li, .toggle > div + div { margin-top: 2rem }
-.walk li > p { position: relative; margin-top: .875rem; padding-left: 1.75rem }
+.walk li + li, .toggle > div + div { margin-top: var(--block) }
+.walk li > p { position: relative; margin-top: var(--step); padding-left: 1.75rem }
 .walk li > p:last-child::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600 }
-.toggle > div > p:first-child { margin-bottom: .75rem; color: var(--bright); font-weight: 600 }
+.toggle > div > p:first-child { margin-bottom: var(--half); color: var(--bright); font-weight: 600 }
 .live .stack { display: grid }
 .live .stack > * { grid-area: 1 / 1; min-width: 0; margin: 0; align-content: start }
 .live .stack > :not(.shown) { visibility: hidden }
 .toggle.live .stack > div > p:first-child { display: none }
-.story .controls { max-width: none; margin: 0 0 1.25rem }
+.story .controls { max-width: none; margin: 0 0 var(--step) }
 .toggle .controls .bar { gap: 0 1.5rem }
-.moves { display: flex; align-items: center; gap: .5rem; margin-top: 1.25rem }
-.moves output { margin-left: .75rem; font-size: .875rem; font-variant-numeric: tabular-nums }
+.moves { display: flex; align-items: center; gap: var(--half); margin-top: var(--step) }
+.moves output { margin-left: var(--half); font-size: .875rem; font-variant-numeric: tabular-nums }
 .story figure button { min-height: 2.75rem; padding: 0 1.125rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
 .story figure button:hover { background: #383838 }
 .story figure button:is([aria-disabled=true], :disabled) { background: none; color: #767676; cursor: default }
-.own input[type=range] { accent-color: #b8b8b8; min-height: 2.75rem }
+.own input[type=range] { accent-color: #b8b8b8; min-height: 2.75rem; margin-inline: 0 }
+.own :is([type=radio], [type=checkbox]) { margin-left: 0 }
+.own dl { align-items: baseline }
+/* Text next to a picture starts at the height of its upper edge, not half a line below. */
+@media (min-width: 60rem) { .own div:has(> :is(img, canvas)) + div > p:first-child { margin-top: calc((1cap - 1lh) / 2) } }
 
 /* Code. A long line scrolls inside its box. The lighter edge with the arrow says so and goes once the end is reached:
    its cover, the first layer, moves along with the text. */
-.story pre { display: block; margin: 0; padding: 1rem 1.125rem; overflow-x: auto; background: linear-gradient(#181818 0 0) 100% 0 / 1.75rem 100% no-repeat local, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16' fill='none' stroke='%23cfcfcf' stroke-width='2'%3E%3Cpath d='m12 3 5 5-5 5'/%3E%3C/svg%3E") 100% 100% / 1.75rem 1rem no-repeat scroll, linear-gradient(#333 0 0) 100% 0 / 1.75rem 100% no-repeat scroll, #181818; font-size: .8125rem; line-height: 1.65; white-space: pre; overflow-wrap: normal; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
-.story pre code { display: inline-block; min-width: 100%; font: inherit; overflow-wrap: normal }
-.story pre mark { display: inline-block; width: calc(100% + 2.25rem); margin: 0 -1.125rem; padding: 0 1.125rem; background: #2c2c2c; box-shadow: inset 3px 0 var(--red); color: #e4e4e4 }
-.story pre i { font-style: normal; color: #8f8f8f }
+.story pre { display: block; margin: 0; padding: 1rem 1.125rem; overflow-x: auto; background: linear-gradient(#181818 0 0) 100% 0 / 1.75rem 100% no-repeat local, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16' fill='none' stroke='%23cfcfcf' stroke-width='2'%3E%3Cpath d='m12 3 5 5-5 5'/%3E%3C/svg%3E") 100% 100% / 1.75rem 1rem no-repeat scroll, linear-gradient(#333 0 0) 100% 0 / 1.75rem calc(100% - 1px) no-repeat scroll, #181818; font-size: .8125rem; line-height: 1.65; white-space: pre; overflow-wrap: normal; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
+.story pre code { display: inline-block; min-width: 100%; font: inherit; color: var(--plain); overflow-wrap: normal }
+.story pre mark { display: inline-block; width: calc(100% + 2.25rem); margin: 0 -1.125rem; padding: 0 1.125rem; background: #2c2c2c; box-shadow: inset 3px 0 var(--red); color: var(--marked) }
+/* The colours of code, from Scripts/code_colours.py. Each is 4.5:1 on a marked line and lighter or darker than the others.
+   None is red, because red marks what the text is about. */
+.story pre { --plain: #e3d5ae; --marked: #f3e8c8; --gone: #8f8f8f; --keyword: #bd96de; --type: #d8bced; --function: #ffd891; --number: #e1a55d; --string: #a8c581; --comment: #9c958b }
+.story .code[data-language="text"] pre { --plain: #cfcfcf; --marked: #e4e4e4 }
+.story pre .k { color: var(--keyword) }
+.story pre .t { color: var(--type) }
+.story pre .f { color: var(--function) }
+.story pre .n { color: var(--number) }
+.story pre .s { color: var(--string) }
+.story pre i { font-style: normal; color: var(--comment) }
 /* Lines that went and lines that came, with their sign in the margin. */
-.story pre :is(del, ins) { position: relative; color: #8f8f8f; text-decoration: none }
-.story pre ins { color: #e4e4e4 }
+.story pre :is(del, ins) { position: relative; color: var(--marked); text-decoration: none }
+.story pre del, .story pre del :is(.k, .t, .f, .n, .s, i) { color: var(--gone) }
 .story pre del::before, .story pre ins::before { content: "\2212"; position: absolute; left: -.75rem }
 .story pre ins::before { content: "+"; color: var(--red) }
-.from { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: .5rem; font-size: .875rem }
+.from { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: var(--half); font-size: .875rem }
 
 /* Bytes, each above its character. Neighbouring fields differ in their grey. */
-.dump { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px 0; margin-bottom: 1rem; font: .875rem/1.4 ui-monospace, Menlo, monospace; text-align: center }
+.dump { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px 0; margin-bottom: var(--step); font: .875rem/1.4 ui-monospace, Menlo, monospace; text-align: center }
 .dump span { padding: .375rem 0; background: #1c1c1c; color: var(--bright) }
 .dump .even { background: #2c2c2c }
 .dump .gap { background: none; color: var(--text) }
@@ -662,9 +708,13 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .story .words :is(th, td) { padding: .5rem 1rem .5rem 0; text-align: left; vertical-align: top }
 .story .words td { color: var(--text) }
 
-.onward { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem var(--gutter); width: min(42rem, 100% - 2 * var(--gutter)); margin: var(--gap) auto 0; padding-top: 1.5rem; border-top: 1px solid var(--line) }
+.onward { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--step) var(--gutter); width: min(42rem, 100% - 2 * var(--side)); margin: var(--gap) var(--side) 0; padding-top: var(--step); border-top: 1px solid var(--line) }
 .onward a { padding: 0; text-decoration: none }
 .onward .next { grid-column: 2; text-align: right }
+@media (min-width: 62.5rem) {
+  .onward { width: calc(2 * var(--col) - var(--gutter)); margin-left: calc(var(--side) + var(--col)) }
+  .onward .next { text-align: left }
+}
 .onward span { display: block; font-size: .875rem }
 .onward strong { display: block; margin-top: .25rem; text-wrap: balance }
 .onward a:hover strong { text-decoration: underline 1px; text-underline-offset: .22em }
@@ -713,7 +763,8 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   & .about { display: flex; gap: 0 1rem; margin-bottom: .375rem; font-size: .875rem }
 }
 /* The newest is as tall as the two rows beside it. Its words come first, so they are on the first screen, and its cover
-   takes what is left, on its own ground. The cover says nothing to a screen reader, so what it reads keeps its order. */
+   keeps its shape at the bottom, level with the end of the row. The four beside it show no line, so both sides come out
+   about equally tall. The cover says nothing to a screen reader, so what it reads keeps its order. */
 :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
   .stories:has(#speed:target) li:nth-child(1 of .speed),
   .stories:has(#colour:target) li:nth-child(1 of .colour),
@@ -721,12 +772,29 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .stories:has(#interface:target) li:nth-child(1 of .interface),
   .stories:has(#tests:target) li:nth-child(1 of .tests),
   .stories:has(#made:target) li:nth-child(1 of .made)) {
-  grid-area: 1 / 1 / span 2 / span 6; display: flex; flex-direction: column-reverse; justify-content: start;
-  & img { flex: 1 1 auto; min-height: 0; aspect-ratio: auto; margin: 1.25rem 0 0 }
+  grid-area: 1 / 1 / span 2 / span 6; display: flex; flex-direction: column-reverse; justify-content: space-between;
+  & img { flex: none; margin: 1.25rem 0 0 }
+  /* The capitals of its first line stand level with the top of the covers beside it. */
+  & div { margin-top: -.375rem }
   & h2 { font: var(--big); letter-spacing: -.026em }
   & p:not(.about) { margin-top: .625rem; color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
   & .about { font-size: 1rem }
   & .about time::before { content: "Newest"; margin-right: 1rem; padding-left: 2.125rem; color: var(--bright); background: linear-gradient(var(--red) 0 0) 0 55% / 1.5rem 4px no-repeat }
+}
+@media (min-width: 60.01rem) {
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+5),
+  .stories:has(#speed:target) li:nth-child(-n+5 of .speed),
+  .stories:has(#colour:target) li:nth-child(-n+5 of .colour),
+  .stories:has(#files:target) li:nth-child(-n+5 of .files),
+  .stories:has(#interface:target) li:nth-child(-n+5 of .interface),
+  .stories:has(#tests:target) li:nth-child(-n+5 of .tests),
+  .stories:has(#made:target) li:nth-child(-n+5 of .made)):not(:is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made))) p:not(.about) { display: none }
 }
 @media (max-width: 60rem) {
   .stories li { grid-column: span 4 }
@@ -752,25 +820,25 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .topics { grid-area: auto / 1 / auto / -1; gap: 0 1.375rem; margin: .75rem 0 1.25rem }
   .topics a { min-height: 2.75rem }
   .stories ol { grid-template-columns: minmax(0, 1fr) }
-  .stories ol li:nth-child(n) { grid-column: 1 / -1; display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0 .875rem; align-items: start; padding: .75rem 0; border-top: 1px solid var(--line) }
-  .stories ol li:nth-child(n) img { margin: .25rem 0 0 }
+  .stories ol li:nth-child(n) { grid-column: 1 / -1; display: grid; grid-template-columns: calc(var(--col) * 2 / 3 - .75rem) minmax(0, 1fr); gap: 0 .75rem; align-items: start; padding: .5rem 0 .5625rem; border-top: 1px solid var(--line) }
+  .stories ol li:nth-child(n) img { margin: .3125rem 0 0 }
   .stories ol li:nth-child(n) p:not(.about) { display: none }
-  .stories ol li:nth-child(n) h2 { font-size: 1.0625rem }
-  .stories ol li:nth-child(n) .about { gap: 0 .625rem; font-size: .8125rem; white-space: nowrap }
+  .stories ol li:nth-child(n) h2 { font-size: 1rem; line-height: 1.25 }
+  .stories ol li:nth-child(n) .about { gap: 0 .625rem; margin-bottom: .0625rem; font-size: .75rem; white-space: nowrap }
   :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+9),
   .stories:has(#speed:target) li:nth-child(-n+9 of .speed),
   .stories:has(#colour:target) li:nth-child(-n+9 of .colour),
   .stories:has(#files:target) li:nth-child(-n+9 of .files),
   .stories:has(#interface:target) li:nth-child(-n+9 of .interface),
   .stories:has(#tests:target) li:nth-child(-n+9 of .tests),
-  .stories:has(#made:target) li:nth-child(-n+9 of .made)):nth-child(n):nth-child(n) { grid-column: 1 / -1; grid-template-columns: 6.75rem minmax(0, 1fr); padding: .75rem 0 }
+  .stories:has(#made:target) li:nth-child(-n+9 of .made)):nth-child(n):nth-child(n) { grid-column: 1 / -1; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter); padding: .75rem 0 }
   :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+9),
   .stories:has(#speed:target) li:nth-child(-n+9 of .speed),
   .stories:has(#colour:target) li:nth-child(-n+9 of .colour),
   .stories:has(#files:target) li:nth-child(-n+9 of .files),
   .stories:has(#interface:target) li:nth-child(-n+9 of .interface),
   .stories:has(#tests:target) li:nth-child(-n+9 of .tests),
-  .stories:has(#made:target) li:nth-child(-n+9 of .made)):nth-child(n):nth-child(n) img { margin: .25rem 0 0 }
+  .stories:has(#made:target) li:nth-child(-n+9 of .made)):nth-child(n):nth-child(n) img { margin: .3125rem 0 0 }
   :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+9),
   .stories:has(#speed:target) li:nth-child(-n+9 of .speed),
   .stories:has(#colour:target) li:nth-child(-n+9 of .colour),
@@ -805,7 +873,14 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .stories:has(#files:target) li:nth-child(1 of .files),
   .stories:has(#interface:target) li:nth-child(1 of .interface),
   .stories:has(#tests:target) li:nth-child(1 of .tests),
-  .stories:has(#made:target) li:nth-child(1 of .made)):nth-child(n):nth-child(n):nth-child(n) img { aspect-ratio: 3 / 2; margin: .875rem 0 0 }
+  .stories:has(#made:target) li:nth-child(1 of .made)):nth-child(n):nth-child(n):nth-child(n) img { aspect-ratio: 3 / 2; margin: 0 0 .875rem }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)):nth-child(n):nth-child(n):nth-child(n) div { margin-top: 0 }
   :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
   .stories:has(#speed:target) li:nth-child(1 of .speed),
   .stories:has(#colour:target) li:nth-child(1 of .colour),
@@ -822,11 +897,11 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .stories:has(#made:target) li:nth-child(1 of .made)):nth-child(n):nth-child(n):nth-child(n) p:not(.about) { display: block }
 }
 
-/* A few pixels more on either side would only look like a mistake. */
+/* A few pixels more would only look like a mistake. */
 @media (max-width: 56rem) { .story > .wide { grid-column: text } }
 @media (max-width: 40rem) {
   .story { font-size: 1.0625rem }
-  .story > .wide.compare, .story > .wide:has(> :is(img, picture)) { grid-column: page }
+  .story > .wide.compare, .story > .wide:has(> :is(img, picture)) { margin-inline: calc(-1 * var(--gutter)) }
   .story .wide:is(.compare, :has(> :is(img, picture))) figcaption, .story .wide.compare > div:not(.both) > p { padding: 0 var(--gutter) }
   .story pre { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }
   .story pre mark { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }

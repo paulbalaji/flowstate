@@ -41,9 +41,20 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-29T06:08:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#which-modifierflags">Which modifierFlags?</a></li>
+            <li><a href="#did-swiftui-drop-the-tap">Did SwiftUI drop the tap?</a></li>
+            <li><a href="#where-else-were-we-asking-the-keyboard">Where else were we asking the keyboard?</a></li>
+            <li><a href="#when-does-a-click-end">When does a click end?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>We asked the keyboard too late</h1>
         <p class="line">A click carries the modifier keys that were down when it happened. We read the keyboard instead, later.</p>
       </div>
@@ -51,25 +62,25 @@
   <p>You could ⌘-click a photo, let go of ⌘ and get a plain click. By the time SwiftUI handled the tap we were asking the keyboard which keys were down. The mouse event already had the answer we wanted.</p>
   <p>In Grid and the filmstrip, ⌘-click adds a photo to the selection and Shift-click extends it. Ask too late and you can lose the rest of your selection. It works the other way too. Press ⌘ while a plain click is queued and we could keep photos you meant to deselect. Since 0.9.0 we read the event.</p>
 
-  <h2>Which <code>modifierFlags</code>?</h2>
-  <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="1071-1076" data-commit="baa244747abd49f07781c5841748e15acef47a0c">
+  <h2 id="which-modifierflags">Which <code>modifierFlags</code>?</h2>
+  <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="1071-1076" data-commit="baa244747abd49f07781c5841748e15acef47a0c" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/baa244747abd49f07781c5841748e15acef47a0c/Sources/Flowstate/App.swift#L1071-L1076">Sources/Flowstate/App.swift</a> <span>Lines 1071 to 1076</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// macOS counts clicks when they happen. SwiftUI can time out between two queued clicks.</i>
 .onTapGesture {
-    let same = lib.current == item.id
-<mark>    lib.select(item, modifiers: NSEvent.modifierFlags)</mark>
-    if same, !lib.develop, lib.current == item.id, let event = NSApp.currentEvent,
-       event.type == .leftMouseUp, event.clickCount == 2 { lib.send(.loupe) }</code></pre>
+    <span class="k">let</span> same = lib.current == item.id
+<mark>    lib.select(item, modifiers: <span class="t">NSEvent</span>.modifierFlags)</mark>
+    <span class="k">if</span> same, !lib.develop, lib.current == item.id, <span class="k">let</span> event = <span class="t">NSApp</span>.currentEvent,
+       event.type == .leftMouseUp, event.clickCount == <span class="n">2</span> { lib.send(.loupe) }</code></pre>
 <figcaption>Before. The comment shows we’d been here once: the double-click two lines down already takes its count from the event.</figcaption>
   </figure>
-  <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="1071-1076" data-commit="efdc6be14ac55a4d538e9e41875fb7f28300d02e">
+  <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="1071-1076" data-commit="efdc6be14ac55a4d538e9e41875fb7f28300d02e" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/efdc6be14ac55a4d538e9e41875fb7f28300d02e/Sources/Flowstate/App.swift#L1071-L1076">Sources/Flowstate/App.swift</a> <span>Lines 1071 to 1076</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// By the time SwiftUI handles a queued click, Command or Shift may have changed.</i>
 .onTapGesture {
-    let same = lib.current == item.id, event = NSApp.currentEvent
+    <span class="k">let</span> same = lib.current == item.id, event = <span class="t">NSApp</span>.currentEvent
 <mark>    lib.select(item, modifiers: event?.modifierFlags ?? [])</mark>
-    if same, !lib.develop, lib.current == item.id, let event,
-       event.type == .leftMouseUp, event.clickCount == 2 { lib.send(.loupe) }</code></pre>
+    <span class="k">if</span> same, !lib.develop, lib.current == item.id, <span class="k">let</span> event,
+       event.type == .leftMouseUp, event.clickCount == <span class="n">2</span> { lib.send(.loupe) }</code></pre>
 <figcaption>After.</figcaption>
   </figure>
   <p>AppKit has two properties with the same name. The one on an event, <code>event.modifierFlags</code>, is a value stored in that event when it was made. The one on the class, <code>NSEvent.modifierFlags</code>, is what <a href="https://developer.apple.com/documentation/appkit/nsevent/modifierflags-swift.type.property">Apple’s documentation</a> calls “the currently pressed modifier keys”, read “at the moment, independent of which events have been delivered via the event stream”. That last clause is the whole problem. Events wait in a queue while the main thread is busy, and the class property doesn’t wait with them.</p>
@@ -91,10 +102,10 @@
     <figcaption>Two moments, and the old code asked at the red one.</figcaption>
   </figure>
 
-  <h2>Did SwiftUI drop the tap?</h2>
+  <h2 id="did-swiftui-drop-the-tap">Did SwiftUI drop the tap?</h2>
   <p>Under load, a check covering the ways out of Export failed in 2 of 4 runs, at different clicks. Once a plain click left two photos selected. Once we ended up on the wrong photo. By the time we had six failures we wanted to know whether the tile was still moving when we clicked or SwiftUI had dropped the tap after a page change.</p>
   <p>Over 20 runs with a process spinning alongside, we traced 1,100 clicks. What was under the pointer? Did the tile move by the next layout? Did the window get both mouse-down and mouse-up, and did the tap run?</p>
-  <figure class="code">
+  <figure class="code" data-language="text" data-long>
 <pre tabindex="0"><code>DOWN #225 (326.5, 712.0) PlatformGroupContainer AX=0.jpg · 1 of 5 stars frame=(230.0, 631.0, 193.0, 162.0)
 LAYOUT #225 (326.5, 712.0) PlatformGroupContainer AX=0.jpg · 1 of 5 stars frame=(230.0, 631.0, 193.0, 162.0)
 UP #225 (326.5, 712.0) PlatformGroupContainer AX=0.jpg · 1 of 5 stars frame=(230.0, 631.0, 193.0, 162.0)
@@ -104,7 +115,7 @@ AFTER 0.jpg selected=1</code></pre>
   </figure>
   <p>All 1,100 looked like this. The tiles stayed put, both events arrived and every tap ran. We hadn’t caught a failure either. On every line <code>flags</code> and <code>live</code> were both 0.</p>
   <p>One input to <code>select</code> came from outside the click. We forced it both ways. Queue a ⌘-click with ⌘ up by the time it runs and we select just one photo.</p>
-  <figure class="code">
+  <figure class="code" data-language="text">
 <pre tabindex="0"><code>TAP frame-1.jpg event=2 flags=1048576 live=0
 AFTER frame-1.jpg selected=1
 FAIL Grid clicks · Command-click in Grid did not add the second photo</code></pre>
@@ -117,10 +128,10 @@ FAIL Grid clicks · Command-click in Grid did not add the second photo</code></p
     <style>
       #late fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
       #late legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
-      #late label { display: block; margin-top: .75rem }
+      #late label { display: block; margin-top: var(--half) }
       #late label span { color: var(--bright); font-variant-numeric: tabular-nums }
       #late input[type=range] { display: block; width: 100%; margin: 0 }
-      #late dl { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 1.25rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 6rem; align-content: start }
+      #late dl { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 6rem; align-content: start }
       #late dt { color: var(--bright) }
       #late dd { margin: 0 }
       #late dd.bad { color: var(--red) }
@@ -171,29 +182,30 @@ FAIL Grid clicks · Command-click in Grid did not add the second photo</code></p
     </script>
   </figure>
 
-  <h2>Where else were we asking the keyboard?</h2>
+  <h2 id="where-else-were-we-asking-the-keyboard">Where else were we asking the keyboard?</h2>
   <p>In Filters, click ISO 100 and Shift-click ISO 400. Let go of Shift before we handled the click and you’d get only 400 where you wanted 100 to 400. We fixed that too and added a check using real mouse events.</p>
-  <figure class="code" data-file="Scripts/host.sh" data-lines="6-15" data-commit="09c790fec32b8553ea4ed87d469255987e8d1759">
+  <figure class="code" data-file="Scripts/host.sh" data-lines="6-15" data-commit="09c790fec32b8553ea4ed87d469255987e8d1759" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/09c790fec32b8553ea4ed87d469255987e8d1759/Scripts/host.sh#L6-L15">Scripts/host.sh</a> <span>Lines 6 to 15</span></p><!-- /drawn -->
-<pre tabindex="0"><code>if [[ $action == library &amp;&amp; $3 == FlowstateMac ]]; then
+<pre tabindex="0"><code><span class="k">if</span> [[ $action == library &amp;&amp; $3 == FlowstateMac ]]; <span class="k">then</span>
     <i># Only the crop cursor follows the live keyboard. A queued click carries its own modifiers.</i>
-    awk '
-        FILENAME == "Sources/Flowstate/CropCanvas.swift" { sub(/func updateCursor\(command: Bool = NSEvent\.modifierFlags/, "") }
-<mark>        /NSEvent[[:space:]]*\.[[:space:]]*modifierFlags/ {</mark>
-            print FILENAME ":" FNR ": use the event’s modifierFlags for this action"
-            exit 1
-        }
-    ' Sources/Flowstate/*.swift &gt;&amp;2
-fi</code></pre>
+    awk <span class="s">'</span>
+<span class="s">        FILENAME == "Sources/Flowstate/CropCanvas.swift" { sub(/func updateCursor\(command: Bool = NSEvent\.modifierFlags/, "") }</span>
+<mark><span class="s">        /NSEvent[[:space:]]*\.[[:space:]]*modifierFlags/ {</span></mark>
+<span class="s">            print FILENAME ":" FNR ": use the event’s modifierFlags for this action"</span>
+<span class="s">            exit 1</span>
+<span class="s">        }</span>
+<span class="s">    '</span> Sources/Flowstate/*.swift &gt;&amp;<span class="n">2</span>
+<span class="k">fi</span></code></pre>
 <figcaption>Ten lines in the script that builds the app. It runs before the compiler does.</figcaption>
   </figure>
   <p>The wrong spelling is shorter and works while the keys stay the same. A click test covers the places we already know about. To catch the next one we added ten lines of awk to stop the build. There’s one deliberate exception. The crop cursor follows the keyboard between events, so it needs the live state.</p>
 
-  <h2>When does a click end?</h2>
+  <h2 id="when-does-a-click-end">When does a click end?</h2>
   <p>After the change the Export check passed 40 of 40 runs under the same load, and a new one ⌘-clicks in Grid, clicks plainly, and Shift-clicks in the filmstrip, with the modifier set on the event and not on the keyboard.</p>
   <p>In all 1,100 taps, <code>NSApp.currentEvent</code> gave us mouse-up. From the code we’d expect a plain click if you let go of ⌘ between pressing and releasing the mouse button. We’ve left that much smaller window alone.</p>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/24-photos-exported/" rel="prev"><span>Previous</span> <strong>“24 photos exported”. It hadn’t written one</strong></a>
       <a class="next" href="/blog/quit-brought-back-the-old-crop/" rel="next"><span>Next</span> <strong>Quit brought back the old crop</strong></a>

@@ -170,12 +170,12 @@ class Page:
         title, line = unescape(self.name), unescape(self.description)
         drawing = self.file.with_name("preview.svg")
         if drawing.is_file():
-            return Card(title, self.topic, drawing, "50% 50%", stories.words(re.search(r"<title>(.*?)</title>|$", drawing.read_text())[0]), line, story=True)
+            return Card(title, stories.SHORT.get(self.topic, self.topic), drawing, "50% 50%", stories.words(re.search(r"<title>(.*?)</title>|$", drawing.read_text())[0]), line, story=True)
         marked = stories.picture(self.body)
         if marked.tag == "img":
-            return Card(title, self.topic, ROOT / marked.values["src"].lstrip("/"), marked.values["data-card"] or "50% 50%", f"Part of a picture: {marked.values.get('alt')}", line, story=True)
+            return Card(title, stories.SHORT.get(self.topic, self.topic), ROOT / marked.values["src"].lstrip("/"), marked.values["data-card"] or "50% 50%", f"Part of a picture: {marked.values.get('alt')}", line, story=True)
         about = marked.values.get("aria-label") or f"Chart: {', '.join(row[0] for row in stories.Table(marked.html).rows[1:4])}"
-        return Card(title, self.topic, None, "", about, line, marked.html, True)
+        return Card(title, stories.SHORT.get(self.topic, self.topic), None, "", about, line, marked.html, True)
 
     def shared(self):
         menu = "\n".join(f'      <a href="{path}"{self.current(path)}>{name}</a>' for path, name in MENU)

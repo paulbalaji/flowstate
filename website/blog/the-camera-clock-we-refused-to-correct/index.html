@@ -17,7 +17,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The camera clock we refused to correct, Files and safety. We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer. Before, the block for ratings takes 4,096 bytes and the date starts at byte 5,242. After five stars the block takes 2,781 bytes, the date starts at 3,928, and byte 5,242, where we write, lies inside Sony’s maker note.">
+  <meta property="og:image:alt" content="The camera clock we refused to correct, Files. We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer. Before, the block for ratings takes 4,096 bytes and the date starts at byte 5,242. After five stars the block takes 2,781 bytes, the date starts at 3,928, and byte 5,242, where we write, lies inside Sony’s maker note.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.">
   <meta name="theme-color" content="#0e0e0e">
@@ -41,9 +41,21 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T11:40:00Z">30 December 2026</time>, after <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#finding-the-19-bytes">Finding the 19 bytes</a></li>
+            <li><a href="#swapping-files-with-one-still-open">Swapping files with one still open</a></li>
+            <li><a href="#writing-in-place">Writing in place</a></li>
+            <li><a href="#how-five-stars-moved-the-date">How five stars moved the date</a></li>
+            <li><a href="#why-we-correct-the-export-copy">Why we correct the export copy</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>The camera clock we refused to correct</h1>
         <p class="line">We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</p>
       </div>
@@ -52,7 +64,7 @@
 
 <p><a href="/features/import/#time">Adjust Capture Time…</a> fixes the time in your flowstate project. To let other programs see it too, we tried writing it back to a Sony RAW. We checked the date, let ExifTool save the rating and wrote 19 bytes where we’d found the date. By then that was Sony’s maker note, where the camera stores its settings.</p>
 
-<h2>Finding the 19 bytes</h2>
+<h2 id="finding-the-19-bytes">Finding the 19 bytes</h2>
 
 <figure class="own" id="clock-bytes">
 <style>
@@ -82,7 +94,7 @@
 
 <p>The three dates we changed start at 358, 5,242 and 5,262. Each correction fits over the old date, so we can leave all 33,003,520 bytes of image data alone. We just need those offsets to stay put.</p>
 
-<h2>Swapping files with one still open</h2>
+<h2 id="swapping-files-with-one-still-open">Swapping files with one still open</h2>
 
 <p>We cloned the RAW with <code>fclonefileat</code>, corrected the clone, flushed it with <code>F_FULLFSYNC</code> and exchanged the two names with <code>RENAME_SWAP</code>. We sent the writer SIGKILL at 14 points, 50 times each. In all 700 runs the original name led to a complete file. We got the old one 500 times and the new one 200 times.</p>
 
@@ -90,7 +102,7 @@
 
 <p>We tried unlinking the displaced file first. The write still succeeded, and when we closed the descriptor the edit was gone.</p>
 
-<h2>Writing in place</h2>
+<h2 id="writing-in-place">Writing in place</h2>
 
 <p>A <code>pwrite</code> keeps the inode and changes bytes at a given offset. Can we undo a partial write? We killed a single writer at 15 points, 50 times each. To simulate a short write at each date we wrote just nine bytes before killing it.</p>
 
@@ -98,20 +110,20 @@
 
 <p>Would the 19-byte overwrite survive a power cut? We only killed the process. Apple’s <a href="https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html">APFS guide</a> covers crash protection for filesystem metadata. We couldn’t find that guarantee for the bytes we wrote. With <code>F_LOG2PHYS_EXT</code> we could see the device offsets of the first three 4 KiB blocks. All three stayed put on an unshared file and changed on a clone. Neither result answers the question.</p>
 
-<h2>How five stars moved the date</h2>
+<h2 id="how-five-stars-moved-the-date">How five stars moved the date</h2>
 
 <p>What if we’re sharing that inode? A separate test program compared the whole file with the original. Before writing each date it checked the inode at the path, the length and the 19 bytes plus 64 either side.</p>
 
-<figure class="code">
-<pre tabindex="0"><code>CHECK(pread(base,a,147,here-64)==147);
+<figure class="code" data-language="c" data-long>
+<pre tabindex="0"><code>CHECK(pread(base,a,<span class="n">147</span>,here-<span class="n">64</span>)==<span class="n">147</span>);
 …
 CHECK(!fstat(f,&amp;x) &amp;&amp; !stat(path,&amp;y) &amp;&amp; x.st_ino==y.st_ino &amp;&amp; x.st_size==at);
-CHECK(pread(f,b,147,here-64)==147 &amp;&amp; !memcmp(a,b,147));
-<mark>if(j==field) {</mark>
-<mark>    puts("checked");</mark>
-<mark>    if(getchar()!='w') exit(2);</mark>
+CHECK(pread(f,b,<span class="n">147</span>,here-<span class="n">64</span>)==<span class="n">147</span> &amp;&amp; !memcmp(a,b,<span class="n">147</span>));
+<mark><span class="k">if</span>(j==field) {</mark>
+<mark>    puts(<span class="s">"checked"</span>);</mark>
+<mark>    <span class="k">if</span>(getchar()!=<span class="s">'w'</span>) exit(<span class="n">2</span>);</mark>
 <mark>}</mark>
-CHECK(pwrite(f,new,19,here)==19);</code></pre>
+CHECK(pwrite(f,new,<span class="n">19</span>,here)==<span class="n">19</span>);</code></pre>
 <figcaption>From the test program. The marked lines let us pause between the last read and the write.</figcaption>
 </figure>
 
@@ -150,12 +162,12 @@ CHECK(pwrite(f,new,19,here)==19);</code></pre>
 <style>
 #clock-race {border-block:1px solid var(--line);padding:1.25rem 0}
 #clock-race [hidden] {display:none}
-#clock-race .choices {position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:.75rem 0 0;padding-bottom:.5rem}
+#clock-race .choices {position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:var(--half) 0 0;padding-bottom:.5rem}
 #clock-race .choices button {padding:.5rem .25rem;line-height:1.25;min-height:3rem}
 #clock-race button[aria-pressed=true] {box-shadow:inset 0 -3px var(--red);font-weight:600}
 #clock-race button:focus-visible {outline:2px solid var(--bright);outline-offset:2px}
 #clock-race .now {position:absolute;bottom:0;left:0;width:2px;height:.5rem;background:var(--bright);visibility:hidden}
-#clock-race .run {display:grid;grid-template-columns:auto 1fr;gap:1rem;align-items:center;min-height:3.25rem;margin:.5rem 0 1rem;font-size:.875rem;line-height:1.35}
+#clock-race .run {display:grid;grid-template-columns:auto 1fr;gap:1rem;align-items:center;min-height:3.25rem;margin:var(--half) 0 var(--step);font-size:.875rem;line-height:1.35}
 #clock-race .run button {min-width:11.5rem}
 #clock-race table {border-collapse:collapse;table-layout:fixed;width:100%;font-size:clamp(.8125rem,3.4vw,1rem);line-height:1.3}
 #clock-race th, #clock-race td {border:0;padding:.75rem .125rem;text-align:center;font-weight:400;vertical-align:middle;color:var(--text)}
@@ -165,7 +177,7 @@ CHECK(pwrite(f,new,19,here)==19);</code></pre>
 #clock-race td.time {color:var(--bright);background:var(--line)}
 #clock-race td.ours {color:var(--bright);background:var(--line);box-shadow:inset 0 -3px var(--red)}
 #clock-race td.hit {background:var(--red);color:var(--ground);font-weight:600}
-#clock-race .result {min-height:4.5em;margin-top:1rem;color:var(--bright)}
+#clock-race .result {min-height:4.5em;margin-top:var(--step);color:var(--bright)}
 @media (prefers-reduced-motion: reduce) { #clock-race .run {display:none} }
 </style>
   <div class="play" hidden>
@@ -292,45 +304,45 @@ CHECK(pwrite(f,new,19,here)==19);</code></pre>
 
 <p>ExifTool finished its in-place save under all three guards. Both locks are advisory and file coordination only serialised writers that asked for it. We could check again, but what stops a save between that check and the write?</p>
 
-<h2>Why we correct the export copy</h2>
+<h2 id="why-we-correct-the-export-copy">Why we correct the export copy</h2>
 
 <p>Another program can already have your RAW open when we check it. With <code>O_CREAT | O_EXCL</code> we get a new temporary file that nobody had open, though another program could still find it in the folder. Since 0.11.0 we correct that copy when you export <strong>Original RAW</strong> or <strong>JPEG + RAW</strong>.</p>
 
-<figure class="code" data-file="Sources/Grain/CaptureTime.swift" data-lines="200-215" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+<figure class="code" data-file="Sources/Grain/CaptureTime.swift" data-lines="200-215" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Grain/CaptureTime.swift#L200-L215">Sources/Grain/CaptureTime.swift</a> <span>Lines 200 to 215</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Only called on the exclusive temporary file, never on a source URL.</i>
 <i>// Keep the verified original in memory until the copy passes readback.</i>
-func writeCorrectedRAW(in file: FileHandle, original: Data) throws -> Data? {
-    var target = displayCapture
-    let fields = Self.clockFields(original)
+<span class="k">func</span> <span class="f">writeCorrectedRAW</span>(<span class="k">in</span> file: <span class="t">FileHandle</span>, original: <span class="t">Data</span>) <span class="k">throws</span> -> <span class="t">Data</span>? {
+    <span class="k">var</span> target = displayCapture
+    <span class="k">let</span> fields = <span class="t">Self</span>.clockFields(original)
     …
-    try file.write(contentsOf: original)
-    let correction = Data(target.utf8)
-<mark>    for field in fields {</mark>
-<mark>        try file.seek(toOffset: UInt64(field.offset))</mark>
-<mark>        try file.write(contentsOf: correction)</mark>
+    <span class="k">try</span> file.write(contentsOf: original)
+    <span class="k">let</span> correction = <span class="t">Data</span>(target.utf8)
+<mark>    <span class="k">for</span> field <span class="k">in</span> fields {</mark>
+<mark>        <span class="k">try</span> file.seek(toOffset: <span class="t">UInt64</span>(field.offset))</mark>
+<mark>        <span class="k">try</span> file.write(contentsOf: correction)</mark>
 <mark>    }</mark>
-    try Imaging.flush(file.fileDescriptor)
-    try file.seek(toOffset: 0)
-    let copy = try Imaging.readFile(file, limit: original.count)
-    guard copy.count == original.count else { return nil }</code></pre>
+    <span class="k">try</span> <span class="t">Imaging</span>.flush(file.fileDescriptor)
+    <span class="k">try</span> file.seek(toOffset: <span class="n">0</span>)
+    <span class="k">let</span> copy = <span class="k">try</span> <span class="t">Imaging</span>.readFile(file, limit: original.count)
+    <span class="k">guard</span> copy.count == original.count <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }</code></pre>
 <figcaption>We find the offsets in the same buffer we write to the temporary file.</figcaption>
 </figure>
 
 <p>We read it back and check the dates and every byte between them.</p>
 
-<figure class="code" data-file="Zig/capture.zig" data-lines="174-183" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+<figure class="code" data-file="Zig/capture.zig" data-lines="174-183" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Zig/capture.zig#L174-L183">Zig/capture.zig</a> <span>Lines 174 to 183</span></p><!-- /drawn -->
-<pre tabindex="0"><code>var start: usize = 0;
-for ((fields orelse return false)[0..count]) |field| {
-    const p = field.offset;
-    if (p &lt; start or p &gt; len or len - p &lt; 20) return false;
-<mark>    if (!std.mem.eql(u8, original[start..p], result[start..p]) or</mark>
-        !std.mem.eql(u8, original[p..][0..19], &amp;field.old) or
-        !std.mem.eql(u8, result[p..][0..19], time)) return false;
-    start = p + 19;
+<pre tabindex="0"><code><span class="k">var</span> start: <span class="t">usize</span> = <span class="n">0</span>;
+<span class="k">for</span> ((fields <span class="k">orelse</span> <span class="k">return</span> <span class="k">false</span>)[<span class="n">0</span>..count]) |field| {
+    <span class="k">const</span> p = field.offset;
+    <span class="k">if</span> (p &lt; start <span class="k">or</span> p &gt; len <span class="k">or</span> len - p &lt; <span class="n">20</span>) <span class="k">return</span> <span class="k">false</span>;
+<mark>    <span class="k">if</span> (!std.mem.eql(<span class="t">u8</span>, original[start..p], result[start..p]) <span class="k">or</span></mark>
+        !std.mem.eql(<span class="t">u8</span>, original[p..][<span class="n">0</span>..<span class="n">19</span>], &amp;field.old) <span class="k">or</span>
+        !std.mem.eql(<span class="t">u8</span>, result[p..][<span class="n">0</span>..<span class="n">19</span>], time)) <span class="k">return</span> <span class="k">false</span>;
+    start = p + <span class="n">19</span>;
 }
-if (!std.mem.eql(u8, original[start..], result[start..])) return false;</code></pre>
+<span class="k">if</span> (!std.mem.eql(<span class="t">u8</span>, original[start..], result[start..])) <span class="k">return</span> <span class="k">false</span>;</code></pre>
 <figcaption>Every byte outside the dates has to be the original’s, including each closing zero.</figcaption>
 </figure>
 
@@ -340,7 +352,8 @@ if (!std.mem.eql(u8, original[start..], result[start..])) return false;</code></
 
 <p>We forced the race on one file on macOS 27.3.1, on internal APFS with FileVault on. We don’t know how often it happens in practice. We didn’t test exFAT, HFS+ or SMB. To edit an original we’d need the write itself to fail if the file had changed since the check.</p>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/we-forgot-their-speed/" rel="prev"><span>Previous</span> <strong>We checked the memory of small Macs and forgot their speed</strong></a>
       <a class="next" href="/blog/eight-unsaved-changes/" rel="next"><span>Next</span> <strong>We allowed eight unsaved changes. One of them was 500 photos</strong></a>

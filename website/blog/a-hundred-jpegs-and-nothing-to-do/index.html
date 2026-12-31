@@ -41,30 +41,43 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-31T07:45:00Z">31 December 2026</time>, after <a href="/blog/0-14-0/">0.14.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#where-did-the-other-cores-go">Where did the other cores go?</a></li>
+            <li><a href="#were-the-decodes-taking-turns">Were the decodes taking turns?</a></li>
+            <li><a href="#how-much-did-that-one-change-buy-us">How much did that one change buy us?</a></li>
+            <li><a href="#since-then-31-december-12-40-utc">Since then, 31 December, 12:40 UTC</a></li>
+            <li><a href="#could-we-keep-the-check">Could we keep the check?</a></li>
+            <li><a href="#whats-limiting-us-now">What’s limiting us now?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>A hundred JPEGs, and the Mac had nothing to do</h1>
         <p class="line">Our eager JPEG checks appeared to take turns. Asking lazily lets Grid check several JPEGs at once.</p>
       </div>
       <!-- story -->
 <p>We had several threads checking JPEGs for Grid and a 15-core Mac doing 1.28 cores’ worth of work. In 0.13.0 it took 7.16 seconds to make 100 thumbnails. Turning off <a href="https://developer.apple.com/documentation/imageio/kcgimagesourceshouldcacheimmediately"><code>kCGImageSourceShouldCacheImmediately</code></a> from our call to <code>CGImageSourceCreateImageAtIndex</code> let the checks run alongside each other.</p>
 <p>Why decode the main picture at all if the camera’s already made us a thumbnail? Cut a JPEG short and its embedded preview can survive. You’d get a photo in Grid that you couldn’t export. So we ask for the main picture at one eighth of its width and height and check whether ImageIO says the scan finished.</p>
-<figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="783-792" data-commit="606fbfe4c31e08621692ae0aab5a7c146877168c">
+<figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="783-792" data-commit="606fbfe4c31e08621692ae0aab5a7c146877168c" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/606fbfe4c31e08621692ae0aab5a7c146877168c/Sources/Grain/Imaging.swift#L783-L792">Sources/Grain/Imaging.swift</a> <span>Lines 783 to 792</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// A separate embedded thumbnail can survive a truncated main scan.</i>
 <i>// Validate that scan at one eighth size. Develop keeps full pixels.</i>
-static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -&gt; CGImage {
-<mark>    let options = [kCGImageSourceShouldCacheImmediately: true, kCGImageSourceSubsampleFactor: subsample] as CFDictionary</mark>
-    guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
-          CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
-        throw Failure("The JPEG is damaged or incomplete.")
+<span class="k">static</span> <span class="k">func</span> <span class="f">checkedJPEG</span>(_ source: <span class="t">CGImageSource</span>, subsample: <span class="t">Int</span>) <span class="k">throws</span> -&gt; <span class="t">CGImage</span> {
+<mark>    <span class="k">let</span> options = [kCGImageSourceShouldCacheImmediately: <span class="k">true</span>, kCGImageSourceSubsampleFactor: subsample] <span class="k">as</span> <span class="t">CFDictionary</span></mark>
+    <span class="k">guard</span> <span class="k">let</span> image = CGImageSourceCreateImageAtIndex(source, <span class="n">0</span>, options),
+          CGImageSourceGetStatusAtIndex(source, <span class="n">0</span>) == .statusComplete <span class="k">else</span> {
+        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"The JPEG is damaged or incomplete."</span>)
     }
-    return image
+    <span class="k">return</span> image
 }</code></pre>
 <figcaption>Before. “Immediately” means: decode now, inside this call, so that the status afterwards speaks about the whole scan.</figcaption>
 </figure>
-<h2>Where did the other cores go?</h2>
+<h2 id="where-did-the-other-cores-go">Where did the other cores go?</h2>
 <p>On an M5 Pro with 48 GB, 100 JPEGs in and 100 thumbnails of 640 pixels out took 7,161 ms, with no drawing in between. We used 46 photos from <a href="https://www.dkamera.de/">dkamera.de</a>, <a href="https://foto-download.heise.de/df2404/html/kameras.htm">c’t Fotografie</a> and <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">a CC0 collection on GitHub</a>, some several times. Each copy had a different JPEG comment so it got its own checksum and couldn’t reuse the previous result.</p>
 <p>The release measurements already tell us how busy we kept the processor. Divide 9,167 ms of processor time by 7,161 ms elapsed and you get 1.28 cores on average. To find out where we were spending that time we timed every stage for every file in a separate run. A sampler tracked process CPU time and the Mac’s idle share via <code>host_statistics</code>. It also got 1.28.</p>
 <p>For 7,098 of those 7,162 ms at least one caller was inside the one-eighth scan. Add up the time inside it for all the callers and you get 40,489 ms. If they were all there, why did we only see about a core’s worth of work?</p>
@@ -77,25 +90,25 @@ static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -&gt; CG
   </svg>
   <figcaption>Processor time over all threads divided by elapsed time, for 100 JPEGs in Grid on 0.13.0, on an M5 Pro with an internal SSD. It’s an average over the 7.16 seconds, not a trace.</figcaption>
 </figure>
-<h2>Were the decodes taking turns?</h2>
+<h2 id="were-the-decodes-taking-turns">Were the decodes taking turns?</h2>
 <p>That was our best explanation when we made the change. With six callers, eager decoding kept about one core busy and lazy decoding kept nearly all six busy.</p>
-<figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="785-796" data-commit="1140f0351ba204273db66f6e8249b73cfc351318">
+<figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="785-796" data-commit="1140f0351ba204273db66f6e8249b73cfc351318" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/1140f0351ba204273db66f6e8249b73cfc351318/Sources/Grain/Imaging.swift#L785-L796">Sources/Grain/Imaging.swift</a> <span>Lines 785 to 796</span></p><!-- /drawn -->
-<pre tabindex="0"><code>static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -&gt; CGImage {
+<pre tabindex="0"><code><span class="k">static</span> <span class="k">func</span> <span class="f">checkedJPEG</span>(_ source: <span class="t">CGImageSource</span>, subsample: <span class="t">Int</span>) <span class="k">throws</span> -&gt; <span class="t">CGImage</span> {
     <i>// Request the small scan lazily. Reading its pixels here lets</i>
     <i>// several Grid readers decode at once. Check status only afterwards.</i>
-<mark>    let options = [kCGImageSourceShouldCacheImmediately: subsample == 1,</mark>
-                   kCGImageSourceSubsampleFactor: subsample] as CFDictionary
-    guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
-<mark>          subsample == 1 || image.dataProvider?.data != nil,</mark>
-          CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
-        throw Failure("The JPEG is damaged or incomplete.")
+<mark>    <span class="k">let</span> options = [kCGImageSourceShouldCacheImmediately: subsample == <span class="n">1</span>,</mark>
+                   kCGImageSourceSubsampleFactor: subsample] <span class="k">as</span> <span class="t">CFDictionary</span>
+    <span class="k">guard</span> <span class="k">let</span> image = CGImageSourceCreateImageAtIndex(source, <span class="n">0</span>, options),
+<mark>          subsample == <span class="n">1</span> || image.dataProvider?.data != <span class="k">nil</span>,</mark>
+          CGImageSourceGetStatusAtIndex(source, <span class="n">0</span>) == .statusComplete <span class="k">else</span> {
+        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"The JPEG is damaged or incomplete."</span>)
     }
-    return image
+    <span class="k">return</span> image
 }</code></pre>
 <figcaption>After. The order inside the <code>guard</code> matters: the status is asked for once the pixels have been read. Before that, we can’t rely on the scan having run. Full-size decodes for Develop and Export (<code>subsample == 1</code>) stay as they were.</figcaption>
 </figure>
-<h2>How much did that one change buy us?</h2>
+<h2 id="how-much-did-that-one-change-buy-us">How much did that one change buy us?</h2>
 <figure class="bars" data-unit="ms">
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
@@ -126,10 +139,10 @@ static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -&gt; CG
   <li><strong>Some JPEGs have no lazy scan.</strong> A lossless JPEG can give back an image whose provider has no pixels, and the new check throws. Just over two hours after the change, before 0.14.0, we sent files that failed the reduced check through the full decoder, which can still reject them.</li>
   <li><strong>The check is no better than it was.</strong> On the original set cut at 99% with the end marker put back, both checks could still say complete. A status from ImageIO isn’t proof that a JPEG is whole.</li>
 </ul>
-<h2>Since then, 31 December, 12:40 UTC</h2>
+<h2 id="since-then-31-december-12-40-utc">Since then, 31 December, 12:40 UTC</h2>
 <p>Five hours after 0.14.0 we repeated the comparison on pictures anyone can generate. That’s where the queue name in the <code>sample</code> output and the four-way comparison below come from.</p>
 <p>The input was 24 JPEGs of 6,000 by 4,000 pixels, 210 MB in all, made from gradients, blocks and noise with a fixed seed at quality 0.8. Here’s a 3-second <code>sample</code> of the old call on six threads on macOS 27.3.1.</p>
-<figure class="code">
+<figure class="code" data-language="text" data-long>
 <pre tabindex="0"><code><mark>1674 Thread_&lt;multiple&gt;  DispatchQueue_39: CacheImmediatelyQueue  (serial)</mark>
   1674 CGImageSourceCreateImageAtIndexEx  (in ImageIO)
     1674 IIOImageSource::createImageAtIndex(…)  (in ImageIO)
@@ -145,7 +158,7 @@ static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -&gt; CG
 <figcaption>Two shortened stacks from <code>sample</code>, with our own frames, the dispatch plumbing and the addresses left out. Numbers are samples of about 1,843. Above: whichever thread owns the queue is decoding. Below: one of the others, waiting for it.</figcaption>
 </figure>
 <p>In this trace <code>IIOReadPlugin::cacheImmediately</code> uses <code>dispatch_sync</code> to run the decode on a serial queue. Each call had its own <code>CGImageSource</code> backed by its own data, yet we saw just one <code>CacheImmediatelyQueue</code>. It appears those sources shared the queue on this version of macOS. We don’t know why.</p>
-<h2>Could we keep the check?</h2>
+<h2 id="could-we-keep-the-check">Could we keep the check?</h2>
 <figure class="table">
   <table>
     <thead><tr><td></td><th>ms</th><th>CPU ms</th><th>Cut files passed</th></tr></thead>
@@ -160,10 +173,11 @@ static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -&gt; CG
 </figure>
 <p>We were already creating a source per file. Forcing a thumbnail from the main picture with <code>kCGImageSourceCreateThumbnailFromImageAlways</code> took a fifth of the time with the same immediate flag. It also reported <code>statusComplete</code> for a file that stopped after 10%. That ruled it out.</p>
 <p>With the flag set to false, ImageIO gave us a <code>CGImage</code> for the same one-eighth image and left the decode until we asked its data provider for the bytes. With six callers we got just under five cores’ worth of work. Processor time was within 2%. We still got to check the status after reading the pixels.</p>
-<h2>What’s limiting us now?</h2>
+<h2 id="whats-limiting-us-now">What’s limiting us now?</h2>
 <p>At 5.98 cores out of 15 we might be up against our own limit on simultaneous checks. We haven’t measured what raising it would cost in memory. We also don’t know which macOS versions besides 27.3.1 have that queue, or why forcing a thumbnail with the same flag didn’t hold us up.</p>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/223-instead-of-224/" rel="prev"><span>Previous</span> <strong>223 instead of 224</strong></a>
     </nav>
