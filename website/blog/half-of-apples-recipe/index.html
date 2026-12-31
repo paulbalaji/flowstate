@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-29T15:36:00Z">29 December 2026</time>, after <a href="/blog/0-10-0/">0.10.0</a></span></p>
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-29T15:36:00Z">29 December 2026</time>, <a href="/blog/0-10-0/">0.10.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#what-did-we-do-twice">What did we do twice?</a></li>
@@ -65,11 +65,11 @@
       <!-- drawn --><div class="times" style="--version: 0rem; --label: 6rem" aria-hidden="true">
         <div>
           <p>Our curve, no map</p>
-          <div><svg class="new" width="30.438%"><rect width="100%" height="100%"/></svg><span>7.36 ΔE00</span></div>
+          <div><svg class="old" width="30.438%"><rect width="100%" height="100%"/></svg><span>7.36 ΔE00</span></div>
           <p>The map, then our curve</p>
-          <div><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>24.18 ΔE00</span></div>
+          <div><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>24.18 ΔE00</span></div>
           <p>The map, then the phone’s curve</p>
-          <div><svg class="new" width="5.087%"><rect width="100%" height="100%"/></svg><span>1.23 ΔE00</span></div>
+          <div><svg class="old" width="5.087%"><rect width="100%" height="100%"/></svg><span>1.23 ΔE00</span></div>
           <p>Half the map, then the phone’s curve</p>
           <div><svg class="new" width="7.775%"><rect width="100%" height="100%"/></svg><span>1.88 ΔE00</span></div>
           <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="41.356%" x2="41.356%" y2="100%"/><text x="41.356%" y="100%" dy="1.4em">10</text><line x1="82.713%" x2="82.713%" y2="100%"/><text x="82.713%" y="100%" dy="1.4em">20 ΔE00</text></svg>
@@ -81,10 +81,10 @@
       <tr><th>Our curve, no map</th><td>7.36</td></tr>
       <tr><th>The map, then our curve</th><td>24.18</td></tr>
       <tr><th>The map, then the phone’s curve</th><td>1.23</td></tr>
-      <tr><th>Half the map, then the phone’s curve</th><td>1.88</td></tr>
+      <tr class="on"><th>Half the map, then the phone’s curve</th><td>1.88</td></tr>
     </tbody>
   </table>
-  <figcaption>Shorter is closer. Mean colour difference over three ProRAW files from an iPhone 18 Pro, all from <a href="https://prophotos.ru/reviews/25128-test-iphone-18-pro-zachem-ayfonu-diafragma">one skyline shoot by Prophotos</a>. By 29 December we’d compared our renders with 960 px JPEGs from Lightroom Classic 16.1, after Reset in Develop with Apple’s embedded profile and detail off.</figcaption>
+  <figcaption>Shorter is closer. Mean colour difference over three ProRAW files from an iPhone 18 Pro, all from <a href="https://prophotos.ru/reviews/25128-test-iphone-18-pro-zachem-ayfonu-diafragma">one skyline shoot by Prophotos</a>. By 29 December we’d compared our renders with 960&nbsp;px JPEGs from Lightroom Classic 16.1, after Reset in Develop with Apple’s embedded profile and detail off.</figcaption>
 </figure>
 <h2 id="what-did-we-do-twice">What did we do twice?</h2>
 <p>The phone gives us a grid over the picture. In each cell there’s a gain for each of 257 levels of brightness. Gain is the number we multiply the brightness by. Why keep a whole set of them in each cell? A shadow and a highlight can be in the same cell and need different amounts of help. And two shadows just as dark can be in different parts of the picture. So you can lift the shaded side of a building and leave the sky alone. Then there’s a tone curve for the whole picture that puts the contrast back.</p>
@@ -100,16 +100,16 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2cabcd3c418be6db7b61525eee4d82c6298f9559/Zig/iphone_profile.zig#L114-L126">Zig/iphone_profile.zig</a> <span>Lines 114 to 126</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> The file curve expects the full mean gain at each brightness.</i>
 </span><span class="l"><b><i>//</i></b><i> Halve just the local differences, once per original.</i>
-</span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <span class="f">halfLocal</span>(allocator: std.mem.<span class="t">Allocator</span>, grid: []<span class="k">const</span> <span class="t">f32</span>) <b>![]<span class="t">f32</span></b> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> values = <span class="k">try</span> <b class="w">allocator.alloc(<span class="t">f32</span>, grid.len);</b>
-</span><span class="l" style="--in:4">    <span class="k">var</span> sums: [points]<span class="t">f64</span> = <b><span class="f">@splat</span>(<span class="n">0</span>);</b>
-</span><span class="l" style="--in:4">    <span class="k">const</span> cells = grid.len / points;
-</span><span class="l" style="--in:4">    <span class="k">for</span> (<span class="n">0</span>..cells) |i| {
-</span><span class="l" style="--in:8">        <span class="k">for</span> <b>(&amp;sums,</b> <b class="w">grid[i * points ..][<span class="n">0</span>..points])</b> <b>|*sum,</b> v| sum.* <b>+=</b> v;
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">for</span> <b>(&amp;sums)</b> <b>|*sum|</b> sum.* <b>/=</b> <b><span class="f">@floatFromInt</span>(cells);</b>
-</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> <b>(values, grid, <span class="n">0</span>..)</b> <b>|*v,</b> value, i| v.* = <b class="w"><b><span class="f">@floatCast</span>((value</b> + <b>sums[i % points])</b> / <span class="n">2</span>);</b></mark>
-</span><span class="l" style="--in:4">    <span class="k">return</span> values;
+</span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <span class="f">halfLocal</span>(<wbr>allocator: std<wbr>.mem<wbr>.<span class="t">Allocator</span>, grid: []<span class="k">const</span> <span class="t">f32</span>) <b>![]<span class="t">f32</span></b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> values = <span class="k">try</span> <b class="w">allocator<wbr>.alloc(<span class="t"><wbr>f32</span>, grid<wbr>.len);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> sums: [<wbr>points]<span class="t">f64</span> = <b><span class="f">@splat</span>(<span class="n">0</span>);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> cells = grid<wbr>.len / points;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> (<span class="n">0</span>..cells) |i| {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">for</span> <b>(&amp;sums,</b> <b class="w">grid[<wbr>i * points ..][<span class="n"><wbr>0</span>..points])</b> <b>|*sum,</b> v| sum.* <b>+=</b> v;
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> <b>(&amp;sums)</b> <b>|*sum|</b> sum.* <b>/=</b> <b><span class="f">@floatFromInt</span>(cells);</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">for</span> <b>(values, grid, <span class="n">0</span>..)</b> <b>|*v,</b> value, i| v.* = <b class="w"><b><span class="f">@floatCast</span>((value</b> + <b>sums[i % points])</b> / <span class="n">2</span>);</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> values;
 </span><span class="l">}</span></code></pre>
 <figcaption>Each gain moves halfway to the mean gain of its brightness level across the frame. The mean itself doesn’t move, so the phone’s curve still fits.</figcaption>
 </figure>

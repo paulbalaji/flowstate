@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T08:52:00Z">28 December 2026</time>, after <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T08:52:00Z">28 December 2026</time>, <a href="/blog/0-7-0/">0.7.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#which-number-would-you-drop">Which number would you drop?</a></li>
@@ -108,7 +108,7 @@
 <figcaption>The star size comes from the width and never from the rating, so two stars are as large as five.</figcaption>
   </figure>
   <p>The height of the window sets the side of each square cell, from 50 to 110 points. At 50 we take 3 off each side, leaving 44 points under the photo. The line is 14 points high and a star is 8 points across. Leave a point between stars and five fit exactly.</p>
-  <p class="formula">5 × 8 + 4 × 1 = 44 points</p>
+  <p class="formula">5&nbsp;×&nbsp;8 + 4&nbsp;×&nbsp;1 = 44 points</p>
   <p>Allow 8 points for an edit mark and 4 for the gap and you’re down to 32. Now the stars would be 5 points each. In 0.7.0 we drop the edit mark whenever keeping it would take the stars below 8 points.</p>
   <p>A flag takes up exactly as much room. You can see what that costs in B and C, whichever end you put it at.</p>
   <figure class="own" id="strip">
@@ -141,9 +141,9 @@
     <table>
       <thead><tr><th>Thumbnail</th><th>Frame</th><th>Five stars</th><th>Edit mark</th><th>With a flag on the line</th></tr></thead>
       <tbody>
-        <tr><td>50 pt</td><td>44 pt</td><td>8 pt each, all 44 pt</td><td>no room</td><td>stars at 5 pt</td></tr>
-        <tr><td>76 pt</td><td>66 pt</td><td>9 pt each</td><td>fits</td><td>stars at 9 pt, no edit mark</td></tr>
-        <tr><td>110 pt</td><td>96 pt</td><td>11 pt each</td><td>fits</td><td>stars at 11 pt, edit mark fits too</td></tr>
+        <tr><td>50&nbsp;pt</td><td>44&nbsp;pt</td><td>8&nbsp;pt each, all 44&nbsp;pt</td><td>no room</td><td>stars at 5&nbsp;pt</td></tr>
+        <tr><td>76&nbsp;pt</td><td>66&nbsp;pt</td><td>9&nbsp;pt each</td><td>fits</td><td>stars at 9&nbsp;pt, no edit mark</td></tr>
+        <tr><td>110&nbsp;pt</td><td>96&nbsp;pt</td><td>11&nbsp;pt each</td><td>fits</td><td>stars at 11&nbsp;pt, edit mark fits too</td></tr>
       </tbody>
     </table>
     <figcaption>The three functions above, in JavaScript, with a drawn thumbnail. The outline is the widest one, 110 points. The released app never puts a flag on the line: the tick asks the released functions what it would cost. A star under 8 points turns red.</figcaption>

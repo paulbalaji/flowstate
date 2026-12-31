@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T11:40:00Z">30 December 2026</time>, after <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T11:40:00Z">30 December 2026</time>, <a href="/blog/0-11-0/">0.11.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#finding-the-19-bytes">Finding the 19 bytes</a></li>
@@ -108,7 +108,7 @@
 
 <p>The test kept the original in memory. After each kill we read the file, put the old dates back in the buffer and checked its SHA-256 and every byte against the original. In half the runs we finished the correction on disk before undoing it. In the rest we undid it straight away. All 750 files matched the original after recovery.</p>
 
-<p>Would the 19-byte overwrite survive a power cut? We only killed the process. Apple’s <a href="https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html">APFS guide</a> covers crash protection for filesystem metadata. We couldn’t find that guarantee for the bytes we wrote. With <code>F_LOG2PHYS_EXT</code> we could see the device offsets of the first three 4 KiB blocks. All three stayed put on an unshared file and changed on a clone. Neither result answers the question.</p>
+<p>Would the 19-byte overwrite survive a power cut? We only killed the process. Apple’s <a href="https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html">APFS guide</a> covers crash protection for filesystem metadata. We couldn’t find that guarantee for the bytes we wrote. With <code>F_LOG2PHYS_EXT</code> we could see the device offsets of the first three 4&nbsp;KiB blocks. All three stayed put on an unshared file and changed on a clone. Neither result answers the question.</p>
 
 <h2 id="how-five-stars-moved-the-date">How five stars moved the date</h2>
 
@@ -127,7 +127,7 @@
 <figcaption>From the test program. The marked lines let us pause between the last read and the write.</figcaption>
 </figure>
 
-<p>We let the first write finish and paused at the second. ExifTool 13.68 saved five stars with <code class="option">-XMP:Rating=5</code> and <code class="option">-overwrite_original_in_place</code>. This <a href="https://manpages.debian.org/bookworm/libimage-exiftool-perl/exiftool.1p.en.html#overwrite_original_in_place">option</a> copies the contents of a temporary file back into the open file.</p>
+<p>We let the first write finish and paused at the second. ExifTool 13.68 saved five stars with <code class="option">-XMP:Rating=5</code> and <code class="option">-overwrite_<wbr>original_<wbr>in_<wbr>place</code>. This <a href="https://manpages.debian.org/bookworm/libimage-exiftool-perl/exiftool.1p.en.html#overwrite_original_in_place">option</a> copies the contents of a temporary file back into the open file.</p>
 
 <p>The rating lives in the XMP packet, a block of text between the first two dates. The packet shrank from 4,096 to 2,781 bytes. The date moved back 1,314 bytes, one fewer than the packet lost. TIFF values stored at an offset start on an even byte.</p>
 
@@ -283,7 +283,7 @@
 
 <p>In the original tests, setting the artist’s name instead of a rating moved the first date from 358 to 370. Our first write hit part of the firmware version.</p>
 
-<p>We also tried <code class="option">-overwrite_original</code>. ExifTool renamed a new file into place. Our second write went to the unlinked file. The visible file kept the old capture time.</p>
+<p>We also tried <code class="option">-overwrite_<wbr>original</code>. ExifTool renamed a new file into place. Our second write went to the unlinked file. The visible file kept the old capture time.</p>
 
 <p>We ran the race separately under <a href="https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/flock.2.html"><code>flock</code></a>, <code>fcntl</code> with <code>F_SETLK</code> and <code>NSFileCoordinator</code>. Each covered the check and the write.</p>
 

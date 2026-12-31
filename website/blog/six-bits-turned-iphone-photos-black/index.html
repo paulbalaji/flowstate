@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-29T05:54:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-29T05:54:00Z">29 December 2026</time>, <a href="/blog/0-9-0/">0.9.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#how-many-bits-does-an-index-need">How many bits does an index need?</a></li>
@@ -71,7 +71,7 @@
     <tbody>
       <tr><th>DNG</th><td>BitsPerSample, tag 258</td><td>10, 10, 10</td></tr>
       <tr><th>DNG</th><td>LinearizationTable, tag 50712</td><td>1,024 entries, from 0 to 65,535</td></tr>
-      <tr><th>JPEG XL tile</th><td>its own header, read through <code>kCGImagePropertyDepth</code> since 0.10.0</td><td>16</td></tr>
+      <tr><th>JPEG XL tile</th><td>its own header, read through <code>k<wbr>CGImage<wbr>Property<wbr>Depth</code> since 0.10.0</td><td>16</td></tr>
     </tbody>
   </table>
   <figcaption>The file we made for the iPhone 18 Pro decoder. In 0.9.0 we check the DNG fields and the decoded depth. The header check came later.</figcaption>
@@ -199,7 +199,7 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>After. No shift. A number past the end of the table takes the last entry, as the DNG specification says.</figcaption>
 </figure>
-<p>The new test file is a whole DNG of 3,548 bytes with one 8 × 8 JPEG XL tile. The tile holds plain integers, written as integers before encoding: 0, 1, 2, 3, 15, 16, 63, 64, 65 and on up to 1,023, then 1,024, 1,025 and 65,535 to check the overshoot. The test doesn’t stop at the decoder. It runs the file through the table and compares the result with <code>input.lut[code]</code>. On the old code it failed at the first number that isn’t zero: expected 64, found 0.</p>
+<p>The new test file is a whole DNG of 3,548 bytes with one 8&nbsp;×&nbsp;8 JPEG XL tile. The tile holds plain integers, written as integers before encoding: 0, 1, 2, 3, 15, 16, 63, 64, 65 and on up to 1,023, then 1,024, 1,025 and 65,535 to check the overshoot. The test doesn’t stop at the decoder. It runs the file through the table and compares the result with <code>input.lut[code]</code>. On the old code it failed at the first number that isn’t zero: expected 64, found 0.</p>
 <p>This time the input is an index we chose and the expected value comes from the table. The test goes through ImageIO in CI on macOS 15 and 26, so it can also catch a change in what the decoder returns. We fixed the Python reference and gave it its own test.</p>
 <h2 id="what-about-the-previews-wed-already-saved">What about the previews we’d already saved?</h2>
 <p>The key for a newly rendered preview includes the decoder version. We could tell which camera took the photo from the project, but we hadn’t recorded the tile compression. How do we invalidate just the JPEG XL previews? We couldn’t.</p>

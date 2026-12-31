@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-29T06:08:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-29T06:08:00Z">29 December 2026</time>, <a href="/blog/0-9-0/">0.9.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#which-modifierflags">Which modifierFlags?</a></li>
@@ -153,8 +153,8 @@
     <table>
       <thead><tr><th>⌘ released</th><th>Tap handled</th><th>Click’s flags</th><th>Live keyboard</th></tr></thead>
       <tbody>
-        <tr><td>80 ms after the click</td><td>at once</td><td>⌘, 2 selected</td><td>⌘, 2 selected</td></tr>
-        <tr><td>80 ms after the click</td><td>150 ms after</td><td>⌘, 2 selected</td><td>none, 1 selected</td></tr>
+        <tr><td>80&nbsp;ms after the click</td><td>at once</td><td>⌘, 2 selected</td><td>⌘, 2 selected</td></tr>
+        <tr><td>80&nbsp;ms after the click</td><td>150&nbsp;ms after</td><td>⌘, 2 selected</td><td>none, 1 selected</td></tr>
       </tbody>
     </table>
     <figcaption>The two reads from the code above, in JavaScript. The milliseconds are made up for you to move. We didn’t measure the delay. If the two times match here, we count the release first.</figcaption>

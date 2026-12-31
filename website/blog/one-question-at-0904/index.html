@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#made">How it’s made</a> <span><time datetime="2026-12-28T21:20:00Z">28 December 2026</time>, after <a href="/blog/0-8-1/">0.8.1</a></span></p>
+        <p class="when"><a href="/blog/#made">How it’s made</a> <span><time datetime="2026-12-28T21:20:00Z">28 December 2026</time>, <a href="/blog/0-8-1/">0.8.1</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#how-many-ideas-had-we-dropped-for-a-rule-i-hadnt-set">How many ideas had we dropped for a rule I hadn’t set?</a></li>
@@ -79,7 +79,7 @@
     </li>
     <li>
       <svg height="64" role="img" aria-label="A mark at 10:09, on a line from 08:00 to 22:00"><line class="wire" x1="2.941%" y1="30" x2="97.059%" y2="30"/><line class="wire" x1="9.676%" y1="26" x2="9.676%" y2="34"/><text class="dim" x="9.676%" y="56" text-anchor="middle">09:00</text><line class="wire" x1="29.824%" y1="26" x2="29.824%" y2="34"/><text class="dim" x="29.824%" y="56" text-anchor="middle">12:00</text><line class="wire" x1="50%" y1="26" x2="50%" y2="34"/><text class="dim" x="50%" y="56" text-anchor="middle">15:00</text><line class="wire" x1="70.176%" y1="26" x2="70.176%" y2="34"/><text class="dim" x="70.176%" y="56" text-anchor="middle">18:00</text><line class="wire" x1="90.324%" y1="26" x2="90.324%" y2="34"/><text class="dim" x="90.324%" y="56" text-anchor="middle">21:00</text><rect class="tip" x="9.559%" y="14" width="4" height="32" transform="translate(-2)"/><rect class="tip" x="10.118%" y="14" width="4" height="32" transform="translate(-2)"/><rect class="tip" x="10.676%" y="14" width="4" height="32" transform="translate(-2)"/><rect class="tip on" x="17.382%" y="14" width="4" height="32" transform="translate(-2)"/></svg>
-      <p><strong>10:09. 793 ms becomes 215 ms.</strong> One Leica Q3 RAW on the graphics chip. At 09:24 the builder had wanted to stop.</p>
+      <p><strong>10:09. 793&nbsp;ms becomes 215&nbsp;ms.</strong> One Leica Q3 RAW on the graphics chip. At 09:24 the builder had wanted to stop.</p>
     </li>
     <li>
       <svg height="64" role="img" aria-label="A mark at 11:59, on a line from 08:00 to 22:00"><line class="wire" x1="2.941%" y1="30" x2="97.059%" y2="30"/><line class="wire" x1="9.676%" y1="26" x2="9.676%" y2="34"/><text class="dim" x="9.676%" y="56" text-anchor="middle">09:00</text><line class="wire" x1="29.824%" y1="26" x2="29.824%" y2="34"/><text class="dim" x="29.824%" y="56" text-anchor="middle">12:00</text><line class="wire" x1="50%" y1="26" x2="50%" y2="34"/><text class="dim" x="50%" y="56" text-anchor="middle">15:00</text><line class="wire" x1="70.176%" y1="26" x2="70.176%" y2="34"/><text class="dim" x="70.176%" y="56" text-anchor="middle">18:00</text><line class="wire" x1="90.324%" y1="26" x2="90.324%" y2="34"/><text class="dim" x="90.324%" y="56" text-anchor="middle">21:00</text><rect class="tip" x="9.559%" y="14" width="4" height="32" transform="translate(-2)"/><rect class="tip" x="10.118%" y="14" width="4" height="32" transform="translate(-2)"/><rect class="tip" x="10.676%" y="14" width="4" height="32" transform="translate(-2)"/><rect class="tip" x="17.382%" y="14" width="4" height="32" transform="translate(-2)"/><rect class="tip on" x="29.706%" y="14" width="4" height="32" transform="translate(-2)"/></svg>
@@ -105,7 +105,7 @@
 
 <p>I’d said small differences were fine if you couldn’t see them. Claude’s briefs for 0.8.0 required identical pixels. At 09:04 I asked if that had cost us any speedups.</p>
 
-<p>A minute later I had my answer. The day before, RAW processing on the graphics chip had taken 116 ms against 178 ms for the more exact version. We’d dropped the fast one on accuracy, then the exact one for saving only 10 to 17% on its own. At least nine more ideas were parked as “changes pixels”.</p>
+<p>A minute later I had my answer. The day before, RAW processing on the graphics chip had taken 116&nbsp;ms against 178&nbsp;ms for the more exact version. We’d dropped the fast one on accuracy, then the exact one for saving only 10 to 17% on its own. At least nine more ideas were parked as “changes pixels”.</p>
 
 <p>Another trial was already being set up that minute for 0.10.0. My question didn’t start it. It was a prototype and exports still had to match byte for byte.</p>
 
@@ -115,13 +115,13 @@
 
 <h2 id="three-reasons-to-stop">Three reasons to stop</h2>
 
-<p>Codex was to stop if even the best case wasn’t twice as fast. At 09:24 it wanted to stop. It had multiplied screen timings by 21.61 for full size. Claude spotted the biggest stage in the same table, estimated at 119 ms and measured at 21.3 ms. By 10:09 one Leica Q3 RAW went from unpacked samples to a picture in 215 ms instead of 793.</p>
+<p>Codex was to stop if even the best case wasn’t twice as fast. At 09:24 it wanted to stop. It had multiplied screen timings by 21.61 for full size. Claude spotted the biggest stage in the same table, estimated at 119&nbsp;ms and measured at 21.3&nbsp;ms. By 10:09 one Leica Q3 RAW went from unpacked samples to a picture in 215&nbsp;ms instead of 793.</p>
 
 <p>At 11:59 the prototype had RAWs ready 2.7 to 4.2 times faster across all seven cameras. In 81 of 81 full-size comparisons p99.9 ΔE00 stayed below 1. Worst was 0.260. ΔE00 measures colour difference, with about 1 just visible. At p99.9, 999 pixels in 1,000 are within that distance.</p>
 <p>Claude put it up for 0.8.0 if it passed on memory, pictures in every camera mode and everyday use. Otherwise 0.10.0. No processor fallback. Two days earlier I’d said I wanted one path and a RAW that fails should fail.</p>
 
-<p>Eight minutes later we failed on memory. The limit was 1,200 MB for one 60 MP photo. Writing a Display P3 TIFF without any of the new engine already took 2,607 MB above idle. Codex recommended 0.10.0.</p>
-<p>Claude told me it had made up the limit. By its count that was the fourth of its own numbers to stop good work. It changed the rule to “at most 10% above today’s peak for the same job”. We fixed export first. At 13:12 we passed. Under the 8 GB limits the whole test process peaked at 2,138 MB for that TIFF, down from 2,639.</p>
+<p>Eight minutes later we failed on memory. The limit was 1,200&nbsp;MB for one 60&nbsp;MP photo. Writing a Display P3 TIFF without any of the new engine already took 2,607&nbsp;MB above idle. Codex recommended 0.10.0.</p>
+<p>Claude told me it had made up the limit. By its count that was the fourth of its own numbers to stop good work. It changed the rule to “at most 10% above today’s peak for the same job”. We fixed export first. At 13:12 we passed. Under the 8&nbsp;GB limits the whole test process peaked at 2,138&nbsp;MB for that TIFF, down from 2,639.</p>
 <p>Ten minutes later two reviewers who hadn’t seen the numbers finished an automated blind comparison of eight pairs at 200%. None for, none against, eight undecided.</p>
 
 <p>At 16:28 the final report began “Defer GPU RAW to 0.10.0”. Exports were 1.37 times faster. The target was 1.5. We’d stopped a 20-minute run after 330 exports when macOS started swapping. We didn’t know whose memory it was.</p>
@@ -151,11 +151,11 @@
     <tbody>
       <tr><th>Export 20 photos as JPEG</th><td>6,437</td><td>4,705</td></tr>
       <tr><th>Grid, 50 photos after a preset</th><td>13,117</td><td>6,837</td></tr>
-      <tr><th>Open a 60 MP RAW at Fit</th><td>535</td><td>270</td></tr>
+      <tr><th>Open a 60&nbsp;MP RAW at Fit</th><td>535</td><td>270</td></tr>
       <tr><th>First sharp 100% after Fit</th><td>171</td><td>163</td></tr>
     </tbody>
   </table>
-  <figcaption>Shorter is better. The numbers in the builder’s final report, the same build of that afternoon with and without the engine. Medians of five alternating pairs after one warm-up pair, M5 Pro with 48 GB, without import, the window or app launch. The export was seven Leica Q3 RAWs, seven Sony α7 IV RAWs and six JPEGs, the Grid 35 RAWs and 15 JPEGs from the same two cameras. Of the Grid’s 50 files, 36 are public samples from <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://www.dkamera.de/">dkamera.de</a>, <a href="https://www.heise.de/foto/">c’t Fotografie</a>, <a href="https://www.fotopolis.pl/">Fotopolis</a> and <a href="https://discuss.pixls.us/">discuss.pixls.us</a>. We have no source on record for the other 14 RAWs. The first row is the 1.37 that missed the bar.</figcaption>
+  <figcaption>Shorter is better. The numbers in the builder’s final report, the same build of that afternoon with and without the engine. Medians of five alternating pairs after one warm-up pair, M5 Pro with 48&nbsp;GB, without import, the window or app launch. The export was seven Leica Q3 RAWs, seven Sony α7 IV RAWs and six JPEGs, the Grid 35 RAWs and 15 JPEGs from the same two cameras. Of the Grid’s 50 files, 36 are public samples from <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://www.dkamera.de/">dkamera.de</a>, <a href="https://www.heise.de/foto/">c’t Fotografie</a>, <a href="https://www.fotopolis.pl/">Fotopolis</a> and <a href="https://discuss.pixls.us/">discuss.pixls.us</a>. We have no source on record for the other 14 RAWs. The first row is the 1.37 that missed the bar.</figcaption>
 </figure>
 
 <p>At 17:03 an independent review passed it with six findings. We’d tested graphics code compiled on my Mac. You’d get the library built in CI. We reran the picture check with that library before shipping.</p>
@@ -168,9 +168,9 @@
     <tbody>
       <tr><td>Byte for byte the same</td><td>A rule nobody had asked for</td><td>Replaced at 09:05 by “looks identical”</td></tr>
       <tr><td>Full size is 21.61 times screen size</td><td>A model</td><td>One measurement was 5.6 times off it</td></tr>
-      <tr><td>1,200 MB a photo</td><td>A guess</td><td>The app as it was took 2,607 MB</td></tr>
+      <tr><td>1,200&nbsp;MB a photo</td><td>A guess</td><td>The app as it was took 2,607&nbsp;MB</td></tr>
       <tr><td>Exports 1.5 times faster</td><td>Claude’s own target</td><td>Overruled at 1.37</td></tr>
-      <tr><td>8 GB Macs</td><td>Limits set on a 48 GB Mac</td><td>No 8 GB Mac ran any of it</td></tr>
+      <tr><td>8&nbsp;GB Macs</td><td>Limits set on a 48&nbsp;GB Mac</td><td>No 8&nbsp;GB Mac ran any of it</td></tr>
     </tbody>
   </table>
   <figcaption>Every limit that stopped the work that day was set by the coordinating agent without a measurement behind it. Since 12:08 its rule is that a limit stands next to today’s measured value.</figcaption>
@@ -178,7 +178,7 @@
 
 <h2 id="what-did-we-miss">What did we miss?</h2>
 
-<p>We shipped 0.8.0 at 20:16. Nine minutes later Claude told me one step of Colour Noise on a Leica Q3 RAW took 392 ms under the 8 GB limits against 132 in 0.7.0. We’d checked memory under those limits. We hadn’t timed the sliders.</p>
+<p>We shipped 0.8.0 at 20:16. Nine minutes later Claude told me one step of Colour Noise on a Leica Q3 RAW took 392&nbsp;ms under the 8&nbsp;GB limits against 132 in 0.7.0. We’d checked memory under those limits. We hadn’t timed the sliders.</p>
 
 <p>By 20:33 a click-through of the next version and a CI run had both hung. <a href="/blog/two-locks/">Two locks were waiting for each other</a>. The same code was in 0.8.0.</p>
 <p>We’d spent the day checking the RAW engine. The freeze was in the queue for opening photos, written at 10:32 so the speed work could run side by side. The final review had read the file without asking which locks a wake-up takes. A small program passed 300 rounds. Both runs of 3,000 froze 0.8.0.</p>

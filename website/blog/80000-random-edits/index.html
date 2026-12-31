@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-27T09:20:00Z">27 December 2026</time>, after <a href="/blog/0-3-1/">0.3.1</a></span></p>
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-27T09:20:00Z">27 December 2026</time>, <a href="/blog/0-3-1/">0.3.1</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#a-seed-and-21-actions">A seed and 21 actions</a></li>
@@ -116,7 +116,7 @@
 </span><span class="l"><span class="k">return</span> kill(getpid(), SIGKILL);</span></code></pre>
 <figcaption>The writer from the campaign. It isn’t in the repository. The catalogue functions it calls are.</figcaption>
 </figure>
-<p>The second process changes one photo’s path to one that doesn’t exist. The point of <a href="https://www.sqlite.org/c3ref/db_cacheflush.html"><code>sqlite3_db_cacheflush</code></a> is to get dirty pages written out while the transaction is still open. SQLite keeps the old pages in a <a href="https://sqlite.org/lockingv3.html#the_rollback_journal">rollback journal</a> beside the database.</p>
+<p>The second process changes one photo’s path to one that doesn’t exist. The point of <a href="https://www.sqlite.org/c3ref/db_cacheflush.html"><code>sqlite3_<wbr>db_<wbr>cacheflush</code></a> is to get dirty pages written out while the transaction is still open. SQLite keeps the old pages in a <a href="https://sqlite.org/lockingv3.html#the_rollback_journal">rollback journal</a> beside the database.</p>
 <p>We check the journal exists and has something in it. Then the writer sends itself <code>SIGKILL</code>. The generator checks which signal killed it, reopens the project and compares the photos with what it had before.</p>
 <p>That was the only place we killed the writer in those runs. On 31 December, for this post, we tried killing a separate writer after each step in turn on a generated table of 48 rows, using SQLite 3.54.0 on macOS 27.3.1. Ten runs gave the same result.</p>
 <figure class="own" id="killer">

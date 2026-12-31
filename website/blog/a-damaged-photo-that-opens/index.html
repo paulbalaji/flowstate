@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-31T06:38:00Z">31 December 2026</time>, after <a href="/blog/0-13-0/">0.13.0</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-31T06:38:00Z">31 December 2026</time>, <a href="/blog/0-13-0/">0.13.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#how-much-damage-can-one-byte-do">How much damage can one byte do?</a></li>
@@ -65,7 +65,7 @@
 <p>We’d rather catch that at import while you might still have the card. By the time you notice a bad photo you could have wiped it. We damaged copies deliberately for these tests, 2,617 changes in one round of tests alone. None of the faults came from a real card.</p>
 <h2 id="how-much-damage-can-one-byte-do">How much damage can one byte do?</h2>
 <p>A DNG keeps its pixels in strips or tiles. One table gives the offset of each block and another its length. We checked each block against the file size and the directory to keep it clear of the tables. That left one comparison out.</p>
-<p>The test file was made up: 5,120 bytes, 64 × 32 samples of 12 bits each, in two blocks. The first is bytes 2,048 to 3,583. Move the start of the second from 3,584 to 3,583 and both still lie inside the file, away from the directory. Every check passed. But twelve bits are a byte and a half, so one byte early is two thirds of a sample early, and every number in the lower half is assembled from the wrong bits.</p>
+<p>The test file was made up: 5,120 bytes, 64&nbsp;×&nbsp;32 samples of 12 bits each, in two blocks. The first is bytes 2,048 to 3,583. Move the start of the second from 3,584 to 3,583 and both still lie inside the file, away from the directory. Every check passed. But twelve bits are a byte and a half, so one byte early is two thirds of a sample early, and every number in the lower half is assembled from the wrong bits.</p>
 <figure class="own" id="tear">
   <style>
   #tear .tear-name { color: var(--bright); font-weight: 600 }
@@ -82,7 +82,7 @@
     <div><p data-longest="Refused now. What the reader got without the check" class="tear-label">Second block one byte early</p><img data-card src="/blog/a-damaged-photo-that-opens/one-byte.png" width="640" height="320" alt="The same ramp in the upper half, vertical stripes of noise in the lower half"></div>
   </div>
   <p data-longest="The second block is bytes 3,583 to 5,118. The first block ends at 3,583, so they share one byte. Without the check for overlaps this opens, with 1,024 of 2,048 samples wrong. With it the file is refused." class="tear-say">The second block is bytes 3,583 to 5,118. The first block ends at 3,583, so they share one byte. Without the check for overlaps this opens, with 1,024 of 2,048 samples wrong. With it the file is refused.</p>
-  <figcaption>The samples of a made-up DNG as grey values, before any colour: 64 × 32, enlarged. The page packs them into 5,120 bytes as the format does and reads each block back from its own start. Move the start by three bytes, which is two whole samples, and the samples in the lower half move by two places, wrapping across rows.</figcaption>
+  <figcaption>The samples of a made-up DNG as grey values, before any colour: 64&nbsp;×&nbsp;32, enlarged. The page packs them into 5,120 bytes as the format does and reads each block back from its own start. Move the start by three bytes, which is two whole samples, and the samples in the lower half move by two places, wrapping across rows.</figcaption>
   <script>
   {
     // A made-up DNG: 5,120 bytes, 64 x 32 samples of 12 bits from byte 2,048, in two blocks of 16 rows.

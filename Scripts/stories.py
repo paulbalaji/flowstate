@@ -61,10 +61,10 @@ def attribute(tag, name, missing=""):
 
 
 class Table(HTMLParser):
-    """The cells of the first table, row by row, and which rows are marked."""
+    """The cells of the first table, row by row, which rows are marked, what they say about their change, and which columns are marked."""
     def __init__(self, text):
         super().__init__()
-        self.rows, self.marked, self.inside, self.done = [], [], False, False
+        self.rows, self.marked, self.said, self.columns, self.inside, self.done = [], [], [], [], False, False
         self.feed(text)
         self.rows = [[" ".join(cell.split()) for cell in row] for row in self.rows]
 
@@ -74,9 +74,12 @@ class Table(HTMLParser):
         if tag == "tr":
             self.rows.append([])
             self.marked.append("on" in (dict(attributes).get("class") or "").split())
+            self.said.append(dict(attributes).get("data-change"))
         elif tag in ("td", "th") and self.rows:
             self.rows[-1].append("")
             self.inside = True
+            if len(self.rows) == 1:
+                self.columns.append("on" in (dict(attributes).get("class") or "").split())
 
     def handle_endtag(self, tag):
         self.inside = self.inside and tag not in ("td", "th")
@@ -118,28 +121,34 @@ def marks(longest, unit, width):
 
 
 def bars(tag, body):
-    """The older ones grey, the newest red. With one column the marked rows are red, or all of them."""
+    """Red is the newer build, which stands in the last column, or whatever is marked. data-red="no" leaves every bar grey.
+    With one column its rows are what is compared, and short names stand beside their bars, as the names of columns do."""
     table = Table(body)
-    head, rows, marked = table.rows[0][1:], table.rows[1:], table.marked[1:]
+    head, rows, marked, columns = table.rows[0][1:], table.rows[1:], table.marked[1:], table.columns[1:]
+    newest = attribute(tag, "data-red") != "no" and not any(marked + columns) and len(head) > 1
     unit = attribute(tag, "data-unit")
-    longest = max(value(cell) for row in rows for cell in row[1:])
-    names = head if len(head) > 1 else [""]
+    # “of 7” counts out of seven, so a full bar is seven and the line below it says 0 and 7.
+    total = value(unit[3:]) if unit.startswith("of ") else None
+    longest = total or max(value(cell) for row in rows for cell in row[1:])
+    beside = len(head) == 1 and max(len(row[0]) for row in rows) <= 12
+    names = head if len(head) > 1 else [row[0] for row in rows] if beside else [""]
     numbers = [with_unit(cell, unit) for row in rows for cell in row[1:]]
     drawn = []
-    for row, on in zip(rows, marked):
-        change = ""
-        if len(head) == 2 and unit in ("ms", "s", "MB") and attribute(tag, "data-change") != "no":
+    for row, on, said in zip(rows, marked, table.said[1:]):
+        change = f" <strong>{escape(said)}</strong>" if said else ""
+        if not said and len(head) == 2 and unit in ("ms", "s", "MB") and attribute(tag, "data-change") != "no":
             scale = 1000 if unit == "s" else 1
             change = f" <strong>{release_times.change(*(value(cell) * scale for cell in row[1:]), unit, unit == 'MB')}</strong>"
-        drawn.append(f"          <p>{escape(row[0])}{change}</p>")
-        for place, (name, cell) in enumerate(zip(names, row[1:])):
-            red = place == len(names) - 1 if len(names) > 1 or not any(marked) else on
+        if not beside:
+            drawn.append(f"          <p>{escape(row[0])}{change}</p>")
+        for place, (name, cell) in enumerate(zip([row[0]] if beside else names, row[1:])):
+            red = on or columns[place] or newest and place == len(head) - 1
             label = f"<span>{escape(name)}</span>" if name else ""
             drawn.append(f'          <div>{label}<svg class="{"new" if red else "old"}" width="{100 * value(cell) / longest:.3f}%"><rect width="100%" height="100%"/></svg><span>{escape(with_unit(cell, unit))}</span></div>')
     left = max(map(len, names)) * .5 + .75 if len(names) > 1 else 0
     room = max(len(number) + number.count("%") for number in numbers) * .5 + 1
     lines = []
-    for tick, label in marks(longest, unit, 324 - 16 * (left + room)):
+    for tick, label in [(0, "0"), (total, short(total))] if total else marks(longest, unit, 324 - 16 * (left + room)):
         place = f"{100 * tick / longest:.3f}%"
         lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{label}</text>')
     drawn.append(f'          <svg class="axis">{"".join(lines)}</svg>')
@@ -153,7 +162,9 @@ def lines(tag, body):
     unit, along = attribute(tag, "data-unit"), attribute(tag, "data-x")
     longest = max(value(cell) for row in rows for cell in row[1:] if cell)
     ticks = steps(longest * 1.02, 5)
-    top = max(longest * 1.04, ticks[-1])
+    # The last line stands above everything drawn.
+    ticks.append(round(ticks[-1] + ticks[1], 10))
+    top = ticks[-1]
     places = [value(row[0]) for row in rows]
     if None in places:
         places = [100 * at / (len(rows) - 1) for at in range(len(rows))]
@@ -165,7 +176,11 @@ def lines(tag, body):
         if low and names[0][0] > 12:
             names.insert(0, (0, rows[places.index(low)][0]))
         places = [100 * (place - low) / (high - low) for place in places]
-    colours = ["mid", "old", "new"][-len(head):] if len(head) > 1 else ["new"]
+    colours = ["mid", "old", "new"][-len(head):]
+    if any(table.columns):
+        colours = ["new" if on else "old" for on in table.columns[1:]]
+    elif attribute(tag, "data-red") == "no":
+        colours = ["mid", "old"][-len(head):]
     drawn = []
     for tick in ticks:
         y = f"{100 - 100 * tick / top:.3f}%"
@@ -214,6 +229,7 @@ def source(tag, body):
     if not file:
         return ""
     first, _, last = places.partition("-")
+    last = "" if last == first else last
     where = f"#L{first}-L{last}" if last else f"#L{first}"
     said = f"Lines {first} to {last}" if last else f"Line {first}"
     return f'<p class="from"><a href="{HUB}/blob/{commit}/{escape(file)}{where}">{escape(file)}</a> <span>{said}</span></p>'
@@ -244,6 +260,33 @@ def named(body):
     return HEADING.sub(name, body)
 
 
+UNITS = r"(?:ms|s|h|[KMGT]i?B|px|pt|K|nm|mm|cm|MP|Hz|kHz|EV|µs|ns)"
+APART = re.compile(r"(<!--.*?-->|<(script|style|svg|pre|code|kbd)\b.*?</\2>|<[^>]*>)", re.S)
+
+
+def held(body):
+    """A number and its unit, or two numbers with × between them, never part at the end of a line. Neither does the unit a
+    column has in its head."""
+    parts, at = [], 0
+    for tag in APART.finditer(body):
+        parts += [held_text(body[at:tag.start()]), breakable(tag[0]) if tag[2] == "code" else tag[0]]
+        at = tag.end()
+    body = "".join(parts) + held_text(body[at:])
+    return re.sub(rf"(<th\b[^>]*>[^<]*,) ({UNITS})(?=</th>)", r"\1&nbsp;\2", body)
+
+
+def breakable(code):
+    """A long name in the text may break where its words meet, on a phone it has to."""
+    def humps(name):
+        return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=_)(?=\w)", "<wbr>", name[0])
+    return re.sub(r"(?<![&\w])\w{18,}", humps, code.replace("<wbr>", ""))
+
+
+def held_text(text):
+    text = re.sub(rf"(?<=\d) ({UNITS})(?![\w%])", r"&nbsp;\1", text)
+    return re.sub(r"(?<=\d) × (?=\d)", "&nbsp;×&nbsp;", text)
+
+
 def fill(body):
     """The text of a story with everything that follows from its words and numbers."""
     def draw(figure):
@@ -258,7 +301,7 @@ def fill(body):
         if "lines" in names.split():
             inside = re.sub(r"<table>.*?</table>", lambda table: f"<!-- drawn --><details><summary>The numbers</summary><!-- /drawn -->{table[0]}<!-- drawn --></details><!-- /drawn -->", inside, count=1, flags=re.S)
         return tag + inside + end
-    return named(FIGURE.sub(draw, DRAWN.sub("", body)))
+    return named(FIGURE.sub(draw, held(DRAWN.sub("", body))))
 
 
 def broken(tag, names, inside):
@@ -314,7 +357,7 @@ def beside(story):
     """What stands beside a story: its topic, its day, its release and, from three headings on, its parts."""
     when = moment(story.published)
     known = story.release_page
-    place = f', {"before" if known.published > story.published else "after"} <a href="{known.path}">{story.release}</a>' if known else ""
+    place = f', <a href="{known.path}">{story.release}</a>' if known else ""
     parts = re.findall(r'<h2 id="([^"]*)">(.*?)</h2>', story.body, re.S)
     rows = "\n".join(f'            <li><a href="#{name}">{escape(words(heading), quote=False)}</a></li>' for name, heading in parts)
     listed = f"""

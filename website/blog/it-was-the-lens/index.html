@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-31T06:52:00Z">31 December 2026</time>, after <a href="/blog/0-13-0/">0.13.0</a></span></p>
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-31T06:52:00Z">31 December 2026</time>, <a href="/blog/0-13-0/">0.13.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#why-did-we-keep-changing-the-reconstruction">Why did we keep changing the reconstruction?</a></li>
@@ -60,13 +60,13 @@
         <p class="line">After five attempts at X-Trans reconstruction we measured the blue shift before it ran.</p>
       </div>
       <!-- story -->
-<p>We spent a day changing our colour reconstruction before we tried measuring the shift in blue without running it. On a sign in a Fujifilm X-T3 RAW, the blue samples were already 1.81 px to one side of the green ones.</p>
+<p>We spent a day changing our colour reconstruction before we tried measuring the shift in blue without running it. On a sign in a Fujifilm X-T3 RAW, the blue samples were already 1.81&nbsp;px to one side of the green ones.</p>
 <p>We were trying to get rid of coloured edges on small print. We kept four changes to the way we reconstruct colour and threw out a fifth attempt. Three times we’d written down that we hadn’t tried correcting for the lens.</p>
 <p>That correction was in by 0.13.0, the first release to open Fujifilm RAFs. To show you the difference we later switched it off for one of these two renders in 0.15.0.</p>
 <figure class="compare pixels" style="--across: 672">
   <div><p>Lens shift off</p><img data-card src="/blog/it-was-the-lens/small-print-shifted-200.png" width="1344" height="896" alt="White lettering on a dark packet with an orange rim on one side of every stroke and a blue rim on the other"></div>
   <div><p>Lens shift on</p><img src="/blog/it-was-the-lens/small-print-aligned-200.png" width="1344" height="896" alt="The same lettering in plain white"></div>
-  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> Small print near the right edge of an X-T3 photo, 672 by 448 pixels of it, untouched import in flowstate 0.15.0, once with the shift from the lens data switched off. These aren’t two releases. Against green, blue lies 5.55 px off and red 4.20 px without it, and both 0.05 px with it. <cite>Photo: <a href="https://rawdb.dnglab.org/sets/Fujifilm/X-T3">RawDB</a>, CC0</cite></figcaption>
+  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> Small print near the right edge of an X-T3 photo, 672 by 448 pixels of it, untouched import in flowstate 0.15.0, once with the shift from the lens data switched off. These aren’t two releases. Against green, blue lies 5.55&nbsp;px off and red 4.20&nbsp;px without it, and both 0.05&nbsp;px with it. <cite>Photo: <a href="https://rawdb.dnglab.org/sets/Fujifilm/X-T3">RawDB</a>, CC0</cite></figcaption>
 </figure>
 <h2 id="why-did-we-keep-changing-the-reconstruction">Why did we keep changing the reconstruction?</h2>
 <p>On an X-Trans sensor we get one colour at each pixel and have to work out the other two. The pattern repeats every six pixels. Of the 36, 20 are green, 8 red and 8 blue. The red and blue samples are unevenly spaced.</p>
@@ -88,7 +88,7 @@
 <p>The lettering comes up in our notes on the third attempt. So does the lens. By the fifth we’d written down how to tell the two explanations apart.</p>
 <h2 id="how-far-apart-are-the-colours-in-the-raw">How far apart are the colours in the RAW?</h2>
 <p>Take just the blue samples and smooth them. Divide by a smoothed copy of a mask that’s 1 where we have blue samples and zero everywhere else. Do the same for red and green. Now we have three soft pictures and none has borrowed a value from either of the others. How far do you have to move blue to line it up with green?</p>
-<p>On the sign we got 1.81 px across and 0.71 px down. To check the measurement we drew strokes with a known offset of 2.20 and 0.90 px and got back 2.13 and 0.91.</p>
+<p>On the sign we got 1.81&nbsp;px across and 0.71&nbsp;px down. To check the measurement we drew strokes with a known offset of 2.20 and 0.90&nbsp;px and got back 2.13 and 0.91.</p>
 <figure class="own" id="lens">
   <style>
   #lens .lens-name { color: var(--bright); font-weight: 600 }
@@ -106,11 +106,11 @@
     <fieldset aria-label="Before the colours are worked out"><p class="lens-name">Red and blue pixels</p><p class="lens-pick"><label><input type="radio" name="lens-early" value="0" checked>As recorded</label><label><input type="radio" name="lens-early" value="1">Moved back first</label></p></fieldset>
   </div>
   <div class="lens-pics">
-    <div><p class="lens-label">As recorded, blue moved 2.43 px. Measured on this picture: blue lies 2.49 px to the side of green, red −2.05 px.</p><img src="/blog/it-was-the-lens/planes-recorded.png" width="576" height="360" alt="Drawn white strokes with an orange rim on the left and a blue rim on the right"></div>
-    <div class="lens-second"><p>Moved back first. Measured on this picture: blue lies 0.07 px to the side of green, red 0.08 px.</p><img src="/blog/it-was-the-lens/planes-aligned.png" width="576" height="360" alt="The same strokes in white"></div>
+    <div><p class="lens-label">As recorded, blue moved 2.43&nbsp;px. Measured on this picture: blue lies 2.49&nbsp;px to the side of green, red −2.05&nbsp;px.</p><img src="/blog/it-was-the-lens/planes-recorded.png" width="576" height="360" alt="Drawn white strokes with an orange rim on the left and a blue rim on the right"></div>
+    <div class="lens-second"><p>Moved back first. Measured on this picture: blue lies 0.07&nbsp;px to the side of green, red 0.08&nbsp;px.</p><img src="/blog/it-was-the-lens/planes-aligned.png" width="576" height="360" alt="The same strokes in white"></div>
   </div>
   <p class="lens-say" data-longest="Measured on this picture: blue lies 2.49 px to the side of green, red −2.05 px." hidden></p>
-  <figcaption>Drawn strokes, not a photo, seen through a six by six filter pattern and shown with each colour smoothed over its own pixels: no reconstruction. Red is moved the other way in the proportion we measured. “Moved back first” runs the alignment from our code on the red and blue pixels. The page measures its own picture, and at a shift of zero that ruler still reads about 0.1 px.</figcaption>
+  <figcaption>Drawn strokes, not a photo, seen through a six by six filter pattern and shown with each colour smoothed over its own pixels: no reconstruction. Red is moved the other way in the proportion we measured. “Moved back first” runs the alignment from our code on the red and blue pixels. The page measures its own picture, and at a shift of zero that ruler still reads about 0.1&nbsp;px.</figcaption>
   <script>
   {
     // A made-up patch of small print, seen through the 6 x 6 filter pattern of our tests (testPattern in Zig/xtrans.zig).
@@ -200,11 +200,11 @@
   </script>
 </figure>
 <p>That ruled out our reconstruction as the source of the whole shift. It also gave us something to check against the lens data. A lens can draw the blue image at a slightly different size from the green one. The further you go from the centre, the further apart the two edges get. That’s lateral chromatic aberration.</p>
-<p>In the RAF we had a table for it, tag 0xf00f in the block <a href="https://exiftool.sourceforge.net/TagNames/FujiFilm.html#RAFData">ExifTool calls RAFData</a>. It gives a factor each for red and blue at nine distances from the centre, evenly spaced in the square of the radius. Multiply the pixel’s offset from the centre by the factor and on the sign you’d expect blue to be out by 2.23 px across and 0.91 down.</p>
-<p>That’s more than the 1.81 we measured. How much of the correction should we apply? In that build we took 144 px tiles where the table predicted at least 1.5 px of movement and compared averages over six by six pixels so the colours shared a centre. For each colour we needed at least 32 usable tiles. We only scaled the correction if the middle half of the estimates agreed closely and lay on the same side of 1. The thresholds changed before 0.13.0.</p>
+<p>In the RAF we had a table for it, tag 0xf00f in the block <a href="https://exiftool.sourceforge.net/TagNames/FujiFilm.html#RAFData">ExifTool calls RAFData</a>. It gives a factor each for red and blue at nine distances from the centre, evenly spaced in the square of the radius. Multiply the pixel’s offset from the centre by the factor and on the sign you’d expect blue to be out by 2.23&nbsp;px across and 0.91 down.</p>
+<p>That’s more than the 1.81 we measured. How much of the correction should we apply? In that build we took 144&nbsp;px tiles where the table predicted at least 1.5&nbsp;px of movement and compared averages over six by six pixels so the colours shared a centre. For each colour we needed at least 32 usable tiles. We only scaled the correction if the middle half of the estimates agreed closely and lay on the same side of 1. The thresholds changed before 0.13.0.</p>
 <h2 id="can-we-just-move-the-finished-colours-back">Can we just move the finished colours back?</h2>
-<p>We tried. Blue on the sign ended up 1.75 px out the other way. On a wire loop we introduced a red shift of 0.76 px.</p>
-<p>On the strokes we’d drawn, aligning first left blue less than 0.01 px out. Aligning afterwards left it 0.90 px out on grey and 1.89 px on blue.</p>
+<p>We tried. Blue on the sign ended up 1.75&nbsp;px out the other way. On a wire loop we introduced a red shift of 0.76&nbsp;px.</p>
+<p>On the strokes we’d drawn, aligning first left blue less than 0.01&nbsp;px out. Aligning afterwards left it 0.90&nbsp;px out on grey and 1.89&nbsp;px on blue.</p>
 <p>By then we’ve already used a displaced blue sample to estimate green. Moving blue back won’t undo what we did to green. So we resampled red and blue on the mosaic before using either to reconstruct the other colours.</p>
 <figure class="code" data-file="Zig/xtrans.zig" data-lines="70-107" data-commit="e6847b33d613fadae249df5fc48bc820f054465c">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e6847b33d613fadae249df5fc48bc820f054465c/Zig/xtrans.zig#L70-L107">Zig/xtrans.zig</a> <span>Lines 70 to 107</span></p><!-- /drawn -->
@@ -239,10 +239,10 @@
       <tr><th>Label</th><td>−3.80</td><td>−0.46</td><td>3.85</td><td>−0.06</td></tr>
     </tbody>
   </table>
-  <figcaption>Sideways shift against green in pixels, in the finished picture, before and after alignment. The empty cell has no value on record. The label’s red still misses by 0.46 px, and on a fifth patch red is 0.59 px off vertically.</figcaption>
+  <figcaption>Sideways shift against green in pixels, in the finished picture, before and after alignment. The empty cell has no value on record. The label’s red still misses by 0.46&nbsp;px, and on a fifth patch red is 0.59&nbsp;px off vertically.</figcaption>
 </figure>
-<p>The 2.43 px is for the blue sign after reconstruction. It’s a different measurement from the 1.81 px in the RAW and from the print at the top. Of the five patches we checked in that X-T3 file, two still missed by more than a third of a pixel.</p>
-<p>Opening that 26-megapixel photo and fitting it to a 2,048 px view went from 750.9 to 807.9 ms in that build. Preparing the RAW alone went from 246.1 to 277.6 ms. Peak memory in a separate test went from 811.8 to 812.5 MB. Those times are means of two fresh runs each on macOS 27.3.1. We didn’t record the Mac model.</p>
+<p>The 2.43&nbsp;px is for the blue sign after reconstruction. It’s a different measurement from the 1.81&nbsp;px in the RAW and from the print at the top. Of the five patches we checked in that X-T3 file, two still missed by more than a third of a pixel.</p>
+<p>Opening that 26-megapixel photo and fitting it to a 2,048&nbsp;px view went from 750.9 to 807.9&nbsp;ms in that build. Preparing the RAW alone went from 246.1 to 277.6&nbsp;ms. Peak memory in a separate test went from 811.8 to 812.5&nbsp;MB. Those times are means of two fresh runs each on macOS 27.3.1. We didn’t record the Mac model.</p>
 <h2 id="where-lightroom-is-still-ahead">Where Lightroom is still ahead</h2>
 <p>We compared untouched imports on 29 December against Lightroom Classic 16.1, process version 15.4, Exposure 0, Sharpening 40 and Colour noise reduction 25. We don’t have the date of the Lightroom exports.</p>
 <p>On <a href="https://rawdb.dnglab.org/sets/Fujifilm/X-S20">an X-S20 photo</a> we still get a dotted wire against the sky where Lightroom draws a continuous line. At a red pixel on the wire our first estimate of green is already too bright. Refining it makes it brighter. We tried holding back the refinement two ways. Both made green worse on a drawn grey ring, taking the error from 0.27% of full scale to 0.78% and 4.16%. We kept neither.</p>

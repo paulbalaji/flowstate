@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-30T12:22:00Z">30 December 2026</time>, after <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-30T12:22:00Z">30 December 2026</time>, <a href="/blog/0-11-0/">0.11.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#how-close-together-did-the-keys-have-to-be">How close together did the keys have to be?</a></li>
@@ -81,7 +81,7 @@
     </ol>
     <figcaption>flowstate 0.10.0 itself, cropped. Keys and clicks were sent to the window as events by a test, one run. The mask had no slider moved, so this shows that the mask returns, not that its edits do. <cite>Photo: Jacob W. Frank, National Park Service, public domain</cite></figcaption>
   </figure>
-  <p>When we asked the test to wait 600 ms between the two, Backspace went to the name and the mask stayed. We didn’t time the actual gap. The test stopped before it could try 50 ms. We don’t know how fast you’d have to type it by hand.</p>
+  <p>When we asked the test to wait 600&nbsp;ms between the two, Backspace went to the name and the mask stayed. We didn’t time the actual gap. The test stopped before it could try 50&nbsp;ms. We don’t know how fast you’d have to type it by hand.</p>
   <p>Why did the log say “2 named masks” when we’d only drawn one? The test counted every <code>"name"</code> in the saved JSON. The mask has a name field and so does the gradient inside it. That gives us two fields for one mask. After Backspace the count was zero. After Undo it was two again.</p>
 
   <h2 id="who-had-the-keyboard">Who had the keyboard?</h2>

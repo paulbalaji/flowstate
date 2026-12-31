@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-27T08:25:00Z">27 December 2026</time>, after <a href="/blog/0-3-1/">0.3.1</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-27T08:25:00Z">27 December 2026</time>, <a href="/blog/0-3-1/">0.3.1</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#how-much-time-fits-in-five-bits">How much time fits in five bits?</a></li>
@@ -69,15 +69,15 @@
 <table>
 <thead><tr><td></td><th>FAT32</th><th>exFAT</th></tr></thead>
 <tbody>
-<tr><th>Last written</th><td>date and time, 2 s</td><td>date and time, 2 s, plus one byte of 10 ms steps, 0 to 199</td></tr>
-<tr><th>Created</th><td>2 s, plus one byte of <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times">10 ms steps</a></td><td>the same as last written</td></tr>
-<tr><th>Last read</th><td>date only</td><td>date and time, 2 s</td></tr>
+<tr><th>Last written</th><td>date and time, 2&nbsp;s</td><td>date and time, 2&nbsp;s, plus one byte of 10&nbsp;ms steps, 0 to 199</td></tr>
+<tr><th>Created</th><td>2&nbsp;s, plus one byte of <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times">10&nbsp;ms steps</a></td><td>the same as last written</td></tr>
+<tr><th>Last read</th><td>date only</td><td>date and time, 2&nbsp;s</td></tr>
 <tr><th>Time zone</th><td>none</td><td>one byte per time, in quarter hours</td></tr>
 </tbody>
 </table>
-<figcaption>The time fields of a directory entry, from Microsoft’s <a href="https://www.scs.stanford.edu/~zyedidia/docs/_other/fat.pdf#page=23">FAT32</a> and <a href="https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification">exFAT</a> specifications. In exFAT the extra bytes are called <code>Create10msIncrement</code> and <code>LastModified10msIncrement</code>.</figcaption>
+<figcaption>The time fields of a directory entry, from Microsoft’s <a href="https://www.scs.stanford.edu/~zyedidia/docs/_other/fat.pdf#page=23">FAT32</a> and <a href="https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification">exFAT</a> specifications. In exFAT the extra bytes are called <code>Create10ms<wbr>Increment</code> and <code>Last<wbr>Modified10ms<wbr>Increment</code>.</figcaption>
 </figure>
-<p>So the finest a write time can be is 2 s on FAT32 and 10 ms on exFAT. There’s no change time at all, and nowhere to put a nanosecond.</p>
+<p>So the finest a write time can be is 2&nbsp;s on FAT32 and 10&nbsp;ms on exFAT. There’s no change time at all, and nowhere to put a nanosecond.</p>
 
 <h2 id="how-did-we-get-nanoseconds-in-the-first-place">How did we get nanoseconds in the first place?</h2>
 <p>Call <a href="https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/stat.h#L121-L122"><code>stat</code></a> on macOS and you get the same structure back for either file system. The write time and the last change to the file’s status both have room for nanoseconds. While the file’s in use macOS can have a finer time in memory than the drive can keep. Ask straight after writing and you might get that time. Read the entry back from disk and you’re down to what fitted.</p>
@@ -86,10 +86,10 @@
 <table>
 <thead><tr><td></td><th>Write time in steps of</th><th>Number changes on first write</th></tr></thead>
 <tbody>
-<tr><th>exFAT</th><td>10 ms</td><td>yes</td></tr>
-<tr><th>FAT32</th><td>2 s</td><td>yes</td></tr>
-<tr><th>HFS+</th><td>1 s</td><td>no</td></tr>
-<tr><th>APFS, case-sensitive</th><td>under 1 ms</td><td>no</td></tr>
+<tr><th>exFAT</th><td>10&nbsp;ms</td><td>yes</td></tr>
+<tr><th>FAT32</th><td>2&nbsp;s</td><td>yes</td></tr>
+<tr><th>HFS+</th><td>1&nbsp;s</td><td>no</td></tr>
+<tr><th>APFS, case-sensitive</th><td>under 1&nbsp;ms</td><td>no</td></tr>
 </tbody>
 </table>
 <figcaption>What we observed on four disk images, not what the formats promise. No physical card or card reader was tested.</figcaption>
@@ -113,7 +113,7 @@
 </figure>
 <p>During import we read the copy back, compare its checksum with the original’s and keep a stamp of the verified file. If you interrupt the import we can use that stamp to avoid copying the same photo twice.</p>
 <figure class="code" data-file="Sources/Grain/Import.swift" data-lines="290-290" data-commit="968526b435a3199c87df749adb661bf5b8644bb7">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/968526b435a3199c87df749adb661bf5b8644bb7/Sources/Grain/Import.swift#L290-L290">Sources/Grain/Import.swift</a> <span>Lines 290 to 290</span></p><!-- /drawn -->
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/968526b435a3199c87df749adb661bf5b8644bb7/Sources/Grain/Import.swift#L290">Sources/Grain/Import.swift</a> <span>Line 290</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">guard</span> <span class="k">try</span> <span class="t">FileStamp</span>(<wbr>match<wbr>.url) <b>==</b> match<wbr>.stamp <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"The destination changed during import."</span>) }</span></code></pre>
 <figcaption>The second look. Even the fractions of a second have to match.</figcaption>
 </figure>
@@ -131,7 +131,7 @@
 <svg x="8.824%" overflow="visible"><path class="tip on" d="M0 70L10 64L10 76z"/></svg>
 <line class="wire on" x1="11.765%" y1="70" x2="44.412%" y2="70"/>
 </svg>
-<figcaption>Two writes 0.4 s apart on a FAT32 drive, with made-up times. Both are kept as 14:10:20.</figcaption>
+<figcaption>Two writes 0.4&nbsp;s apart on a FAT32 drive, with made-up times. Both are kept as 14:10:20.</figcaption>
 </figure>
 <figure class="own" id="tick">
 <style>
@@ -144,10 +144,10 @@
 #tick .tick-times { margin-top: var(--step); font-variant-numeric: tabular-nums; }
 </style>
 <fieldset aria-label="The drive keeps write times in steps of">
-<label><input type="radio" name="tick-step" value="2000" checked disabled> Steps of 2 s, FAT32</label>
-<label><input type="radio" name="tick-step" value="10" disabled> Steps of 10 ms, exFAT</label>
+<label><input type="radio" name="tick-step" value="2000" checked disabled> Steps of 2&nbsp;s, FAT32</label>
+<label><input type="radio" name="tick-step" value="10" disabled> Steps of 10&nbsp;ms, exFAT</label>
 </fieldset>
-<label class="tick-wide" data-longest="Another program rewrites the copy, same size: 290 ms after we wrote it" for="tick-gap">Another program rewrites the copy, same size: <output id="tick-out" for="tick-gap">0.4 s</output> after we wrote it</label>
+<label class="tick-wide" data-longest="Another program rewrites the copy, same size: 290 ms after we wrote it" for="tick-gap">Another program rewrites the copy, same size: <output id="tick-out" for="tick-gap">0.4&nbsp;s</output> after we wrote it</label>
 <input id="tick-gap" type="range" min="0" max="30" step="1" value="2" hidden>
 <label><input type="checkbox" id="tick-late" disabled> We noted the time after the drive had rounded it</label>
 <p data-longest="We wrote at 14:10:21.337 and noted 14:10:20.000, after the drive had rounded it. The drive kept 14:10:20.000. The rewrite at 14:10:21.737 is kept as 14:10:20.000 too." class="tick-times" id="tick-times" role="status">We wrote at 14:10:21.337 and noted that. The drive kept 14:10:20.000. The rewrite at 14:10:21.737 is kept as 14:10:20.000 too.</p>
@@ -211,7 +211,7 @@
 </figure>
 <p>On retry the number and size still have to match. If the times match too, we’re done. Otherwise we take the open file, or open it ourselves, and use <code>fstat</code> to compare its device and number with what <code>stat</code> saw. That checks for a swap between the two calls. We hash the contents and check the name again in case the file changed during the read. Only if all that agrees do we keep the rounded times for next time.</p>
 <p>That extra read can cost tens of megabytes for a RAW. Once we’ve updated the stamp, the same rounded time won’t trigger another read.</p>
-<p>We forced write times to round to 10 ms and 2 s on an ordinary drive. The old comparison failed six times. We used disk images for the table above and haven’t tried a card in a reader.</p>
+<p>We forced write times to round to 10&nbsp;ms and 2&nbsp;s on an ordinary drive. The old comparison failed six times. We used disk images for the table above and haven’t tried a card in a reader.</p>
 <aside>
 <p><strong>Since then</strong> 0.3.1 fixed retried imports. In 0.4.0 we extended the check to export and reconnecting a drive. Before replacing an export whose write and change times both fall on whole milliseconds we read the old file even if the stamp matches. That’s the fourth rule above. All 14 test cases passed with the 0.4.0 check, including a same-size rewrite with the old time put back.</p>
 </aside>

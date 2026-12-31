@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-27T06:40:00Z">27 December 2026</time>, after <a href="/blog/0-3-0/">0.3.0</a></span></p>
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-27T06:40:00Z">27 December 2026</time>, <a href="/blog/0-3-0/">0.3.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#we-already-had-an-unfinished-photo">We already had an unfinished photo</a></li>
@@ -75,7 +75,7 @@
 <figcaption>The test before the change. It runs on the main actor and turns the run loop by hand so that the export can make progress.</figcaption>
   </figure>
 <p>The test sets up two 24 by 16 pixel JPEGs but only writes the first original. We export once to check the missing original leaves exactly one unfinished mark.</p>
-<p>On the second export we run the main loop for 1 ms, then up to 200 more turns of 0.5 ms while the job exists and we see fewer than two marks. We try to cancel, wait for completion and check the marks are nonempty and all unfinished.</p>
+<p>On the second export we run the main loop for 1&nbsp;ms, then up to 200 more turns of 0.5&nbsp;ms while the job exists and we see fewer than two marks. We try to cancel, wait for completion and check the marks are nonempty and all unfinished.</p>
 
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="978-983" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/Library.swift#L978-L983">Sources/Flowstate/Library.swift</a> <span>Lines 978 to 983</span></p><!-- /drawn -->
@@ -230,7 +230,7 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>The same step after the change.</figcaption>
   </figure>
-<p><code>Library</code> is <code>@Observable</code>. Reading <code>lib.exporting</code> inside <code>withObservationTracking</code> registers interest in the <a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0395-observability.md">first change</a> to that property. Here that’s the assignment that publishes the queue.</p>
+<p><code>Library</code> is <code>@Observable</code>. Reading <code>lib.exporting</code> inside <code>with<wbr>Observation<wbr>Tracking</code> registers interest in the <a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0395-observability.md">first change</a> to that property. Here that’s the assignment that publishes the queue.</p>
 <p>We depend on a detail of Swift’s <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/Observation/Sources/Observation/ObservationTracking.swift">implementation</a> here. It installs a <code>willSet</code> observer, so the <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/Observation/Sources/Observation/ObservationRegistrar.swift">registrar</a> calls us synchronously before storing the value. The assignment runs on the main actor. That lets us use <code>MainActor.assumeIsolated</code> to access <code>lib</code> in the callback. On the wrong executor it would trap.</p>
 <p>The callback cancels the task while it’s still assigning the queue. The assignment completes and the task installs its <code>defer</code>. On the first iteration <code>Task.checkCancellation()</code> throws before <code>deliver</code>. The deferred cleanup changes both waiting marks to <code>.unfinished</code>.</p>
 <p>We now require both photo IDs. We also check that a fresh destination folder stays empty. We’d been reusing the folder with the first export in it.</p>
@@ -250,7 +250,7 @@
 <figcaption>The helper that replaced the fixed sleeps and the counted loops in the same change.</figcaption>
   </figure>
 <p>Both waiting marks can come and go between polls. Once <code>lib.job == nil</code>, though, it stays that way until we start another job. We can afford to be late checking that, so we kept the poll with a ten-second deadline.</p>
-<p>The same suite had a search test that let the main loop run for 50 ms after typing. That was too short in eight of 20 runs. It failed in all six runs where we delayed the index by 150 to 350 ms and in two of the other 14.</p>
+<p>The same suite had a search test that let the main loop run for 50&nbsp;ms after typing. That was too short in eight of 20 runs. It failed in all six runs where we delayed the index by 150 to 350&nbsp;ms and in two of the other 14.</p>
 
   <h2 id="does-it-fail-when-cancel-is-broken">Does it fail when Cancel is broken?</h2>
 <p>We planted 11 faults across the suite, one per run, and caught all 11. For Cancel we threw away the waiting marks instead of marking them unfinished. The test failed at “After Cancel” with an empty dictionary.</p>

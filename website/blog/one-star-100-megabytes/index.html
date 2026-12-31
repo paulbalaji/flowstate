@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T20:21:00Z">28 December 2026</time>, after <a href="/blog/0-8-0/">0.8.0</a></span></p>
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T20:21:00Z">28 December 2026</time>, <a href="/blog/0-8-0/">0.8.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#the-three-lines-that-copied-everything">The three lines that copied everything</a></li>
@@ -60,7 +60,7 @@
         <p class="line">A rating changed one record and copied 50,000. Sharing the records halved the time for a rating key.</p>
       </div>
       <!-- story -->
-<p>Press a key to give one photo a star in a project of 50,000 and we’d copy 100.4 MB. That’s a lot for one integer, but at the memory speed we’d measured it should still take under a millisecond. The key took about 12. Changing what we copied saved roughly half of that.</p>
+<p>Press a key to give one photo a star in a project of 50,000 and we’d copy 100.4&nbsp;MB. That’s a lot for one integer, but at the memory speed we’d measured it should still take under a millisecond. The key took about 12. Changing what we copied saved roughly half of that.</p>
 <p>We kept a Swift array of <code>Photo</code> values. The rating sat alongside the path, checksum, size, camera, capture time, edits, flag and albums.</p>
 
 <h2 id="the-three-lines-that-copied-everything">The three lines that copied everything</h2>
@@ -80,11 +80,11 @@
 </figure>
 <p>We wanted the window to keep showing the old list until the save worked and the counts were right. Then we could replace the lot in one assignment.</p>
 <p>The expensive line is easy to miss. With <code>var next = photos</code> the two arrays can share their storage. It’s <code>next[slot].mark = mark</code> that needs a separate buffer. We’ve deliberately kept <code>photos</code> around, so on that first write Swift <a href="https://developer.apple.com/documentation/swift/array">copies the shared array</a>.</p>
-<p><code>MemoryLayout&lt;Photo&gt;.stride</code> gave us 2,008 bytes between consecutive elements. Multiply by 50,000 and that’s 100.4 MB per keypress.</p>
+<p><code>MemoryLayout&lt;Photo&gt;.stride</code> gave us 2,008 bytes between consecutive elements. Multiply by 50,000 and that’s 100.4&nbsp;MB per keypress.</p>
 
 <h2 id="where-did-the-six-milliseconds-go">Where did the six milliseconds go?</h2>
-<p>At the 265 GB a second we’d measured copying RGB values with about eight workers, reading and writing 100.4 MB each way comes to 201 MB, or 0.76 ms. The first pass put a star at 11.87 ms. The roughly 6 ms we later saved is about eight times that estimate. We didn’t measure the bandwidth of a single thread copying photos.</p>
-<p>Sampling every 2 ms during a run of star keys caught us in <code>initializeWithCopy for Photo</code>. A <code>Photo</code> holds strings, a URL, optional data, arrays and a set. Copying those can involve retaining their storage, then releasing it when the old buffer goes away. Across 50,000 records we’d expect that to cost more than a <code>memcpy</code>. The sample doesn’t tell us how many retains actually ran.</p>
+<p>At the 265&nbsp;GB a second we’d measured copying RGB values with about eight workers, reading and writing 100.4&nbsp;MB each way comes to 201&nbsp;MB, or 0.76&nbsp;ms. The first pass put a star at 11.87&nbsp;ms. The roughly 6&nbsp;ms we later saved is about eight times that estimate. We didn’t measure the bandwidth of a single thread copying photos.</p>
+<p>Sampling every 2&nbsp;ms during a run of star keys caught us in <code>initialize<wbr>With<wbr>Copy for Photo</code>. A <code>Photo</code> holds strings, a URL, optional data, arrays and a set. Copying those can involve retaining their storage, then releasing it when the old buffer goes away. Across 50,000 records we’d expect that to cost more than a <code>memcpy</code>. The sample doesn’t tell us how many retains actually ran.</p>
 <p>Making the rating smaller would still leave us copying every record.</p>
 
 <h2 id="why-an-array-of-one">Why an array of one?</h2>
@@ -104,7 +104,7 @@
 <figcaption>Every former field is a computed property of this shape, so no caller changed.</figcaption>
 </figure>
 <p>A class would give us the indirection, but both lists could see a change to the same object. We’d have to implement copy-on-write ourselves. An array already does it, and it’s <code>Sendable</code> here. With <code>record[0].rating = 3</code> we can copy a shared record and edit an unshared one in place.</p>
-<p>Copying the list now means copying 50,000 pointers, or 400 KB. Changing the rating copies the one shared record we’re editing. The other 49,999 can stay shared between the lists and with a selection, a running export or Undo.</p>
+<p>Copying the list now means copying 50,000 pointers, or 400&nbsp;KB. Changing the rating copies the one shared record we’re editing. The other 49,999 can stay shared between the lists and with a selection, a running export or Undo.</p>
 <figure class="own" id="star">
 <style>
 #star label { display: block; color: var(--bright) }
@@ -118,11 +118,11 @@
 <input id="star-in" type="range" min="1000" max="100000" step="1000" value="50000" hidden>
 <dl role="status">
 <dt>Before: every record, 2,008 bytes each</dt>
-<dd><span id="star-old">100.4 MB</span><span class="star-bar" id="star-old-bar" style="width: 50%"></span></dd>
+<dd><span id="star-old">100.4&nbsp;MB</span><span class="star-bar" id="star-old-bar" style="width: 50%"></span></dd>
 <dt>After: every reference, 8 bytes each, and one record</dt>
-<dd><span id="star-new">402 KB</span><span class="star-bar on" id="star-new-bar" style="width: .2%"></span></dd>
+<dd><span id="star-new">402&nbsp;KB</span><span class="star-bar on" id="star-new-bar" style="width: .2%"></span></dd>
 </dl>
-<figcaption>Bytes copied to change one rating, from the two measured strides, assuming the new record is still 2,008 bytes. The bars share one scale, 200.8 MB wide. It says nothing about time: we didn’t time the retains and releases separately.</figcaption>
+<figcaption>Bytes copied to change one rating, from the two measured strides, assuming the new record is still 2,008 bytes. The bars share one scale, 200.8&nbsp;MB wide. It says nothing about time: we didn’t time the retains and releases separately.</figcaption>
 <script>
 {
   const input = document.getElementById('star-in'), set = (id, text) => { document.getElementById(id).textContent = text }
@@ -169,10 +169,10 @@
 <figure class="bars" data-unit="ms">
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
-          <p>Paste to 1,000 selected <strong>1.1x faster</strong></p>
+          <p>Paste to 1,000 selected <strong>level</strong></p>
           <div><span>Before</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>44.41 ms</span></div>
           <div><span>After</span><svg class="new" width="87.368%"><rect width="100%" height="100%"/></svg><span>38.80 ms</span></div>
-          <p>Read picks and dates of all <strong>103% more time</strong></p>
+          <p>Read picks and dates of all <strong>105% more time</strong></p>
           <div><span>Before</span><svg class="old" width="8.917%"><rect width="100%" height="100%"/></svg><span>3.96 ms</span></div>
           <div><span>After</span><svg class="new" width="18.239%"><rect width="100%" height="100%"/></svg><span>8.10 ms</span></div>
           <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="45.035%" x2="45.035%" y2="100%"/><text x="45.035%" y="100%" dy="1.4em">20</text><line x1="90.070%" x2="90.070%" y2="100%"/><text x="90.070%" y="100%" dy="1.4em">40 ms</text></svg>
@@ -181,19 +181,19 @@
 <table>
 <thead><tr><td></td><th>Before</th><th>After</th></tr></thead>
 <tbody>
-<tr><th>Paste to 1,000 selected</th><td>44.41</td><td>38.80</td></tr>
-<tr><th>Read picks and dates of all</th><td>3.96</td><td>8.10</td></tr>
+<tr data-change="level"><th>Paste to 1,000 selected</th><td>44.41</td><td>38.80</td></tr>
+<tr data-change="105% more time"><th>Read picks and dates of all</th><td>3.96</td><td>8.10</td></tr>
 </tbody>
 </table>
-<figcaption>Many photos changed, or all of them read. Shorter is better in both charts. 50,000 generated records with distinct paths and one shared JPEG digest. M5 Pro with 48 GiB, macOS 27.3.1, medians of five alternating pairs after a warm-up, each in its own process. We alternated two ratings 20 times per run. The key row includes laying out a 1,320 × 830 point window kept in the background, not putting it on screen.</figcaption>
+<figcaption>Many photos changed, or all of them read. Shorter is better in both charts. 50,000 generated records with distinct paths and one shared JPEG digest. M5 Pro with 48&nbsp;GiB, macOS 27.3.1, medians of five alternating pairs after a warm-up, each in its own process. We alternated two ratings 20 times per run. The key row includes laying out a 1,320&nbsp;×&nbsp;830 point window kept in the background, not putting it on screen.</figcaption>
 </figure>
-<p>A star took 11.36 to 11.95 ms before and 5.55 to 6.02 ms after. We still have to save and lay out the window. Paste now needs 1,000 separate records as well as the new list. The ranges overlap, so we’d call that level.</p>
-<p>The last row of the second chart is the price. Walking all 50,000 photos to count picks and read dates used to run through one block of memory in order. Now every photo is a pointer to a record somewhere on the heap, and the walk takes twice as long, 8.10 ms against 3.96. It happens once when a project opens, and opening as a whole stayed within noise, 344 against 336 ms. A star happens at every keypress of a cull.</p>
+<p>A star took 11.36 to 11.95&nbsp;ms before and 5.55 to 6.02&nbsp;ms after. We still have to save and lay out the window. Paste now needs 1,000 separate records as well as the new list. The ranges overlap, so we’d call that level.</p>
+<p>The last row of the second chart is the price. Walking all 50,000 photos to count picks and read dates used to run through one block of memory in order. Now every photo is a pointer to a record somewhere on the heap, and the walk takes twice as long, 8.10&nbsp;ms against 3.96. It happens once when a project opens, and opening as a whole stayed within noise, 344 against 336&nbsp;ms. A star happens at every keypress of a cull.</p>
 
 <h2 id="what-if-we-only-have-one-list">What if we only have one list?</h2>
-<p>We’d expect it to take a little more memory. We’ve traded one 100.4 MB block for 400 KB of references and 50,000 separately allocated records, each with its own overhead.</p>
-<p>The saving comes when two lists differ by one photo. That used to cost another 100.4 MB. Now it’s 400 KB plus the changed record. Peak resident size during the run of ratings fell from 602 to 406 MB. We didn’t measure physical footprint. You wouldn’t expect that saving at rest.</p>
-<p>We haven't run this on a Mac with 8 GB, and the records are generated. A real project has longer paths, more edits and brush strokes in some photos, so its records differ in what hangs off them. The stride doesn't.</p>
+<p>We’d expect it to take a little more memory. We’ve traded one 100.4&nbsp;MB block for 400&nbsp;KB of references and 50,000 separately allocated records, each with its own overhead.</p>
+<p>The saving comes when two lists differ by one photo. That used to cost another 100.4&nbsp;MB. Now it’s 400&nbsp;KB plus the changed record. Peak resident size during the run of ratings fell from 602 to 406&nbsp;MB. We didn’t measure physical footprint. You wouldn’t expect that saving at rest.</p>
+<p>We haven't run this on a Mac with 8&nbsp;GB, and the records are generated. A real project has longer paths, more edits and brush strokes in some photos, so its records differ in what hangs off them. The stride doesn't.</p>
       <!-- /story -->
       </article>
     </div>

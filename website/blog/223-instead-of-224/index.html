@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-31T06:24:00Z">31 December 2026</time>, after <a href="/blog/0-13-0/">0.13.0</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-31T06:24:00Z">31 December 2026</time>, <a href="/blog/0-13-0/">0.13.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#where-the-odd-sample-goes">Where the odd sample goes</a></li>
@@ -61,10 +61,10 @@
       </div>
       <!-- story -->
 <p>Add accepted all four Canon EOS 90D C-RAWs we tried. Develop warned they might be damaged. We’d worked out the row width on the right half of the photo and come up one short in two bands. We read 223 detail values where we needed 224.</p>
-<p>The files were <a href="https://github.com/lclevy/canon_cr3#c-raw-lossy">C-RAWs</a>, Canon’s lossy RAW format in a CR3 container. The sensor records one colour per site in a repeating 2 × 2 pattern of red, green, green and blue. That’s a Bayer mosaic. Our decoder reconstructs four planes, one for each position in the pattern, using a three-level wavelet transform.</p>
+<p>The files were <a href="https://github.com/lclevy/canon_cr3#c-raw-lossy">C-RAWs</a>, Canon’s lossy RAW format in a CR3 container. The sensor records one colour per site in a repeating 2&nbsp;×&nbsp;2 pattern of red, green, green and blue. That’s a Bayer mosaic. Our decoder reconstructs four planes, one for each position in the pattern, using a three-level wavelet transform.</p>
 <h2 id="where-the-odd-sample-goes">Where the odd sample goes</h2>
 <p>One level of the wavelet turns a row of n samples into two shorter rows. The low half is a smoothed copy at half the width, the high half is the detail that the smoothing lost. With an odd n the samples at even positions outnumber the odd ones by one, so the low half gets ⌈n/2⌉ values and the high half ⌊n/2⌋. Then the low half is split again, and once more. The same happens to the columns, which gives ten bands per plane: one small picture and three sets of detail at each of three sizes.</p>
-<p>In these files the 7,128 × 4,732 mosaic spans two tiles side by side. Halve the width for the plane and halve it again for the tile and we’ve got 1,782 samples to rebuild per row.</p>
+<p>In these files the 7,128&nbsp;×&nbsp;4,732 mosaic spans two tiles side by side. Halve the width for the plane and halve it again for the tile and we’ve got 1,782 samples to rebuild per row.</p>
 <figure class="diagram">
   <svg data-card height="236" role="img" aria-label="A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222.">
     <text class="head" x="0" y="12">One row of the right tile</text>
@@ -215,13 +215,13 @@
 </figure>
 <p>The 22 other files all had remainders of 0, 2 or 4. Both expressions agree at every split for those widths. Among 231 single-shot CR3s we had collected, the four 90D files were the only two-tile files with fixed step tables and remainder 6.</p>
 
-<p>Each band has its own byte stream. We got the width wrong for bands 1 and 3 on the right, the coarsest ones with horizontal detail. Both have 296 rows. We read each as 223 × 296 instead of 224 × 296.</p>
+<p>Each band has its own byte stream. We got the width wrong for bands 1 and 3 on the right, the coarsest ones with horizontal detail. Both have 296 rows. We read each as 223&nbsp;×&nbsp;296 instead of 224&nbsp;×&nbsp;296.</p>
 <p>Why does missing a column throw off the next row? We’re reading variable-length Rice codes and runs of zeros. We pick up where the previous row ended and use neighbours to decide when to read a run. Stop one sample early and both the bit position and those neighbours can be wrong.</p>
 <p>In all four traces a detail coefficient fell outside the permitted range of −32,767 to 32,767. The decoder returned <code>error.BadSample</code>. The mistake was in the row width we’d calculated before decoding began.</p>
 <h2 id="do-we-get-the-same-samples-as-libraw">Do we get the same samples as LibRaw?</h2>
 <p>We added a test for every width from 8 to 24 at all three levels. A high band gets half its parent rounded down plus one, a low band half rounded up. That covers every remainder without opening a file.</p>
 <p>We could still have misunderstood the format. So we unpacked the files with an independent open source decoder, LibRaw 0.22.1 via the rawpy 0.27.1 binary, and compared the mosaics value by value before processing colour. Our four C-RAWs came from the <a href="https://rawdb.dnglab.org/sets/Canon/EOS%2090D">EOS 90D set on RawDB</a> (CC0), at ISO 800 to 12,800.</p>
-<p class="formula">4 × 7,128 × 4,732 = 134,918,784 values, 0 different</p>
+<p class="formula">4&nbsp;×&nbsp;7,128&nbsp;×&nbsp;4,732 = 134,918,784 values, 0 different</p>
 <p>We counted the 64 columns around the seam separately, since a wrong neighbour would show there first: 0 as well. All 22 other two-tile files also matched LibRaw. Those samples came from <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://discuss.pixls.us/">PIXLS.US</a> and <a href="https://www.dkamera.de/">dkamera</a>.</p>
 <p>C-RAW is lossy. We’ve checked we reconstruct the same values as LibRaw. We haven’t compared with Canon’s software. None of the 26 files leaves a remainder of 3 when we divide the tile row width by 4, so only the test covers that case at the second split. All our EOS M6 Mark II and 250D samples were lossless RAW. Their C-RAWs remain unchecked.</p>
       <!-- /story -->

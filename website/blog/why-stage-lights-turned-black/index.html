@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-28T03:17:00Z">28 December 2026</time>, after <a href="/blog/0-6-0/">0.6.0</a></span></p>
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-28T03:17:00Z">28 December 2026</time>, <a href="/blog/0-6-0/">0.6.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#where-did-the-minus-come-from">Where did the minus come from?</a></li>
@@ -68,8 +68,8 @@
 <figcaption>The second row of <code>forward2</code> for the α7 IV in <code>Zig/camera_profiles.zig</code> at 0.6.0, rounded to three places.</figcaption>
 </figure>
 <p>Look at the last term. The more blue we get, everything else being equal, the less light we think there was. Why would we want that?</p>
-<p>Our guess is that it works well enough for the colours the matrix was fitted to. A blue sky can give you plenty of green as well. With a narrow band of light at 430 nm you can get so little red and green that the blue term wins.</p>
-<p>We tried it with a simulated lamp 20 nm wide. For each wavelength we worked out what the sensor would see from its measured sensitivity and put that through the matrix.</p>
+<p>Our guess is that it works well enough for the colours the matrix was fitted to. A blue sky can give you plenty of green as well. With a narrow band of light at 430&nbsp;nm you can get so little red and green that the blue term wins.</p>
+<p>We tried it with a simulated lamp 20&nbsp;nm wide. For each wavelength we worked out what the sensor would see from its measured sensitivity and put that through the matrix.</p>
 <figure class="own" id="lamp">
   <style>
     #lamp .group { margin: 0 }
@@ -93,7 +93,7 @@
   </fieldset>
   <label class="nm">Wavelength of the lamp <input type="range" min="400" max="700" step="5" value="425"></label>
   <svg data-card viewBox="0 0 320 200" role="img" aria-label="Brightness the matrix gives a narrow lamp, over its wavelength from 400 to 700 nm. It lies below zero up to about 460 nm."><line x1="38" y1="150" x2="310" y2="150"/><line x1="38" y1="20" x2="38" y2="169.5"/><text x="38" y="186" text-anchor="middle">400</text><text x="128.66666666666669" y="186" text-anchor="middle">500</text><text x="219.33333333333334" y="186" text-anchor="middle">600</text><text x="310" y="186" text-anchor="middle">700</text><text x="310" y="198" text-anchor="end">lamp, nm</text><text x="0" y="153">0</text><text x="0" y="23">100%</text><path class="was" d="M38.0 159.5L42.5 162.8L47.1 164.1L51.6 164.7L56.1 165.0L60.7 165.2L65.2 165.1L69.7 164.8L74.3 164.4L78.8 163.7L83.3 162.5L87.9 160.3L92.4 156.2L96.9 149.8L101.5 140.7L106.0 128.8L110.5 114.3L115.1 96.8L119.6 75.5L124.1 54.7L128.7 55.2L133.2 55.3L137.7 55.3L142.3 55.1L146.8 54.8L151.3 54.3L155.9 53.6L160.4 52.6L164.9 51.1L169.5 49.1L174.0 46.6L178.5 43.4L183.1 39.3L187.6 33.6L192.1 26.0L196.7 28.2L201.2 46.4L205.7 59.3L210.3 68.6L214.8 75.7L219.3 81.3L223.9 86.0L228.4 90.0L232.9 93.3L237.5 95.9L242.0 97.8L246.5 99.2L251.1 100.2L255.6 100.9L260.1 101.4L264.7 101.7L269.2 101.9L273.7 101.9L278.3 101.7L282.8 101.3L287.3 100.8L291.9 100.1L296.4 99.3L300.9 98.3L305.5 97.0L310.0 95.3"/><path d="M38.0 142.2L42.5 142.2L47.1 142.2L51.6 142.2L56.1 142.2L60.7 142.2L65.2 142.2L69.7 142.2L74.3 142.2L78.8 142.2L83.3 142.2L87.9 142.2L92.4 142.2L96.9 142.2L101.5 140.7L106.0 128.8L110.5 114.3L115.1 96.8L119.6 75.5L124.1 54.7L128.7 55.2L133.2 55.3L137.7 55.3L142.3 55.1L146.8 54.8L151.3 54.3L155.9 53.6L160.4 52.6L164.9 51.1L169.5 49.1L174.0 46.6L178.5 43.4L183.1 39.3L187.6 33.6L192.1 26.0L196.7 28.2L201.2 46.4L205.7 59.3L210.3 68.6L214.8 75.7L219.3 81.3L223.9 86.0L228.4 90.0L232.9 93.3L237.5 95.9L242.0 97.8L246.5 99.2L251.1 100.2L255.6 100.9L260.1 101.4L264.7 101.7L269.2 101.9L273.7 101.9L278.3 101.7L282.8 101.3L287.3 100.8L291.9 100.1L296.4 99.3L300.9 98.3L305.5 97.0L310.0 95.3"/><line class="at" x1="60.66666666666667" y1="20" x2="60.66666666666667" y2="169.5"/><circle class="was" cx="60.66666666666667" cy="165.158" r="3.5"/><circle cx="60.66666666666667" cy="142.2" r="3.5"/></svg>
-  <p data-longest="Canon EOS R6 Mark III, lamp at 425 nm: the matrix gives −11.2% of the strongest channel. Before the fix that was black, since 0.6.0 it counts as 6.0%." role="status">Canon EOS 5D Mark IV, lamp at 425 nm: the matrix gives −11.7% of the strongest channel. Before the fix that was black, since 0.6.0 it counts as 6.0%.</p>
+  <p data-longest="Canon EOS R6 Mark III, lamp at 425 nm: the matrix gives −11.2% of the strongest channel. Before the fix that was black, since 0.6.0 it counts as 6.0%." role="status">Canon EOS 5D Mark IV, lamp at 425&nbsp;nm: the matrix gives −11.7% of the strongest channel. Before the fix that was black, since 0.6.0 it counts as 6.0%.</p>
   <figcaption><span class="play">Move the lamp through the spectrum.</span> Red is what the matrix gives, as a share of the strongest channel in our ProPhoto working space. White is what 0.6.0 counts. They differ only at the left. Calculated, not photographed: made-up lamps, our matrices and measured sensors. The page applies the rule itself, the red curve is our table. The R6 Mark III uses the sensor data of the R6 Mark II. Sensor data: rawtoaces-data by Weta Digital, Apache-2.0.</figcaption>
   <script>
     {
@@ -133,7 +133,7 @@
     }
   </script>
 </figure>
-<p>On the 5D Mark IV and the α7 IV we get zero or less from 400 to 460 nm. The lowest is −11.7% at 425 nm on the 5D Mark IV. For the R6 Mark III we get up to 465 nm, using the R6 Mark II’s sensor data.</p>
+<p>On the 5D Mark IV and the α7 IV we get zero or less from 400 to 460&nbsp;nm. The lowest is −11.7% at 425&nbsp;nm on the 5D Mark IV. For the R6 Mark III we get up to 465&nbsp;nm, using the R6 Mark II’s sensor data.</p>
 <h2 id="why-did-we-draw-black">Why did we draw black?</h2>
 <p>We already had a function to deal with negative channels. It brings a colour back into the range a screen can show while keeping the brightness the same. The first thing it needs to know is how bright the colour is.</p>
 <figure class="code" data-file="Zig/gamut.zig" data-lines="61-69" data-commit="ed946717a32ebab526cd7c5ae67e68084087083f" data-before="3ef82141429caf59eab7ea630b04ff9f3372f8bf">

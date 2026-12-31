@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T03:45:00Z">28 December 2026</time>, after <a href="/blog/0-6-0/">0.6.0</a></span></p>
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T03:45:00Z">28 December 2026</time>, <a href="/blog/0-6-0/">0.6.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#how-much-of-a-second-do-we-get">How much of a second do we get?</a></li>
@@ -60,12 +60,12 @@
         <p class="line">Exif stores capture time in two tags. We replayed 1,143 public timestamps to find the gap that ends a burst.</p>
       </div>
       <!-- story -->
-<p>We settled on a gap of 350 ms between photos in a burst. That gave us two stacks of racing photos, seven frames in all. Another 10 ms and the second stack picked up two photos of a different racer.</p>
+<p>We settled on a gap of 350&nbsp;ms between photos in a burst. That gave us two stacks of racing photos, seven frames in all. Another 10&nbsp;ms and the second stack picked up two photos of a different racer.</p>
 <p>The awkward bit is that a burst can last as long as you hold the shutter down, and we can’t tell from these files when you let go. So in flowstate 0.6.0 we suggest stacks based on the gaps between exposures. Accept after import and Grid shows one thumbnail per stack. One Undo puts the frames back.</p>
 
 <h2 id="how-much-of-a-second-do-we-get">How much of a second do we get?</h2>
-<p><a href="https://www.cipa.jp/std/documents/e/CIPA_DC-X008-Translation-2016-E.pdf#page=55">Exif</a> stores the whole seconds in <code>DateTimeOriginal</code> (tag <code>0x9003</code>). The 19 characters, for example <code>2026:01:01 12:00:00</code>, leave no room for a fraction or time zone. A separate tag, <code>SubSecTimeOriginal</code> (<code>0x9291</code>), holds the digits after the decimal point. A value of <code>14</code> means 0.14 s.</p>
-<p>The Canon and Nikon files in our sample had two digits of precision, or 10 ms. The one iPhone file had three. The parser gives each digit its place value, so <code>5</code>, <code>50</code> and <code>500</code> all mean half a second. After the sixth digit <code>place</code> is zero. We still check the remaining characters but they add nothing to the time.</p>
+<p><a href="https://www.cipa.jp/std/documents/e/CIPA_DC-X008-Translation-2016-E.pdf#page=55">Exif</a> stores the whole seconds in <code>DateTimeOriginal</code> (tag <code>0x9003</code>). The 19 characters, for example <code>2026:01:01 12:00:00</code>, leave no room for a fraction or time zone. A separate tag, <code>Sub<wbr>Sec<wbr>Time<wbr>Original</code> (<code>0x9291</code>), holds the digits after the decimal point. A value of <code>14</code> means 0.14&nbsp;s.</p>
+<p>The Canon and Nikon files in our sample had two digits of precision, or 10&nbsp;ms. The one iPhone file had three. The parser gives each digit its place value, so <code>5</code>, <code>50</code> and <code>500</code> all mean half a second. After the sixth digit <code>place</code> is zero. We still check the remaining characters but they add nothing to the time.</p>
 <figure class="code" data-file="Zig/bursts.zig" data-lines="36-46" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Zig/bursts.zig#L36-L46">Zig/bursts.zig</a> <span>Lines 36 to 46</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">fn</span> <span class="f">timestamp</span>(<wbr>date: []<span class="k">const</span> <span class="t">u8</span>, fraction: []<span class="k">const</span> <span class="t">u8</span>) <span class="t">i64</span> {
@@ -97,12 +97,12 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>Where a run breaks. In the automatic pass, <code>end == i + 1</code> means the timestamp is unique for this source. A tie is allowed for one RAW and one JPEG with matching filename stems. They count as one shot.</figcaption>
 </figure>
-<p>We need at least three shots, but only neighbours have to be within 350 ms of each other. The burst itself can run much longer. A missing model, a missing fraction or an ambiguous tie breaks the run and leaves those frames out. To offer a new stack after import we need a newly added, unstacked frame.</p>
+<p>We need at least three shots, but only neighbours have to be within 350&nbsp;ms of each other. The burst itself can run much longer. A missing model, a missing fraction or an ambiguous tie breaks the run and leaves those frames out. To offer a new stack after import we need a newly added, unstacked frame.</p>
 
 
 <p>Would whole seconds do? Of 750 diving photos, 501 shared their second with another frame, sometimes six in a second. Take the fractions out and <code>fraction.length &gt; 0</code> rules them all out. Editing can change the file’s modification time, so we don’t use it either. You can still select frames and press <kbd>⌘G</kbd>.</p>
 
-<h2 id="why-350-ms">Why 350 ms?</h2>
+<h2 id="why-350-ms">Why 350&nbsp;ms?</h2>
 <p>We replayed 1,143 metadata records from the Wikimedia Commons API. We treated each of nine categories as a folder and grouped by camera model and serial number where available. For <a href="https://commons.wikimedia.org/wiki/Category:Diving_at_the_2018_Summer_Youth_Olympics_-_Mixed">diving at the 2018 Youth Olympics</a> we took the first 250 records from each of three rounds. All listed a Canon EOS 5D Mark IV.</p>
 <p>The six racing categories covered the <a href="https://commons.wikimedia.org/wiki/Category:Wheelchair_racing_at_the_2023_London_Marathon">London Marathon</a> in 2023 and 2024 and the 2024 British Grand Prix. Of 393 records, eight lacked fractions. Two of those also lacked a camera model. The 385 usable records came from five models.</p>
 <figure class="own" id="gap">
@@ -121,7 +121,7 @@
 <path class="wire" d="M10 130.500H333"/><path class="wire" d="M11.3 131v4"/><text x="11.3" y="148" text-anchor="start">0 ms</text><path class="wire" d="M91.3 131v4"/><text x="91.3" y="148" text-anchor="middle">250</text><path class="wire" d="M171.3 131v4"/><text x="171.3" y="148" text-anchor="middle">500</text><path class="wire" d="M251.3 131v4"/><text x="251.3" y="148" text-anchor="middle">750</text><path class="wire" d="M331.3 131v4"/><text x="331.3" y="148" text-anchor="end">1,000</text>
 <path class="cut wire" id="gap-cut" d="M124.900 4V130"/>
 </svg>
-<label for="gap-in">Longest gap inside a burst: <output id="gap-out" for="gap-in">350 ms</output></label>
+<label for="gap-in">Longest gap inside a burst: <output id="gap-out" for="gap-in">350&nbsp;ms</output></label>
 <input id="gap-in" type="range" min="0" max="1000" step="10" value="350" hidden>
 <table>
 <thead><tr><td></td><th>Stacks</th><th>Frames in them</th></tr></thead>
@@ -130,8 +130,8 @@
 <tr><th>Racing, 385 usable frames</th><td id="gap-rs">2</td><td id="gap-rf">7</td></tr>
 </tbody>
 </table>
-<p data-longest="At 350 ms no racing stack mixes racers by title." class="gap-note" id="gap-note" role="status">At 350 ms no racing stack mixes racers by title.</p>
-<figcaption>Positive gaps up to one second, in 10 ms steps. We counted 456 in diving and 98 in racing. Red bars meet the time limit. The table also applies the tie and minimum length rules. We used the titles on Commons to tell racers apart.</figcaption>
+<p data-longest="At 350 ms no racing stack mixes racers by title." class="gap-note" id="gap-note" role="status">At 350&nbsp;ms no racing stack mixes racers by title.</p>
+<figcaption>Positive gaps up to one second, in 10&nbsp;ms steps. We counted 456 in diving and 98 in racing. Red bars meet the time limit. The table also applies the tie and minimum length rules. We used the titles on Commons to tell racers apart.</figcaption>
 <script>
 {
   const figure = document.getElementById('gap')
@@ -167,29 +167,29 @@
 }
 </script>
 </figure>
-<p>The most common diving gap was 150 ms, about seven frames a second. We counted 217 gaps from 130 to 170 ms, 104 from 280 to 330 ms and 36 from 430 to 470 ms. The last two clusters are close to twice and three times the frame interval. Skipping one or two frames when choosing what to upload would produce that pattern. We don’t know which frames were left out, if any.</p>
-<p>Only five diving gaps fell between 340 and 420 ms. At that cadence 350 ms lets us miss a frame and keep the burst together. Going from 200 to 350 ms took us from 44 stacks covering 174 frames to 63 covering 347.</p>
+<p>The most common diving gap was 150&nbsp;ms, about seven frames a second. We counted 217 gaps from 130 to 170&nbsp;ms, 104 from 280 to 330&nbsp;ms and 36 from 430 to 470&nbsp;ms. The last two clusters are close to twice and three times the frame interval. Skipping one or two frames when choosing what to upload would produce that pattern. We don’t know which frames were left out, if any.</p>
+<p>Only five diving gaps fell between 340 and 420&nbsp;ms. At that cadence 350&nbsp;ms lets us miss a frame and keep the burst together. Going from 200 to 350&nbsp;ms took us from 44 stacks covering 174 frames to 63 covering 347.</p>
 <figure class="table">
 <table>
 <thead><tr><td></td><th>Diving</th><th>Racing</th><th>Mixed</th></tr></thead>
 <tbody>
-<tr><th>200 ms</th><td>44 / 174</td><td>1 / 3</td><td>0</td></tr>
-<tr><th>350 ms</th><td>63 / 347</td><td>2 / 7</td><td>0</td></tr>
-<tr><th>360 ms</th><td>62 / 347</td><td>2 / 9</td><td>1</td></tr>
-<tr><th>500 ms</th><td>70 / 408</td><td>5 / 22</td><td>3</td></tr>
-<tr><th>1,000 ms</th><td>77 / 507</td><td>14 / 64</td><td>9</td></tr>
+<tr><th>200&nbsp;ms</th><td>44 / 174</td><td>1 / 3</td><td>0</td></tr>
+<tr><th>350&nbsp;ms</th><td>63 / 347</td><td>2 / 7</td><td>0</td></tr>
+<tr><th>360&nbsp;ms</th><td>62 / 347</td><td>2 / 9</td><td>1</td></tr>
+<tr><th>500&nbsp;ms</th><td>70 / 408</td><td>5 / 22</td><td>3</td></tr>
+<tr><th>1,000&nbsp;ms</th><td>77 / 507</td><td>14 / 64</td><td>9</td></tr>
 </tbody>
 </table>
 <figcaption>Stacks / frames in them. Mixed: racing stacks whose frames carry the names of different racers in their titles on Commons.</figcaption>
 </figure>
 
 <h2 id="how-close-we-came-to-joining-two-racers">How close we came to joining two racers</h2>
-<p>We compared 200, 350 and 500 ms and ruled out 500 ms because it grouped different racers together. How much room did we have? Replaying those same gaps in 10 ms steps for this post, we got to 360 ms before the second stack picked up two frames of the previous racer. By 390 ms it included one of the next racer too.</p>
-<p>Both racing stacks contain a gap of exactly 350 ms. The test breaks a run on <code>&gt; 350000</code> microseconds. Change that to <code>&gt;=</code> and the three-shot stack disappears. The four-shot stack loses its first frame. Try 340 ms to see the result.</p>
-<p>Even a correctly identified burst can include several racers if you hold the shutter down as a pack passes. The titles can show a change of subject. They can’t tell us how many times you pressed the shutter. And at a steady cadence, 350 ms works out to about 2.9 frames a second. Slower bursts can fall apart.</p>
+<p>We compared 200, 350 and 500&nbsp;ms and ruled out 500&nbsp;ms because it grouped different racers together. How much room did we have? Replaying those same gaps in 10&nbsp;ms steps for this post, we got to 360&nbsp;ms before the second stack picked up two frames of the previous racer. By 390&nbsp;ms it included one of the next racer too.</p>
+<p>Both racing stacks contain a gap of exactly 350&nbsp;ms. The test breaks a run on <code>&gt; 350000</code> microseconds. Change that to <code>&gt;=</code> and the three-shot stack disappears. The four-shot stack loses its first frame. Try 340&nbsp;ms to see the result.</p>
+<p>Even a correctly identified burst can include several racers if you hold the shutter down as a pack passes. The titles can show a change of subject. They can’t tell us how many times you pressed the shutter. And at a steady cadence, 350&nbsp;ms works out to about 2.9 frames a second. Slower bursts can fall apart.</p>
 
 <h2 id="could-we-learn-the-gap-from-the-camera">Could we learn the gap from the camera?</h2>
-<p>One alternative would be to take the most common gap for each camera and allow one and a half times that. At 20 frames a second, for example, we’d allow 75 ms. We haven’t tried it.</p>
+<p>One alternative would be to take the most common gap for each camera and allow one and a half times that. At 20 frames a second, for example, we’d allow 75&nbsp;ms. We haven’t tried it.</p>
 <p>On a small import we might be learning the gap between single shots. Add a long burst and we’d risk changing the rule for photos already in the folder. With a <a href="/features/stacks/">fixed limit</a> we can decide from the two neighbouring shots alone.</p>
 <p>We haven’t checked the limit against a complete sequence straight from a memory card.</p>
       <!-- /story -->
