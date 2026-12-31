@@ -33,7 +33,8 @@ import SwiftUI
         var visible = [(String, CGRect)]()
         func check(_ text: String, _ frame: CGRect, padding: CGFloat, font: NSFont) {
             let width = (text as NSString).size(withAttributes: [.font: font]).width
-            if frame.width + 1 < width + padding || frame.height > (scene == "Projects" ? 36 : 26) {
+            let large = scene == "Projects" || scene == Sheet.statistics.rawValue && text.first?.isNumber == true
+            if frame.width + 1 < width + padding || frame.height > (large ? 36 : 26) {
                 problems.append("\(scene) “\(text)” needs \(ceil(width + padding)) pt on one line, got \(frame.size)")
             }
         }

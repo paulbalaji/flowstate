@@ -174,9 +174,6 @@ struct MetadataChoices: View {
                     .font(.system(size: Style.small)).foregroundStyle(appearance.caption)
             }
             StudioField("Find a value", text: $query)
-            if choices.isEmpty {
-                Text("No matching values").foregroundStyle(appearance.caption)
-            }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(choices, id: \.self) { choice in
@@ -201,7 +198,10 @@ struct MetadataChoices: View {
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
-            }.frame(height: min(max(24, space.height - 144), space.height * 0.48, CGFloat(min(16, choices.count) * 24)))
+            }
+            .overlay(alignment: .topLeading) { if choices.isEmpty { Text("No matching values").foregroundStyle(appearance.caption).padding(6) } }
+            // The height for all values, also while searching. Otherwise the list would jump with every letter.
+            .frame(height: min(max(24, space.height - 144), space.height * 0.48, CGFloat(min(16, max(1, counts.count)) * 24)))
         }
         .padding(12).frame(width: min(space.width, min(390, max(300, space.width * 0.3))))
         .font(.system(size: 12)).modifier(PanelSurface(kind: .floating))

@@ -373,6 +373,8 @@ private let longerChecks = [
         for appearance in WorkspaceAppearance.allCases {
             check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
         }
+        check("Every dialogue is as large as what’s in it, with little and with a lot") { try checkDialogueSizes(root) }
+        check("Nothing in an open dialogue moves away from the pointer") { try checkDialogueStays(root) }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
@@ -2552,7 +2554,7 @@ func menuStep(_ name: String) {
 
     func close() { lib.stopMonitoring(); spoken.close() }
 
-    /// A new dialogue moves its buttons once more when it knows its height. Nobody clicks that fast, so this waits
+    /// A button can still move while the view around it fills in. Nobody clicks that fast, so this waits
     /// until the place stays the same. If it moves under the mouse, the app would lose the click for a person, too.
     /// The words can change while it waits, as on a project's tile that has just read its photos, so this follows the
     /// button and not its name. `held` runs while the button is down.

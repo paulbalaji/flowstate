@@ -5,6 +5,11 @@ Give up space between controls first, then secondary hints and shortcuts that ha
 Keep button labels whole. Let long names and paths shorten, with the full text in the tooltip.
 Scroll lists and panels when they run out of height.
 
+Make a dialogue as high as what's in it, with `dialogue(_:)` and one of its four widths. Its top edge stays while it's open,
+and once the window is full its `StudioForm` scrolls between the title and the buttons. Keep empty space in a dialogue only
+where a control would otherwise move: the folder browser in Find Originals, the row for photos that White Balance skips in Sync,
+and the rows for moves that are still being checked. Around a photo, space has a job.
+
 Use the space left after the side panels. Below 510 pt in the centre, Library tightens the toolbar,
 shortens the thumbnail slider and leaves Shooting Statistics in the menu. Develop drops the white
 balance hint. Check Grid and Loupe with Try available, both side panels open and all four appearances.

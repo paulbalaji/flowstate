@@ -489,7 +489,7 @@ struct Workspace: View {
                         }
                     }.buttonStyle(StudioButtonStyle())
                 }
-                .padding(Style.margin).frame(width: 420).dialogueSurface()
+                .dialogue(.message)
             }
         }
         .studioOverlay(presented: lib.dialogue != nil, cancel: lib.cancelPresentation) {
@@ -547,7 +547,7 @@ struct Workspace: View {
                             Button("Replace", role: .destructive) { lib.confirmReplacement() }
                         }
                     }.buttonStyle(StudioButtonStyle())
-                }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
+                }.dialogue(.message)
             }
         }
         .studioOverlay(presented: lib.error != nil, keepsEditor: true, cancel: lib.cancelPresentation) {
@@ -568,7 +568,7 @@ struct Workspace: View {
                             .focusRing(lib.errorButton == .confirm)
                     }
                 }
-                .padding(Style.margin).frame(width: 420).dialogueSurface()
+                .dialogue(.message)
             }
         }
         .environment(lib)
