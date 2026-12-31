@@ -78,7 +78,7 @@
 <p>Now take just the noise out. We’ve removed some of the contrast that got those pixels picked in the first place. Leave some noise behind and we get credit for keeping detail.</p>
 <figure class="own" id="noisy">
 <style>
-#noisy canvas { display: block; width: 100%; max-width: 18rem; height: auto; margin-inline: auto; image-rendering: pixelated }
+#noisy canvas { display: block; width: 100%; height: auto; image-rendering: pixelated }
 #noisy .noisy-pair > div > button { margin-block: .5rem }
 #noisy label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.5rem; color: var(--bright) }
 #noisy label.noisy-wide { display: block; min-height: 0; margin: var(--half) 0 0 }
@@ -86,7 +86,8 @@
 #noisy p { font-variant-numeric: tabular-nums; }
 #noisy [hidden] { display: none !important }
 @media (min-width: 48rem) {
-  #noisy .noisy-pair { display: grid; grid-template-columns: 18rem minmax(0, 1fr); gap: 0 1.5rem; align-items: center }
+  #noisy .noisy-pair { display: grid; grid-template-columns: 18rem minmax(0, 1fr); gap: 0 1.5rem; align-items: start }
+  #noisy canvas { max-width: 18rem; margin-top: .375rem }
   #noisy .noisy-pair label.noisy-wide { margin-top: 0 }
 }
 </style>
