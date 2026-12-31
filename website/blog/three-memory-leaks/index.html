@@ -88,7 +88,7 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2b088998dcf6ff9236019dbc94d2623b397b5108/Sources/AppChecks/WorkspaceChecks.swift#L78-L82">Sources/AppChecks/WorkspaceChecks.swift</a> <span>Lines 78 to 82</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">do</span> {
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> These checks drive the run loop themselves. Drain each one's closed windows before the next.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> <span class="k">try</span> autoreleasepool(invoking: body) <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"This Mac cannot run it"</span>) }</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> <span class="k">try</span> <b class="w">autoreleasepool(invoking: body)</b> <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"This Mac cannot run it"</span>)</b> }</mark>
 </span><span class="l" style="--in:4">    print(<span class="s">"PASS "</span> + name)
 </span><span class="l">} <span class="k">catch</span> { failures <b>+=</b> <span class="n">1</span>; print(<span class="s">"FAIL </span><b><span class="s">\(</span>name<span class="s">)</span></b><span class="s"> · </span><b><span class="s">\(</span>error.localizedDescription<span class="s">)"</span>)</b> }</span></code></pre>
 <figcaption>Before, the marked line was <code>guard try body()</code>.</figcaption>
@@ -146,9 +146,9 @@
 </span><span class="l" style="--in:4">    <span class="k">let</span> start = <span class="t">Edits</span>()
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> Opening a new CGImage in Core Image can leave a full set of</i>
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> IOSurfaces mapped for every pan. Give it the same opaque codes directly.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> (pixels, w, h) = <span class="k">try</span> applying(start).codes(start, edge: <span class="n">0</span>, geometryOnly: <span class="k">false</span>)</mark>
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> space = <span class="t">Imaging</span>.proPhotoSpace() <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Could not read the image."</span>) }
-</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="t">CIImage</span>(bitmapData: pixels, bytesPerRow: w * <span class="n">8</span>, size: <span class="t">CGSize</span>(width: w, height: h), format: .<span class="t">RGBA16</span>, colorSpace: space)
+</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> <b>(pixels, w, h)</b> = <span class="k">try</span> applying(start).codes(start, edge: <span class="n">0</span>, geometryOnly: <span class="k">false</span>)</mark>
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> space = <span class="t">Imaging</span>.proPhotoSpace() <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"Could not read the image."</span>)</b> }
+</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="t">CIImage</span>(bitmapData: pixels, bytesPerRow: w * <span class="n">8</span>, size: <b class="w"><span class="t">CGSize</span>(width: w, height: h),</b> format: .<span class="t">RGBA16</span>, colorSpace: space)
 </span><span class="l">}</span></code></pre>
 <figcaption>The fix of 03:55 UTC. Before it, the function was one line: <code>CIImage(cgImage: …)</code>.</figcaption>
 </figure>

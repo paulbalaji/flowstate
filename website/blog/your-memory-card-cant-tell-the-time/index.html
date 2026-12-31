@@ -199,14 +199,14 @@
 <pre><code><span class="l"><b><i>//</i></b><i> A card can round the time when it flushes a previously verified copy.</i>
 </span><span class="l"><span class="k">func</span> <span class="f">recheck</span>(_ url: <span class="t">URL</span>, _ stamp: <span class="t">FileStamp</span>, using file: <span class="t">FileHandle</span>? = <span class="k">nil</span>) <span class="k">throws</span> <b>-></b> <span class="t">FileStamp</span>? {
 </span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> current = <span class="k">try</span> <span class="t">FileStamp</span>(url), current.identity <b>==</b> stamp.identity,
-</span><span class="l" style="--in:10">          current.size <b>==</b> stamp.size, <b>!current.placeholder</b> <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }
-</span><span class="l" style="--in:4">    <span class="k">if</span> current <b>==</b> stamp { <span class="k">return</span> current }
+</span><span class="l" style="--in:10">          current.size <b>==</b> stamp.size, <b>!current.placeholder</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
+</span><span class="l" style="--in:4">    <span class="k">if</span> current <b>==</b> stamp <b>{ <span class="k">return</span> current }</b>
 </span><span class="l" style="--in:4">    <span class="k">let</span> handle = <span class="k">try</span> file <b>??</b> <span class="t">FolderDiscovery</span>.openLocal(url)
-</span><span class="l" style="--in:4">    <span class="k">defer</span> { <span class="k">if</span> file <b>==</b> <span class="k">nil</span> { <span class="k">try</span>? handle.close() } }
+</span><span class="l" style="--in:4">    <span class="k">defer</span> { <span class="k">if</span> file <b>==</b> <span class="k">nil</span> <b>{ <span class="k">try</span>? handle.close() }</b> }
 </span><span class="l" style="--in:4">    <span class="k">var</span> info = stat()
-</span><span class="l" style="--in:4">    <span class="k">guard</span> fstat(handle.fileDescriptor, <b>&amp;info)</b> <b>==</b> <span class="n">0</span>, info.st_dev <b>==</b> current.identity.device,
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <b class="w">fstat(handle.fileDescriptor, <b>&amp;info)</b></b> <b>==</b> <span class="n">0</span>, info.st_dev <b>==</b> current.identity.device,
 </span><span class="l" style="--in:10"><mark>          info.st_ino <b>==</b> current.identity.inode, <span class="k">try</span> <span class="t">Imaging</span>.digest(handle) <b>==</b> digest,</mark>
-</span><span class="l" style="--in:10">          <span class="k">try</span> <span class="t">FileStamp</span>(url) <b>==</b> current <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }
+</span><span class="l" style="--in:10">          <span class="k">try</span> <span class="t">FileStamp</span>(url) <b>==</b> current <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
 </span><span class="l" style="--in:4">    <span class="k">return</span> current
 </span><span class="l">}</span></code></pre>
 <figcaption>0.3.1, for a retried import. <code>digest</code> is the checksum of the original that the copy was verified against.</figcaption>

@@ -67,8 +67,8 @@
   <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="2078-2083" data-commit="c2852a9af9abd1e676130f205a7af27d13f2a763">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c2852a9af9abd1e676130f205a7af27d13f2a763/Sources/Flowstate/WorkspaceChecks.swift#L2078-L2083">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 2078 to 2083</span></p><!-- /drawn -->
 <pre><code><span class="l">lib.export(to: folder, options: <span class="t">ExportOptions</span>())
-</span><span class="l"><span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.001</span>))
-</span><span class="l"><span class="k">for</span> _ <span class="k">in</span> <span class="n">0</span>..&lt;<span class="n">200</span> <span class="k">where</span> lib.exporting.count &lt; <span class="n">2</span> <b>&amp;&amp;</b> lib.job <b>!=</b> <span class="k">nil</span> { <span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.0005</span>)) }
+</span><span class="l"><span class="t">RunLoop</span>.main.run(until: <b class="w"><span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.001</span>))</b>
+</span><span class="l"><span class="k">for</span> _ <span class="k">in</span> <span class="n">0</span>..&lt;<span class="n">200</span> <span class="k">where</span> lib.exporting.count &lt; <span class="n">2</span> <b>&amp;&amp;</b> lib.job <b>!=</b> <span class="k">nil</span> { <span class="t">RunLoop</span>.main.run(until: <b class="w"><span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.0005</span>))</b> }
 </span><span class="l"><mark>lib.job?.cancel()</mark>
 </span><span class="l"><span class="k">try</span> finish()
 </span><span class="l"><mark><span class="k">guard</span> <b>!lib.exporting.isEmpty,</b> lib.exporting.values.allSatisfy({ <b>$0</b> <b>==</b> .unfinished <b>})</b> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"After Cancel </span><b><span class="s">\(</span>lib.exporting<span class="s">)"</span>)</b> }</mark></span></code></pre>
@@ -80,23 +80,23 @@
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="978-983" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/Library.swift#L978-L983">Sources/Flowstate/Library.swift</a> <span>Lines 978 to 983</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">func</span> <span class="f">run</span>(_ operation: <b><span class="k">@escaping</span></b> <b><span class="k">@MainActor</span></b> () <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">Void</span>) {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> job <b>==</b> <span class="k">nil</span> <span class="k">else</span> { <span class="k">return</span> }
+</span><span class="l" style="--in:4">    <span class="k">guard</span> job <b>==</b> <span class="k">nil</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
 </span><span class="l" style="--in:4">    job = <span class="t">Task</span> {
 </span><span class="l" style="--in:8"><mark>        <span class="k">defer</span> { job = <span class="k">nil</span> }</mark>
 </span><span class="l" style="--in:8">        <span class="k">do</span> { <span class="k">try</span> <span class="k">await</span> operation() }
-</span><span class="l" style="--in:8">        <span class="k">catch</span> <span class="k">is</span> <span class="t">CancellationError</span> { status = <span class="s">"Cancelled"</span> }</span></code></pre>
+</span><span class="l" style="--in:8">        <span class="k">catch</span> <span class="k">is</span> <span class="t">CancellationError</span> <b class="w">{ status = <span class="s">"Cancelled"</span> }</b></span></code></pre>
 <figcaption>The app’s side: how a job starts and ends.</figcaption>
   </figure>
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1104-1115" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/Library.swift#L1104-L1115">Sources/Flowstate/Library.swift</a> <span>Lines 1104 to 1115</span></p><!-- /drawn -->
-<pre><code><span class="l" style="--in:4">    <span class="k">let</span> plans = <span class="k">try</span> <span class="k">await</span> worker.planDelivery(items, options: options)
-</span><span class="l" style="--in:4"><mark>    exporting = <span class="t">Dictionary</span>(plans.flatMap(\.photoIDs).map { <b>($0,</b> .waiting) <b>})</b> { first, _ <span class="k">in</span> first }</mark>
+<pre><code><span class="l" style="--in:4">    <span class="k">let</span> plans = <span class="k">try</span> <span class="k">await</span> <b class="w">worker.planDelivery(items, options: options)</b>
+</span><span class="l" style="--in:4"><mark>    exporting = <span class="t">Dictionary</span>(plans.flatMap(\.photoIDs).map <b>{ ($0, .waiting) })</b> <b>{ first, _ <span class="k">in</span> first }</b></mark>
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> Cancelled or stopped before its turn.</i>
-</span><span class="l" style="--in:4">    <span class="k">defer</span> { exporting = exporting.mapValues { _ <span class="k">in</span> .unfinished } }
+</span><span class="l" style="--in:4">    <span class="k">defer</span> { exporting = exporting.mapValues <b>{ _ <span class="k">in</span> .unfinished }</b> }
 </span><span class="l">…
-</span><span class="l" style="--in:4">    <span class="k">for</span> (index, plan) <span class="k">in</span> plans.enumerated() {
+</span><span class="l" style="--in:4">    <span class="k">for</span> <b>(index, plan)</b> <span class="k">in</span> plans.enumerated() {
 </span><span class="l" style="--in:8">        <span class="k">try</span> <span class="t">Task</span>.checkCancellation()
-</span><span class="l" style="--in:8">        status = <span class="s">"Exporting </span><b><span class="s">\(</span>index</b> + <span class="n">1</span><span class="s">) of </span><b><span class="s">\(</span>plans.count<span class="s">)"</span></b>
+</span><span class="l" style="--in:8">        status = <span class="s">"Exporting </span><b><span class="s">\(</span>index + <span class="n">1</span><span class="s">)</span></b><span class="s"> of </span><b><span class="s">\(</span>plans.count<span class="s">)"</span></b>
 </span><span class="l" style="--in:8">        <span class="k">let</span> report = <span class="k">try</span> <span class="k">await</span> worker.deliver(plan, folder: folder, options: options)
 </span><span class="l" style="--in:8">        <span class="k">for</span> id <span class="k">in</span> plan.photoIDs { exporting[id] = report.failedIDs.contains(id) ? .unfinished : <span class="k">nil</span> }</span></code></pre>
 <figcaption>The body of the export. The marked line is what we call publishing the queue.</figcaption>
@@ -219,10 +219,10 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/WorkspaceChecks.swift#L2086-L2098">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 2086 to 2098</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Cancel as the queue is published, before either file can finish.</i>
 </span><span class="l"><b><i>//</i></b><i> Otherwise a fast export could pass with only the missing original marked.</i>
-</span><span class="l"><span class="k">let</span> cancelled = root.appending(path: <span class="s">"Cancelled"</span>)
+</span><span class="l"><span class="k">let</span> cancelled = <b class="w">root.appending(path: <span class="s">"Cancelled"</span>)</b>
 </span><span class="l"><span class="k">try</span> <span class="t">FileManager</span>.default.createDirectory(at: cancelled, withIntermediateDirectories: <span class="k">false</span>)
-</span><span class="l"><mark>_ = withObservationTracking { lib.exporting } onChange: {</mark>
-</span><span class="l" style="--in:4"><mark>    <span class="t">MainActor</span>.assumeIsolated { <b>lib.job?.cancel()</b> }</mark>
+</span><span class="l"><mark>_ = withObservationTracking <b>{ lib.exporting }</b> onChange: {</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="t">MainActor</span>.assumeIsolated <b>{ lib.job?.cancel() }</b></mark>
 </span><span class="l"><mark>}</mark>
 </span><span class="l">lib.export(to: cancelled, options: <span class="t">ExportOptions</span>())
 </span><span class="l"><span class="k">try</span> finish()
@@ -245,8 +245,8 @@
 </span><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">private</span> <span class="k">func</span> <span class="f">waitFor</span>(_ failure: <span class="t">String</span>, _ ready: () <b>-&gt;</b> <span class="t">Bool</span>) <span class="k">throws</span> {
 </span><span class="l" style="--in:4">    <span class="k">let</span> deadline = <span class="t">ContinuousClock</span>.now + .seconds(<span class="n">10</span>)
 </span><span class="l" style="--in:4">    <span class="k">while</span> !ready() {
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="t">ContinuousClock</span>.now &lt; deadline <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(failure) }
-</span><span class="l" style="--in:8">        <span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.01</span>))
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="t">ContinuousClock</span>.now &lt; deadline <span class="k">else</span> <b class="w">{ <span class="k">throw</span> <span class="t">Failure</span>(failure) }</b>
+</span><span class="l" style="--in:8">        <span class="t">RunLoop</span>.main.run(until: <b class="w"><span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.01</span>))</b>
 </span><span class="l" style="--in:4">    }
 </span><span class="l">}</span></code></pre>
 <figcaption>The helper that replaced the fixed sleeps and the counted loops in the same change.</figcaption>

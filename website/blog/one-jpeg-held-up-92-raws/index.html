@@ -139,7 +139,7 @@
 </span><span class="l" style="--in:10"><mark><b>          <span class="t">I</span></b><span class="t">maging</span>.raw.contains($0.url.pathExtension.lowercased())</mark>
 </span><span class="l" style="--in:6">      <b>}),</b> <span class="t">Imaging</span>.internalDrive(first.url) <span class="k">else</span> {
 </span><span class="l" style="--in:4">    <span class="k">for</span> i <span class="k">in</span> items.indices.dropFirst() {
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">try</span> <span class="k">await</span> visit(i, items[i]) <span class="k">else</span> { <span class="k">return</span> }
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">try</span> <span class="k">await</span> <b>visit(i, items[i])</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
 </span><span class="l" style="--in:4">    }
 </span><span class="l" style="--in:4">    <span class="k">return</span>
 </span><span class="l">}</span></code></pre>

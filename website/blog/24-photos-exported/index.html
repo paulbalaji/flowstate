@@ -65,13 +65,13 @@
   <h2 id="which-export-did-we-count">Which export did we count?</h2>
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2661-2700" data-commit="72936cc7202d8e88700df27e5fe446c81fce7b13">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/72936cc7202d8e88700df27e5fe446c81fce7b13/Sources/Flowstate/Library.swift#L2661-L2700">Sources/Flowstate/Library.swift</a> <span>Lines 2661 to 2700</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> written = results.reduce(<span class="n">0</span>) { <b>$0</b> + <b>$1.written.count</b> }
+<pre><code><span class="l"><span class="k">let</span> written = results.reduce(<span class="n">0</span>) <b>{ $0 + $1.written.count }</b>
 </span><span class="l">…
 </span><span class="l"><span class="k">let</span> count = batch.options.format <b>==</b> .both ? (written <b>==</b> <span class="n">1</span> ? <span class="s">"1 file"</span> : <b><span class="s">"\(</span>written<span class="s">)</span></b><span class="s"> files"</span>) : photoCountLabel(written)
 </span><span class="l">status = <span class="s">"\(</span>count<span class="s">) exported"</span>
 </span><span class="l">…
 </span><span class="l"><span class="k">if</span> <b>!<span class="t">Task</span>.isCancelled,</b> missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, <b>!handoffFailed,</b> written &gt; <span class="n">0</span>,
-</span><span class="l" style="--in:3">   <b>!results.contains(where:</b> <b>\.retainedPrevious)</b> {
+</span><span class="l" style="--in:3">   <b class="w"><b>!results.contains(where:</b> <b>\.retainedPrevious)</b></b> {
 </span><span class="l" style="--in:4">    exportedFolder = batch.folder
 </span><span class="l" style="--in:4">    <span class="k">if</span> sheet == .export {
 </span><span class="l" style="--in:8"><mark>        exportSummary = <span class="t">ExportSummary</span>(title: <span class="s">"Exported"</span>, folder: batch.folder, counts: status, groups: [], details: [], retry: <span class="k">nil</span>)</mark></span></code></pre>
@@ -84,8 +84,8 @@
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2574-2577" data-commit="72936cc7202d8e88700df27e5fe446c81fce7b13">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/72936cc7202d8e88700df27e5fe446c81fce7b13/Sources/Flowstate/Library.swift#L2574-L2577">Sources/Flowstate/Library.swift</a> <span>Lines 2574 to 2577</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">func</span> <span class="f">exportAgain</span>() {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> job <b>==</b> <span class="k">nil</span>, <b>!presenting,</b> <b>!selected.isEmpty,</b> <span class="t">WorkspaceKeys</span>.finishEntry(), keepTool(), draft <b>==</b> <span class="k">nil</span> <span class="k">else</span> { <span class="k">return</span> }
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> exportSummary <b>!=</b> <span class="k">nil</span> { show(.export); <span class="k">return</span> }</mark>
+</span><span class="l" style="--in:4">    <span class="k">guard</span> job <b>==</b> <span class="k">nil</span>, <b>!presenting,</b> <b>!selected.isEmpty,</b> <span class="t">WorkspaceKeys</span>.finishEntry(), keepTool(), draft <b>==</b> <span class="k">nil</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> exportSummary <b>!=</b> <span class="k">nil</span> <b>{ show(.export); <span class="k">return</span> }</b></mark>
 </span><span class="l" style="--in:4">    exportDraft = <span class="k">nil</span></span></code></pre>
 <figcaption>Export Again in the same build.</figcaption>
   </figure>
@@ -228,20 +228,20 @@
   <h2 id="why-the-test-opens-two-jpegs">Why the test opens two JPEGs</h2>
   <figure class="code" data-file="Sources/AppChecks/ExportChecks.swift" data-lines="78-162" data-commit="b7421a4ebd804ab1f14040c1996f5e5411b21d26">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b7421a4ebd804ab1f14040c1996f5e5411b21d26/Sources/AppChecks/ExportChecks.swift#L78-L162">Sources/AppChecks/ExportChecks.swift</a> <span>Lines 78 to 162</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">func</span> <span class="f">files</span>(_ expected: [<span class="t">String</span>]) <span class="k">throws</span> {
-</span><span class="l" style="--in:4">    <span class="k">try</span> waitFor(<span class="s">"Export did not finish"</span>) { lib.job <b>==</b> <span class="k">nil</span> }
+<pre><code><span class="l"><span class="k">func</span> <b><span class="f">files</span>(_ expected: [<span class="t">String</span>])</b> <span class="k">throws</span> {
+</span><span class="l" style="--in:4">    <span class="k">try</span> <b class="w">waitFor(<span class="s">"Export did not finish"</span>)</b> <b>{ lib.job == <span class="k">nil</span> }</b>
 </span><span class="l" style="--in:4"><mark>    <span class="k">let</span> names = <span class="k">try</span> manager.contentsOfDirectory(atPath: folder.path).sorted()</mark>
 </span><span class="l" style="--in:4">    <span class="k">guard</span> names <b>==</b> expected.sorted() <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Expected </span><b><span class="s">\(</span>expected<span class="s">),</span></b><span class="s"> wrote </span><b><span class="s">\(</span>names<span class="s">),</span></b><span class="s"> </span><b><span class="s">\(</span>stage.state<span class="s">)"</span>)</b> }
 </span><span class="l">}
 </span><span class="l">…
 </span><span class="l"><span class="k">case</span> .again:
-</span><span class="l" style="--in:4">    <span class="k">if</span> way <b>==</b> .project { <span class="k">try</span> pick(all[<span class="n">0</span>]); <span class="k">try</span> stage.key(<span class="n">0</span>, <span class="s">"a"</span>, .command) }
+</span><span class="l" style="--in:4">    <span class="k">if</span> way <b>==</b> .project { <span class="k">try</span> pick(all[<span class="n">0</span>]); <span class="k">try</span> <b>stage.key(<span class="n">0</span>, <span class="s">"a"</span>, .command)</b> }
 </span><span class="l" style="--in:4">    <span class="k">let</span> before = <b>lib.photos.map(\.edits)</b>
 </span><span class="l" style="--in:4">    <span class="k">try</span> stage.key(<span class="n">9</span>, <span class="s">"v"</span>)
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <b>lib.photos.map(\.edits)</b> <b>!=</b> before <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"No edit before Export Again"</span>) }
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <b>lib.photos.map(\.edits)</b> <b>!=</b> before <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"No edit before Export Again"</span>)</b> }
 </span><span class="l" style="--in:4">    <span class="k">try</span> again()
 </span><span class="l" style="--in:4">    <span class="k">try</span> files(first + written)
-</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> <span class="k">try</span> <span class="t">Data</span>(contentsOf: folder.appending(path: all[<span class="n">0</span>])) <b>!=</b> <span class="t">Data</span>(contentsOf: folder.appending(path: written[<span class="n">0</span>])) <span class="k">else</span> {</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> <span class="k">try</span> <span class="t">Data</span>(contentsOf: <b class="w">folder.appending(path: all[<span class="n">0</span>]))</b> <b>!=</b> <span class="t">Data</span>(contentsOf: <b class="w">folder.appending(path: written[<span class="n">0</span>]))</b> <span class="k">else</span> {</mark>
 </span><span class="l" style="--in:8">        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Export Again wrote the old edit"</span>)
 </span><span class="l" style="--in:4">    }</span></code></pre>
 <figcaption>The check that came with the fix. <code>again()</code> sends ⌥⇧⌘E through the app’s real menu.</figcaption>

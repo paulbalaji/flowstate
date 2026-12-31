@@ -68,14 +68,14 @@
   <figure class="code" data-file="Scripts/icon.swift" data-lines="5-30" data-commit="ca686aa9b94b6e259934366cf0524c758bb019d8">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/ca686aa9b94b6e259934366cf0524c758bb019d8/Scripts/icon.swift#L5-L30">Scripts/icon.swift</a> <span>Lines 5 to 30</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">let</span> drawings = <span class="t">URL</span>(fileURLWithPath: <span class="k">#filePath</span>).deletingLastPathComponent().appending(path: <span class="s">"icon"</span>)
-</span><span class="l"><span class="k">func</span> <span class="f">render</span>(_ pixels: <span class="t">Int</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">Data</span> {
+</span><span class="l"><span class="k">func</span> <b><span class="f">render</span>(_ pixels: <span class="t">Int</span>)</b> <span class="k">throws</span> <b>-&gt;</b> <span class="t">Data</span> {
 </span><span class="l" style="--in:4"><mark>    <span class="k">let</span> name = pixels &lt;= <span class="n">16</span> ? <b><span class="s">"icon-16"</span></b> : pixels &lt;= <span class="n">32</span> ? <b><span class="s">"icon-32"</span></b> : <span class="s">"icon"</span></mark>
 </span><span class="l" style="--in:4">    …
 </span><span class="l">}
 </span><span class="l">…
-</span><span class="l"><span class="k">for</span> size <span class="k">in</span> [<span class="n">16</span>, <span class="n">32</span>, <span class="n">128</span>, <span class="n">256</span>, <span class="n">512</span>] {
+</span><span class="l"><span class="k">for</span> size <span class="k">in</span> <b>[<span class="n">16</span>, <span class="n">32</span>, <span class="n">128</span>, <span class="n">256</span>, <span class="n">512</span>]</b> {
 </span><span class="l" style="--in:4">    <span class="k">for</span> factor <span class="k">in</span> <span class="n">1</span>...<span class="n">2</span> {
-</span><span class="l" style="--in:8">        <span class="k">try</span> render(size * factor).write(to: folder.appending(path: <span class="s">"icon_\(</span>size<span class="s">)x\(</span>size<span class="s">)\(</span>factor <b>==</b> <span class="n">2</span> ? <b><span class="s">"@2x"</span></b> : <span class="s">"").png"</span>))
+</span><span class="l" style="--in:8">        <span class="k">try</span> <b class="w">render(size * factor).write(to:</b> folder.appending(path: <span class="s">"icon_\(</span>size<span class="s">)x\(</span>size<span class="s">)\(</span>factor <b>==</b> <span class="n">2</span> ? <b><span class="s">"@2x"</span></b> : <span class="s">"").png"</span>))
 </span><span class="l" style="--in:4">    }
 </span><span class="l">}</span></code></pre>
 <figcaption>Five sizes, each also at twice the pixels. The marked line gives the two smallest sizes their own drawings.</figcaption>

@@ -69,8 +69,8 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4211cd97d80ee259874489b8765b565bcc294d43/Sources/Flowstate/PresetTrial.swift#L205-L215">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 205 to 215</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Reading a RAW keeps most cores busy, so two at a time. The row that came into</i>
 </span><span class="l"><b><i>//</i></b><i> view last goes first, and a quick scroll never waits for photos it has passed.</i>
-</span><span class="l"><span class="k">func</span> <span class="f">opening</span>&lt;<span class="t">T</span>: <b><span class="t">Sendable</span>&gt;(_</b> work: () <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span>) <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span> {
-</span><span class="l" style="--in:4">    <span class="k">if</span> turns <b>==</b> <span class="n">0</span> { <span class="k">await</span> withCheckedContinuation { waiting.append((.now, <b>$0))</b> } } <span class="k">else</span> { turns <b>-=</b> <span class="n">1</span> }
+</span><span class="l"><span class="k">func</span> <span class="f">opening</span>&lt;<span class="t">T</span>: <b class="w"><b><span class="t">Sendable</span>&gt;(_</b> work: () <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span>)</b> <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span> {
+</span><span class="l" style="--in:4">    <span class="k">if</span> turns <b>==</b> <span class="n">0</span> { <span class="k">await</span> withCheckedContinuation <b class="w">{ <b>waiting.append((.now, $0))</b> }</b> } <span class="k">else</span> <b>{ turns -= <span class="n">1</span> }</b>
 </span><span class="l" style="--in:4">    <span class="k">defer</span> {
 </span><span class="l" style="--in:8"><mark>        <span class="k">if</span> <span class="k">let</span> last = <b>waiting.last?.since,</b> <span class="k">let</span> next = waiting.firstIndex(where: { <b>$0.since</b> <b>&gt;=</b> last - .milliseconds(<span class="n">30</span>) <b>})</b> {</mark>
 </span><span class="l" style="--in:12">            waiting.remove(at: next).turn.resume()
@@ -175,11 +175,11 @@
 <figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="210-220" data-commit="7d8a17c45326dc5b2edc04600972b4382c107da3" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7d8a17c45326dc5b2edc04600972b4382c107da3/Sources/Flowstate/PresetTrial.swift#L210-L220">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 210 to 220</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">admit</span>() {
-</span><span class="l" style="--in:4"><mark>    <span class="k">func</span> <span class="f">priority</span>(_ id: <span class="t">Photo</span>.<span class="t">ID</span>) <b>-&gt;</b> (<span class="t">Int</span>, <span class="t">Int</span>, <span class="t">Int</span>) {</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="k">func</span> <b><span class="f">priority</span>(_ id: <span class="t">Photo</span>.<span class="t">ID</span>)</b> <b>-&gt;</b> <b>(<span class="t">Int</span>, <span class="t">Int</span>, <span class="t">Int</span>)</b> {</mark>
 </span><span class="l" style="--in:8"><mark>        (visibility[id] <b>??</b> <span class="n">2</span>, id <b>==</b> hovered ? <span class="n">0</span> : id <b>==</b> current ? <span class="n">1</span> : <span class="n">2</span>, index[id] <b>??</b> <span class="n">0</span>)</mark>
 </span><span class="l" style="--in:4">    }
 </span><span class="l" style="--in:4">    <span class="k">while</span> active.count &lt; <span class="n">2</span>, <span class="k">let</span> next = waiting.indices.filter({ !active.contains(waiting[$0].id) <b>})</b>
-</span><span class="l" style="--in:8">        .min(by: { <b>priority(waiting[$0].id)</b> &lt; <b>priority(waiting[$1].id)</b> <b>})</b> {
+</span><span class="l" style="--in:8">        .min(by: { priority(waiting[$0].id) &lt; priority(waiting[$1].id) <b>})</b> {
 </span><span class="l" style="--in:8">        <span class="k">let</span> request = waiting.remove(at: next)
 </span><span class="l" style="--in:8"><b>        a</b>ctive.insert(request.id)
 </span><span class="l" style="--in:8">        request.turn.resume()
@@ -224,7 +224,7 @@
     </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/a-project-is-a-picture-not-a-name/" rel="prev"><span>Previous</span> <strong>A project is a picture, not a name</strong></a>
-      <a class="next" href="/blog/we-tried-to-guess-your-next-photo/" rel="next"><span>Next</span> <strong>We guessed your next photo right, 54 times too late</strong></a>
+      <a class="next" href="/blog/we-saved-the-highlights/" rel="next"><span>Next</span> <strong>Which highlights did we actually save?</strong></a>
     </nav>
   </main>
 

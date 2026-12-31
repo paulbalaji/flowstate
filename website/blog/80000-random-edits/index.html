@@ -74,9 +74,9 @@
 </span><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <span class="f">checkSequence</span>(_ directory: <span class="t">URL</span>, seed: <span class="t">UInt64</span>, jpeg: <span class="t">Data</span>) <span class="k">throws</span> {
 </span><span class="l" style="--in:4">    print(<span class="s">"Sequence seed </span><b><span class="s">\(</span>seed<span class="s">)"</span>)</b>
 </span><span class="l" style="--in:4">    <span class="k">var</span> random = seed
-</span><span class="l" style="--in:4">    <span class="k">func</span> <span class="f">pick</span>(_ count: <span class="t">Int</span>) <b>-&gt;</b> <span class="t">Int</span> {
+</span><span class="l" style="--in:4">    <span class="k">func</span> <b><span class="f">pick</span>(_ count: <span class="t">Int</span>)</b> <b>-&gt;</b> <span class="t">Int</span> {
 </span><span class="l" style="--in:8"><mark>        random = random <b>&amp;*</b> <span class="n">6364136223846793005</span> <b>&amp;+</b> <span class="n">1442695040888963407</span></mark>
-</span><span class="l" style="--in:8">        <span class="k">return</span> <span class="t">Int</span>(random <b>&gt;&gt;</b> <span class="n">32</span>) % count
+</span><span class="l" style="--in:8">        <span class="k">return</span> <b><span class="t">Int</span>(random &gt;&gt; <span class="n">32</span>)</b> % count
 </span><span class="l" style="--in:4">    }</span></code></pre>
 <figcaption>The whole random source. A failing run is its seed.</figcaption>
 </figure>
@@ -87,19 +87,19 @@
 <figure class="code" data-file="Sources/Flowstate/SequenceChecks.swift" data-lines="99-112" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Flowstate/SequenceChecks.swift#L99-L112">Sources/Flowstate/SequenceChecks.swift</a> <span>Lines 99 to 112</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">let</span> expected = <span class="k">try</span> encoder.encode(lib.photos)
-</span><span class="l"><span class="k">guard</span> <span class="k">try</span> encoder.encode(lib.catalogue.load()) <b>==</b> expected <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Unsaved changes"</span>) }
+</span><span class="l"><span class="k">guard</span> <span class="k">try</span> encoder.encode(lib.catalogue.load()) <b>==</b> expected <span class="k">else</span> { <span class="k">throw</span> <b><span class="t">Failure</span>(<span class="s">"Unsaved changes"</span>)</b> }
 </span><span class="l"><span class="k">let</span> count = past.count
-</span><span class="l"><span class="k">while</span> undo.canUndo { <span class="k">try</span> travel(<span class="k">false</span>) }
-</span><span class="l"><span class="k">guard</span> past.isEmpty <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Missing Undo"</span>) }
-</span><span class="l"><span class="k">for</span> _ <span class="k">in</span> <span class="n">0</span>..&lt;count { <span class="k">try</span> travel(<span class="k">true</span>) }
+</span><span class="l"><span class="k">while</span> undo.canUndo <b>{ <span class="k">try</span> travel(<span class="k">false</span>) }</b>
+</span><span class="l"><span class="k">guard</span> past.isEmpty <span class="k">else</span> { <span class="k">throw</span> <b><span class="t">Failure</span>(<span class="s">"Missing Undo"</span>)</b> }
+</span><span class="l"><span class="k">for</span> _ <span class="k">in</span> <span class="n">0</span>..&lt;count <b>{ <span class="k">try</span> travel(<span class="k">true</span>) }</b>
 </span><span class="l">…
-</span><span class="l"><span class="k">let</span> db = <span class="k">try</span> <span class="t">Catalogue</span>(at: project)
+</span><span class="l"><span class="k">let</span> db = <span class="k">try</span> <b><span class="t">Catalogue</span>(at: project)</b>
 </span><span class="l"><span class="k">guard</span> <span class="k">try</span> encoder.encode(db.load()) <b>==</b> expected, <span class="k">try</span> db.trackedFolders() <b>==</b> [drive],
 </span><span class="l" style="--in:6"><b>      <span class="t">S</span></b><span class="t">et</span>(lib.photos.map(\.id)).count <b>==</b> lib.photos.count,
-</span><span class="l" style="--in:6">      lib.photos.allSatisfy({ <b>files[$0.url]</b> <b>==</b> <b>$0.digest</b> <b>})</b> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Catalogue mismatch"</span>) }
-</span><span class="l"><mark><span class="k">for</span> (url, digest) <span class="k">in</span> files <span class="k">where</span> <span class="k">try</span> hash(url) <b>!=</b> digest { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Original changed </span><b><span class="s">\(</span>url.lastPathComponent<span class="s">)"</span>)</b> }</mark>
+</span><span class="l" style="--in:6">      lib.photos.allSatisfy({ <b>files[$0.url]</b> <b>==</b> <b>$0.digest</b> <b>})</b> <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"Catalogue mismatch"</span>)</b> }
+</span><span class="l"><mark><span class="k">for</span> <b>(url, digest)</b> <span class="k">in</span> files <span class="k">where</span> <span class="k">try</span> hash(url) <b>!=</b> digest { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Original changed </span><b><span class="s">\(</span>url.lastPathComponent<span class="s">)"</span>)</b> }</mark>
 </span><span class="l"><span class="k">guard</span> <span class="k">try</span> <span class="t">Set</span>(contents(drive) + contents(card) + contents(copies)) <b>==</b> <span class="t">Set</span>(files.keys),
-</span><span class="l" style="--in:6">      <span class="k">try</span> contents(root).count <b>==</b> <span class="n">7</span>, <span class="k">try</span> contents(project).count <b>==</b> <span class="n">2</span> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Unexpected file"</span>) }</span></code></pre>
+</span><span class="l" style="--in:6">      <span class="k">try</span> contents(root).count <b>==</b> <span class="n">7</span>, <span class="k">try</span> contents(project).count <b>==</b> <span class="n">2</span> <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"Unexpected file"</span>)</b> }</span></code></pre>
 <figcaption>The catalogue on disk equals memory, Undo goes all the way back and Redo all the way forward, every original still has its SHA-256, and no folder holds a file we can’t account for.</figcaption>
 </figure>
 <p>The same function reads export records straight from SQLite. If a record gives a file and hash we never saw written, the run fails.</p>
@@ -112,7 +112,7 @@
 </span><span class="l"><span class="t">char</span> journal[<span class="n">4096</span>];
 </span><span class="l"><span class="k">struct</span> stat info;
 </span><span class="l"><b>s</b>nprintf(journal,<span class="k">sizeof</span>(journal),<span class="s">"%s-journal"</span>,argv[<span class="n">1</span>]);
-</span><span class="l"><span class="k">if</span> (stat(journal, <b>&amp;info)</b> <b>||</b> info.st_size &lt;= <span class="n">0</span>) <span class="k">return</span> <span class="n">5</span>;
+</span><span class="l"><span class="k">if</span> <b>(stat(journal, &amp;info)</b> <b>||</b> info.st_size &lt;= <span class="n">0</span>) <span class="k">return</span> <span class="n">5</span>;
 </span><span class="l"><span class="k">return</span> kill(getpid(), SIGKILL);</span></code></pre>
 <figcaption>The writer from the campaign. It isn’t in the repository. The catalogue functions it calls are.</figcaption>
 </figure>
@@ -202,8 +202,8 @@
 <pre><code><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <span class="f">waitFor</span>(_ failure: <span class="t">String</span>, _ ready: () <b>-&gt;</b> <span class="t">Bool</span>) <span class="k">throws</span> {
 </span><span class="l" style="--in:4"><mark>    <span class="k">let</span> deadline = <span class="t">ContinuousClock</span>.now + .seconds(<span class="n">10</span>)</mark>
 </span><span class="l" style="--in:4">    <span class="k">while</span> !ready() {
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="t">ContinuousClock</span>.now &lt; deadline <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(failure) }
-</span><span class="l" style="--in:8">        <span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.01</span>))
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="t">ContinuousClock</span>.now &lt; deadline <span class="k">else</span> <b class="w">{ <span class="k">throw</span> <span class="t">Failure</span>(failure) }</b>
+</span><span class="l" style="--in:8">        <span class="t">RunLoop</span>.main.run(until: <b class="w"><span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.01</span>))</b>
 </span><span class="l" style="--in:4">    }
 </span><span class="l">}</span></code></pre>
 <figcaption>Ten seconds on a clock that doesn’t care whether the process is running.</figcaption>
@@ -235,7 +235,7 @@
 </span><span class="l" style="--in:4">    <span class="k">var</span> previous = <span class="t">ContinuousClock</span>.now
 </span><span class="l" style="--in:4">    <span class="k">while</span> <span class="k">try</span> !ready() {
 </span><span class="l" style="--in:8">        <span class="k">let</span> now = <span class="t">ContinuousClock</span>.now
-</span><span class="l" style="--in:8"><mark>        remaining <b>-=</b> min(previous.duration(to: now), .seconds(<span class="n">1</span>))</mark>
+</span><span class="l" style="--in:8"><mark>        remaining <b>-=</b> <b class="w">min(previous.duration(to: now),</b> .seconds(<span class="n">1</span>))</mark>
 </span><span class="l" style="--in:8">        <span class="k">guard</span> remaining &gt; .zero <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Timed out after 30 s: </span><b><span class="s">\(</span>failure<span class="s">)"</span>)</b> }
 </span><span class="l" style="--in:8">        previous = now
 </span><span class="l" style="--in:8">        …
@@ -256,7 +256,7 @@
     </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/your-memory-card-cant-tell-the-time/" rel="prev"><span>Previous</span> <strong>Your memory card can’t tell the time</strong></a>
-      <a class="next" href="/blog/we-only-wanted-the-date/" rel="next"><span>Next</span> <strong>We only wanted the date</strong></a>
+      <a class="next" href="/blog/one-preset-pulls-your-cameras-apart/" rel="next"><span>Next</span> <strong>Contrast +50 pulled every camera pair further apart</strong></a>
     </nav>
   </main>
 

@@ -199,14 +199,14 @@
 </span><span class="l"><b><i>//</i></b><i> default crop) can leave no neighbours. Stay on this Bayer phase.</i>
 </span><span class="l"><span class="k">if</span> (count <b>==</b> <span class="n">0</span> <span class="k">and</span> stride <b>==</b> width <span class="k">and</span> x <b>&gt;=</b> width - <span class="n">8</span>) {
 </span><span class="l" style="--in:4"><mark>    <span class="k">for</span> (<span class="n">1</span>..<span class="n">5</span>) |step| {</mark>
-</span><span class="l" style="--in:8"><mark>        <span class="k">const</span> value = raw[i - <span class="n">2</span> * step];</mark>
-</span><span class="l" style="--in:8">        <span class="k">if</span> (value <b>==</b> <span class="n">0</span>) <span class="k">continue</span>;
+</span><span class="l" style="--in:8"><mark>        <span class="k">const</span> value = <b>raw[i - <span class="n">2</span> * step];</b></mark>
+</span><span class="l" style="--in:8">        <span class="k">if</span> <b>(value == <span class="n">0</span>)</b> <span class="k">continue</span>;
 </span><span class="l" style="--in:8">        sum = value;
 </span><span class="l" style="--in:8">        count = <span class="n">1</span>;
 </span><span class="l" style="--in:8">        <span class="k">break</span>;
 </span><span class="l" style="--in:4">    }
 </span><span class="l">}
-</span><span class="l"><span class="k">if</span> (count <b>==</b> <span class="n">0</span>) <span class="k">return</span> <span class="k">error</span>.InvalidSample;</span></code></pre>
+</span><span class="l"><span class="k">if</span> <b>(count == <span class="n">0</span>)</b> <span class="k">return</span> <span class="k">error</span>.InvalidSample;</span></code></pre>
 <figcaption>Two, four, six and eight columns to the left, in that order. The first sample that isn’t zero is copied. If all four are zero the file is still refused.</figcaption>
 </figure>
 <p>Even from the last column, moving eight columns left gets us to 9,527, just outside the strip. Copying the first usable sample got the seven files through that check before 0.1.0.</p>
@@ -219,15 +219,15 @@
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> A cluster can cover all of these. Use the nearest ring with</i>
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> original </i><b><i>same-phase</i></b><i> samples, on whichever sides are in the</i>
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> frame. A larger hole means the file is damaged.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> rings = [_]<span class="t">usize</span>{ <span class="n">2</span>, <span class="n">4</span>, <span class="n">6</span>, <span class="n">8</span> <b>};</b></mark>
-</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> (rings[<span class="n">0</span>..<span class="k">if</span> (strip) <span class="n">4</span> <span class="k">else</span> <span class="n">2</span>]) <b>|radius|</b> {</mark>
-</span><span class="l" style="--in:8">        <span class="k">var</span> row = <b><span class="f">@max</span>(y,</b> radius + y % <span class="n">2</span>) - radius;
-</span><span class="l" style="--in:8">        <span class="k">while</span> (row &lt;= y + radius <span class="k">and</span> row &lt; rows) : (row <b>+=</b> <span class="n">2</span>) {
-</span><span class="l" style="--in:12">            <span class="k">var</span> col = <b><span class="f">@max</span>(x,</b> radius + x % <span class="n">2</span>) - radius;
-</span><span class="l" style="--in:12">            <span class="k">while</span> (col &lt;= x + radius <span class="k">and</span> col &lt; stride) : (col <b>+=</b> <span class="n">2</span>) {
-</span><span class="l" style="--in:16">                <span class="k">if</span> <b>(<span class="f">@max</span>(row,</b> y) - <b><span class="f">@min</span>(row,</b> y) <b>!=</b> radius <span class="k">and</span> <b><span class="f">@max</span>(col,</b> x) - <b><span class="f">@min</span>(col,</b> x) <b>!=</b> radius) <span class="k">continue</span>;
-</span><span class="l" style="--in:16">                <span class="k">const</span> value = raw[row * stride + col];
-</span><span class="l" style="--in:16">                <span class="k">if</span> (value <b>==</b> <span class="n">0</span>) <span class="k">continue</span>;
+</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> rings = <b>[_]<span class="t">usize</span>{ <span class="n">2</span>, <span class="n">4</span>, <span class="n">6</span>, <span class="n">8</span> };</b></mark>
+</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> <b class="w">(rings[<span class="n">0</span>..<span class="k">if</span> (strip) <span class="n">4</span> <span class="k">else</span> <span class="n">2</span>])</b> <b>|radius|</b> {</mark>
+</span><span class="l" style="--in:8">        <span class="k">var</span> row = <b><span class="f">@max</span>(y, radius + y % <span class="n">2</span>)</b> - radius;
+</span><span class="l" style="--in:8">        <span class="k">while</span> (row &lt;= y + radius <span class="k">and</span> row &lt; rows) : <b>(row += <span class="n">2</span>)</b> {
+</span><span class="l" style="--in:12">            <span class="k">var</span> col = <b class="w"><b><span class="f">@max</span>(x,</b> radius + x % <span class="n">2</span>)</b> - radius;
+</span><span class="l" style="--in:12">            <span class="k">while</span> (col &lt;= x + radius <span class="k">and</span> col &lt; stride) : <b>(col += <span class="n">2</span>)</b> {
+</span><span class="l" style="--in:16">                <span class="k">if</span> <b>(<span class="f">@max</span>(row, y)</b> - <b><span class="f">@min</span>(row, y)</b> <b>!=</b> radius <span class="k">and</span> <b><span class="f">@max</span>(col, x)</b> - <b><span class="f">@min</span>(col, x)</b> <b>!=</b> radius) <span class="k">continue</span>;
+</span><span class="l" style="--in:16">                <span class="k">const</span> value = <b class="w">raw[row * stride + col];</b>
+</span><span class="l" style="--in:16">                <span class="k">if</span> <b>(value == <span class="n">0</span>)</b> <span class="k">continue</span>;
 </span><span class="l" style="--in:16">                sum += value;
 </span><span class="l" style="--in:16">                count += <span class="n">1</span>;
 </span><span class="l" style="--in:12">            }
@@ -235,7 +235,7 @@
 </span><span class="l" style="--in:8">        <span class="k">if</span> (count != <span class="n">0</span>) <span class="k">break</span>;
 </span><span class="l" style="--in:4">    }
 </span><span class="l">}
-</span><span class="l"><span class="k">if</span> (count <b>==</b> <span class="n">0</span>) <span class="k">return</span> <span class="k">error</span>.InvalidSample;</span></code></pre>
+</span><span class="l"><span class="k">if</span> <b>(count == <span class="n">0</span>)</b> <span class="k">return</span> <span class="k">error</span>.InvalidSample;</span></code></pre>
 <figcaption>0.5.0. Square rings of the same colour, two pixels out, then four. In the strip they go on to six and eight.</figcaption>
 </figure>
 <p>In 0.5.0 we still try the row first. If it works you get the same value as before. If it fails we try the rings too, going out to six and eight pixels in the strip. We step in twos to stay on the same colour and average the usable samples on the first ring that has any.</p>
@@ -247,7 +247,7 @@
     </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/film-grain-with-a-weave-in-it/" rel="prev"><span>Previous</span> <strong>Film grain with a weave in it</strong></a>
-      <a class="next" href="/blog/why-you-cant-edit-without-your-drive/" rel="next"><span>Next</span> <strong>Why you can’t edit without your drive</strong></a>
+      <a class="next" href="/blog/missing-edits-none-missing/" rel="next"><span>Next</span> <strong>The 8.4° rotation we were right to ignore</strong></a>
     </nav>
   </main>
 

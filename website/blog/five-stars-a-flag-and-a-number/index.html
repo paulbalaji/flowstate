@@ -86,13 +86,13 @@
   <p>We wanted to be able to tell a rating by the length of the row of stars. That only works if the stars are the same size under each photo. So even for a photo with one star we work out how big we can draw five.</p>
   <figure class="code" data-file="Sources/Flowstate/FilmstripCell.swift" data-lines="70-138" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/FilmstripCell.swift#L70-L138">Sources/Flowstate/FilmstripCell.swift</a> <span>Lines 70 to 138</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">inset</span>(_ side: <span class="t">CGFloat</span>) <b>-&gt;</b> <span class="t">CGFloat</span> { max(<span class="n">3</span>, (side * <span class="n">0.06</span>).rounded()) }
+<pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">inset</span>(_ side: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="t">CGFloat</span> { <b>max(<span class="n">3</span>, (side * <span class="n">0.06</span>).rounded())</b> }
 </span><span class="l"><b><i>///</i></b><i> The space below the frame, for the stars.</i>
-</span><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">margin</span>(_ side: <span class="t">CGFloat</span>) <b>-&gt;</b> <span class="t">CGFloat</span> { min(<span class="n">18</span>, max(<span class="n">14</span>, (side * <span class="n">0.21</span>).rounded())) }
+</span><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">margin</span>(_ side: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="t">CGFloat</span> { min(<span class="n">18</span>, <b class="w">max(<span class="n">14</span>, <b>(side * <span class="n">0.21</span>).rounded()))</b></b> }
 </span><span class="l">…
 </span><span class="l"><b><i>///</i></b><i> Stars from the left edge, and at the right a quiet mark for an edited photo. The smallest frames only fit five stars.</i>
-</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">caption</span>(width: <span class="t">CGFloat</span>, size: <span class="t">CGFloat</span>) <b>-&gt;</b> <span class="k">some</span> <span class="t">View</span> {
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> edited = width - size - <span class="n">4</span>, both = <span class="t">Stars</span>.size(fitting: edited, upTo: size) <b>&gt;=</b> <span class="n">8</span></mark>
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">caption</span>(width: <span class="t">CGFloat</span>, size: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="k">some</span> <span class="t">View</span> {
+</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> edited = width - size - <span class="n">4</span>, both = <b class="w"><span class="t">Stars</span>.size(fitting: edited, upTo: size)</b> <b>&gt;=</b> <span class="n">8</span></mark>
 </span><span class="l" style="--in:4">    <span class="k">return</span> <span class="t">HStack</span>(spacing: <span class="n">0</span>) {
 </span><span class="l" style="--in:8">        <span class="t">Stars</span>(count: photo.rating, size: <span class="t">Stars</span>.size(fitting: both ? edited : width, upTo: size))
 </span><span class="l" style="--in:8">        <span class="t">Spacer</span>(minLength: <span class="n">0</span>)
@@ -104,7 +104,7 @@
   <figure class="code" data-file="Sources/Flowstate/PhotoMarks.swift" data-lines="142-143" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/PhotoMarks.swift#L142-L143">Sources/Flowstate/PhotoMarks.swift</a> <span>Lines 142 to 143</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>///</i></b><i> The largest stars of which five fit, so that every photo in a row has the same ones.</i>
-</span><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">size</span>(fitting width: <span class="t">CGFloat</span>, upTo largest: <span class="t">CGFloat</span>) <b>-&gt;</b> <span class="t">CGFloat</span> { min(largest, ((width + <span class="n">1</span>) / <span class="n">5</span> - <span class="n">1</span>).rounded(.down)) }</span></code></pre>
+</span><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">size</span>(fitting width: <span class="t">CGFloat</span>, upTo largest: <span class="t">CGFloat</span>) <b>-&gt;</b> <span class="t">CGFloat</span> { min(largest, <b class="w"><b>((width + <span class="n">1</span>)</b> / <span class="n">5</span> - <span class="n">1</span>).rounded(.down))</b> }</span></code></pre>
 <figcaption>The star size comes from the width and never from the rating, so two stars are as large as five.</figcaption>
   </figure>
   <p>The height of the window sets the side of each square cell, from 50 to 110 points. At 50 we take 3 off each side, leaving 44 points under the photo. The line is 14 points high and a star is 8 points across. Leave a point between stars and five fit exactly.</p>
@@ -214,15 +214,15 @@
   <figure class="code" data-file="Zig/flag_ink.zig" data-lines="52-66" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/flag_ink.zig#L52-L66">Zig/flag_ink.zig</a> <span>Lines 52 to 66</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">const</span> samples, <span class="k">const</span> mean = under(pixels, width, height, flag, opacity, surface);
-</span><span class="l"><span class="k">var</span> bright = contrast(inks.light, mean);
-</span><span class="l"><span class="k">var</span> dark = contrast(inks.dark, mean);
+</span><span class="l"><span class="k">var</span> bright = <b>contrast(inks.light, mean);</b>
+</span><span class="l"><span class="k">var</span> dark = <b>contrast(inks.dark, mean);</b>
 </span><span class="l">…
-</span><span class="l"><span class="k">const</span> ink: <span class="t">Ink</span> = <span class="k">if</span> (rejected <span class="k">and</span> contrast(inks.red, mean) <b>&gt;=</b> <b><span class="f">@as</span>(<span class="t">f64</span>,</b> <span class="k">if</span> (last.ink <b>==</b> .red) <span class="n">3</span> <span class="k">else</span> red_enough))
+</span><span class="l"><span class="k">const</span> ink: <span class="t">Ink</span> = <span class="k">if</span> (rejected <span class="k">and</span> <b>contrast(inks.red, mean)</b> <b>&gt;=</b> <b><span class="f">@as</span>(<span class="t">f64</span>,</b> <span class="k">if</span> <b>(last.ink == .red)</b> <span class="n">3</span> <span class="k">else</span> red_enough))
 </span><span class="l" style="--in:4">    .red
 </span><span class="l"><span class="k">else</span> <span class="k">switch</span> (last.ink) {
-</span><span class="l" style="--in:4"><mark>    .light <b>=&gt;</b> <span class="k">if</span> (dark &gt; bright * lead) .dark <span class="k">else</span> .light,</mark>
-</span><span class="l" style="--in:4"><mark>    .dark <b>=&gt;</b> <span class="k">if</span> (bright &gt; dark * lead) .light <span class="k">else</span> .dark,</mark>
-</span><span class="l" style="--in:4">    <span class="k">else</span> <b>=&gt;</b> <span class="k">if</span> (bright <b>&gt;=</b> dark) .light <span class="k">else</span> .dark,
+</span><span class="l" style="--in:4"><mark>    .light <b>=&gt;</b> <span class="k">if</span> <b>(dark &gt; bright * lead)</b> .dark <span class="k">else</span> .light,</mark>
+</span><span class="l" style="--in:4"><mark>    .dark <b>=&gt;</b> <span class="k">if</span> <b>(bright &gt; dark * lead)</b> .light <span class="k">else</span> .dark,</mark>
+</span><span class="l" style="--in:4">    <span class="k">else</span> <b>=&gt;</b> <span class="k">if</span> <b>(bright &gt;= dark)</b> .light <span class="k">else</span> .dark,
 </span><span class="l">};</span></code></pre>
 <figcaption>0.7.0. <code>lead</code> is 1.5 and <code>red_enough</code> is 3.3.</figcaption>
   </figure>

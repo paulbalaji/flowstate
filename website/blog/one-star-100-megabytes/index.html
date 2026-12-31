@@ -68,11 +68,11 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/61efbc2137c230645f11079332c56c1d7f99f02d/Sources/Flowstate/Library.swift#L1560-L1577">Sources/Flowstate/Library.swift</a> <span>Lines 1560 to 1577</span></p><!-- /drawn -->
 <pre><code><span class="l"><mark><span class="k">var</span> next = photos</mark>
 </span><span class="l"><span class="k">var</span> counts = tally
-</span><span class="l"><span class="k">let</span> previous = slots.map { <b>next[$0].mark</b> }
-</span><span class="l"><span class="k">let</span> ids = zip(slots, marks).map { slot, mark <span class="k">in</span>
+</span><span class="l"><span class="k">let</span> previous = slots.map <b>{ next[$0].mark }</b>
+</span><span class="l"><span class="k">let</span> ids = <b>zip(slots, marks).map</b> { slot, mark <span class="k">in</span>
 </span><span class="l" style="--in:4">    …
 </span><span class="l" style="--in:4"><mark>    next[slot].mark = mark</mark>
-</span><span class="l" style="--in:4">    <span class="k">return</span> model.mark(mark, at: slot)
+</span><span class="l" style="--in:4">    <span class="k">return</span> <b>model.mark(mark, at: slot)</b>
 </span><span class="l">}
 </span><span class="l">…
 </span><span class="l"><mark>photos = next</mark></span></code></pre>
@@ -99,8 +99,8 @@
 </figure>
 <figure class="code" data-file="Sources/Grain/Catalogue.swift" data-lines="316-317" data-commit="8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5/Sources/Grain/Catalogue.swift#L316-L317">Sources/Grain/Catalogue.swift</a> <span>Lines 316 to 317</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">package</span> <span class="k">var</span> flag: <span class="t">Flag</span> { <span class="k">get</span> { record[<span class="n">0</span>].flag } <span class="k">set</span> { record[<span class="n">0</span>].flag = newValue } }
-</span><span class="l"><mark><span class="k">package</span> <span class="k">var</span> rating: <span class="t">Int</span> { <span class="k">get</span> { record[<span class="n">0</span>].rating } <span class="k">set</span> { record[<span class="n">0</span>].rating = newValue } }</mark></span></code></pre>
+<pre><code><span class="l"><span class="k">package</span> <span class="k">var</span> flag: <span class="t">Flag</span> { <span class="k">get</span> <b>{ record[<span class="n">0</span>].flag }</b> <span class="k">set</span> <b>{ record[<span class="n">0</span>].flag = newValue }</b> }
+</span><span class="l"><mark><span class="k">package</span> <span class="k">var</span> rating: <span class="t">Int</span> { <span class="k">get</span> <b>{ record[<span class="n">0</span>].rating }</b> <span class="k">set</span> <b>{ record[<span class="n">0</span>].rating = newValue }</b> }</mark></span></code></pre>
 <figcaption>Every former field is a computed property of this shape, so no caller changed.</figcaption>
 </figure>
 <p>A class would give us the indirection, but both lists could see a change to the same object. We’d have to implement copy-on-write ourselves. An array already does it, and it’s <code>Sendable</code> here. With <code>record[0].rating = 3</code> we can copy a shared record and edit an unshared one in place.</p>

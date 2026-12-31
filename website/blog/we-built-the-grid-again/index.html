@@ -71,7 +71,7 @@
 </span><span class="l" style="--in:4">    <span class="t">ScrollView</span> {
 </span><span class="l" style="--in:8">        <b><i>//</i></b><i> Looking up a distant row must not ask every preceding photo for its identity.</i>
 </span><span class="l" style="--in:8"><mark>        <span class="t">LazyVStack</span>(alignment: .leading, spacing: grid.gap) {</mark>
-</span><span class="l" style="--in:12">            <span class="t">ForEach</span>(<span class="n">0</span>..&lt;rows, id: <b>\.self)</b> { row <span class="k">in</span>
+</span><span class="l" style="--in:12">            <b class="w"><span class="t">ForEach</span>(<span class="n">0</span>..&lt;rows, id: <b>\.self)</b></b> { row <span class="k">in</span>
 </span><span class="l" style="--in:16">                <span class="k">let</span> start = row * grid.columns
 </span><span class="l" style="--in:16">                <span class="t">HStack</span>(spacing: grid.gap) {
 </span><span class="l" style="--in:20">                    <b><i>//</i></b><i> Reuse the cells when filtering. Each thumbnail keys its work by photo.</i>
@@ -111,11 +111,11 @@
 </span><span class="l" style="--in:4">    <span class="k">var</span> cells = [<span class="t">Int</span>:<span class="t">NSHostingView</span>&lt;<span class="t">AnyView</span>&gt;]()
 </span><span class="l" style="--in:4">    …
 </span><span class="l" style="--in:4">    <span class="k">func</span> <span class="f">fill</span>() {
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> a = config <span class="k">else</span> { <span class="k">return</span> }
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> a = config <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
 </span><span class="l" style="--in:8">        <span class="k">let</span> g = a.grid, cols = g.columns, stride = …
 </span><span class="l" style="--in:8">        <span class="k">let</span> first = max(<span class="n">0</span>,<span class="t">Int</span>((contentView.bounds.minY-g.inset)/stride)-<span class="n">1</span>)*cols
 </span><span class="l" style="--in:8">        <span class="k">let</span> end = min(a.items.count,(<span class="t">Int</span>((contentView.bounds.maxY-g.inset)/stride)+<span class="n">2</span>)*cols)
-</span><span class="l" style="--in:8">        <span class="k">guard</span> end &gt; first <span class="k">else</span> { <span class="k">return</span> }
+</span><span class="l" style="--in:8">        <span class="k">guard</span> end &gt; first <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
 </span><span class="l" style="--in:8">        <span class="k">let</span> span = first..&lt;end
 </span><span class="l" style="--in:8"><mark>        <span class="k">for</span> i <span class="k">in</span> cells.keys <span class="k">where</span> <b>!span.contains(i)</b> { cells.removeValue(forKey:i)?.removeFromSuperview() }</mark>
 </span><span class="l" style="--in:8">        <span class="k">for</span> i <span class="k">in</span> span <span class="k">where</span> cells[i] <b>==</b> <span class="k">nil</span> {
@@ -125,7 +125,7 @@
 </span><span class="l" style="--in:12"><b>            p</b>age.addSubview(cell); cells[i] = cell
 </span><span class="l" style="--in:8">        }
 </span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">override</span> <span class="k">func</span> <span class="f">reflectScrolledClipView</span>(_ c: <span class="t">NSClipView</span>) { <span class="k">super</span>.reflectScrolledClipView(c);fill() }
+</span><span class="l" style="--in:4">    <span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">reflectScrolledClipView</span>(_ c: <span class="t">NSClipView</span>)</b> { <span class="k">super</span>.reflectScrolledClipView(c);fill() }
 </span><span class="l" style="--in:4">    …
 </span><span class="l">}</span></code></pre>
 <figcaption>From the unreleased AppKit prototype, shortened.</figcaption>

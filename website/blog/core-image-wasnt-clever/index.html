@@ -70,7 +70,7 @@
 <p>Here’s how we compile the shaders.</p>
 <figure class="code" data-language="c" data-file="Zig/preview.m" data-lines="66-74" data-commit="038f10eea4006cfbdf595f70d7b5671211abcc1b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/038f10eea4006cfbdf595f70d7b5671211abcc1b/Zig/preview.m#L66-L74">Zig/preview.m</a> <span>Lines 66 to 74</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="t">MTLCompileOptions</span> <b>*options</b> = [<span class="t">MTLCompileOptions</span> new];
+<pre><code><span class="l"><span class="t">MTLCompileOptions</span> <b>*options</b> = <b>[<span class="t">MTLCompileOptions</span> new];</b>
 </span><span class="l"><b><i>//</i></b><i> The language of macOS 14, so every Mac compiles the same shader.</i>
 </span><span class="l">options.languageVersion = <span class="t">MTLLanguageVersion3_1</span>;
 </span><span class="l"><span class="k">if</span> (<span class="k">@available</span>(macOS <span class="n">15</span>, *)) {
@@ -204,18 +204,18 @@
 <figure class="code wide" data-language="metal" data-file="Zig/preview.metal" data-lines="1509-1525" data-commit="34c29b6dd71d2524754c181192a401e0509967ea" data-before="038f10eea4006cfbdf595f70d7b5671211abcc1b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/34c29b6dd71d2524754c181192a401e0509967ea/Zig/preview.metal#L1509-L1525">Zig/preview.metal</a> <span>Lines 1509 to 1525</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="t">float4</span> pixel = <span class="t">float4</span>(src[i]);
-</span><span class="l"><del><span class="t">float3</span> v = pow(pixel.rgb / max(<span class="n">1</span>.f, pixel.a), <span class="n">461</span>.f / <span class="n">256</span>.f);</del>
-</span><span class="l"><ins><span class="t">float3</span> straight = pixel.rgb / max(<span class="n">1</span>.f, pixel.a);</ins>
-</span><span class="l"><ins><span class="t">float3</span> v = tiff ? pow(straight, <span class="n">461</span>.f / <span class="n">256</span>.f) : fast::powr(straight, <span class="t">float3</span>(<span class="n">461</span>.f / <span class="n">256</span>.f));</ins>
+</span><span class="l"><del><span class="t">float3</span> v = pow(pixel.rgb / <b>max(<span class="n">1</span>.f, pixel.a),</b> <span class="n">461</span>.f / <span class="n">256</span>.f);</del>
+</span><span class="l"><ins><span class="t">float3</span> straight = pixel.rgb / <b>max(<span class="n">1</span>.f, pixel.a);</b></ins>
+</span><span class="l"><ins><span class="t">float3</span> v = tiff ? <b>pow(straight, <span class="n">461</span>.f / <span class="n">256</span>.f)</b> : fast::powr(straight, <b><span class="t">float3</span>(<span class="n">461</span>.f / <span class="n">256</span>.f));</b></ins>
 </span><span class="l">…
-</span><span class="l"><del><span class="t">float3</span> code = select(<span class="n">12.92f</span> * rgb, <span class="n">1.055f</span> * pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>) - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</del>
-</span><span class="l"><ins><span class="t">float3</span> power = tiff ? pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>) : fast::powr(rgb, <span class="t">float3</span>(<span class="n">1</span>.f / <span class="n">2.4f</span>));</ins>
+</span><span class="l"><del><span class="t">float3</span> code = select(<span class="n">12.92f</span> * rgb, <span class="n">1.055f</span> * <b>pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>)</b> - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</del>
+</span><span class="l"><ins><span class="t">float3</span> power = tiff ? <b>pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>)</b> : <b class="w">fast::powr(rgb, <b><span class="t">float3</span>(<span class="n">1</span>.f / <span class="n">2.4f</span>));</b></b></ins>
 </span><span class="l"><ins><span class="t">float3</span> code = select(<span class="n">12.92f</span> * rgb, <span class="n">1.055f</span> * power - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</ins>
-</span><span class="l"><span class="k">if</span> (tiff) reinterpret_cast&lt;<span class="k">device</span> <span class="t">ushort4</span> <b>*&gt;(dst)[i]</b> = <span class="t">ushort4</span>(<span class="t">ushort3</span>(round(code * pixel.a)), src[i].a);
+</span><span class="l"><span class="k">if</span> (tiff) reinterpret_cast&lt;<span class="k">device</span> <span class="t">ushort4</span> <b>*&gt;(dst)[i]</b> = <b class="w"><span class="t">ushort4</span>(<span class="t">ushort3</span>(round(code * pixel.a)),</b> src[i].a);
 </span><span class="l"><del><span class="k">else</span> dst[i] = <span class="t">uchar4</span>(<span class="t">uchar3</span>(round(<span class="n">255</span> * mix(<span class="t">float3</span>(<span class="n">1</span>), code, pixel.a / <span class="n">65535</span>.f))), <span class="n">255</span>);</del>
 </span><span class="l"><ins><span class="k">else</span> {</ins>
-</span><span class="l" style="--in:4"><ins>    <span class="k">if</span> (pixel.a <b>!=</b> <span class="n">65535</span>.f) code = mix(<span class="t">float3</span>(<span class="n">1</span>), code, pixel.a / <span class="n">65535</span>.f);</ins>
-</span><span class="l" style="--in:4"><ins>    dst[i] = <span class="t">uchar4</span>(<span class="t">uchar3</span>(round(<span class="n">255</span> * code)), <span class="n">255</span>);</ins>
+</span><span class="l" style="--in:4"><ins>    <span class="k">if</span> <b>(pixel.a != <span class="n">65535</span>.f)</b> code = mix(<span class="t">float3</span>(<span class="n">1</span>), code, pixel.a / <span class="n">65535</span>.f);</ins>
+</span><span class="l" style="--in:4"><ins>    dst[i] = <b class="w"><span class="t">uchar4</span>(<span class="t">uchar3</span>(round(<span class="n">255</span> * code)), <span class="n">255</span>);</b></ins>
 </span><span class="l"><ins>}</ins></span></code></pre>
 <figcaption>461/256 is the power we use for ProPhoto, 1/2.4 the sRGB one. A 16-bit TIFF keeps the exact versions, where the extra precision can land in the file.</figcaption>
 </figure>

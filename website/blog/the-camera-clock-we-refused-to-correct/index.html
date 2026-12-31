@@ -325,7 +325,7 @@
 </span><span class="l" style="--in:4">    <span class="k">try</span> <span class="t">Imaging</span>.flush(file.fileDescriptor)
 </span><span class="l" style="--in:4">    <span class="k">try</span> file.seek(toOffset: <span class="n">0</span>)
 </span><span class="l" style="--in:4">    <span class="k">let</span> copy = <span class="k">try</span> <span class="t">Imaging</span>.readFile(file, limit: original.count)
-</span><span class="l" style="--in:4">    <span class="k">guard</span> copy.count <b>==</b> original.count <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }</span></code></pre>
+</span><span class="l" style="--in:4">    <span class="k">guard</span> copy.count <b>==</b> original.count <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></span></code></pre>
 <figcaption>We find the offsets in the same buffer we write to the temporary file.</figcaption>
 </figure>
 
@@ -334,7 +334,7 @@
 <figure class="code" data-file="Zig/capture.zig" data-lines="174-183" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Zig/capture.zig#L174-L183">Zig/capture.zig</a> <span>Lines 174 to 183</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">var</span> start: <span class="t">usize</span> = <span class="n">0</span>;
-</span><span class="l"><span class="k">for</span> ((fields <span class="k">orelse</span> <span class="k">return</span> <span class="k">false</span>)[<span class="n">0</span>..count]) <b>|field|</b> {
+</span><span class="l"><span class="k">for</span> <b class="w">((fields <span class="k">orelse</span> <span class="k">return</span> <span class="k">false</span>)[<span class="n">0</span>..count])</b> <b>|field|</b> {
 </span><span class="l" style="--in:4">    <span class="k">const</span> p = field.offset;
 </span><span class="l" style="--in:4">    <span class="k">if</span> (p &lt; start <span class="k">or</span> p &gt; len <span class="k">or</span> len - p &lt; <span class="n">20</span>) <span class="k">return</span> <span class="k">false</span>;
 </span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> original[start..p], result[start..p]) <span class="k">or</span></mark>

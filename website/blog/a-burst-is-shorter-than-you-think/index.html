@@ -74,8 +74,8 @@
 </span><span class="l" style="--in:4"><mark>    <span class="k">var</span> place: <span class="t">i64</span> = <span class="n">100000</span>;</mark>
 </span><span class="l" style="--in:4">    <span class="k">for</span> (fraction) |digit| {
 </span><span class="l" style="--in:8">        <span class="k">if</span> (!std.ascii.isDigit(digit)) <span class="k">return</span> <b>-<span class="n">1</span>;</b>
-</span><span class="l" style="--in:8">        us <b>+=</b> place * (digit - <span class="s">'0'</span>);
-</span><span class="l" style="--in:8">        place = <b><span class="f">@divTrunc</span>(place,</b> <span class="n">10</span>);
+</span><span class="l" style="--in:8">        us <b>+=</b> place * <b>(digit - <span class="s">'0'</span>);</b>
+</span><span class="l" style="--in:8">        place = <b><span class="f">@divTrunc</span>(place, <span class="n">10</span>);</b>
 </span><span class="l" style="--in:4">    }
 </span><span class="l" style="--in:4">    <span class="k">return</span> seconds * <span class="n">1000000</span> + us;
 </span><span class="l">}</span></code></pre>
@@ -87,11 +87,11 @@
 <p>We sort by source, then capture time, then filename without its extension. A source normally includes the folder, camera make and model, and body serial number. If two cameras of the same make and model both omit the serial number, we can’t tell them apart in one folder. When an import finds shots from the same card already in another folder, it can group those with the new shots.</p>
 <figure class="code" data-file="Zig/bursts.zig" data-lines="105-112" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Zig/bursts.zig#L105-L112">Zig/bursts.zig</a> <span>Lines 105 to 112</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">const</span> valid = first.source.length <b>!=</b> <span class="n">0</span> <span class="k">and</span> first.time <b>&gt;=</b> <span class="n">0</span> <span class="k">and</span> first.fraction.length &gt; <span class="n">0</span> <span class="k">and</span> (end <b>==</b> i + <span class="n">1</span> <span class="k">or</span> pair);
-</span><span class="l"><span class="k">if</span> <b>(!valid</b> <span class="k">or</span> (shots &gt; <span class="n">0</span> <span class="k">and</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> first.source.read(bytes), frames[i - <span class="n">1</span>].source.read(bytes)) <span class="k">or</span>
-</span><span class="l" style="--in:4"><mark>    first.time - frames[i - <span class="n">1</span>].time &gt; <span class="n">350000</span>)))</mark>
+<pre><code><span class="l"><span class="k">const</span> valid = first.source.length <b>!=</b> <span class="n">0</span> <span class="k">and</span> first.time <b>&gt;=</b> <span class="n">0</span> <span class="k">and</span> first.fraction.length &gt; <span class="n">0</span> <span class="k">and</span> <b>(end == i + <span class="n">1</span> <span class="k">or</span> pair);</b>
+</span><span class="l"><span class="k">if</span> <b>(!valid</b> <span class="k">or</span> (shots &gt; <span class="n">0</span> <span class="k">and</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> first.source.read(bytes), <b class="w">frames[i - <span class="n">1</span>].source.read(bytes))</b> <span class="k">or</span>
+</span><span class="l" style="--in:4"><mark>    first.time - <b>frames[i - <span class="n">1</span>].time</b> &gt; <span class="n">350000</span>)))</mark>
 </span><span class="l">{
-</span><span class="l" style="--in:4">    <span class="k">if</span> (shots <b>&gt;=</b> <span class="n">3</span>) suggest(frames[start..i], start + <span class="n">1</span>, <b>&amp;given);</b>
+</span><span class="l" style="--in:4">    <span class="k">if</span> <b>(shots &gt;= <span class="n">3</span>)</b> suggest(frames[start..i], start + <span class="n">1</span>, <b>&amp;given);</b>
 </span><span class="l" style="--in:4">    start = i;
 </span><span class="l" style="--in:4">    shots = <span class="n">0</span>;
 </span><span class="l">}</span></code></pre>
