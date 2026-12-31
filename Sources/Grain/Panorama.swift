@@ -30,19 +30,19 @@ package final class Panorama: @unchecked Sendable {
     /// For checks. The drive is full after this many bytes of a panorama.
     package static let room = OSAllocatedUnfairLock(initialState: Int.max)
 
-    /// One photo per shot, the earliest first. Virtual copies and copies of the
-    /// file count once, and a RAW stands for the JPEG taken with it. The order they
-    /// were chosen in never matters.
+    /// One photo per shot, the earliest first. A photo stands for its virtual copies
+    /// and for copies of its file, whatever their times say, and a RAW for the JPEG
+    /// taken with it. The order they were chosen in never matters.
     package static func shots(_ selection: [Photo]) -> [Photo] {
         func shot(_ photo: Photo) -> PathKey { PathKey(photo.url.deletingPathExtension().path) }
-        func order(_ photo: Photo) -> [String] {
-            [photo.displayCapture, photo.exif?.subsecond ?? "", photo.url.deletingPathExtension().lastPathComponent, photo.url.path, photo.virtualCopy ?? ""]
+        func name(_ photo: Photo) -> [String] { [photo.url.deletingPathExtension().lastPathComponent, photo.url.path, photo.virtualCopy ?? ""] }
+        func sorted(_ photos: [Photo], by key: (Photo) -> [String]) -> [Photo] {
+            photos.map { ($0, key($0)) }.sorted { $0.1.lexicographicallyPrecedes($1.1) }.map(\.0)
         }
         var files = Set<String>()
-        // Sorted first, so that of a photo and its copies always the same one stays.
-        let originals = selection.sorted { order($0).lexicographicallyPrecedes(order($1)) }.filter { files.insert($0.digest).inserted }
+        let originals = sorted(selection) { [$0.virtualCopy == nil ? "" : "copy"] + name($0) }.filter { files.insert($0.digest).inserted }
         let raws = Set(originals.filter { $0.isRaw }.map(shot))
-        return originals.filter { $0.isRaw || !raws.contains(shot($0)) }
+        return sorted(originals.filter { $0.isRaw || !raws.contains(shot($0)) }) { [$0.displayCapture, $0.exif?.subsecond ?? ""] + name($0) }
     }
 
     /// Why these photos can't be joined, before anything is read.

@@ -12,6 +12,15 @@ extension Checks {
         let chosen = [second, jpeg, first.copyVersion(), first, photo("b 2.ARW", "1 10:00:00", digest: "b.ARW")], shots = Panorama.shots(chosen)
         try expect(shots.map(\.name) == ["b.ARW", "a.ARW"], "a panorama takes each shot once, in the order it was taken")
         try expect((0..<24).allSatisfy { _ in Panorama.shots(chosen.shuffled()) == [first, second] }, "photos chosen in any order make the same panorama")
+        // Someone corrected the clock of the copy and turned it.
+        for seconds in [-3600, 0, 1, 3600] {
+            var copy = first.copyVersion()
+            copy.edits.turns = 1
+            TimeCorrection.shift(seconds: seconds).apply(to: &copy)
+            try expect([[copy, second, first], [first, second, copy], [second, copy, first]].allSatisfy { Panorama.shots($0) == [first, second] },
+                       "a photo stands for its virtual copy, \(seconds) s apart")
+            try expect(Panorama.shots([second, copy]) == (seconds > 2 ? [second, copy] : [copy, second]), "a virtual copy chosen without its photo counts, \(seconds) s apart")
+        }
         try expect(Panorama.refusal(shots) == nil, "two RAWs of one camera can make a panorama")
         try expect(Panorama.refusal(Panorama.shots([first, first.copyVersion()])) == "Choose at least two different photos.",
                    "a photo and its copy are no panorama")
