@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Shooting Statistics** shows its four numbers large, with the word beside each. In every row, the outline stands for all photos and the filled part for the picked ones.
-- The export report shows how many photos were exported, skipped and failed side by side, with one small mark per photo while they all fit. File names come before the reason, except in long lists.
+- The export report shows how many photos were exported, skipped and failed side by side, with one small mark per photo for up to 18. If a photo’s RAW and JPEG are exported separately, all numbers count files. File names come before the reason, except in long lists.
 - When an import, **Copy** or export has finished, its numbers stand out in the status line.
 - A view without photos says how many it looked through, such as **0 of 12 photos are rejected** or **0 of 12 photos match “harbour”**, and names the filters.
 - The first window shows the flowstate mark and name above **New Project…**.

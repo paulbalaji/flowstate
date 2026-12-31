@@ -3104,15 +3104,13 @@ final class Library {
         let tally: [Tally]
         /// What else `counts` says, such as 1 photo without RAW.
         let remarks: [String]
+        /// Every photo is in one of the numbers, and only in that one. Otherwise they all count files.
+        let countsPhotos: Bool
         var skippedRaw = Set<Photo.ID>()
         var groups: [(reason: String, items: [DeliveryReport.Missing])]
         let details: [Note]
         var retry: DeliveryBatch?
         var outcomes: [Photo.ID: ExportOutcome]
-
-        /// Whether each photo of the batch is in one of the numbers, and only in that one. Not when they count files, or
-        /// when they take a RAW and its JPEG as one.
-        var countsPhotos: Bool { batch.options.format != .both && tally.reduce(0) { $0 + $1.number } == batch.pictures.count }
 
         mutating func relink(_ candidates: [Photo.ID: Photo]) {
             let moved = batch.relink(candidates)
@@ -3288,15 +3286,11 @@ final class Library {
         status = "Exporting 0 of \(batch.count.formatted())"
         unfinished = UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))
         var results = [DeliveryReport]()
-        // JPEG + RAW can write two outputs from one source. In the other formats,
-        // count only the originals whose outputs are in this part of the receipt.
-        let paired = batch.options.format == .both
-        func resultCount(_ files: Int, where included: (DeliveryReport) -> Bool) -> (number: Int, label: String) {
-            if paired { return (files, PhotoCount.fileLabel(files)) }
-            let photos = count(Set(results.compactMap { included($0) ? $0.photo : nil }))
-            return (photos.photos, photos.label)
-        }
-        func exported() -> String { resultCount(results.reduce(0) { $0 + $1.written.count }) { !$0.written.isEmpty }.label + " exported" }
+        // JPEG + RAW makes two files from one photo, and a RAW and JPEG that don't match are exported one by one. Each file can
+        // end differently, so then all numbers count files. No photo stands in two of them.
+        let total = count(Set(batch.pictures.map(\.id))), countsPhotos = batch.options.format != .both && total.pairs == 0
+        func size(_ number: Int) -> String { countsPhotos ? PhotoCount(files: number, pairs: 0).label : PhotoCount.fileLabel(number) }
+        func exported() -> String { size(results.reduce(0) { $0 + $1.written.count }) + " exported" }
         completed = { (exported() + ".", []) }
         results = try await viewer.export(batch, journal: journal) { [self] finished, ids, report in
             guard generation == jobGeneration else { return }
@@ -3319,7 +3313,6 @@ final class Library {
         let failures = Dictionary(grouping: missing) { $0.reason ?? noTurn }
         let stopped = failures[noTurn]?.count ?? 0
         let groups = failures.map { ($0.key, $0.value) }.sorted { $0.0 != noTurn && ($1.0 == noTurn || $0.0 < $1.0) }
-        let total = count(Set(batch.pictures.map(\.id)))
         // Stop can come after the last file. Then nothing was left out and the export has finished.
         var cancelled = stopped > 0
         let warnings = results.flatMap(\.warnings)
@@ -3337,10 +3330,11 @@ final class Library {
         }
         describe(warnings)
         describe(skipped.map { .init($0.filename, $0.reason) } + withoutRaw.map { .init($0.name, "No RAW selected.") })
-        var tally = [ExportSummary.Tally(number: resultCount(written) { !$0.written.isEmpty }.number, label: exported(), cell: .filled)]
-        for (number, word, cell) in [(skipped.count, "skipped", PhotoCell.Kind.quiet), (missing.count - stopped, "failed", .outline),
-                                     (stopped, "unfinished", .outline)] where number > 0 {
-            tally.append(.init(number: number, label: number.formatted() + " " + word, cell: cell))
+        var tally = [ExportSummary.Tally]()
+        for (number, word, cell) in [(written, "exported", PhotoCell.Kind.filled), (skipped.count, "skipped", .quiet),
+                                     (missing.count - stopped, "failed", .failed), (stopped, "unfinished", .quiet)] where number > 0 {
+            // The first number says what they all count. Nothing exported leaves that to the failures.
+            tally.append(.init(number: number, label: (tally.isEmpty ? size(number) : number.formatted()) + " " + word, cell: cell))
         }
         var remarks = [String]()
         if !withoutRaw.isEmpty { remarks.append("\(PhotoCount(withoutRaw).label) without RAW") }
@@ -3380,7 +3374,7 @@ final class Library {
             weigh(tally.map(\.label))
             exportedFolder = batch.folder
             if sheet == .export {
-                viewedExport = ExportSummary(title: "Exported", batch: batch, total: total, counts: counts, tally: tally, remarks: remarks,
+                viewedExport = ExportSummary(title: "Exported", batch: batch, total: total, counts: counts, tally: tally, remarks: remarks, countsPhotos: countsPhotos,
                                              groups: [], details: [], retry: nil, outcomes: outcomes)
             }
             return
@@ -3390,16 +3384,15 @@ final class Library {
         else if !missing.isEmpty || handoffFailed { title = "Export incomplete" }
         else if written == 0 {
             title = "Nothing exported"
-            let (number, label) = resultCount(skipped.count) { !$0.skippedFiles.isEmpty }
-            (tally, remarks) = ([.init(number: number, label: label + " skipped", cell: .quiet)], [])
+            remarks = []
             counts = sentence()
-        } else if !skipped.isEmpty { title = paired ? "Some files skipped" : "Some photos skipped" }
+        } else if !skipped.isEmpty { title = countsPhotos ? "Some photos skipped" : "Some files skipped" }
         else if !skippedRaw.isEmpty { title = "RAW edits skipped" }
         else if !warnings.isEmpty { title = "Exported with warnings" }
         else { title = "Exported" }
         status = counts
         weigh(tally.map(\.label))
-        let summary = ExportSummary(title: title, batch: batch, total: total, counts: counts, tally: tally, remarks: remarks,
+        let summary = ExportSummary(title: title, batch: batch, total: total, counts: counts, tally: tally, remarks: remarks, countsPhotos: countsPhotos,
                                     skippedRaw: skippedRaw, groups: groups,
                                     details: details, retry: batch.retry(results), outcomes: outcomes)
         if sheet == .export { viewedExport = summary }

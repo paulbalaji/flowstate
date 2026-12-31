@@ -57,16 +57,24 @@ struct ExportResults: View {
                 Text(summary.title).font(.system(size: Style.title, weight: .medium)).layoutPriority(1)
                 Spacer(minLength: 0)
                 // The numbers below can count files, or share the photos between them.
-                if summary.tally.count > 1 || summary.batch.options.format == .both {
+                if summary.tally.count > 1 || !summary.countsPhotos {
                     Text(summary.total.label).font(.figures(Style.body)).foregroundStyle(appearance.caption).lineLimit(1).help(summary.total.label)
                 }
             }
             VStack(alignment: .leading, spacing: Style.groupGap) {
                 ViewThatFits(in: .horizontal) {
-                    // No more than 18 fit, so don't measure thousands.
-                    if summary.batch.pictures.count <= 18, summary.countsPhotos { numbers(cells: true) }
-                    numbers()
-                    VStack(alignment: .leading, spacing: 2) { ForEach(summary.tally, id: \.label) { Figures($0.label, size: 22) } }
+                    HStack(spacing: Style.margin) { numbers }.fixedSize()
+                    VStack(alignment: .leading, spacing: 2) { numbers }
+                }
+                // 18 fill the panel, however the numbers share them out.
+                if summary.countsPhotos, summary.batch.pictures.count <= 18 {
+                    HStack(spacing: Style.groupGap) {
+                        ForEach(summary.tally, id: \.label) { tally in
+                            HStack(spacing: 3) {
+                                ForEach(0..<tally.number, id: \.self) { _ in PhotoCell(kind: tally.cell).frame(width: 13, height: 6) }
+                            }
+                        }
+                    }
                 }
                 ForEach(summary.remarks, id: \.self) { Text($0).font(.figures(Style.body)) }
             }
@@ -135,20 +143,7 @@ struct ExportResults: View {
         .buttonStyle(StudioButtonStyle()).padding(Style.margin).frame(width: 336).frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private func numbers(cells: Bool = false) -> some View {
-        HStack(alignment: .top, spacing: Style.margin) {
-            ForEach(summary.tally, id: \.label) { tally in
-                VStack(alignment: .leading, spacing: 4) {
-                    Figures(tally.label, size: 22)
-                    if cells {
-                        HStack(spacing: 3) {
-                            ForEach(0..<tally.number, id: \.self) { _ in PhotoCell(kind: tally.cell).frame(width: 14, height: 6) }
-                        }
-                    }
-                }
-            }
-        }.fixedSize()
-    }
+    private var numbers: some View { ForEach(summary.tally, id: \.label) { Figures($0.label, size: 22) } }
 
     /// The names lead, as they say what needs another try. A long list would push its reason out of sight, so there it comes first.
     private func entry<Names: View>(_ count: Int, _ reason: String, @ViewBuilder names: () -> Names) -> some View {

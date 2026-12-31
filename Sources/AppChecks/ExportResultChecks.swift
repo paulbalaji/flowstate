@@ -50,11 +50,21 @@ enum ExportResultRun: String { case formats, conflicts, stops }
     let b = try workspacePhoto(dng, bytes: Data(contentsOf: dng), camera: "B", width: 768, height: 512)
     try manager.createDirectory(at: base.appending(path: "Other"), withIntermediateDirectories: true)
     let other = try photo("Other/stem.jpg", plainPicture(768, 512, white: 0.3))
-    try project.save([only, jpeg, raw, solo, copy, a, b, other])
+    typealias Item = (photos: [Photo], stem: String)
+    var more = [Item]()
+    if run == .formats {
+        for name in ["second", "third"] {
+            for (from, ext, camera) in [(jpeg, "jpg", "A"), (raw, "dng", "B")] {
+                let url = base.appending(path: name + "." + ext)
+                try manager.copyItem(at: from.url, to: url)
+                try more.append(([workspacePhoto(url, bytes: Data(contentsOf: url), camera: camera, width: 768, height: 512)], name + (ext == "dng" ? "-2" : "")))
+            }
+        }
+    }
+    try project.save([only, jpeg, raw, solo, copy, a, b, other] + more.flatMap(\.photos))
     let stage = try Stage(Library(project: project)), lib = stage.lib
     defer { stage.close(); lib.previousExport = nil }
 
-    typealias Item = (photos: [Photo], stem: String)
     /// Another file under the same name has another number, whatever is in it.
     func files(_ folder: URL) throws -> [String: Int] {
         try manager.contentsOfDirectory(atPath: folder.path).reduce(into: [:]) { files, name in
@@ -74,9 +84,9 @@ enum ExportResultRun: String { case formats, conflicts, stops }
     }
 
     var problems = [String]()
-    func export(_ items: [Item], _ format: ExportFormat, to folder: URL) throws -> [String] {
+    func export(_ items: [Item], _ format: ExportFormat, to folder: URL, conflict: ExportConflict = .replace) throws -> [String] {
         var options = ExportOptions()
-        (options.format, options.conflict) = (format, .replace)
+        (options.format, options.conflict) = (format, conflict)
         let before = try files(folder), photos = items.flatMap(\.photos)
         let batch = try finished("No export plan") {
             try await lib.worker.prepareExport(photos, project: lib.photos, folder: folder, options: options,
@@ -86,6 +96,13 @@ enum ExportResultRun: String { case formats, conflicts, stops }
         if lib.replacement != nil { lib.confirmReplacement() }
         lib.show(.export)
         try waitFor("Export did not finish") { lib.job == nil }
+        if let summary = lib.exportSummary {
+            // Every file that was to be written stands in one number, and only one that is all of its photo counts as a photo.
+            let outputs = items.reduce(0) { $0 + (format == .both && $1.photos.contains(where: \.isRaw) ? 2 : 1) }, sum = summary.tally.reduce(0) { $0 + $1.number }
+            if sum != outputs || summary.countsPhotos && sum != PhotoCount(photos).photos {
+                problems.append("\(summary.counts) adds up to \(sum) for \(outputs) files from \(PhotoCount(photos).label)")
+            }
+        }
         let written = try files(folder).filter { before[$0.key] != $0.value }.map(\.key)
         for name in written {
             let digest = try SHA256.hash(data: Data(contentsOf: folder.appending(path: name))).map { String(format: "%02x", $0) }.joined()
@@ -149,6 +166,23 @@ enum ExportResultRun: String { case formats, conflicts, stops }
               summary?.total == PhotoCount(files: 3, pairs: 1),
               summary?.outcomes[a.id] == .exported, summary?.outcomes[other.id]?.words == "JPEG exported, no RAW" else {
             throw Failure("Separate siblings wrote \(written), reported \(summary?.counts ?? "")")
+        }
+        lib.cancelPresentation()
+        // As JPEGs they can end differently. That's one photo in two numbers, so all of them count files and nothing is drawn per photo.
+        let half = try folder("Half a pair")
+        try Data([1]).write(to: half.appending(path: "stem.jpg"))
+        let rest = try export([([a], "stem"), ([b], "stem-2")], .jpeg, to: half, conflict: .skip), one = lib.exportSummary
+        guard rest == ["stem-2.jpg"], one?.counts == "1 file exported  ·  1 skipped", one?.total == PhotoCount(files: 2, pairs: 1), one?.countsPhotos == false else {
+            throw Failure("Half a pair wrote \(rest), reported \(one?.counts ?? "nothing")")
+        }
+        lib.cancelPresentation()
+        let again = try folder("Pairs again"), several = separate.prefix(2) + more + [([only], "only")]
+        guard try export(Array(several), .jpeg, to: again, conflict: .skip).count == 7 else { throw Failure("Expected seven JPEGs") }
+        lib.cancelPresentation()
+        try manager.removeItem(at: again.appending(path: "stem-2.jpg"))
+        let missing = try export(Array(several), .jpeg, to: again, conflict: .skip), last = lib.exportSummary
+        guard missing == ["stem-2.jpg"], last?.counts == "1 file exported  ·  6 skipped", last?.total == PhotoCount(files: 7, pairs: 3), last?.countsPhotos == false else {
+            throw Failure("Pairs again wrote \(missing), reported \(last?.counts ?? "nothing")")
         }
         return try result()
     }
@@ -299,6 +333,7 @@ enum ExportResultRun: String { case formats, conflicts, stops }
     lib.monochrome()
     try manager.moveItem(at: only.url, to: base.appending(path: "Offline.jpg"))
     _ = try export([items[0].1], .jpeg, to: reused)
+    if lib.exportSummary?.counts != "1 photo failed" { problems.append("Nothing but a failure leads with \(lib.exportSummary?.counts ?? "nothing")") }
     try waitFor("No report for the offline photo") { stage.spoken.contains("Show in Library") }
     try stage.click("Show in Library")
     try actions.press("Remove Photo from Project…")

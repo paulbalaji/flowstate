@@ -151,13 +151,15 @@ struct Figures: View {
 
 /// One photo, or a share of many when stretched into a bar. The number beside it says the same, so VoiceOver skips it.
 struct PhotoCell: View {
-    enum Kind { case filled, quiet, outline }
+    /// Picked or exported, left out, failed, or the outline around all photos.
+    enum Kind { case filled, quiet, failed, outline }
     let kind: Kind
 
     var body: some View {
         switch kind {
         case .filled: Rectangle().fill(Color.activeFill)
         case .quiet: Rectangle().fill(Color.quietInk)
+        case .failed: Rectangle().fill(Color.warning)
         case .outline: Rectangle().strokeBorder(Color.quietInk)
         }
     }
