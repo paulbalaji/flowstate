@@ -240,6 +240,22 @@ enum ExportResultRun: String { case formats, conflicts, stops }
         problems.append("Stop after \(try files(stopped).keys.sorted()): the mark says \(outcome.description)")
     }
 
+    // Show in Library must not select a different RAW at a skipped edit’s path.
+    lib.change([jpeg.id, raw.id], editsOnly: true) { $0.edits.exposure = 1 }
+    _ = try export([items[1].1], .jpeg, to: folder("Skipped edit"))
+    guard let skipped = lib.exportSummary, lib.remainingSkippedRaw(in: skipped) == [raw.id] else {
+        throw Failure("Expected the edited RAW in the report")
+    }
+    let replaced = try Project.fixture(at: base.appending(path: "Replaced RAW"))
+    try replaced.save([try workspacePhoto(raw.url, bytes: greyDNG(8000))])
+    let otherLibrary = try Library(project: replaced)
+    defer { otherLibrary.stopMonitoring() }
+    if !otherLibrary.remainingSkippedRaw(in: skipped).isEmpty {
+        problems.append("Show in Library offered a different RAW at the same path")
+    }
+    lib.cancelPresentation()
+    lib.change([jpeg.id, raw.id], editsOnly: true) { $0.edits.exposure = 0 }
+
     // The JPEG is back on disk but no longer belongs to this project.
     let retry = try folder("Removed JPEG"), fresh = try folder("RAW alone")
     let away = base.appending(path: "away.jpg")
@@ -265,6 +281,68 @@ enum ExportResultRun: String { case formats, conflicts, stops }
     guard try Data(contentsOf: retry.appending(path: "pair.jpg")) == Data(contentsOf: fresh.appending(path: "pair.jpg")) else {
         throw Failure("Try Again used the removed JPEG instead of the remaining RAW")
     }
+
+    // A different photo at an old path must not inherit the failed export,
+    // even when Locate Original subsequently changes its path.
+    lib.cancelPresentation()
+    let reused = try folder("Reused"), moved = base.appending(path: "New.jpg")
+    _ = lib.select([only.id], current: only.id)
+    lib.monochrome()
+    try manager.moveItem(at: only.url, to: base.appending(path: "Offline.jpg"))
+    _ = try export([items[0].1], .jpeg, to: reused)
+    try waitFor("No report for the offline photo") { stage.spoken.contains("Show in Library") }
+    try stage.click("Show in Library")
+    try actions.press("Remove Photo from Project…")
+    try waitFor("Remove did not ask") { stage.spoken.contains("Remove") }
+    try stage.click("Remove")
+    try waitFor("The old photo was not removed") { !lib.photos.contains { $0.id == only.id } }
+    try plainPicture(768, 512, white: 0.8).write(to: only.url)
+    lib.ingest([only.url], destination: nil, photographer: "")
+    try waitFor("The replacement was not added") { lib.job == nil && lib.photos.contains { $0.id == only.id && !$0.needsDetails } }
+    guard let replacement = lib.photos.first(where: { $0.id == only.id }), replacement.digest != only.digest,
+          let report = lib.exportSummary else { throw Failure("Expected a different photo and the original report") }
+    if lib.canRetry(report) { problems.append("Try Again offered a different photo at the same path") }
+    try manager.moveItem(at: replacement.url, to: moved)
+    lib.applyRelinks([replacement.url: try project.relinkForCheck(replacement, to: moved)])
+    try stage.click("Export incomplete")
+    try waitFor("The original report did not reopen") { stage.spoken.contains("Done") }
+    if stage.spoken.contains("Try Again") || !stage.spoken.texts.contains("No photos left to retry in this project.")
+        || lib.exportSummary?.groups.first?.items.first?.source.url != only.url {
+        problems.append("Locate Original gave the failed export to a different photo")
+    }
+
+    // Check Originals can accept a new TIFF rating without changing the picture.
+    lib.cancelPresentation()
+    let returned = try folder("Rated DNG"), originals = try folder("Offline DNGs")
+    for photo in [raw, solo] { try manager.moveItem(at: photo.url, to: originals.appending(path: photo.name)) }
+    let failed = try export([([raw], "pair"), ([solo], "solo")], .jpeg, to: returned)
+    guard failed.isEmpty, lib.exportSummary?.groups.flatMap(\.items).count == 2 else {
+        throw Failure("Expected two missing DNGs")
+    }
+    try stage.click("Show in Library")
+    try waitFor("Still checking the missing DNGs") { !lib.checkingOriginals }
+    var rated = try Data(contentsOf: originals.appending(path: raw.name))
+    // Copy greyDNG’s 23-entry directory to the end, inserting Rating (0x4746) before CFARepeatPatternDim.
+    guard rated.prefix(10) == Data([73, 73, 42, 0, 8, 0, 0, 0, 23, 0]) else { throw Failure("Unexpected DNG header") }
+    let insert = 10 + 13 * 12
+    var directory = Data([24, 0])
+    directory.append(rated[10..<insert])
+    directory.append(contentsOf: [0x46, 0x47, 3, 0, 1, 0, 0, 0, 4, 0, 0, 0])
+    directory.append(rated[insert..<(10 + 23 * 12 + 4)])
+    withUnsafeBytes(of: UInt32(rated.count).littleEndian) { rated.replaceSubrange(4..<8, with: $0) }
+    try (rated + directory).write(to: raw.url, options: .atomic)
+    try manager.moveItem(at: originals.appending(path: solo.name), to: solo.url)
+    try actions.press("Check Originals")
+    try waitFor("Check Originals did not accept the DNG rating") {
+        !lib.checkingOriginals && lib.originalIssues[raw.url] == nil && lib.originalIssues[solo.url] == nil
+            && lib.photos.contains { $0.id == raw.id && $0.digest != raw.digest && $0.dngDigest == raw.dngDigest }
+    }
+    try stage.click("Export incomplete")
+    try waitFor("No retry for the two DNGs") { stage.spoken.contains("Try Again") }
+    try stage.click("Try Again")
+    try waitFor("Retry after Check Originals did not finish") { lib.job == nil }
+    let written = try files(returned).keys.sorted()
+    if written != ["pair.jpg", "solo.jpg"] { problems.append("Try Again after a DNG rating wrote \(written)") }
     return try result()
 }
 

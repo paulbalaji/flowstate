@@ -168,7 +168,7 @@ private let longerChecks = [
         print("PASS offline copies, snapshots, filtering, batch edits, pairing, removal and Undo")
         try checkCredits(root)
         print("PASS mixed credit and keyword edits, catalogue save and Undo")
-        check("pending edits survive Add, Undo and Redo, previews end on verification") {
+        check("Add keeps pending edits, Undo, Redo and open Sync, Copy Settings and Export dialogues") {
             try checkReferenceEdits(root)
             return true
         }
@@ -1209,6 +1209,59 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
           next.photos.prefix(4).map(\.rating) == [4, 0, 4, 0] else { throw Failure("An unreadable original lost its edits") }
 }
 
+@MainActor private func checkAddDialogues(_ root: URL, files: [URL]) throws {
+    var failures = [String]()
+    for sheet in [Sheet.syncSettings, .copySettings, .export] {
+        let project = try Project.fixture(at: root.appending(path: UUID().uuidString))
+        let lib = try Library(project: project)
+        defer { lib.stopMonitoring() }
+        lib.ingest(files, destination: nil, photographer: "")
+        try waitFor("Add did not list three pending photos") {
+            lib.photos.suffix(3).filter(\.needsDetails).count == 3 || lib.job == nil
+        }
+        let pending = lib.photos.suffix(3)
+        guard let source = pending.first, pending.count == 3, pending.allSatisfy(\.needsDetails) else {
+            throw Failure("No pending photos for \(sheet)")
+        }
+        let ids = Set(pending.map(\.id))
+        lib.change([source.id], editsOnly: true) { $0.edits.exposure = 1 }
+        _ = lib.select(ids, current: source.id)
+        lib.sheet = sheet
+        let opened = lib.selection
+        guard lib.sheet == sheet, Set(opened.map(\.id)) == ids, opened.allSatisfy(\.needsDetails) else {
+            throw Failure("Could not open \(sheet) during Add")
+        }
+        try waitFor("Add did not finish behind \(sheet)") { lib.job == nil }
+        guard let verified = lib.active, verified.id == source.id, verified.digest != source.digest,
+              lib.selection.count == 3, !lib.selection.contains(where: \.needsDetails) else {
+            throw Failure("Add did not verify the three selected photos")
+        }
+        if sheet == .export {
+            let previous = lib.previousExport
+            defer { lib.previousExport = previous }
+            // Use the photos seen on opening, before Add replaced their temporary digests.
+            let folder = root.appending(path: "Export from Add")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let batch = try result("Preparing export during Add") {
+                try await lib.worker.prepareExport(opened, project: lib.photos, folder: folder, options: ExportOptions(),
+                                                   journal: Project.Journal(project))
+            }
+            lib.export(batch)
+            try waitFor("Export after Add") { lib.job == nil }
+            if try FileManager.default.contentsOfDirectory(atPath: folder.path).filter({ $0.hasSuffix(".jpg") }).count != 3 {
+                failures.append("Export lost photos after Add")
+            }
+        } else {
+            let kept = Set(lib.sheetSelection.map(\.id)) == ids && lib.sheetSource?.digest == verified.digest
+            lib.confirmSettings([.exposure])
+            let applied = sheet == .syncSettings ? lib.selection.allSatisfy { $0.edits.exposure == 1 }
+                : lib.copied?.source.digest == verified.digest && lib.copied?.source.edits.exposure == 1
+            if !kept || !applied || lib.sheet != nil { failures.append("\(sheet) lost photos after Add") }
+        }
+    }
+    if !failures.isEmpty { throw Failure(failures.joined(separator: ", ")) }
+}
+
 @MainActor private func checkReferenceEdits(_ root: URL) throws {
     let folder = root.appending(path: "References")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -1339,6 +1392,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             guard try interrupted.project.savedPhotos().last?.rating == 0 else { throw Failure("Lost Undo after reconnection") }
         }
     }
+    try checkAddDialogues(root, files: files)
     guard creditUndone else { throw Failure("Undo kept the credit assigned during Add") }
     if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CARD"] {
         let card = URL(fileURLWithPath: path)

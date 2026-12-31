@@ -569,6 +569,11 @@ package struct DeliveryReport: Sendable {
 extension Photo {
     package var isRaw: Bool { Imaging.raw.contains(url.pathExtension.lowercased()) }
 
+    // Check Originals can accept a DNG metadata change without changing the picture.
+    package func sameOriginal(as other: Photo) -> Bool {
+        digest == other.digest || (dngDigest != nil && dngDigest == other.dngDigest)
+    }
+
     /// Reading an original can wait for its drive. Checks count the reads that would hold up the window.
     package nonisolated(unsafe) private(set) static var headerReadsOnMain = 0
 
@@ -777,7 +782,19 @@ package struct DeliveryBatch: Sendable {
     }
 
     // A report still shows the edits used at export, even after Locate Original.
-    package mutating func relink(_ moved: [Photo.ID: Photo]) {
+    // A later import can reuse a removed photo’s path. Relink only the
+    // originals in this batch, including their entries in the report.
+    @discardableResult
+    package mutating func relink(_ candidates: [Photo.ID: Photo]) -> [Photo.ID: Photo] {
+        var moved = [Photo.ID: Photo]()
+        func match(_ photo: Photo?) {
+            guard let photo, let found = candidates[photo.id], found.sameOriginal(as: photo) else { return }
+            moved[photo.id] = found
+        }
+        for plan in plans {
+            match(plan.missingRaw)
+            for output in plan.outputs { match(output.source); match(output.partner) }
+        }
         for i in plans.indices {
             plans[i].members = plans[i].members.map { moved[$0]?.id ?? $0 }
             if let photo = plans[i].missingRaw, let found = moved[photo.id] {
@@ -785,6 +802,7 @@ package struct DeliveryBatch: Sendable {
             }
             for j in plans[i].outputs.indices { plans[i].outputs[j].relink(moved) }
         }
+        return moved
     }
 
     /// Keep the checked filenames, but choose from the photos still in the project.
@@ -830,6 +848,7 @@ package struct DeliveryBatch: Sendable {
 
     package var preview: Preview { Preview(plans) }
     package var skippedRaw: Set<Photo.ID> { Set(plans.compactMap(\.skippedRaw)) }
+    package var skippedRawPhotos: [Photo] { plans.compactMap { $0.skippedRaw == nil ? nil : $0.outputs.first?.partner } }
 
     @concurrent package static func preview(_ photos: [Photo], options: ExportOptions) async throws -> Preview {
         Preview(try options.plan(photos))

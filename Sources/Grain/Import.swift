@@ -561,8 +561,8 @@ package actor ImportBatch {
         return false
     }
 
-    // Stop can fall between the two project saves, even after both drives
-    // were checked. The saved row owns the shot, including while offline.
+    // Stop can fall between the two project saves. Prefer the saved
+    // partner’s folder if the other file can still join it there.
     private func partialPair(_ files: [URL]) async throws -> (source: URL, original: URL)? {
         guard !originals.isEmpty, let pair = ImportedPhotos.pair(files) else { return nil }
         var found: (URL, URL)?
@@ -720,13 +720,9 @@ package actor ImportBatch {
         fileprivate var earlier: ImportedPhotos.Copy?
         fileprivate var onSecond = false
         fileprivate enum Admission: Equatable {
-            case first, second, existing, verified(URL), waiting(URL)
+            case first, second, existing, verified(URL)
         }
         fileprivate var admission = Admission.first
-        package var admissionFailure: String? {
-            guard case .waiting(let original) = admission else { return nil }
-            return "Choose the folder containing \(original.path) to finish this pair."
-        }
         fileprivate var checked: String?
         package var sidecar: Bool { url.pathExtension.lowercased() == "xmp" }
     }
@@ -1001,20 +997,19 @@ package actor ImportBatch {
             let photos = group.filter { $0.pathExtension.lowercased() != "xmp" }
             let formats = photos.map(\.pathExtension)
             let partial = try await partialPair(photos)
-            var admission = File.Admission.first
+            var admission: File.Admission?
             if let partial {
                 // Flush every member, including XMP, on the drive that
                 // owns the pair. Never write to an unselected folder.
                 let stem = partial.original.deletingPathExtension()
                 if firstFolder.appending(component: primary[index]) == stem {
                     earlier.first = nil
+                    admission = .first
                 } else if let other, let backup, other.appending(component: backup[index]) == stem {
                     earlier.second = false
                     admission = .second
                 } else if await complete(group, at: partial.original) {
                     admission = .verified(stem)
-                } else {
-                    admission = .waiting(partial.original)
                 }
             }
             for file in group {
@@ -1033,11 +1028,11 @@ package actor ImportBatch {
                                 companions: photo ? [] : formats, family: index)
                 item.earlier = earlier.first
                 item.onSecond = earlier.second
-                let checkProject = photo && (other != nil || inPlace || partial != nil) && !originals.isEmpty
+                let checkProject = photo && (other != nil || inPlace || admission != nil) && !originals.isEmpty
                 if checkProject || earlier.first != nil || earlier.second, let stamp {
                     let hash = try await digest(file, stamp: stamp)
                     item.checked = hash
-                    if checkProject, let partial {
+                    if checkProject, let partial, let admission {
                         item.admission = file == partial.source ? .existing : admission
                     } else if checkProject {
                         // A backup stays a backup while the original is

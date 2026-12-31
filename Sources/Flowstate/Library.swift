@@ -812,12 +812,13 @@ final class Library {
     /// The photos a dialogue was opened with. Subject can finish behind it, so their edits can be old.
     private var whenOpened = (photos: [Photo](), source: Photo?.none)
     /// What a dialogue acts on: those photos as they are now.
-    var sheetSelection: [Photo] { whenOpened.photos.compactMap { latest($0) } }
-    var sheetSource: Photo? { whenOpened.source.flatMap { latest($0) } }
+    var sheetSelection: [Photo] { whenOpened.photos.compactMap { photoAtPath($0) } }
+    var sheetSource: Photo? { whenOpened.source.flatMap { photoAtPath($0) } }
     /// Sync leaves these white balances alone, as the dialogue said when it opened.
     var sheetPendingBalance: Set<Photo.ID> { Set(whenOpened.photos.filter(\.pendingBalance).map(\.id)) }
 
-    private func latest(_ photo: Photo) -> Photo? { model.find(photo.id).map { photos[$0] } }
+    // Add replaces a temporary digest when it finishes reading a listed photo.
+    private func photoAtPath(_ photo: Photo) -> Photo? { model.find(photo.id).map { photos[$0] } }
     private var sheetRevision: Int?
 
     func confirmProjectChange() -> Bool {
@@ -2868,10 +2869,6 @@ final class Library {
                             let result = try await batch.copy(planned, second: backup)
                             progress.finish(planned, original: result.item, failed: !result.failures.isEmpty)
                             failures.append(contentsOf: result.failures)
-                            if result.failures.isEmpty, let reason = planned.admissionFailure {
-                                failedFiles.insert(file)
-                                openingFailures.append("\(file.path) · \(reason)")
-                            }
                         }
                     } catch is CancellationError { break }
                     catch {
@@ -3060,8 +3057,8 @@ final class Library {
         var retry: DeliveryBatch?
         var outcomes: [Photo.ID: ExportOutcome]
 
-        mutating func relink(_ moved: [Photo.ID: Photo]) {
-            batch.relink(moved)
+        mutating func relink(_ candidates: [Photo.ID: Photo]) {
+            let moved = batch.relink(candidates)
             retry?.relink(moved)
             for i in groups.indices {
                 for j in groups[i].items.indices { groups[i].items[j].relink(moved) }
@@ -3143,15 +3140,22 @@ final class Library {
     func confirmReplacement() {
         guard let batch = replacement, job == nil else { return }
         replacement = nil
-        startExport(batch)
+        startExport(batch.updating { photoAtPath($0) })
+    }
+
+    // An export report can outlive a photo removed from the project.
+    private func reportedPhoto(_ photo: Photo) -> Photo? {
+        guard let found = photoAtPath(photo), found.sameOriginal(as: photo) else { return nil }
+        return found
     }
 
     private func remaining(_ item: DeliveryReport.Missing) -> Photo.ID? {
-        latest(item.source)?.id ?? item.partner.flatMap { latest($0)?.id }
+        reportedPhoto(item.source)?.id ?? item.partner.flatMap { reportedPhoto($0)?.id }
     }
 
     func remainingSkippedRaw(in summary: ExportSummary) -> Set<Photo.ID> {
-        summary.skippedRaw.filter { model.find($0) != nil }
+        guard !summary.skippedRaw.isEmpty else { return [] }
+        return Set(summary.batch.skippedRawPhotos.compactMap { reportedPhoto($0)?.id }).intersection(summary.skippedRaw)
     }
 
     func canRetry(_ summary: ExportSummary) -> Bool {
@@ -3161,7 +3165,7 @@ final class Library {
     func retryExport() {
         guard job == nil, let summary = exportSummary, let retry = summary.retry, canRetry(summary) else { return }
         // Refresh both siblings before deciding whether to warn.
-        export(retry.updating { latest($0) })
+        export(retry.updating { reportedPhoto($0) })
     }
 
     func showMissingExports() {
@@ -3178,6 +3182,7 @@ final class Library {
 
     func export(_ batch: DeliveryBatch, reviewed: Set<Photo.ID> = []) {
         guard job == nil else { return }
+        let batch = batch.updating { photoAtPath($0) }
         if !batch.replacements.isEmpty || !batch.skippedRaw.isSubset(of: reviewed) {
             replacement = batch
             return
@@ -3189,8 +3194,6 @@ final class Library {
         // Close the old report now so Try Again can immediately reopen Export.
         if viewedExport != nil { sheet = nil }
         let dismissDraft = sheet == .export
-        // Export can have asked about existing files in the meantime.
-        let batch = batch.updating { latest($0) }
         guard batch.count > 0 else {
             if dismissDraft { exportDraft = nil; sheet = nil }
             return
