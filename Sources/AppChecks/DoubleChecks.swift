@@ -167,6 +167,16 @@ private extension Shoot {
     try shoot.settled()
     try shoot.picture("double-moved", in: pictures)
 
+    // The other kind takes over the amount and the place, and back again.
+    let added = session.shown?.image
+    try stage.click("Sandwich")
+    try waitFor("No picture of the sandwich: \(stage.spoken.texts)") { stage.spoken.contains("Preview of the sandwich") && session.shown?.image !== added }
+    try expect(session.kind == .sandwich && session.share == 70 && session.place == large, "Sandwich gives \(session.kind), \(session.share), \(session.place)")
+    try shoot.picture("double-sandwich", in: pictures)
+    try stage.click("Double Exposure")
+    try waitFor("No way back to the double exposure") { stage.spoken.contains("Preview of the double exposure") }
+    try expect(session.kind == .double && session.place == large, "Back at \(session.kind), \(session.place)")
+
     // Every pair keeps its place. X trades the two, twice is as before.
     try stage.key(124, "\u{f703}")
     try expect(session.second.name == names[2] && session.place.fills, "The next photo is \(session.second.name) at \(session.place)")
@@ -199,10 +209,12 @@ private extension Shoot {
     try expect(try shoot.extra().isEmpty && lib.photos.count == count, "Cancel left \(try shoot.extra())")
 
     // The file is what the window showed, and the originals stay as they are.
-    for name in [stem + ".dng", stem + "-2.dng"] {
+    for (name, kind) in [(stem + ".dng", DoubleExposure.Kind.double), (stem + "-2.dng", .sandwich)] {
         try shoot.double(names)
         let now = try shoot.session
-        let picture = try shoot.place("Preview of the double exposure"), middle = CGPoint(x: picture.midX, y: picture.midY)
+        try stage.click(kind.rawValue)
+        try waitFor("No picture of the \(kind)") { stage.spoken.contains(kind == .double ? "Preview of the double exposure" : "Preview of the sandwich") }
+        let picture = try shoot.place(kind == .double ? "Preview of the double exposure" : "Preview of the sandwich"), middle = CGPoint(x: picture.midX, y: picture.midY)
         try shoot.drag(from: middle, [CGSize(width: 10, height: 0), CGSize(width: picture.width / 5, height: 20)])
         try shoot.scroll(-30, at: middle)
         try shoot.settled()

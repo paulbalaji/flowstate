@@ -28,6 +28,7 @@ extension Library {
     private(set) var photos: [Photo]
     private(set) var frame: Photo
     private(set) var second: Photo
+    var kind = DoubleExposure.Kind.double { didSet { if kind != oldValue { redraw() } } }
     /// How much the first photo counts, in percent.
     private(set) var share = start
     /// What the window shows, and where the second photo's edge is in it, in frames.
@@ -65,7 +66,7 @@ extension Library {
     /// Nil until both photos' light is there.
     var exposure: DoubleExposure? {
         guard let one = lights[frame.id], let two = lights[second.id] else { return nil }
-        return DoubleExposure(one, two, amount: share / 100, place: place)
+        return DoubleExposure(one, two, kind: kind, amount: share / 100, place: place)
     }
 
     func size(_ photo: Photo) -> CGSize {

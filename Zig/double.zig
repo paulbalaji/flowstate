@@ -28,6 +28,12 @@ fn all(v: f32) RGB {
     return @splat(v);
 }
 
+/// The light that Colour shows as middle grey.
+const grey = 0.09176;
+/// Less light than any photo shows. Black in one photo would swallow a lamp in the
+/// other whole, and a single black pixel would stay as a speck in it.
+const darkest = grey / 4096.0;
+
 /// How two photos lie on one frame, from the sheet.
 pub const Mix = extern struct {
     /// How much the first photo counts, 0 to 1. The second has the rest.
@@ -37,21 +43,64 @@ pub const Mix = extern struct {
     y: f64,
     /// 1 just fills the frame.
     size: f64,
+    /// Two negatives in one enlarger instead of two exposures on one frame.
+    sandwich: bool = false,
+    /// Stops of light that a sandwich gets on top.
+    lift: f64 = 0,
 
     fn valid(self: Mix) bool {
-        return self.amount >= 0 and self.amount <= 1 and @abs(self.x) <= 16 and @abs(self.y) <= 16 and self.size >= 0.01 and self.size <= 100;
-    }
-
-    /// `part` is how much of this pixel the second photo covers. Beside it the
-    /// first keeps its share, as full light would draw an edge round a dark photo.
-    fn blend(self: Mix, first: RGB, second: RGB, part: f32) RGB {
-        const share: f32 = @floatCast(self.amount);
-        return first * all(share) + second * all((1 - share) * part);
+        return self.amount >= 0 and self.amount <= 1 and @abs(self.x) <= 16 and @abs(self.y) <= 16 and self.size >= 0.01 and self.size <= 100 and @abs(self.lift) <= 16;
     }
 
     /// Stops to hold the values down by, so that the brightest place still fits.
     fn headroom(self: Mix, first: *const Small, second: *const Small) f64 {
-        return @log2(@max(1, self.amount * first.peak + (1 - self.amount) * second.peak));
+        const most = Blend.init(self).at(all(first.peak), all(second.peak), 1);
+        return @log2(@max(1, @reduce(.Max, most)));
+    }
+};
+
+/// What the light of two photos gives together.
+const Blend = struct {
+    share: f32,
+    sandwich: bool,
+    /// How much each photo's densities count. The larger share counts in full.
+    powers: [2]f32,
+    /// Where each photo's bright parts are held back, the sooner the more the other counts.
+    whites: [2]f32,
+    light: f32,
+
+    fn init(mix: Mix) Blend {
+        const a: f32 = @floatCast(@min(1, 2 * mix.amount));
+        const b: f32 = @floatCast(@min(1, 2 - 2 * mix.amount));
+        var self = Blend{ .share = @floatCast(mix.amount), .sandwich = mix.sandwich, .powers = .{ a, b }, .whites = .{ 0.25 / b, 0.25 / a }, .light = 0 };
+        if (mix.sandwich) self.light = @log(@as(f32, grey)) + @as(f32, @floatCast(mix.lift)) * std.math.ln2 - @reduce(.Max, self.density(all(grey), all(grey)));
+        return self;
+    }
+
+    fn density(self: *const Blend, first: RGB, second: RGB) RGB {
+        var sum = all(0);
+        // A photo that doesn't count leaves the other without a limit.
+        for ([2]RGB{ first, second }, self.powers, self.whites) |light, power, white| if (power > 0) {
+            sum += all(power) * @log(held(@max(light, all(darkest)), white));
+        };
+        return sum;
+    }
+
+    /// Straight in the dark and never over white.
+    fn held(light: RGB, white: f32) RGB {
+        if (std.math.isInf(white)) return light;
+        const x = light / all(white);
+        const small = x * (all(1) - x * (all(0.5) - x / all(6)));
+        return all(white) * @select(f32, x < all(0.02), small, all(1) - @exp(-x));
+    }
+
+    /// `part` is how much of this pixel the second photo covers. Beside it the first
+    /// stays as it is: with its share of the light, as full light would draw an edge
+    /// round a dark photo, or under middle grey.
+    fn at(self: *const Blend, first: RGB, second: RGB, part: f32) RGB {
+        if (!self.sandwich) return first * all(self.share) + second * all((1 - self.share) * part);
+        const other = all(grey) + (second - all(grey)) * all(part);
+        return @exp(self.density(first, other) + all(self.light));
     }
 };
 
@@ -460,14 +509,14 @@ const Plain = struct {
     }
 };
 
-/// The sheet's picture.
+/// A small picture of the light, without a file.
 const Preview = struct {
-    mix: Mix,
+    lay: Lay,
+    blend: Blend,
     /// What light 1 is in the frame.
     held: f32,
     first: *const Small,
     second: *const Small,
-    lay: Lay,
     size: [2]usize,
     out: []sdr.Linear,
     failed: std.atomic.Value(bool) = .init(false),
@@ -487,27 +536,105 @@ const Preview = struct {
         for (0..box.height) |y| for (0..box.width) |x| {
             const i = y * box.width + x;
             const part = self.lay.part(box, x, y);
-            self.out[(box.top + y) * self.size[0] + x] = self.mix.blend(one[i], if (part > 0) two[i] else all(0), part) * all(self.held);
+            self.out[(box.top + y) * self.size[0] + x] = self.blend.at(one[i], if (part > 0) two[i] else all(0), part) * all(self.held);
         };
     }
+
+    fn run(first: *const Small, second: *const Small, mix: Mix, size: [2]usize, held: f64, out: []sdr.Linear) !void {
+        var job = Preview{
+            .lay = .init(mix, first.full, size, second.full, .{ second.width, second.height }),
+            .blend = .init(mix),
+            .held = @floatCast(held),
+            .first = first,
+            .second = second,
+            .size = size,
+            .out = out,
+        };
+        strips(&job, size[1], @min(64, size[1]), Preview.rows);
+        if (job.failed.load(.monotonic)) return error.OutOfMemory;
+    }
 };
+
+/// The mean lightness that Colour shows for some light.
+const Level = struct {
+    colour: *const Colour,
+    light: []const sdr.Linear,
+    gain: f64,
+    sums: [64]f64 = @splat(0),
+
+    fn rows(self: *Level, first: usize, end: usize) void {
+        for (first..end) |part| for (self.light[self.light.len * part / 64 .. self.light.len * (part + 1) / 64]) |light| {
+            var rgb: [3]f64 = undefined;
+            for (&rgb, @as([3]f32, light)) |*v, x| v.* = x * self.gain;
+            const y = @max(0, @import("import_scene.zig").luminance(self.colour.at(rgb)));
+            self.sums[part] += if (y > 216.0 / 24389.0) 116 * std.math.cbrt(y) - 16 else 24389.0 / 27.0 * y;
+        };
+    }
+
+    fn mean(colour: *const Colour, light: []const sdr.Linear, gain: f64) f64 {
+        var self = Level{ .colour = colour, .light = light, .gain = gain };
+        strips(&self, 64, 64, rows);
+        var sum: f64 = 0;
+        for (self.sums) |part| sum += part;
+        return sum / number(light.len);
+    }
+};
+
+/// Every fourth pixel, which is enough for a mean.
+fn fourth(picture: []sdr.Linear) []sdr.Linear {
+    const count = (picture.len + 3) / 4;
+    for (picture[0..count], 0..) |*pixel, i| pixel.* = picture[4 * i];
+    return picture[0..count];
+}
+
+/// Stops of light that make a sandwich as bright as the double exposure of the same
+/// two photos in the same place.
+fn liftOf(first: *const Small, second: *const Small, mix: Mix) !f64 {
+    // Smaller, and the lamps of a photo would already be mixed with the night around them.
+    const scale = 640 / number(@max(first.full[0], first.full[1]));
+    const size = [2]usize{ @max(1, @as(usize, @round(number(first.full[0]) * scale))), @max(1, @as(usize, @round(number(first.full[1]) * scale))) };
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const colour = try Colour.init(arena.allocator(), &file.neutral);
+    const picture = try arena.allocator().alloc(sdr.Linear, size[0] * size[1]);
+    var plain = mix;
+    plain.lift = 0;
+    plain.sandwich = false;
+    try Preview.run(first, second, plain, size, 1, picture);
+    const aim = Level.mean(&colour, fourth(picture), 1);
+    plain.sandwich = true;
+    try Preview.run(first, second, plain, size, 1, picture);
+    const light = fourth(picture);
+    // More light never makes it darker, so the answer stays between two bounds.
+    var low = [2]f64{ -3, 0 };
+    var high = [2]f64{ 6, 0 };
+    for ([_]*[2]f64{ &low, &high }) |bound| bound[1] = Level.mean(&colour, light, @exp2(bound[0])) - aim;
+    if (low[1] >= 0 or high[1] <= 0) return if (high[1] - low[1] < 0.01) 0 else if (low[1] >= 0) low[0] else high[0];
+    var last: enum { neither, low, high } = .neither;
+    for (0..20) |_| {
+        const stops = (low[0] * high[1] - high[0] * low[1]) / (high[1] - low[1]);
+        const off = Level.mean(&colour, light, @exp2(stops)) - aim;
+        if (@abs(off) < 0.002) return stops;
+        // A bound that stays twice counts half, or the last steps take ages.
+        if (off < 0) {
+            low = .{ stops, off };
+            if (last == .low) high[1] /= 2;
+            last = .low;
+        } else {
+            high = .{ stops, off };
+            if (last == .high) low[1] /= 2;
+            last = .high;
+        }
+    }
+    return (low[0] + high[0]) / 2;
+}
 
 fn preview(first: *const Small, second: *const Small, mix: Mix, size: [2]usize) !*Prepared {
     // Held down like the file, as Colour treats the brightest values as burnt.
     const headroom = mix.headroom(first, second);
     const frame = try develop.joined(&file.neutral, size[0], size[1], @max(first.full[0], first.full[1]), headroom);
     errdefer develop.sg_raw_release(frame);
-    var job = Preview{
-        .mix = mix,
-        .held = @floatCast(65535 * @exp2(-headroom)),
-        .first = first,
-        .second = second,
-        .lay = .init(mix, first.full, size, second.full, .{ second.width, second.height }),
-        .size = size,
-        .out = frame.colour.averages,
-    };
-    strips(&job, size[1], @min(64, size[1]), Preview.rows);
-    if (job.failed.load(.monotonic)) return error.OutOfMemory;
+    try Preview.run(first, second, mix, size, 65535 * @exp2(-headroom), frame.colour.averages);
     return frame;
 }
 
@@ -558,10 +685,11 @@ pub const Double = struct {
                 const covered = self.lay.reaches(box);
                 if (covered) try resample(Lit{ .photo = self.photo, .light = light }, self.lay.across, self.lay.down, box, Plain{ .out = &tile.light, .stride = file.edge });
                 const held = 65535 * @exp2(-@as(f32, @floatCast(self.double.headroom)));
+                const blend = Blend.init(self.double.mix);
                 for (0..box.height) |y| for (tile.codes[y * file.edge ..][0..box.width], tile.light[y * file.edge ..][0..box.width], 0..) |*code, second, x| {
                     const first = self.double.light.at(@as(RGB, @floatFromInt(@as(@Vector(3, u16), code.*))) / all(65535));
                     const part = if (covered) self.lay.part(box, x, y) else 0;
-                    const light_ = self.double.mix.blend(first, if (part > 0) second else all(0), part);
+                    const light_ = blend.at(first, if (part > 0) second else all(0), part);
                     code.* = @as(@Vector(3, u16), @round(@min(light_ * all(held), all(65535))));
                 };
             } else {
@@ -661,11 +789,16 @@ pub export fn sg_double_preview(first: *const Small, second: *const Small, mix: 
     return preview(first, second, mix.*, .{ w, h }) catch null;
 }
 
+/// The `lift` that a sandwich starts with.
+pub export fn sg_double_lift(first: *const Small, second: *const Small, mix: *const Mix) f64 {
+    return if (mix.valid()) liftOf(first, second, mix.*) catch 0 else 0;
+}
+
 const Named = extern struct { sha256: [*:0]const u8, name: [*:0]const u8, turns: c_int };
 
 pub export fn sg_double_begin(mix: *const Mix, photos: *const [2]Named, first: *const Small, second: *const Small, original: [*]const u8, len: usize, frame: *const Prepared, fd: c_int, room: usize, cancelled: Cancelled, out: *?*Double) c_int {
     if (!mix.valid()) return @backingInt(Status.invalid);
-    var recipe = file.Recipe{ .amount = mix.amount, .x = mix.x, .y = mix.y, .size = mix.size, .photos = undefined };
+    var recipe = file.Recipe{ .amount = mix.amount, .x = mix.x, .y = mix.y, .size = mix.size, .sandwich = mix.sandwich, .lift = mix.lift, .photos = undefined };
     for (&recipe.photos, photos) |*photo, named| photo.* = .{ .sha256 = std.mem.span(named.sha256), .name = std.mem.span(named.name), .turns = @intCast(@mod(named.turns, 4)) };
     const self = Double.begin(mix.*, recipe, first, second, original[0..len], frame, fd, room) catch |err| return failed(err);
     out.* = self;
@@ -773,6 +906,8 @@ test "the file shows what the sheet showed, with a turned photo that ends inside
         .{ .amount = 0.7, .x = 0, .y = 0, .size = 1 },
         .{ .amount = 0.5, .x = 0.31, .y = -0.2, .size = 0.6 },
         .{ .amount = 0.3, .x = -0.1, .y = 0.4, .size = 2.2 },
+        .{ .amount = 0.7, .x = 0.31, .y = -0.2, .size = 0.6, .sandwich = true, .lift = 0.7 },
+        .{ .amount = 0.4, .x = -0.1, .y = 0.4, .size = 2.2, .sandwich = true, .lift = 1.4 },
     }) |mix| {
         const data = try testFile(&frames, small, .{ 0, 1 }, mix);
         defer t.allocator.free(data);
@@ -808,12 +943,58 @@ test "swapped at half and half is the same picture, and twice is as before" {
     defer sg_light_release(one);
     const two = try testLight(&frames[1], 0);
     defer sg_light_release(two);
-    const mix = Mix{ .amount = 0.5, .x = 0, .y = 0, .size = 1 };
-    const there = try preview(one, two, mix, .{ 300, 200 });
-    defer develop.sg_raw_release(there);
-    const back = try preview(two, one, mix, .{ 300, 200 });
-    defer develop.sg_raw_release(back);
-    for (there.colour.averages, back.colour.averages) |a, b| try t.expectEqual(a, b);
+    for ([_]bool{ false, true }) |sandwich| {
+        const mix = Mix{ .amount = 0.5, .x = 0, .y = 0, .size = 1, .sandwich = sandwich };
+        const there = try preview(one, two, mix, .{ 300, 200 });
+        defer develop.sg_raw_release(there);
+        const back = try preview(two, one, mix, .{ 300, 200 });
+        defer develop.sg_raw_release(back);
+        for (there.colour.averages, back.colour.averages) |a, b| try t.expectEqual(a, b);
+        try t.expectApproxEqAbs(try liftOf(one, two, mix), try liftOf(two, one, mix), 1e-3);
+    }
+}
+
+/// One light everywhere.
+fn testEven(light: f16) !*Small {
+    var pixels: [64][3]u16 = undefined;
+    const frame = testScene(&pixels, 8, 8, 0);
+    const small = try testLight(&frame, 0);
+    @memset(small.pixels, @splat(light));
+    return small;
+}
+
+test "a sandwich starts as bright as the double exposure, and grey stays grey" {
+    var pixels: [2][300 * 200][3]u16 = undefined;
+    const frames = [2]Prepared{ testScene(&pixels[0], 300, 200, 1), testScene(&pixels[1], 300, 200, 4) };
+    const one = try testLight(&frames[0], 0);
+    defer sg_light_release(one);
+    const two = try testLight(&frames[1], 0);
+    defer sg_light_release(two);
+    const pictures = try t.allocator.alloc([3]f32, 300 * 200);
+    defer t.allocator.free(pictures);
+    for ([_]f64{ 0.1, 0.5, 0.7, 0.9 }) |amount| {
+        var mix = Mix{ .amount = amount, .x = 0.2, .y = -0.1, .size = 0.9 };
+        var means: [2]f64 = @splat(0);
+        for (&means, [_]bool{ false, true }) |*mean, sandwich| {
+            mix.sandwich = sandwich;
+            if (sandwich) mix.lift = try liftOf(one, two, mix);
+            const shown = try preview(one, two, mix, .{ 300, 200 });
+            defer develop.sg_raw_release(shown);
+            try testPicture(shown, pictures);
+            for (pictures) |pixel| mean.* += 116 * std.math.cbrt(0.288 * pixel[0] + 0.7119 * pixel[1]) - 16;
+            mean.* /= 300 * 200;
+        }
+        try t.expectApproxEqAbs(means[0], means[1], 0.3);
+    }
+    const card = try testEven(grey);
+    defer sg_light_release(card);
+    const night = try testEven(0);
+    defer sg_light_release(night);
+    const mix = Mix{ .amount = 0.7, .x = 0, .y = 0, .size = 1, .sandwich = true };
+    try t.expectApproxEqAbs(0, try liftOf(card, card, mix), 1e-3);
+    for (@as([3]f32, Blend.init(mix).at(all(grey), all(grey), 1))) |v| try t.expectApproxEqAbs(grey, v, 1e-6);
+    // Nothing there gets brighter.
+    try t.expectEqual(0, try liftOf(night, night, mix));
 }
 
 test "a burnt sky stays white under a black photo" {
@@ -857,5 +1038,16 @@ test "an enlarged lamp gets no dark ring, and nothing beside the photo counts" {
             try t.expect(v <= h * 1.0001 and (!inside or v >= l * 0.9999));
             if (mix.size < 1 and (i % 400 < 236 or i / 400 < 57)) try t.expectEqual(0, v);
         };
+        // Times another photo a dark ring would be a black one, and black specks beside a lamp.
+        var sandwich = mix;
+        sandwich.sandwich = true;
+        sandwich.amount = 0.5;
+        const blend = Blend.init(sandwich);
+        // Beside the photo middle grey counts, which can be darker still.
+        const least = @min(blend.at(low, low, 1), blend.at(low, all(0), 0));
+        const over = try preview(small, small, sandwich, .{ 90, 45 });
+        defer develop.sg_raw_release(over);
+        const one: f32 = @floatCast(65535 * @exp2(-over.headroom.?));
+        for (over.colour.averages) |pixel| for (@as([3]f32, pixel / all(one)), @as([3]f32, least)) |v, l| try t.expect(v >= l * 0.999);
     }
 }

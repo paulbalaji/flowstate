@@ -4,6 +4,9 @@ import GrainZig
 
 /// Two photos on one frame. The first gives the frame, the second lies over it.
 package struct DoubleExposure: Sendable {
+    /// Two exposures on one frame, or two negatives in one enlarger.
+    package enum Kind: String, CaseIterable, Sendable { case double = "Double Exposure", sandwich = "Sandwich" }
+
     /// Where the second photo lies: its middle from the middle of the frame, in
     /// frames, and its size, where 1 just fills the frame.
     package struct Place: Equatable, Sendable {
@@ -55,16 +58,22 @@ package struct DoubleExposure: Sendable {
     }
 
     package let first, second: Light
+    package let kind: Kind
     /// How much the first photo counts, 0 to 1. The second has the rest.
-    package var amount = 0.7
-    package var place = Place()
+    package let amount: Double
+    package let place: Place
 
-    package init(_ first: Light, _ second: Light, amount: Double = 0.7, place: Place = Place()) {
-        (self.first, self.second, self.amount, self.place) = (first, second, amount, place)
+    package init(_ first: Light, _ second: Light, kind: Kind, amount: Double, place: Place) {
+        (self.first, self.second, self.kind, self.amount, self.place) = (first, second, kind, amount, place)
     }
 
     package var photos: [Photo] { [first.photo, second.photo] }
-    fileprivate var mix: sg_double_mix { sg_double_mix(amount: amount, place: place.native) }
+    /// With the light that a sandwich starts with, so this takes a moment.
+    fileprivate func mix() -> sg_double_mix {
+        var mix = sg_double_mix(amount: amount, place: place.native, sandwich: kind == .sandwich, lift: 0)
+        if mix.sandwich { mix.lift = sg_double_lift(first.handle, second.handle, &mix) }
+        return mix
+    }
 
     /// How large the second photo is, in frames.
     package static func extent(_ second: CGSize, over frame: CGSize, size: Double) -> CGSize {
@@ -85,7 +94,7 @@ package struct DoubleExposure: Sendable {
     @concurrent package func picture(edge: Int) async throws -> CGImage {
         let scale = min(1, Double(edge) / Double(max(first.size.width, first.size.height)))
         let width = max(1, Int((first.size.width * scale).rounded())), height = max(1, Int((first.size.height * scale).rounded()))
-        var mix = mix
+        var mix = mix()
         guard let frame = sg_double_preview(first.handle, second.handle, &mix, width, height) else { throw Failure("Could not draw this double exposure.") }
         return try EngineFrame(joined: frame, width: width, height: height, original: first.size).image(.rawDefaults, edge: 0, geometryOnly: false)
     }
@@ -114,7 +123,7 @@ private final class Exposing {
             if index == 1 {
                 return try MergedFile.check(sg_double_finish(handle, bytes.baseAddress, bytes.count, frame.handle) { Task.isCancelled }, name)
             }
-            var mix = double.mix
+            var mix = double.mix()
             try photos[0].digest.withCString { one in try photos[1].digest.withCString { two in
                 try photos[0].name.withCString { first in try photos[1].name.withCString { second in
                     let named = [sg_double_photo(sha256: one, name: first, turns: Int32(photos[0].edits.turns)),

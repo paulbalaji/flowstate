@@ -24,6 +24,8 @@ typedef struct {
 typedef struct {
     double amount; // How much the first photo counts, 0 to 1
     sg_double_place place;
+    bool sandwich; // Two negatives in one enlarger instead of two exposures on one frame
+    double lift; // Stops of light that a sandwich gets on top, from sg_double_lift
 } sg_double_mix;
 
 typedef struct {
@@ -43,6 +45,8 @@ void sg_light_size(const sg_light *light, size_t size[2]);
 // The result at this size for the normal profile and Develop path.
 sg_raw_frame *sg_double_preview(const sg_light *first, const sg_light *second, const sg_double_mix *mix,
                                 size_t width, size_t height);
+// The stops that make a sandwich as bright as the double exposure of the same two.
+double sg_double_lift(const sg_light *first, const sg_light *second, const sg_double_mix *mix);
 // Starts a linear DNG in an empty file that is open for reading and writing, and
 // puts the first photo in. `original` is its file and `frame` its full-size
 // frame. The file can't be opened yet. For checks, the drive is full after

@@ -40,6 +40,10 @@ pub const Recipe = struct {
     y: f64 = 0,
     /// 1 just fills the frame.
     size: f64 = 1,
+    /// Two negatives in one enlarger instead of two exposures on one frame, and the
+    /// stops of light it got on top.
+    sandwich: bool = false,
+    lift: f64 = 0,
     /// The first photo gives the frame.
     photos: [2]Photo,
 };

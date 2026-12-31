@@ -10,7 +10,7 @@ struct DoubleSheet: View {
     var body: some View {
         GeometryReader { space in
             let frame = session.size(session.frame), pixels = "\(Int(frame.width).formatted()) × \(Int(frame.height).formatted())"
-            let kinds = Self.width("Double Exposure", .systemFont(ofSize: Style.heading, weight: .medium)) + 16
+            let kinds = DoubleExposure.Kind.allCases.map { Self.width($0.rawValue, .systemFont(ofSize: Style.heading, weight: .medium)) + 16 }.max() ?? 0
             let beside = max(Self.small(frame).width + kinds, Self.small(session.size(session.second)).width + Self.width(pixels, .figures(Style.body)))
             let partners = session.partners, layout = DoubleExposure.layout(space.size, frame: frame, beside: beside, partners: partners.count > 1)
             let picture = CGSize(width: layout.picture_width, height: layout.picture_height)
@@ -32,10 +32,9 @@ struct DoubleSheet: View {
 
     private func pairing(_ pixels: String) -> some View {
         ZStack {
-            Text("Double Exposure").font(.system(size: Style.heading, weight: .medium)).foregroundStyle(Color.active)
-                .frame(height: 20).padding(.horizontal, 8).chip(.selected)
-                .help("Two photos on one frame. Light adds up, so bright parts show")
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(DoubleExposure.Kind.allCases, id: \.self) { kind in KindButton(kind: kind, chosen: session.kind == kind) { session.kind = kind } }
+            }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
                 DoubleThumbnail(lib: lib, photo: session.frame).frame(width: 60, height: 40, alignment: .trailing)
                     .help("\(session.frame.name)\nGives the frame")
@@ -122,7 +121,7 @@ private struct DoublePicture: View {
         let name = session.second.url.deletingPathExtension().lastPathComponent
         ZStack {
             if let (image, second) = session.shown {
-                Image(image, scale: 1, label: Text("Preview of the double exposure")).resizable().frame(width: size.width, height: size.height)
+                Image(image, scale: 1, label: Text(session.kind == .double ? "Preview of the double exposure" : "Preview of the sandwich")).resizable().frame(width: size.width, height: size.height)
                     .overlay { edge(second).opacity(session.outlined ? 1 : 0).animation(session.outlined ? nil : .linear(duration: 0.25), value: session.outlined) }
                     .clipped()
                     .hold(.openHand, dragging: .closedHand, help: "Drag to move \(name), scroll to size it\nDouble-click to fill the frame") {
@@ -162,6 +161,24 @@ private struct ShareRail: View {
                 Slider(value: Binding(get: { session.share }, set: { session.setShare(100 - $0) }), in: 10...90) { Text("How much of the first photo") }
                     .accessibilityValue("\(Int(session.share)) percent")
             }
+    }
+}
+
+/// One of the two lines that are the window's title.
+private struct KindButton: View {
+    let kind: DoubleExposure.Kind
+    let chosen: Bool
+    let action: () -> Void
+    @ViewState private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(kind.rawValue).font(.system(size: Style.heading, weight: .medium)).foregroundStyle(chosen ? Color.active : hovering ? .ink : .quietInk)
+                .frame(height: 20).padding(.horizontal, 8).chip(chosen ? .selected : .clear)
+        }
+        .buttonStyle(BareButtonStyle()).onHover { hovering = $0 }
+        .help(kind == .double ? "Two photos on one frame. Light adds up, so bright parts show" : "Two negatives in one enlarger. Light multiplies, so dark parts stay")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
