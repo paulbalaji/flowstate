@@ -88,6 +88,8 @@ iPhone 18 Pro ProRAW photos use the phone’s tone curve and half its local brig
 
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips unreadable lens corrections and keeps the usable ones. Front camera files and colour accuracy on the newer file types remain unverified.
 
+**Sony ARWs** use the camera’s colour fringing correction when enabled, including the shorter table found in some original α7 files.
+
 The **R6 Mark III** uses the colour fringing correction recorded in the CR3 when the data is valid. **Lens Corrections → Profile** shows whether it was applied.
 
 **Other DNGs (experimental).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The original α7 calibration applies to ARW only. A DNG made from that camera uses the calibration in the file.

@@ -10,10 +10,10 @@ const lens = @import("sony_ca.zig");
 pub const width = arw.crop[2];
 pub const height = arw.crop[3];
 
-// At r = i/15 the signed lateral displacement is r * knot[i] /
+// At r = i/(count - 1) the signed lateral displacement is r * knot[i] /
 // 2,048,000. The first knot contributes no displacement at the centre.
-fn lateral(table: [16]i16) radial.Polynomial {
-    return radial.fromKnots(table, 2_048_000);
+fn lateral(table: arw.Input.Curve) radial.Polynomial {
+    return table.polynomial(2_048_000);
 }
 
 /// Sample the visible camera margins before cropping. The optical centre
@@ -60,7 +60,7 @@ fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: rend
     };
     const light = input.curve(0x7032);
     const ca = input.lateralCA();
-    const tables = ca catch @as([2][16]i16, @splat(@splat(0)));
+    const tables = ca catch @as([2]arw.Input.Curve, @splat(.{ .count = 16, .knots = @splat(0) }));
     var planes = [3]radial.Polynomial{ lateral(tables[0]), .{ 1, 0, 0, 0 }, lateral(tables[1]) };
     const shape = distortion.embedded(input);
     const curve = shape catch null;
@@ -94,11 +94,14 @@ fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: rend
 }
 
 test "Sony projection preserves identity and recovers a signed quadratic" {
-    var table: [16]i16 = @splat(0);
-    table[0] = 123;
+    var table = arw.Input.Curve{ .count = 16, .knots = @splat(0) };
+    table.knots[0] = 123;
     try std.testing.expectEqual(radial.Polynomial{ 1, 0, 0, 0 }, lateral(table));
-    for (1..16) |i| table[i] = -@as(i16, @intCast(64 * i * i));
+    for (1..16) |i| table.knots[i] = -@as(i16, @intCast(64 * i * i));
     for (lateral(table), radial.Polynomial{ 1, -0.00703125, 0, 0 }) |actual, expected|
+        try std.testing.expectApproxEqAbs(expected, actual, 1e-13);
+    table.count = 11;
+    for (lateral(table), radial.Polynomial{ 1, -0.003125, 0, 0 }) |actual, expected|
         try std.testing.expectApproxEqAbs(expected, actual, 1e-13);
 }
 

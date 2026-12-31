@@ -94,7 +94,7 @@ fn readNikon(root: tiff.Ifd, out: *Corrections) !void {
 
 fn readSony(root: tiff.Ifd, out: *Corrections) !void {
     const raw = try tiff.Ifd.init(root.data, root.order, word(try root.subIfds(), root.order));
-    // A count, then one table of 16 knots, or two for red and blue.
+    // A count, then one grid of 11 or 16 knots, or two packed grids for red and blue.
     if (raw.get(0x7032)) |v| out.carried.vignetting = v.len > 2 and varies(v[2..], 0);
     if (raw.get(0x7035)) |v| out.carried.chromatic = v.len > 2 and varies(v[2..], 0);
     if (raw.get(0x7037)) |v| out.carried.distortion = v.len > 2 and varies(v[2..], 0);

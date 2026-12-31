@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Some Sony ARWs, including photos from the original α7, show less colour fringing along high-contrast edges. flowstate now uses the shorter correction table recorded by the camera.
 - **Lens Corrections** now reports when flowstate corrected colour fringing in a Canon EOS R6 Mark III CR3.
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
 - The info overlay ends without an empty line on photos that have no camera settings.
