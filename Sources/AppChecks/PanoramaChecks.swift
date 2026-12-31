@@ -323,8 +323,7 @@ enum PanoramaRun: String {
 @MainActor private func stopEverywhere(_ shoot: PanoramaShoot) throws {
     let stage = shoot.stage, lib = shoot.lib, raws = shoot.files.map(\.lastPathComponent), center = NotificationCenter.default
     /// Lets the first reads of photos through and holds the next one until `work` signals.
-    /// Returns how many there were.
-    @discardableResult func holding(_ free: Int, _ work: (DispatchSemaphore, () -> Bool) throws -> Void) throws -> Int {
+    func holding(_ free: Int, _ work: (DispatchSemaphore, () -> Bool) throws -> Void) throws {
         let gate = DispatchSemaphore(value: 0), asked = OSAllocatedUnfairLock(initialState: 0), names = Set(raws)
         PhotoBudget.asking = { url in
             guard names.contains(url.lastPathComponent) else { return }
@@ -333,7 +332,6 @@ enum PanoramaRun: String {
         }
         defer { PhotoBudget.asking = { _ in }; gate.signal() }
         try work(gate) { asked.withLock { $0 } > free }
-        return asked.withLock { $0 }
     }
     func clean(_ step: String) throws {
         try waitFor("\(step) left \((try? shoot.extra()) ?? []), \(PhotoBudget.counts)") {
@@ -348,24 +346,25 @@ enum PanoramaRun: String {
     }
 
     // Every read before the preview, then the same photos again at once.
-    try shoot.preview(raws)
-    try close()
-    let looks = try holding(.max - 1) { _, _ in
-        try shoot.preview(raws)
-        try close()
-    }
-    for read in 0..<looks {
-        try holding(read) { gate, held in
+    try shoot.pick(raws)
+    var reads = 0, more = true
+    while more {
+        try holding(reads) { gate, held in
             try shoot.menu("Merge to Panorama…")
-            try waitFor("Read \(read + 1) of \(looks) did not start") { held() }
+            try waitFor("No preview, and read \(reads + 1) did not start: \(stage.spoken.texts)") { held() || stage.spoken.contains("Preview of the panorama") }
+            more = held()
             try close()
             gate.signal()
+            guard more else { return }
             try shoot.menu("Merge to Panorama…")
-            try waitFor("No second preview after read \(read + 1): \(stage.spoken.texts)") { stage.spoken.contains("Preview of the panorama") }
+            try waitFor("No second preview after read \(reads + 1): \(stage.spoken.texts)") { stage.spoken.contains("Preview of the panorama") }
             try close()
         }
-        try clean("Cancel at read \(read + 1) of \(looks)")
+        try clean("Cancel at read \(reads + 1)")
+        if more { reads += 1 }
     }
+    // Fewer would mean that the hook missed some.
+    guard reads >= 4 * raws.count else { throw Failure("A preview read its \(raws.count) photos only \(reads) times") }
     // Every photo is looked for, then read.
     for read in 0..<2 * raws.count {
         try shoot.preview(raws)
