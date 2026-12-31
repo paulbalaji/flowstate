@@ -46,7 +46,16 @@ pub const Scale = struct {
     }
 
     pub inline fn closeRgb(self: Scale, light: @Vector(3, u32)) Camera {
-        return .{ self.close(light[0]), self.close(light[1]), self.close(light[2]) };
+        return @bitCast(self.closeMany(3, light));
+    }
+
+    /// Whole vectors, because the compiler doesn't make them from a loop
+    /// over single samples.
+    pub inline fn closeMany(self: Scale, comptime n: usize, light: @Vector(n, u32)) @Vector(n, u16) {
+        const V = @Vector(n, u32);
+        const knee: V = @splat(self.knee);
+        const code = @min(light, knee) + ((light -| knee) +| @as(V, @splat(4))) / @as(V, @splat(8));
+        return @intCast(@min(code, @as(V, @splat(white))));
     }
 
     /// Cut off at both ends and round to the nearest whole step of light.
@@ -97,6 +106,7 @@ test "a plain scale keeps every code and a bent one stays exact up to its knee" 
     for (0..bent.limit() + 1) |i| {
         const light: u32 = @intCast(i);
         try std.testing.expect(@abs(@as(i64, bent.open(bent.close(light))) - light) <= 4);
+        inline for (.{ straight, bent }) |scale| try std.testing.expectEqual([2]u16{ scale.close(light).stored, scale.close(light + 9).stored }, @as([2]u16, scale.closeMany(2, .{ light, light + 9 })));
     }
     try std.testing.expectEqual([4]u16{ 0, 1, 40958, 65533 }, bare([4]Sample{ bent.round(-3), bent.round(0.5), bent.round(65535), bent.round(1e9) }));
     try std.testing.expectEqual(65535, straight.round(1e9).stored);

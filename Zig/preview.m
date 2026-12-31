@@ -110,9 +110,9 @@ bool sg_metal_warm(void) {
         const Pass passes[] = {
             {"bayerGreen", 1}, {"bayerColour", 1}, {"bayerVotes"}, {"cameraCrop"},
             {"bayerGreen"}, {"bayerColour"}, {"bayerRatios"}, {"copyBayer"},
-            {"clearMeter"}, {"readMeter"}, {"sumMeter"}, {"groupMeter"}, {"finishMeter"},
+            {"clearMeter"}, {"sumMeter"}, {"groupMeter"}, {"finishMeter"},
             {"cameraReduce"}, {"cameraReduce", 1}, {"cameraCurve"},
-            {"cameraMeans"}, {"cameraRatios"}, {"cameraCoarse"}, {"cameraRestore"},
+            {"cameraMeans"}, {"cameraMeans", 1}, {"cameraRatios"}, {"cameraCoarse"}, {"cameraRestore"},
             {"cameraRatios", 1}, {"cameraResidual"}, {"cameraDetail"}, {"cameraJoint"}, {"cameraRestore", 1},
             {"exportRGB"}, {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
             {"sceneRows"}, {"sceneKey"}, {"sceneKey", 1}, {"reduceGuide"}, {"reduceGuide", 1},

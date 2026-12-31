@@ -4,6 +4,7 @@
 const std = @import("std");
 const Mosaic = @import("mosaic.zig").Mosaic;
 const Camera = @import("sample.zig").Camera;
+const Sample = @import("sample.zig").Sample;
 const Scale = @import("sample.zig").Scale;
 
 const Levels = struct {
@@ -134,23 +135,49 @@ pub fn restore(m: Mosaic, output: []Camera, black: [4]u16, alternate: ?[]const C
         light: Scale,
 
         fn rows(self: *const @This(), first: usize, end: usize) void {
+            // Compiled for each scale, so other photos don't pay for the bend.
+            if (self.light.headroom() == 1) self.fill(.{}, first, end) else self.fill(.rebuilt, first, end);
+        }
+
+        fn fill(self: *const @This(), comptime light: Scale, first: usize, end: usize) void {
             for (first..end) |y| {
                 const i = y * self.pitch;
-                for (self.samples[i..][0..self.pitch], self.pixels[i..][0..self.pitch], 0..) |stored, *pixel, x| {
-                    if (self.second) |other| {
-                        pixel.* = self.light.closeRgb((self.light.openRgb(pixel.*) + self.light.openRgb(other[i + x]) + @as(@Vector(3, u32), @splat(1))) / @as(@Vector(3, u32), @splat(2)));
-                    }
-                    const code = self.light.open(.{ .stored = stored });
-                    const base = if (code == self.limit) self.clipped[2 * (y & 1) + (x & 1)] else self.pedestal;
-                    const value = @as(f32, @floatFromInt(code -| base)) * self.scale;
-                    // A rounded f32 multiplier can leave exact sensor white
-                    // just below 65535. Retain the phase offset at other pedestals.
-                    pixel[(x & 1) + (y & 1)] = self.light.close(if (code == self.limit and base == self.pedestal)
-                        65535
-                    else
-                        @intFromFloat(@min(value, @as(f32, @floatFromInt(self.light.limit())))));
+                const row = self.pixels[i..][0..self.pitch];
+                if (self.second) |other| {
+                    const all: []Sample = @ptrCast(row);
+                    const others: []const Sample = @ptrCast(other[i..][0..self.pitch]);
+                    var k: usize = 0;
+                    while (k + 16 <= all.len) : (k += 16) mean(light, 16, all[k..][0..16], others[k..][0..16]);
+                    while (k < all.len) : (k += 1) mean(light, 1, all[k..][0..1], others[k..][0..1]);
                 }
+                var x: usize = 0;
+                while (x + 16 <= row.len) : (x += 16) self.sites(light, 16, x, y);
+                while (x < row.len) : (x += 1) self.sites(light, 1, x, y);
             }
+        }
+
+        inline fn mean(comptime light: Scale, comptime n: usize, a: *[n]Sample, b: *const [n]Sample) void {
+            const one: @Vector(n, u32) = @splat(1);
+            a.* = @bitCast(light.closeMany(n, (light.many(n, @bitCast(a.*)) + light.many(n, @bitCast(b.*)) + one) >> @splat(1)));
+        }
+
+        inline fn sites(self: *const @This(), comptime light: Scale, comptime n: usize, x: usize, y: usize) void {
+            const Light = @Vector(n, u32);
+            const i = y * self.pitch + x;
+            const code = light.many(n, self.samples[i..][0..n].*);
+            const clipped = code == @as(Light, @splat(self.limit));
+            const pedestal: Light = @splat(self.pedestal);
+            var offsets: [n]u32 = undefined;
+            inline for (&offsets, 0..) |*v, k| v.* = self.clipped[2 * (y & 1) + ((x + k) & 1)];
+            const base = @select(u32, clipped, @as(Light, offsets), pedestal);
+            const value = @as(@Vector(n, f32), @floatFromInt(code -| base)) * @as(@Vector(n, f32), @splat(self.scale));
+            const limit: @Vector(n, f32) = @splat(@floatFromInt(light.limit()));
+            const whole: Light = @intFromFloat(@min(value, limit));
+            // A rounded f32 multiplier can leave exact sensor white
+            // just below 65535. Retain the phase offset at other pedestals.
+            const exact = @select(u32, clipped, @select(u32, base == pedestal, @as(Light, @splat(65535)), whole), whole);
+            const own: [n]Sample = @bitCast(light.closeMany(n, exact));
+            inline for (own, 0..) |v, k| self.pixels[i + k][((x + k) & 1) + (y & 1)] = v;
         }
     };
     const common = std.mem.min(u16, &black);

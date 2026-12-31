@@ -738,9 +738,8 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale
     const stride = (width + 7) / 8;
     const lines = (source.len / width + 7) / 8;
     plan.sizes[7] = stride * lines * 12;
-    plan.add("cameraMeans", 0, stride, lines, .{ 0, 7, 0, 0 }, CameraCells{ .width = @intCast(width), .height = @intCast(source.len / width), .stride = @intCast(width), .first = 0, .knee = scale.knee });
     plan.add("clearMeter", 0, bins, 1, .{ 3, 0, 0, 0 }, @as(u32, 0));
-    plan.add("readMeter", 0, cols, rows, .{ 0, 3, 0, 0 }, [2]u32{ @intCast(width), scale.knee });
+    plan.add("cameraMeans", 1, stride, lines, .{ 0, 7, 3, 0 }, CameraCells{ .width = @intCast(width), .height = @intCast(source.len / width), .stride = @intCast(width), .first = 0, .knee = scale.knee });
     plan.add("sumMeter", 0, blocks, 1, .{ 3, 4, 0, 0 }, @as(u32, 0));
     plan.add("groupMeter", 0, groups, 1, .{ 4, 5, 0, 0 }, @as(u32, 0));
     plan.add("finishMeter", 0, 1, 1, .{ 3, 4, 5, 1 }, @as(u32, 0));

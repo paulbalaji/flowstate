@@ -155,18 +155,21 @@ test "every demosaic opens its mosaic and closes its frame" {
 
 test "restore opens the measured sites and both frames it averages" {
     const black = 2048;
-    const sites = try Sites.init(96, 72, black);
-    defer sites.deinit();
-    const a, const b = sites.mosaics(black);
-    const pair = try Pair.blank(96, 72);
-    defer pair.deinit();
-    const other = try Pair.init(96, 72);
-    defer other.deinit();
-    try bayer.demosaic(a, pair.plain);
-    try bayer.demosaic(b, pair.bent);
-    bayer.restore(a, pair.plain, @splat(black), other.plain);
-    bayer.restore(b, pair.bent, @splat(black), other.bent);
-    try pair.check(48);
+    // Sixteen sites at a time, and what is left of a row one by one.
+    for ([_]usize{ 96, 90 }) |width| {
+        const sites = try Sites.init(width, 72, black);
+        defer sites.deinit();
+        const a, const b = sites.mosaics(black);
+        const pair = try Pair.blank(width, 72);
+        defer pair.deinit();
+        const other = try Pair.init(width, 72);
+        defer other.deinit();
+        try bayer.demosaic(a, pair.plain);
+        try bayer.demosaic(b, pair.bent);
+        bayer.restore(a, pair.plain, @splat(black), other.plain);
+        bayer.restore(b, pair.bent, @splat(black), other.bent);
+        try pair.check(48);
+    }
 }
 
 test "ZR averages the light of its two demosaics" {
