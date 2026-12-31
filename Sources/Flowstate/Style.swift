@@ -38,7 +38,7 @@ enum Style {
 // SF stylistic sets 1 and 2 straighten 6 and 9 and open 4. Set 6
 // distinguishes I, l and 0 in file names and equipment identifiers.
 extension Font {
-    static func figures(_ size: CGFloat) -> Font { Font(NSFont.figures(size)) }
+    static func figures(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font { Font(NSFont.figures(size, weight: weight)) }
 
     static func fileName(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
         Font(NSFont.fileName(size, weight: weight))
@@ -50,8 +50,8 @@ extension NSFont {
         lettering(.systemFont(ofSize: size, weight: weight), [kStylisticAltSixOnSelector])
     }
 
-    static func figures(_ size: CGFloat) -> NSFont {
-        lettering(.monospacedDigitSystemFont(ofSize: size, weight: .regular),
+    static func figures(_ size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+        lettering(.monospacedDigitSystemFont(ofSize: size, weight: weight),
                   [kStylisticAltOneOnSelector, kStylisticAltTwoOnSelector])
     }
 
@@ -125,6 +125,41 @@ extension NSFont {
 
 struct Hairline: View {
     var body: some View { Rectangle().fill(Color.rule).frame(height: 1) }
+}
+
+/// A sentence whose numbers carry the weight, such as 4 photos exported. It stays one text, so VoiceOver reads it as before.
+struct Figures: View {
+    private var words: AttributedString
+
+    init(_ sentence: String, heavy numbers: [Range<String.Index>], size: CGFloat = Style.body) {
+        words = AttributedString(sentence)
+        for number in numbers {
+            guard let place = Range(number, in: words) else { continue }
+            words[place].font = .figures(size, weight: .semibold)
+            words[place].foregroundColor = .active
+        }
+    }
+
+    /// Starts with its number, such as 43% keepers.
+    init(_ phrase: String, size: CGFloat = Style.body) {
+        self.init(phrase, heavy: [phrase.startIndex..<(phrase.firstIndex(of: " ") ?? phrase.endIndex)], size: size)
+    }
+
+    var body: some View { Text(words) }
+}
+
+/// One photo, or a share of many when stretched into a bar. The number beside it says the same, so VoiceOver skips it.
+struct PhotoCell: View {
+    enum Kind { case filled, quiet, outline }
+    let kind: Kind
+
+    var body: some View {
+        switch kind {
+        case .filled: Rectangle().fill(Color.activeFill)
+        case .quiet: Rectangle().fill(Color.quietInk)
+        case .outline: Rectangle().strokeBorder(Color.quietInk)
+        }
+    }
 }
 
 /// Words and symbols over a photograph sit on a flat plate instead of a shadow.

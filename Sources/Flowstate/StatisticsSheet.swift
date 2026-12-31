@@ -38,11 +38,11 @@ struct StatisticsSheet: View {
                 EmptyMessage(title: "No photos in this view") {}
             } else {
                 if let report {
-                    HStack(spacing: compact ? 10 : 30) {
-                        metric("Keepers", percent(report.overall.keeperRate))
-                        metric("Picked", "\(report.overall.picks.formatted())")
-                        metric("Rejected", "\(report.rejected.formatted())")
-                        metric("Unflagged", "\(report.unflagged.formatted())")
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        metric(percent(report.overall.keeperRate) + " keepers", compact)
+                        metric(report.overall.picks.formatted() + " picked", compact)
+                        metric(report.rejected.formatted() + " rejected", compact)
+                        metric(report.unflagged.formatted() + " unflagged", compact)
                     }
                 }
                 HStack {
@@ -51,7 +51,7 @@ struct StatisticsSheet: View {
                                  options: MetadataField.allCases.filter { $0 != .flag && $0 != .capture },
                                  title: { $0.rawValue }).frame(maxWidth: 145)
                     Spacer()
-                    columns("Photos", "Picked", "Keepers").captionInk()
+                    columns("Photos", "Picked", "Keepers", key: true).captionInk()
                         .help("Keepers are picked photos out of all photos in the group, unflagged ones included.")
                 }
                 if let report, report.field == field, report.overall.size.files == photos.count {
@@ -77,17 +77,20 @@ struct StatisticsSheet: View {
         rate?.formatted(.percent.precision(.fractionLength(0))) ?? "N/A"
     }
 
-    private func metric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: Style.small)).captionInk()
-            Text(value).font(.figures(20))
-        }.frame(maxWidth: .infinity, alignment: .leading)
+    private func metric(_ phrase: String, _ compact: Bool) -> some View {
+        Figures(phrase, size: compact ? 20 : 26).fixedSize().frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func columns(_ total: String, _ picked: String, _ rate: String) -> some View {
+    private func columns(_ total: String, _ picked: String, _ rate: String, key: Bool = false) -> some View {
         HStack {
-            Text(total).frame(width: 62, alignment: .trailing)
-            Text(picked).frame(width: 55, alignment: .trailing)
+            HStack(spacing: 4) {
+                if key { PhotoCell(kind: .outline).frame(width: 12, height: 7) }
+                Text(total)
+            }.frame(width: 62, alignment: .trailing)
+            HStack(spacing: 4) {
+                if key { PhotoCell(kind: .filled).frame(width: 12, height: 7) }
+                Text(picked)
+            }.frame(width: 57, alignment: .trailing)
             Text(rate).frame(width: 78, alignment: .trailing)
         }.font(.figures(Style.body))
     }
@@ -104,10 +107,8 @@ struct StatisticsSheet: View {
                             Text(field.label(key)).lineLimit(1).truncationMode(.middle).help(field.label(key))
                                 .frame(width: min(290, width * 0.3), alignment: .leading)
                             GeometryReader { geo in
-                                Rectangle().fill(Color.controlHover)
-                                    .frame(width: geo.size.width * CGFloat(count.total) / CGFloat(peak))
-                                Rectangle().fill(Color.quietInk)
-                                    .frame(width: geo.size.width * CGFloat(count.picks) / CGFloat(peak))
+                                PhotoCell(kind: .outline).frame(width: geo.size.width * CGFloat(count.total) / CGFloat(peak))
+                                PhotoCell(kind: .filled).frame(width: geo.size.width * CGFloat(count.picks) / CGFloat(peak))
                             }.frame(height: 7)
                             columns("\(count.total.formatted())", "\(count.picks.formatted())", percent(count.keeperRate))
                         }.frame(height: Style.row)

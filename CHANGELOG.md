@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Shooting Statistics** shows its four numbers large, with the word beside each. In every row, the outline stands for all photos and the filled part for the picked ones.
+
 ## [0.15.0] - 2026-12-31
 
 [See what changed in 0.15.0](https://flowstate.rocks/blog/0-15-0/)
