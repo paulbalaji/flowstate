@@ -42,6 +42,17 @@ package struct Delivery: Sendable {
         var problem: String?
         var numberedFrom: String?
         var skippedRaw: Photo.ID?
+        var partner: Photo?
+
+        // A failed JPEG can be retried after either half was edited.
+        mutating func pair(with other: Photo) {
+            let (raw, jpeg) = source.isRaw ? (source, other) : (other, source)
+            switch raw.effectiveEdits.paired(with: jpeg.effectiveEdits) {
+            case .raw: (source, partner, skippedRaw) = (raw, jpeg, nil)
+            case .jpeg: (source, partner, skippedRaw) = (jpeg, raw, nil)
+            case .bothEdited: (source, partner, skippedRaw) = (jpeg, raw, raw.id)
+            }
+        }
     }
     package enum Kind: String, Sendable { case jpeg = "JPEG", tiff = "TIFF", original = "RAW" }
 
@@ -655,11 +666,7 @@ extension ExportOptions {
             if format.includesJPEG, let slot = plan.jpeg {
                 var jpeg = Delivery.Output(source: selection[slot], name: plan.name + ".jpg", kind: .jpeg)
                 if example == nil, slot != plan.raw, let raw {
-                    switch raw.effectiveEdits.paired(with: jpeg.source.effectiveEdits) {
-                    case .raw: jpeg.source = raw
-                    case .bothEdited: jpeg.skippedRaw = raw.id
-                    case .jpeg: break
-                    }
+                    jpeg.pair(with: raw)
                 }
                 item.outputs.append(jpeg)
             }
@@ -734,7 +741,7 @@ package struct DeliveryBatch: Sendable {
 
     package var previous: Previous { Previous(location: location, options: options) }
 
-    // Keep exact names, chosen pair members and the confirmed file stamps.
+    // Keep exact names, both pair members and the confirmed file stamps.
     // Replanning a shorter selection could renumber it over a successful file.
     package func retry(_ reports: [DeliveryReport]) -> DeliveryBatch? {
         let remaining = reports.compactMap { report -> Delivery? in
@@ -763,7 +770,10 @@ package struct DeliveryBatch: Sendable {
         for plan in batch.plans.indices {
             batch.plans[plan].missingRaw = plans[plan].missingRaw.map(current)
             for output in batch.plans[plan].outputs.indices {
-                batch.plans[plan].outputs[output].source = current(plans[plan].outputs[output].source)
+                var updated = plans[plan].outputs[output]
+                updated.source = current(updated.source)
+                if let partner = updated.partner { updated.pair(with: current(partner)) }
+                batch.plans[plan].outputs[output] = updated
             }
         }
         return batch
