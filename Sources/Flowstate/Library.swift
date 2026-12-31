@@ -2868,10 +2868,6 @@ final class Library {
                             let result = try await batch.copy(planned, second: backup)
                             progress.finish(planned, original: result.item, failed: !result.failures.isEmpty)
                             failures.append(contentsOf: result.failures)
-                            if result.failures.isEmpty, let reason = planned.admissionFailure {
-                                failedFiles.insert(file)
-                                openingFailures.append("\(file.path) · \(reason)")
-                            }
                         }
                     } catch is CancellationError { break }
                     catch {
