@@ -1725,6 +1725,7 @@ const Bands = struct {
     const TextureCache = struct {
         offset: u32,
         split: u32,
+        spill: usize,
         ready: bool = false,
 
         fn init(b: *Bands) ?TextureCache {
@@ -1736,11 +1737,15 @@ const Bands = struct {
             const split = (h - pad) * w * @sizeOf(Pixel) / 12;
             const spill = (w * h - split) * 12;
             if (spill > 256 * 1024 * 1024) return null;
-            b.plan.sizes[9] = spill;
-            return .{ .offset = @intCast(offset), .split = @intCast(split) };
+            // Bind one RGB pixel until the first band that needs the tail.
+            b.plan.sizes[9] = 12;
+            return .{ .offset = @intCast(offset), .split = @intCast(split), .spill = spill };
         }
 
         fn transfer(c: TextureCache, plan: *Plan, src: u32, r: region.Rect, first: usize) void {
+            // The first map band already creates all the window buffers.
+            // Allocate the tail only when a band crosses into it.
+            if ((r.y + r.height) * r.width > c.split) plan.sizes[9] = c.spill;
             plan.add("textureCache", @intFromBool(c.ready), r.width, r.height, .{ src, 1, 9, 0 }, [4]u32{
                 @intCast(r.width), @intCast(r.y), @intCast(first), c.split,
             });
@@ -1801,10 +1806,13 @@ const Bands = struct {
         // The noise floor only reads two rows per diagonal pair.
         // On a short image those windows overlap, so traverse it once.
         const sparse = (stage == .chroma or stage == .luminance) and h >= 2048;
-        const count = if (sparse) 32 else (h + rows - 1) / rows;
+        // Start the Texture map with one cell. Its first submission
+        // also sets up the picture and should yield promptly for Stop.
+        const first = if (b.cache != null and !b.cache.?.ready) @min(h, step) else @min(h, rows);
+        const count = if (sparse) 32 else 1 + (h - first + rows - 1) / rows;
         for (0..count) |i| {
-            const y = if (sparse) (2 * i + 1) * (h - 1) / 64 else i * rows;
-            const height = if (sparse) 2 else @min(h - y, rows);
+            const y = if (sparse) (2 * i + 1) * (h - 1) / 64 else if (i == 0) 0 else first + (i - 1) * rows;
+            const height = if (sparse) 2 else if (i == 0) first else @min(h - y, rows);
             // A rotated row can span most of the sensor. Bound the
             // width too, so its circumscribed rectangle stays small.
             const moved = stage == .output and b.stages.has(.geometry);
