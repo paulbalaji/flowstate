@@ -156,7 +156,7 @@ The photo is then decoded a second time from the cleaned mosaic, with the first 
 - **Fit needs it too.** With the filter after the profile, Fit differed from a scaled export by a p99.9 of 1.9 to 16.7 ΔE00 on seven photos from ISO 6400 to 102,400.
 - **At Fit while dragging** three reduced frames stand for every setting. The mean of a mix is a parabola in the share.
 - **Without a noise model** the camera's table is scaled by gain, then the photo's own flat blocks. The slider always does something.
-- **Deep shadows get a little darker.** Interpolation cuts negative noise at zero, which lifts the untouched mean. The cleaned frame has less to cut.
+- **Deep shadows get darker at the top ISOs, and that is right.** Interpolation cuts negative noise at zero, which lifts the untouched mean. The cleaned frame has less to cut. In a 5D Mark IV photo at ISO 102,400 the darkest twentieth averages 175/134/211 on the sensor with negative values kept, 721/699/729 at Noise 0 and 214/210/214 at Noise 100 (balanced red, green and blue of 65,535). Below ISO 10,000 the difference stays under 0.4 L*.
 - Files without a mosaic keep the filter after the profile, with its Detail and Contrast.
 
 ## RAW colour noise reduction

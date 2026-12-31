@@ -477,7 +477,10 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     // A mask's edge can cross what one pixel averages at Fit.
-    var needsFit: Bool { sg_raw_needs_fit(handle, 0) || noise.mix.map { $0.masks != 0 } == true }
+    var needsFit: Bool { sg_raw_needs_fit(handle, 0) || noise.mix.map { $0.masks != 0 } == true || approximate && noise.mix != nil }
+
+    /// Drawn between three stages of Noise, which is only good enough for a drag.
+    private var approximate: Bool { staged || source?.approximate == true }
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
     func image(_ edits: Edits, edge: Int, geometryOnly: Bool, prepared: MaskSet? = nil) throws -> CGImage {

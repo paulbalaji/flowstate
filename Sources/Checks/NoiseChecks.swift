@@ -147,6 +147,21 @@ extension Checks {
             }
         }
 
+        // At ISO 6400 this camera needs no finer Fit. A drag of Noise still draws between
+        // three stages, so the picture at rest has to be made anew.
+        var data = try noisyDNG
+        while let iso = data.range(of: Data([0x27, 0x88, 3, 0, 1, 0, 0, 0, 0x00, 0x64])) { data.replaceSubrange(iso.upperBound - 1..<iso.upperBound, with: [0x19]) }
+        let low = drive.appending(path: "quiet.dng")
+        try data.write(to: low)
+        var quiet = try await start().ingest(low)
+        quiet.edits.finishing = quiet.edits.finishing ?? FinishingEdits()
+        quiet.edits.finishing?.luminance = 40
+        let moving = try start(), other = try start(), dragged = try await moving.canvas(quiet, revision: 0, scrubbing: true)
+        guard moving.needsFit(quiet, canvas: true) else { throw Failure("Fit stays on the picture from the drag of Noise") }
+        guard let rest = try await moving.settledCanvas(quiet, over: dragged, main: true),
+              let exact = try await other.settledCanvas(quiet, over: other.canvas(quiet, revision: 0), main: true) else { throw Failure("Missing Fit at rest") }
+        try expect(try await pixels(rest) == pixels(exact), "Fit after a drag of Noise at low ISO is the exact picture")
+
         // A tile may show the filter after the profile first. Develop must not take that frame over.
         let grid = try start(), edited = set(60)
         let quick = try await grid.thumbnail(edited)
