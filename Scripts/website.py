@@ -259,6 +259,8 @@ def number(version):
 
 # The first version that opens the projects of today. /install/ says so too, and problems() compares the two.
 OPENS = "0.13.0"
+# Until 0.9.0 the menu had this name, and people who update from there have to find it.
+FORMER = "Back Up Catalogue… in 0.8.1 and earlier"
 
 
 def download(page, newest):
@@ -273,7 +275,7 @@ def download(page, newest):
     else:
         words = f'The newest version. <a href="{file.format(HUB, page.version)}">Download {page.version}</a> or see <a href="{changes}">every change in it</a>'
         if number(page.version) < number(OPENS):
-            words += f'. Updating changes your project, and versions before {OPENS} can’t open it any more. flowstate keeps a dated backup beside it. <a href="/install/#update">How to go&nbsp;back</a>'
+            words += f'. Once the newest version updates your project, versions before {OPENS} can’t open it. flowstate keeps a dated backup beside it. <a href="/install/#update">How to go&nbsp;back</a>'
     return f'<p class="get"><a class="button" href="{file.format(HUB, newest.version)}">Download {newest.version}</a> <span>{words}</span></p>'
 
 
@@ -404,7 +406,7 @@ def problems(pages):
         # Names of menu items and the ISO settings we checked come from the app and the README.
         if page.path.startswith(("/features/", "/lightroom/", "/install/")):
             words = re.sub("<[^>]+>", " ", text)
-            for end in re.finditer("…", words):
+            for end in re.finditer("…", words := words.replace(FORMER, "")):
                 if not words[:end.end()].endswith(MENU_ITEMS):
                     yield f"{page.path} names a menu item the app doesn’t have: {words[:end.end()][-40:]}"
         if page.path == "/features/raw/":
@@ -480,7 +482,7 @@ def project_words():
         for file in root.glob(pattern):
             if "blog" in file.parts:
                 continue
-            for number, line in enumerate(file.read_text().splitlines(), 1):
+            for number, line in enumerate(file.read_text().replace(FORMER, "").splitlines(), 1):
                 if not word.search(line):
                     continue
                 if file.suffix in (".swift", ".zig"):

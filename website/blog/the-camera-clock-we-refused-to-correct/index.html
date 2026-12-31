@@ -195,7 +195,7 @@
   </table>
   <p data-longest="We correct the date at 5,242. Your save then moves it to 3,928 with everything else. The stars and the right time are both in the file." class="result" role="status" aria-atomic="true">We wrote to 5,242. The date, now at 3,928, still says 14:10:20, and 19 bytes of Sony’s maker note say 15:10:20.</p>
   <p class="alternatives">Rate before the check, and our check sees that the file has changed and stops. Rate after the write, and ExifTool moves the corrected date to 3,928 along with the rest.</p>
-  <figcaption>Each column shows bytes starting at that offset, with dates shortened to the time. <code>cc 4e 00 …</code> is part of Sony’s maker note. Before your rating, byte 3,928 lies in the spaces that fill out the block the stars are saved in. Run it slowly moves a mark under the three choices, and the button saves wherever the mark is. We forced the gap. “Before the check” follows from the code. We didn’t run that order. The timer just selects an order.</figcaption>
+  <figcaption>Each column shows bytes starting at that offset, with dates shortened to the time. <code>cc 4e 00 …</code> is part of Sony’s maker note. Before your rating, byte 3,928 lies in the spaces that fill out the block the stars are saved in. Click “Run it slowly” to move a mark under the three choices. Click “Save the stars now” when it reaches the one you want. We forced the gap. “Before the check” follows from the code. We didn’t run that order. The timer just selects an order.</figcaption>
 <script>
 {
   const figure = document.getElementById('clock-race');

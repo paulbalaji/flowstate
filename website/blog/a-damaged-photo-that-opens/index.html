@@ -189,7 +189,7 @@
 </span><span class="l"><mark><span class="k">if</span> (<wbr>gains[<span class="n"><wbr>1</span>] &lt; <span class="n">512</span> <span class="k">or</span> gains[<span class="n"><wbr>1</span>] &gt; <span class="n">2048</span>) <span class="k">return</span> <span class="k">error</span><wbr>.InvalidNeutral;</mark>
 </span><span class="l"><mark><span class="k">if</span> ((<wbr>offset <b>!=</b> <span class="n">25</span> <span class="k">and</span> gains[<span class="n"><wbr>1</span>] <b>!=</b> gains[<span class="n"><wbr>2</span>]) <span class="k">or</span> <b><span class="f">@max</span>(gains[<span class="n">0</span>],</b> gains[<span class="n"><wbr>1</span>], gains[<span class="n"><wbr>2</span>], gains[<span class="n"><wbr>3</span>]) &gt; <span class="n">16383</span>) <span class="k">return</span> <span class="k">error</span><wbr>.InvalidNeutral;</mark>
 </span><span class="l"><span class="k">return</span> balance(colour, offset);</span></code></pre>
-<figcaption>The reader that was left, after the deletion. In the 5D Mark IV layout the first green must be between 512 and 2,048, the two greens must agree and no gain can exceed 14 bits.</figcaption>
+<figcaption>The shared reader after we removed the one for the 5D Mark IV. In the 5D Mark IV layout the first green must be between 512 and 2,048, the two greens must agree and no gain can exceed 14 bits.</figcaption>
 </figure>
 <p>A plausible gain can still be wrong. Change red from 2,000 to 2,600, for example, and the photo gets a tint without tripping the check.</p>
 <h2 id="did-the-stream-end-where-it-should">Did the stream end where it should?</h2>

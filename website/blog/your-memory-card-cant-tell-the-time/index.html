@@ -211,7 +211,7 @@
 </figure>
 <p>On retry the number and size still have to match. If the times match too, we’re done. Otherwise we take the open file, or open it ourselves, and use <code>fstat</code> to compare its device and number with what <code>stat</code> saw. That checks for a swap between the two calls. We hash the contents and check the name again in case the file changed during the read. Only if all that agrees do we keep the rounded times for next time.</p>
 <p>That extra read can cost tens of megabytes for a RAW. Once we’ve updated the stamp, the same rounded time won’t trigger another read.</p>
-<p>We forced write times to round to 10&nbsp;ms and 2&nbsp;s on an ordinary drive. The old comparison failed six times and passed 14. We used disk images for the table above and haven’t tried a card in a reader.</p>
+<p>We forced write times to round to 10&nbsp;ms and 2&nbsp;s on an ordinary drive. We reproduced six failures with the old comparison. We used disk images for the table above and haven’t tried a card in a reader.</p>
 <aside>
 <p><strong>Since then, 27 December, 0.3.1 and 0.4.0.</strong> 0.3.1 fixed retried imports. In 0.4.0 we extended the check to export and reconnecting a drive. Before replacing an export whose write and change times both fall on whole milliseconds we read the old file even if the stamp matches. That’s the fourth rule above. All 14 test cases passed with the 0.4.0 check, including a same-size rewrite with the old time put back.</p>
 </aside>

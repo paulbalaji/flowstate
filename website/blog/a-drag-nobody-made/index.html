@@ -126,7 +126,7 @@
 </span><span class="l" style="--in:8"><span class="in">        </span>update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until <b>{ $0.pause = <span class="k">nil</span> }</b> }
 </span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
-<figcaption>0.15.0. The main canvas passes <code>interactive: scrubbing</code>, so its draws leave the pause only while a slider is being dragged. The brush, healing and one other caller keep the default of <code>withCanvas</code>, <code>interactive: true</code>, which is the pause.</figcaption>
+<figcaption>0.15.0. The main canvas passes <code>interactive: scrubbing</code>, so its draws leave the pause only while a slider is being dragged. The brush, healing and <code>nativeImage</code> use the default for <code>withCanvas</code>, <code>interactive: true</code>. That keeps the 200&nbsp;ms pause.</figcaption>
 </figure>
 <p>The main canvas still gets priority. Once it’s finished a draw for the histogram it gives that priority up. That takes care of the timer. To get ahead of the redraw itself we had to change when we started the export.</p>
 <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="3099-3110" data-commit="2d6a66f9d2753b25043dc0d953f93c6fa304a3a1">

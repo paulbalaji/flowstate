@@ -175,7 +175,7 @@
 <li><strong>Held by our own code.</strong> Footprint and the count of live objects rise together with the work. Count the objects after every round, then run the path a person would take, because only that tells you whether it’s the app.</li>
 <li><strong>A cache in somebody else’s framework.</strong> Live malloc rises, <code>leaks</code> is silent and <code>heap</code> names a class that isn’t ours. Run the build from before your change over the same interval and compare counts.</li>
 <li><strong>Held by the allocator.</strong> Compare what malloc has taken from the system with what’s in use using <code>malloc_zone_statistics</code>. On the Metal build we got 164&nbsp;MB for 21&nbsp;MB in use and later 210 for 48. For full-size 16-bit pictures we <a href="https://github.com/paulbalaji/flowstate/commit/178e60b001d5cd549157389f6f346fc4ef39013e">get pages from <code>mmap</code></a> and give them back with <code>munmap</code>.</li>
-<li><strong>Purgeable.</strong> Resident size is high and footprint isn’t. Before calling it a leak, measure free plus file-backed plus purgeable for the whole Mac before, after the work and two seconds later, three pairs.</li>
+<li><strong>Purgeable.</strong> Resident size is high and footprint isn’t. Run three pairs. Each time, add up free, file-backed and purgeable memory for the whole Mac before the work, just after it and two seconds after quitting. The table above also shows what was available two seconds after panning, with the app still open.</li>
 </ul>
       <!-- /story -->
       </article>
