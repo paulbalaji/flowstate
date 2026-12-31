@@ -77,17 +77,14 @@
   <style>
   #mosaic [hidden] { display: none !important }
   #mosaic .ms-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--half); margin: 0 0 var(--step) }
-  #mosaic button { min-height: 2.75rem; padding: 0 .875rem; font: inherit; color: var(--bright); background: var(--ground); border: 1px solid var(--line); cursor: pointer }
   #mosaic [data-margin] { grid-column: 1 / -1 }
-  #mosaic button:disabled { color: var(--text); cursor: default }
-  #mosaic button[aria-pressed=true] { border-color: var(--red) }
   #mosaic .ms-views { display: grid; grid-template-columns: 1fr 1fr; gap: var(--step); align-items: start }
   #mosaic .ms-views p { margin: 0 0 var(--half); font-size: .875rem }
   #mosaic canvas { display: block; width: 100%; height: auto; image-rendering: pixelated }
-  #mosaic .ms-say { margin: var(--step) 0 0; min-height: 4.5em; color: var(--bright) }
+  #mosaic .ms-say { margin: var(--step) 0 0; color: var(--bright) }
   #mosaic.live .ms-static { display: none }
   #mosaic .ms-static th, #mosaic .ms-static td { text-align: left; padding: .375rem .75rem .375rem 0; font-size: .875rem; vertical-align: top }
-  @media (max-width: 40rem) { #mosaic .ms-views { grid-template-columns: 1fr } #mosaic .ms-say { min-height: 7.5em } }
+  @media (max-width: 40rem) { #mosaic .ms-views { grid-template-columns: 1fr } }
   </style>
   <div class="ms-keys" role="group" aria-label="Move the corner of the crop" hidden>
     <button type="button" data-move="0,-1">Row up</button>
@@ -100,7 +97,7 @@
     <div><p>Corner of the sensor, with the crop</p><canvas class="ms-sensor" width="360" height="216" role="img" aria-label="The top left corner of a colour filter mosaic with the frame of the crop"></canvas></div>
     <div><p>What the interpolation makes of the crop</p><canvas class="ms-picture" width="40" height="24" role="img" aria-label="A small drawn landscape as the interpolation renders it"></canvas></div>
   </div>
-  <p class="ms-say" role="status" hidden></p>
+  <p class="ms-say" role="status" data-longest="The crop starts at column 5, row 4. The interpolation starts one row and one column earlier, on a red site, and the extra is cut off afterwards. The picture is right." hidden></p>
   <table class="ms-static">
     <caption>Without the fix, we read the corner as red. With it, we start the interpolation on a red site and all four crops come out right.</caption>
     <thead><tr><th>The crop’s corner is</th><th>Read as</th><th>The picture</th></tr></thead>
