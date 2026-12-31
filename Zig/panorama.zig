@@ -18,9 +18,10 @@ pub const RGB = @Vector(3, f32);
 
 /// Long edge of the pictures that everything is measured on.
 const proof = 768;
-/// Places to match in each photo, and in each picture of a sketch.
+/// Places to match in each photo, and in each picture of a sketch. With half as
+/// many, a quarter of the loose sets that the originals join had no sketch.
 const points = 1400;
-const few_points = 500;
+const few_points = 1000;
 pub const most = 32;
 pub const Cancelled = ?*const fn () callconv(.c) bool;
 
