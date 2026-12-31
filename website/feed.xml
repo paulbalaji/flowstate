@@ -180,7 +180,7 @@
     <id>https://flowstate.rocks/blog/0-11-2/</id>
     <published>2026-12-30T16:20:19Z</published>
     <updated>2026-12-30T16:20:19Z</updated>
-    <summary>Export, Try and Grid could get stuck on large photos.</summary>
+    <summary>A fix for Export, Try and Grid getting stuck on large photos.</summary>
   </entry>
   <entry>
     <title>0.11.1 Release Notes</title>

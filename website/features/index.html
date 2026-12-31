@@ -226,10 +226,14 @@
       // Once the track rests, the page follows: as high as the slide, its name in view, its place in the address.
       function settle() {
         track.style.height = ''
-        const name = names[now], row = name.parentElement
         if (track.scrollWidth > track.clientWidth) track.style.height = `${slides[now].offsetHeight + track.offsetHeight - track.clientHeight + parseFloat(getComputedStyle(track).paddingBottom)}px`
+        centre(names[now])
+      }
+      function centre(name) {
+        const row = name.parentElement
         row.scrollTo({ left: name.offsetLeft - row.offsetLeft - (row.clientWidth - name.offsetWidth) / 2, behavior: 'smooth' })
       }
+      for (const name of names) name.addEventListener('focus', () => centre(name))
       function move(by) {
         aim = Math.max(0, Math.min(slides.length - 1, (aim ?? now) + by))
         track.scrollTo({ left: start(slides[aim]) })
@@ -241,9 +245,17 @@
           aim = undefined
           settle()
           if (loaded && location.hash !== '#' + slides[now].id) history.replaceState(null, '', '#' + slides[now].id)
+          // Tab may have chosen something before the slide had its height. The browser then moved the slide, not the page.
+          track.scrollTo({ top: 0, behavior: 'instant' })
+          const chosen = document.activeElement
+          if (!slides[now].contains(chosen) || !chosen.matches(':focus-visible')) return
+          const { top, bottom } = (chosen.labels?.[0] ?? chosen).getBoundingClientRect()
+          if (top < 0 || bottom > innerHeight) scrollBy({ top: (top + bottom - innerHeight) / 2 })
         }, 150)
       }, { passive: true })
       addEventListener('resize', mark)
+      // Room around a switch would move the slide too.
+      for (const input of track.querySelectorAll('input')) input.style.scrollMargin = 0
       // Tab goes on into the next slide, so that slide comes along.
       track.addEventListener('focusin', event => {
         const at = slides.findIndex(slide => slide.contains(event.target))
