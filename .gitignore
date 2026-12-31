@@ -33,3 +33,4 @@ zig-out/
 # Scripts/link_previews.py draws these from pictures that are already public.
 !website/preview.jpg
 !website/**/preview.jpg
+!website/blog/*/small.jpg

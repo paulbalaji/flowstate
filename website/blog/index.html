@@ -44,9 +44,10 @@
         <p class="more"><a href="/releases/">All releases</a> <a href="/feed.xml">Atom feed</a></p>
       </div>
       <!-- stories -->
-      <style>.stories:has(#notes:target) :is(li:not(.notes), .day:not(:has(.notes))) { display: none }</style>
+      <style>.stories:has(#files:target) :is(li:not(.files), .day:not(:has(.files))) { display: none } .stories:has(#notes:target) :is(li:not(.notes), .day:not(:has(.notes))) { display: none }</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><span id="all">All</span> <small>21</small></a>
+        <a href="#all"><span id="all">All</span> <small>22</small></a>
+        <a href="#files"><span id="files">Files and safety</span> <small>1</small></a>
         <a href="#notes"><span id="notes">Release notes</span> <small>21</small></a>
       </nav>
       <div class="day">
@@ -91,6 +92,14 @@
             <div>
               <h3><a href="/blog/0-11-1/">0.11.1 Release Notes</a></h3>
               <p>A fix for a rare crash in Shell and Glow.</p>
+            </div>
+          </li>
+          <li class="files">
+            <img src="/blog/the-camera-clock-we-refused-to-correct/small.jpg" loading="lazy" width="480" height="320" alt="">
+            <div>
+              <h3><a href="/blog/the-camera-clock-we-refused-to-correct/">The camera clock we refused to correct</a></h3>
+              <p>We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</p>
+              <p class="kind">Files and safety</p>
             </div>
           </li>
           <li class="notes">

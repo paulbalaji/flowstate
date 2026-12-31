@@ -4,7 +4,7 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T11:54:19Z</updated>
+  <updated>2026-12-31T13:07:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>0.15.0 Release Notes</title>
@@ -53,6 +53,14 @@
     <published>2026-12-30T12:38:03Z</published>
     <updated>2026-12-30T12:38:03Z</updated>
     <summary>A fix for a rare crash in Shell and Glow.</summary>
+  </entry>
+  <entry>
+    <title>The camera clock we refused to correct</title>
+    <link href="https://flowstate.rocks/blog/the-camera-clock-we-refused-to-correct/"/>
+    <id>https://flowstate.rocks/blog/the-camera-clock-we-refused-to-correct/</id>
+    <published>2026-12-30T11:40:00Z</published>
+    <updated>2026-12-31T13:07:00Z</updated>
+    <summary>We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</summary>
   </entry>
   <entry>
     <title>0.11.0 Release Notes</title>
