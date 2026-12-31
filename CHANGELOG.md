@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- A batch of photos exports faster while you drag a slider. When only exports are waiting, the next photo can start between draws.
+
 ## [0.15.0] - 2026-12-31
 
 [See what changed in 0.15.0](https://flowstate.rocks/blog/0-15-0/)
