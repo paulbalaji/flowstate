@@ -3889,8 +3889,11 @@ private struct LateField: View {
     guard let source = try CGImageSourceCreateWithData(workspaceJPEG() as CFData, nil),
           let target = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { throw Failure("No photo") }
     let date = String(format: "2026:01:12 09:%02d:%02d", n / 60, n % 60)
+    var camera = [CFString: Any]()
+    if serial != nil { camera[kCGImagePropertyTIFFModel] = "Test Camera" }
     CGImageDestinationAddImageFromSource(target, source, 0, [
-        kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date].merging(serial.map { [kCGImagePropertyExifBodySerialNumber: $0] } ?? [:]) { $1 }
+        kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date].merging(serial.map { [kCGImagePropertyExifBodySerialNumber: $0] } ?? [:]) { $1 },
+        kCGImagePropertyTIFFDictionary: camera
     ] as CFDictionary)
     guard CGImageDestinationFinalize(target) else { throw Failure("No photo") }
     if xmp { try Data(url.lastPathComponent.utf8).write(to: url.deletingPathExtension().appendingPathExtension("xmp")) }
