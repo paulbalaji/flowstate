@@ -3149,6 +3149,11 @@ final class Library {
         return found
     }
 
+    /// The edits used at export, on the originals as the project knows them now.
+    func reportedPictures(_ summary: ExportSummary) -> [Photo] {
+        summary.batch.pictures.map { reportedPhoto($0)?.restoringChanges(from: $0) ?? $0 }
+    }
+
     private func remaining(_ item: DeliveryReport.Missing) -> Photo.ID? {
         reportedPhoto(item.source)?.id ?? item.partner.flatMap { reportedPhoto($0)?.id }
     }

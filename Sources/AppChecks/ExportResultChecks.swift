@@ -339,6 +339,10 @@ enum ExportResultRun: String { case formats, conflicts, stops }
     }
     try stage.click("Export incomplete")
     try waitFor("No retry for the two DNGs") { stage.spoken.contains("Try Again") }
+    try waitFor("The report did not finish its picture") { stage.spoken.views(NSProgressIndicator.self).isEmpty }
+    if stage.spoken.texts.contains(Failure.changedOriginal.localizedDescription) {
+        problems.append("The report asks to locate a DNG that Check Originals accepted")
+    }
     try stage.click("Try Again")
     try waitFor("Retry after Check Originals did not finish") { lib.job == nil }
     let written = try files(returned).keys.sorted()

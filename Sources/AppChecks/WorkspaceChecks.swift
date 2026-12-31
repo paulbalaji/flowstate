@@ -7979,6 +7979,12 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
     let host: NSView
     let layouts: () -> Int
 
+    func views<T: NSView>(_ type: T.Type, in view: NSView? = nil) -> [T] {
+        let view = view ?? host
+        if let match = view as? T { return [match] }
+        return view.subviews.flatMap { views(type, in: $0) }
+    }
+
     convenience init(_ view: some View, size: CGSize) throws {
         try self.init(view, in: NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless, backing: .buffered, defer: false))
     }
