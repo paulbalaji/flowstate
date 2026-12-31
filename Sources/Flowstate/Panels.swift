@@ -449,7 +449,10 @@ struct Inspector: View {
 
     private func staged<T: Equatable>(_ key: WritableKeyPath<Edits, T?>, _ neutral: T) -> Binding<T> {
         let binding = stage(key)
-        return Binding(get: { binding.wrappedValue ?? neutral }, set: { binding.wrappedValue = $0 == neutral ? nil : $0 })
+        return Binding(get: { binding.wrappedValue ?? neutral }, set: { [lib] value in
+            // Zero is an explicit choice when a RAW starts with Colour Noise.
+            binding.wrappedValue = value == neutral && lib.active?.initialEdits[keyPath: key] == nil ? nil : value
+        })
     }
 
     private func field(_ title: String) -> some View {

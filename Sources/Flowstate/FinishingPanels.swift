@@ -189,7 +189,7 @@ extension Edits {
             var finish = finishing ?? FinishingEdits()
             finish.grainType = newValue
             if newValue != .standard && finish.grain == 0 { finish.grain = 25 }
-            finishing = finish == FinishingEdits() ? nil : finish
+            finishing = finish
         }
     }
 }

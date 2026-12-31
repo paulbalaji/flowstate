@@ -456,7 +456,10 @@ package struct Preset: Identifiable, Sendable {
             edits.setCrop(frame)
         }
         let file = TurnedSize(upright: upright, turns: catalogueTurns).size
-        if saved == nil, edits.finishing == FinishingEdits() { edits.finishing = nil }
+        if raw, edits.finishing == nil, original.finishing != nil || saved?.groups.contains(.colorNoise) == true {
+            edits.finishing = FinishingEdits()
+        }
+        if !raw, saved == nil, edits.finishing == FinishingEdits() { edits.finishing = nil }
         var result = original.receiving(edits, upright: file, cropFrom: omitCrop ? nil : saved?.cropSize)
         if omitCrop { result.omitted.append("Crop") }
         if saved != nil { return result }
@@ -488,7 +491,7 @@ package struct Preset: Identifiable, Sendable {
         if supported.contains("PerspectiveUpright") {
             var finish = edits.finishing ?? FinishingEdits()
             finish.perspective = perspective
-            edits.finishing = finish == FinishingEdits() ? nil : finish
+            edits.finishing = finish
         }
         if let framing { edits.framing = framing }
         // An Amount of zero turns every glow off.

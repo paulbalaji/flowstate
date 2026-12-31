@@ -109,7 +109,7 @@ package struct ClassicImport: Sendable {
             if let edited = known[source] {
                 guard !edited, item.settings != nil, let slot = imported[source] else { return -2 }
                 var photo = existing[slot]
-                guard photo.edits == photo.initialEdits else { return -2 }
+                guard !photo.hasSavedSettings else { return -2 }
                 do { try transfer(item, to: &photo) } catch { return -1 }
                 guard photo.classicNote?.applied == true else { return -2 }
                 updates.append(photo)

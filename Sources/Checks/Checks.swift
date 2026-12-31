@@ -367,8 +367,16 @@ import UniformTypeIdentifiers
         }
         try await checkSource("default", raw: false)
         preset.apply(to: &negative)
-        try expect((negative.edits.finishing?.chroma ?? 0) == 0 && negative.developed, "Colour Noise off changes the RAW")
+        try expect(negative.edits.finishing?.chroma == 0 && negative.developed, "Colour Noise off changes the RAW")
         try await checkSource("Colour Noise off", raw: true)
+        var start = negative
+        start.edits = start.initialEdits
+        for previous in [nil, start.edits] {
+            let sync = try negative.edits.applying(to: [start], fromRaw: true, groups: [.colorNoise], previous: previous)
+            try expect(sync.changes.first?.edits == negative.edits, "Sync preserves explicit zero on a RAW")
+        }
+        let reopened = try JSONDecoder().decode(Photo.self, from: JSONEncoder().encode(negative))
+        try expect(reopened.edits.finishing?.chroma == 0 && reopened.developed, "Colour Noise stays off in the saved RAW record")
         renderedSibling.edits.exposure = 1
         try await checkSource("both edited", raw: false)
         renderedSibling.edits = renderedSibling.initialEdits
@@ -399,7 +407,7 @@ import UniformTypeIdentifiers
                     .grading, .parametricCurve, .lensVignette, .vignette, .grain],
                    "inactive controls stay available for sync")
         renderedSibling.edits.white = WhiteBalance(4200, 15)
-        try await checkSource("saved settings on both", raw: false)
+        try await checkSource("saved settings on both", raw: true)
         renderedSibling.edits = renderedSibling.initialEdits
         try await checkSource("saved settings on RAW", raw: true)
         renderedSibling.edits = Edits()
@@ -425,16 +433,16 @@ import UniformTypeIdentifiers
         negative.edits.vibrance = 0
         try await checkSource("explicit zero", raw: false)
         negative.edits.lens = false
-        try await checkSource("lens off", raw: true)
+        try await checkSource("lens off", raw: false)
         var mix = ColourEdits()
         mix.setGrayMixer("Blue", value: -35)
         negative.edits = negative.initialEdits
         negative.edits.colour = mix
-        try await checkSource("saved monochrome mix", raw: true)
+        try await checkSource("saved monochrome mix", raw: false)
         negative.edits.basic = BasicEdits()
         negative.edits.basic?.profile = .mono
         renderedSibling.edits.colour = mix
-        try await checkSource("mix on both", raw: false)
+        try await checkSource("mix on both", raw: true)
         let changed = try await engine.prepareExport([jpeg, dng], project: [], folder: folder, options: options)
         let partial = try await engine.export(changed)[0]
         try expect(try partial.renderedFile?.verifiedURL() == partial.written.first && partial.written.count == 1 && partial.failed.count == 1 &&

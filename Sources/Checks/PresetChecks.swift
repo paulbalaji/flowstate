@@ -352,8 +352,10 @@ extension Checks {
             zero.apply(to: &target)
             var copied = manual
             copied.apply(target.edits, groups: [.sharpening, .luminanceNoise, .colorNoise])
+            var zeroed = Edits()
+            if target.isRaw { zeroed.finishing = FinishingEdits() }
             try expect(manual.modifiedGroups == [.sharpening, .luminanceNoise, .colorNoise] &&
-                       target.edits == Edits() && copied == Edits(), "zero detail clears manual amounts on \(target.format)")
+                       target.edits == zeroed && copied == Edits(), "zero detail clears manual amounts on \(target.format)")
         }
         var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(FinishingEdits())) as? [String: Any] ?? [:]
         for key in ["disableRawSharpening", "disableRawLuminanceNoiseReduction", "disableRawColorNoiseReduction"] {

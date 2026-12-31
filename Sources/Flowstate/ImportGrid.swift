@@ -47,7 +47,7 @@ final class ImportSelection {
 
     func camera(for photo: Photo) -> Imaging.Preview? {
         guard let (url, stamp, preview) = picture, url == photo.url,
-              stamp == photo.pendingStamp, photo.edits == photo.initialEdits else { return nil }
+              stamp == photo.pendingStamp, !photo.hasEdits else { return nil }
         return preview
     }
 

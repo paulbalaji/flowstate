@@ -540,9 +540,6 @@ package struct DeliveryReport: Sendable {
 
 extension Photo {
     package var isRaw: Bool { Imaging.raw.contains(url.pathExtension.lowercased()) }
-    // Compare against this file's starting point, including crop and rotation.
-    // The Develop mark omits those two only because they have their own marks.
-    fileprivate var hasDeliveryEdits: Bool { edits.forComparison != initialEdits }
 
     /// Reading an original can wait for its drive. Checks count the reads that would hold up the window.
     package nonisolated(unsafe) private(set) static var headerReadsOnMain = 0
@@ -647,7 +644,7 @@ extension ExportOptions {
             if item.members.isEmpty { item.members = [source.id] }
             if format.includesJPEG, let slot = plan.jpeg {
                 var jpeg = selection[slot]
-                if example == nil, slot != plan.raw, let raw, raw.hasDeliveryEdits, !jpeg.hasDeliveryEdits { jpeg = raw }
+                if example == nil, slot != plan.raw, let raw, raw.effectiveEdits.prefersRaw(over: jpeg.effectiveEdits) { jpeg = raw }
                 item.outputs.append(.init(source: jpeg, name: plan.name + ".jpg", kind: .jpeg))
             }
             if format == .tiff {

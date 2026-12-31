@@ -75,7 +75,7 @@ private extension sg_mosaic_photo {
         self.family = family
         rating = Int64(photo.rating)
         flag = photo.flag == .pick ? 1 : photo.flag == .reject ? 2 : 0
-        edited = photo.edits != photo.initialEdits
+        edited = photo.hasEdits
         hidden = photo.needsDetails
         // 2026:06:14 09:30:00. Anything else counts as unknown.
         var parts = [UInt32](), digits = 0
@@ -147,7 +147,7 @@ extension Imaging {
             }
             // Until the grid has shown an edit, the photo before it stands in.
             let unedited = files([Self.key(photo, "grid"), Self.key(photo, "embedded")])
-            let edited = photo.edits == photo.initialEdits ? [] : (try? gridKey(photo)).map { files([$0]) } ?? []
+            let edited = !photo.hasEdits ? [] : (try? gridKey(photo)).map { files([$0]) } ?? []
             return (edited, unedited)
         }
         func thumbnail(_ slot: Int) -> Bool {
@@ -205,7 +205,7 @@ extension Imaging {
         let thumbnails = best.0.map { found[$0]! }
         let names = thumbnails.map(\.name).joined(separator: "\n")
         // The files can be identical before and after an edit. The wall must still update the warning.
-        let outdated = best.0.contains { !all[$0].edited && photos[$0].edits != photos[$0].initialEdits }
+        let outdated = best.0.contains { !all[$0].edited && photos[$0].hasEdits }
         let key = (outdated ? "old-" : "") + PreviewKey.hex(SHA256.hash(data: Data(names.utf8))).prefix(32)
         // Asks only whether their thumbnails are there. The first few without one make way for others.
         func extras() throws -> [(photo: Photo, file: URL)] {
@@ -216,7 +216,7 @@ extension Imaging {
                 guard count >= 0 else { throw Failure("Not enough memory.") }
                 let extras = slots.prefix(count).compactMap { slot in
                     let (edited, unedited) = files(slot)
-                    let file = (photos[slot].edits == photos[slot].initialEdits ? unedited : edited).first(where: Self.exists)
+                    let file = (!photos[slot].hasEdits ? unedited : edited).first(where: Self.exists)
                     if file == nil { rest[slot].hidden = true }
                     return file.map { (photos[slot], $0) }
                 }
