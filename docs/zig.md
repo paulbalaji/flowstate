@@ -177,7 +177,7 @@ The canvas keeps what an edit doesn't change: colour, masks, grain, filtered row
 | A 100% section | The same section after it forgets every result | None |
 | | A new section | None at the same place in the photo, else 1 of 65,535 |
 | Pans and the maps for a drag | The whole photo, developed in one piece | None |
-| The same maps drawn on the graphics chip, and export strips | The same photo, developed on the processor | 128 of 65,535, half a step of 8 bits. The most seen was 93 |
+| The same maps drawn on the graphics chip, and export strips | The same photo, developed on the processor | 128 of 65,535, half a step of 8 bits, or 8 with grain. The most seen was 93, and 1 with grain |
 | The app at Fit and 100%, with three photos in turn | An app that has just started | None, or two steps of 255 during a drag at 100% |
 
 Running sums restart every eight pixels from the corner of a section or strip. In another section the same pixel adds up in another order, so the last digit can differ.
@@ -186,7 +186,9 @@ Running sums restart every eight pixels from the corner of a section or strip. I
 - The quick form uses the same seeds every time. The long one prints how often each comparison ran and how far apart it came.
 - A failure or a crash names the fixed step, or the seed and step. For random edits it also spends up to ten seconds on a shorter list that still shows it.
 - In CI a Mac without Metal fails the check. Elsewhere it is skipped, and the app's part prints NOT RUN.
-- A new field in `develop.Settings` or `masks.Edits` takes part by itself. Give it limits in `range` if −100 to 100 doesn't suit it. A field of a new type doesn't compile until `vary` knows how an edit changes it. Add a new input outside those, such as another field in `raw.Settings`, to `State` and `Edits.apply`.
+- A new field in `develop.Settings` or `masks.Edits` takes part by itself. Give it limits in `range` if −100 to 100 doesn't suit it. A field of a new type doesn't compile until `vary` knows how an edit changes it.
+- A new field in `raw.Settings`, or in what a preview or the maps keep, doesn't compile until `stale.zig` lists it. First say there what finds a stale picture when it changes.
+- One seed in three draws a photo with [rebuilt highlights](../Zig/sample.zig), whose samples hold more light than the sensor's white.
 - To let the canvas keep something new, make the check fail once by taking out the guard that drops it. If it passes, add a fixed step that shows the difference. The top of `stale.zig` lists the guards that can go without a pixel changing.
 
 ### CI

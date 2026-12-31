@@ -9,11 +9,12 @@
 //!   Any change before Texture redoes all of the colour.
 //! - A section with Glow always redoes its colour (Preview.section). The light it borrows follows from the same controls.
 //! - No maps for a photo with masks (Native.matches). The comparison with every other control refuses them, too.
-//! - No live maps with grain (Native.drawLive). They draw it as well as the finished picture.
+//! - No live maps with grain (Native.drawLive). They come within 1 of 65,535 of the finished picture, whichever control moves.
 //! - Rows of Texture only from slot 4 and never for the maps (Plan.spatial). Texture always starts there, and maps start a new plan.
-//! - Set.prepare with an earlier selection (masks.zig). Only tests give it one. Nor does a photo change its height and keep its width.
-//!   The red overlay compares shapes with the same code. mask_edit.zig tests that.
-//! - A new revision in Set.invalidate (masks.zig). No kept preview draws a selection that the processor has prepared.
+//! - Set.prepare for the same width and another height (masks.zig). A selection belongs to one photo.
+//! - The shapes of a mask (sameComponents, masks.zig). No picture compares them, only the red overlay, and mask_edit.zig tests that.
+//! - A new revision in Set.invalidate (masks.zig). Only strokes need it, on a selection that the processor has prepared. Strokes on a RAW
+//!   or a transparent picture are drawn without a preview (Brush.swift), and a preview on the graphics chip prepares no selection.
 const std = @import("std");
 const d = @import("develop.zig");
 const raw = @import("raw_develop.zig");
@@ -24,6 +25,7 @@ const brush = @import("brush.zig");
 const glow = @import("glow.zig");
 const geometry = @import("geometry.zig");
 const profiles = @import("camera_profiles.zig");
+const sample = @import("sample.zig");
 const Point = @import("curve.zig").Point;
 const allocator = std.heap.page_allocator;
 const Pixel = [4]u16;
@@ -57,6 +59,28 @@ const Mask = struct {
     amount: f32 = 100,
     edits: masks.Edits = .{},
 };
+
+// What a render is given beside develop.Settings, and what a preview and the maps keep from one picture to the next.
+// A field that isn't listed stops the build here. Say what tries it, then add its name:
+// an edit goes into State, Edits.apply and next, a kept result gets a step in one of the tables below.
+comptime {
+    @setEvalBranchQuota(20000);
+    known(raw.Settings, "exposure_ev temperature tint monochrome custom_white develop cancelled");
+    known(Preview, "metal input output tables width height edge frame linear rect source capacity " ++
+        "previous rgb_profile grain_key spatial_slot texture_rows lent edits fit noise");
+    known(@typeInfo(@typeInfo(@TypeOf(region.sg_guides_prepare(undefined, undefined, undefined, undefined))).optional.child).pointer.child, "view original saved guides base floor live ready");
+    // The app tries colour noise of a section's own (StaleChecks.swift, "colour noise"). Anything more needs a step here.
+    if (@FieldType(Preview, "noise") != ?[3]f32) @compileError("A section now draws other noise. Give State a field for it, and a step whose section uses it.");
+}
+
+fn known(comptime T: type, comptime names: []const u8) void {
+    for (@typeInfo(T).@"struct".field_names) |name| {
+        var list = std.mem.tokenizeScalar(u8, names, ' ');
+        while (list.next()) |other| {
+            if (std.mem.eql(u8, name, other)) break;
+        } else @compileError(@typeName(T) ++ "." ++ name ++ " is new. What in stale.zig finds a stale picture when it changes?");
+    }
+}
 
 const settings = @typeInfo(d.Settings).@"struct".field_names;
 const local = @typeInfo(masks.Edits).@"struct".field_names;
@@ -313,9 +337,18 @@ fn compare(comptime arm: Arm, a: []const Pixel, b: []const Pixel, limit: u16) ?F
     return null;
 }
 
+// Every third photo has rebuilt highlights. Its samples hold more light than the sensor's white (sample.zig).
+fn rebuilt(seed: u64) bool {
+    return seed % 3 == 2;
+}
+
 // Noise on slopes, with a clipped corner and an edge, so that a filter that reads the wrong rows always shows.
-fn light(rng: std.Random, x: f32, y: f32) [3]f32 {
-    if (x > 0.8 and y > 0.7) return @splat(1);
+fn light(rng: std.Random, x: f32, y: f32, above: bool) [3]f32 {
+    if (x > 0.8 and y > 0.7) {
+        if (!above) return @splat(1);
+        // A red lamp with a white core.
+        return if (y < 0.85) .{ 2 + rng.float(f32), 0.2 + 0.2 * rng.float(f32), 0.1 + 0.1 * rng.float(f32) } else .{ 2.4 + 0.8 * rng.float(f32), 1.1 + 0.4 * rng.float(f32), 1.7 + 0.6 * rng.float(f32) };
+    }
     const edge: f32 = if (x + 0.3 * y > 0.6) 0.25 else 0;
     return .{ 0.05 + edge + 0.35 * x * y + 0.1 * rng.float(f32), 0.04 + edge + 0.4 * x + 0.1 * rng.float(f32), 0.03 + edge + 0.4 * y + 0.1 * rng.float(f32) };
 }
@@ -326,7 +359,7 @@ const camera = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 3
 const Fit = struct {
     const arms = [_]Arm{ .fit, .patch };
     const rows = fit_rows;
-    const seeds = [_]u64{ 1, 2 }; // A finished picture and a RAW.
+    const seeds = [_]u64{ 1, 2, 3 }; // A finished picture, a RAW with rebuilt highlights and one without.
     const w = 93;
     const h = 65;
     const walk = 250;
@@ -341,12 +374,14 @@ const Fit = struct {
 
     fn init(self: *Fit, seed: u64) !void {
         var prng = std.Random.DefaultPrng.init(seed);
-        self.* = .{ .samples = try allocator.alloc([3]f32, w * h), .is_raw = seed % 2 == 0, .kept = undefined };
+        self.* = .{ .samples = try allocator.alloc([3]f32, w * h), .is_raw = seed % 3 != 1, .kept = undefined };
         for (self.samples, 0..) |*pixel, i| {
-            const rgb = light(prng.random(), @as(f32, @floatFromInt(i % w)) / w, @as(f32, @floatFromInt(i / w)) / h);
+            const rgb = light(prng.random(), @as(f32, @floatFromInt(i % w)) / w, @as(f32, @floatFromInt(i / w)) / h, rebuilt(seed));
             for (pixel, rgb, self.frame.neutral) |*v, x, grey| v.* = if (self.is_raw) @floatCast(@round(60000 * x * grey)) else x;
             self.curve.add(pixel.*, .{ 120000, 140000, 180000, 40000, 50000, 60000 });
         }
+        // sg_raw_reduce leaves the scale of the original with averages of its light.
+        if (rebuilt(seed)) self.frame.colour.scale = .rebuilt;
         self.frame.colour.averages = self.samples;
         self.frame.width = w;
         self.frame.height = h;
@@ -403,12 +438,18 @@ const Original = struct {
         frame.width = w;
         frame.height = h;
         frame.rotation = .right;
-        const samples = try allocator.alloc([3]u16, w * h);
+        if (rebuilt(seed)) frame.colour.scale = .rebuilt;
+        const samples = try allocator.alloc(sample.Camera, w * h);
+        var highest: u32 = 0;
         for (0..h) |y| for (0..w) |x| {
-            const rgb = light(prng.random(), @as(f32, @floatFromInt(x)) / w, @as(f32, @floatFromInt(y)) / h);
-            for (&samples[frame.sensorIndex(x, y)], rgb, frame.neutral) |*v, value, grey| v.* = @round(@as(f32, @floatCast(65535 * value * grey)));
+            const rgb = light(prng.random(), @as(f32, @floatFromInt(x)) / w, @as(f32, @floatFromInt(y)) / h, rebuilt(seed));
+            for (&samples[frame.sensorIndex(x, y)], rgb, frame.neutral) |*v, value, grey| {
+                v.* = frame.colour.scale.round(sample.white * value * grey);
+                highest = @max(highest, frame.colour.scale.open(v.*));
+            }
         };
-        frame.colour.storage = @import("sample.zig").wrap(samples);
+        if (rebuilt(seed) and highest <= sample.white) return error.NothingRebuilt;
+        frame.colour.storage = samples;
         return .{ .frame = frame };
     }
 
@@ -428,7 +469,7 @@ const Original = struct {
 const Detail = struct {
     const arms = [_]Arm{ .section, .other_section, .lender };
     const rows = detail_rows;
-    const seeds = [_]u64{1};
+    const seeds = [_]u64{ 1, 2 }; // The second one with rebuilt highlights.
     const walk = 250;
     const quick = 750;
     // A new section can hold less of the photo. Running sums restart every eight pixels
@@ -444,7 +485,7 @@ const Detail = struct {
     fn init(self: *Detail, seed: u64) !void {
         self.* = .{ .original = try .init(seed), .small = undefined, .view = try Original.rect(.{}), .kept = undefined, .light = undefined };
         var small: ?*raw.Prepared = null;
-        if (raw.sg_raw_reference_reduce(&self.original.frame, 74, 117, &small) != 0) return error.Reduce;
+        if (raw.sg_raw_reduce(&self.original.frame, 74, 117, &small) != 0) return error.Reduce;
         self.small = small.?;
         self.light = try self.whole();
         for (&self.kept) |*p| p.* = try self.open();
@@ -526,12 +567,14 @@ const Detail = struct {
 const Whole = struct {
     const arms = [_]Arm{ .strips, .pan, .maps, .live, .declined };
     const rows = whole_rows;
-    const seeds = [_]u64{ 1, 4 }; // With maps, and with masks.
+    const seeds = [_]u64{ 1, 2, 4 }; // With maps, with maps and rebuilt highlights, and with masks.
     const walk = 24;
     const quick = 96;
     // The processor develops the whole photo, the pans and the maps. The graphics chip draws the strips and
     // a drag, and rounds differently. Half a step of 8 bits, measured in docs/zig.md.
     const rounding: u16 = 128;
+    // Live maps would draw grain that close (see Native.drawLive above). A field of other grain must not pass.
+    const grain_rounding: u16 = 8;
     original: Original,
     edits: Edits = .{ .width = Original.w, .height = Original.h },
     full: []Pixel,
@@ -581,7 +624,7 @@ const Whole = struct {
         if (!developed and region.sg_native_region(&self.original.frame, &options, null, null, Original.w, Original.h, .{ .width = size[0], .height = size[1] }, self.full.ptr, null, null) != 0) return error.Refused;
         self.crop(r, size[0], &expected);
         if (drawn) if (compare(.maps, &expected, &actual, 0)) |fault| return fault;
-        if (picture) |pixels| if (compare(.live, &expected, pixels[0..actual.len], rounding)) |fault| return fault;
+        if (picture) |pixels| if (compare(.live, &expected, pixels[0..actual.len], if (s.grain != 0) grain_rounding else rounding)) |fault| return fault;
         return null;
     }
 
@@ -868,6 +911,9 @@ fn walk(comptime Part: type) !void {
 }
 
 fn run(comptime Part: type, wanted: usize) !void {
+    comptime for (Part.seeds) |seed| {
+        if (rebuilt(seed)) break;
+    } else @compileError("No fixed step draws rebuilt highlights in " ++ @typeName(Part));
     var refused: usize = 0;
     for (Part.seeds) |seed| for (&Part.rows) |*row| {
         now.row = row.name;
