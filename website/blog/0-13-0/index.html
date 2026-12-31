@@ -64,26 +64,10 @@
       </figure>
     </div>
 
-    <section class="prose" aria-labelledby="wait-title">
-      <h2 id="wait-title">What takes longer?</h2>
-      <div>
-        <p>To keep coloured specks out of fine edges, flowstate checks the colour of pixels further away. That extra work takes time.</p>
-        <!-- times: prep -->
-        <p>On an M5 Pro with 48 GB, preparing a Sony α7 IV RAW went from 94 ms to 102 ms and a Leica Q3 RAW from 118 ms to 126 ms. A second Q3 photo at ISO 100,000 went from 137 ms to 146 ms.</p>
-        <!-- /times -->
-        <!-- times: release -->
-        <p>After we let go of Exposure, the photo at Fit took 176 ms to sharpen, up from 163 ms. Including the move to the next photo, the wait went from 185 ms to 198 ms.</p>
-        <!-- /times -->
-        <!-- times: grid -->
-        <p>Redrawing six edited RAWs in Grid took 931 ms, down from 1,027 ms. Opening a single RAW at Fit and exporting JPEGs took about as long as before.</p>
-        <!-- /times -->
-      </div>
-    </section>
-
     <section class="prose" id="raw" aria-labelledby="raw-title">
       <h2 id="raw-title">Will my files open?</h2>
       <div>
-        <p>Those numbers count test files. A camera can write several kinds of RAW and we haven’t checked them all. See the <a href="/features/raw/">settings we’ve checked on eight cameras</a>. For any other camera, try a few photos before importing a shoot.</p>
+        <p>The 754 RAWs in our test don’t cover everything. A camera can write several kinds of RAW and we haven’t checked them all. See the <a href="/features/raw/">settings we’ve checked on eight cameras</a>. For any other camera, try a few photos before importing a shoot.</p>
         <p>On Nikon, choose lossless compression for future shoots. High Efficiency and High Efficiency★ files won’t open. On Canon, some smaller mRAW and sRAW photos open too. For a RAW burst, extract a single frame on the camera first. Fujifilm Bayer RAFs won’t open.</p>
         <p>In Develop, look under <strong>Profile</strong>. “Colour and exposure are estimated.” means flowstate had to estimate a starting value. If the line also mentions white balance, check a grey or white part of the photo before applying the same settings to the rest.</p>
         <p>Check straight lines and dark corners, especially with wide-angle lenses. If the file has no lens corrections, flowstate can’t apply them. You’ll see a warning under Profile if it had to skip an enabled correction.</p>
@@ -93,8 +77,8 @@
     <section class="prose" id="detail" aria-labelledby="detail-title">
       <h2 id="detail-title">Fewer coloured specks</h2>
       <div>
-        <p>Look at the thin branches against the sky. At 100% you can see purple and green dots along the edges in 0.12.0. You may have seen them in wire mesh or woven cloth too.</p>
-        <p>0.13.0 keeps more of those edges neutral, even with Colour under Noise Reduction at zero. This change applies to Bayer RAWs. It skips X-Trans, linear and reduced RAWs.</p>
+        <p>Look at the pale branch. In 0.12.0 it has a purple edge and a green one. You may have seen the same in wire mesh or woven cloth at 100%.</p>
+        <p>0.13.0 keeps more of those edges neutral, even with Colour under Noise Reduction at zero. This applies to RAWs with a Bayer pattern, which most cameras use. X-Trans RAFs, linear DNGs and the smaller mRAW and sRAW files stay as they were.</p>
         <fieldset class="pick spot">
           <legend>Version</legend>
           <input id="branches-012" name="branches" type="radio">
@@ -103,9 +87,9 @@
             <label for="branches-012">0.12.0</label>
             <label for="branches-013">0.13.0</label>
           </p>
-          <img class="one" src="/blog/0-13-0/branches-012.png" width="512" height="360" alt="Purple and green flecks along fine branches against blue sky">
-          <img class="two" src="/blog/0-13-0/branches-013.png" width="512" height="360" alt="The same branches with fewer coloured flecks">
-          <p class="fine">Nikon ZR at ISO 400, 100% crop. <a href="https://rawdb.dnglab.org/sets/Nikon/ZR">MaySeikatsu, RawDB</a> (CC0)</p>
+          <img class="one" src="/blog/0-13-0/branches-012.png" width="512" height="360" alt="A pale branch against blue sky with a purple edge and a green one">
+          <img class="two" src="/blog/0-13-0/branches-013.png" width="512" height="360" alt="The same branch with edges close to grey">
+          <p class="fine">Part of a Nikon ZR photo at ISO 400, enlarged eight times. <a href="https://rawdb.dnglab.org/sets/Nikon/ZR">MaySeikatsu, RawDB</a> (CC0)</p>
         </fieldset>
       </div>
     </section>
@@ -128,8 +112,9 @@
 
     <section class="measured" aria-labelledby="prepare-title">
       <div>
-        <h2 id="prepare-title">Preparing a RAW</h2>
-        <p>The Sony α7 IV and Leica Q3 files took longer to prepare than in 0.12.0. We started with the RAW in memory and stopped when the full-size picture was ready, before drawing a preview.</p>
+        <h2 id="prepare-title">What takes longer?</h2>
+        <p>To keep coloured specks out of fine edges, flowstate checks the colour of pixels further away. That extra work takes time, and the Sony α7 IV and Leica Q3 files took longer to prepare than in 0.12.0.</p>
+        <p>We started with the RAW in memory and stopped when the full-size picture was ready, before drawing a preview.</p>
       </div>
       <div>
         <!-- times: prepare -->
@@ -160,6 +145,12 @@
           </div>
           <figcaption>Shorter is better. One RAW per camera, with a second photo at ISO 100,000 from the Leica Q3. Each bar shows the middle of 15 runs. From bytes in memory to the full-size frame.</figcaption>
         </figure>
+        <!-- /times -->
+        <!-- times: release -->
+        <p>After we let go of Exposure, the photo at Fit took 176 ms to sharpen, up from 163 ms. Including the move to the next photo, the wait went from 185 ms to 198 ms.</p>
+        <!-- /times -->
+        <!-- times: grid -->
+        <p>Redrawing six edited RAWs in Grid took 931 ms, down from 1,027 ms. Opening a single RAW at Fit and exporting JPEGs took about as long as before.</p>
         <!-- /times -->
       </div>
     </section>
@@ -219,8 +210,9 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">How long each job took</h2>
-        <p>We warmed up both versions and alternated them on an M5 Pro with 48 GB. We show the middle of three runs, or five for moving on after Exposure. For Colour Noise we show the slowest of three sliders at the 95th percentile, measured over 60 steps each. We count a change below 5% as level.</p>
-        <p>We ran Colour Noise with the memory limits of an 8 GB Mac. We didn’t repeat card import, Copy, Add, brush strokes or stepping through photos with the arrow keys.</p>
+        <p>We warmed up both versions and alternated them on an M5 Pro with 48 GB. We show the middle of three runs, or five for moving on after Exposure. For Colour under Noise Reduction we show the slowest of its three sliders, measured over 60 steps each with the slowest 5% left out. We count a change below 5% as level. We round gains down and losses up, and show a small gain as a percentage.</p>
+        <p>We measure the older version again for each release, so its figures can differ a little from the post before.</p>
+        <p>We ran those sliders with the memory limits of an 8 GB Mac. We didn’t repeat card import, Copy, Add, brush strokes or stepping through photos with the arrow keys.</p>
         <p><a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.13.0.json">Measurements and method</a></p>
       </div>
       <div>
@@ -245,7 +237,7 @@
         </table>
         <!-- /times -->
         <details>
-          <summary>Colour Noise slider times</summary>
+          <summary>Colour under Noise Reduction</summary>
         <!-- times: Q3fit -->
         <p>Leica Q3 at Fit · 15.9 ms in 0.12.0 and 15.8 ms in 0.13.0.</p>
         <!-- /times -->
@@ -261,7 +253,7 @@
         </details>
         <details>
           <summary>Processor time for each job</summary>
-          <p>Time added across processor cores, excluding the graphics chip. Processor time and memory for the Colour Noise sliders are in the measurement file.</p>
+          <p>Time added across processor cores, excluding the graphics chip. Processor time and memory for the Colour sliders are in the measurement file.</p>
         <!-- times: cpuMs -->
         <table>
           <thead><tr><td></td><th scope="col">0.12.0</th><th scope="col">0.13.0</th><th scope="col">Change</th></tr></thead>
@@ -334,8 +326,8 @@
       <h2 id="update-title">Should you update?</h2>
       <div>
         <p>Yes, especially if you’ve been waiting for your camera. <strong>Back up each project first.</strong> Choose File → Back Up Project… and keep a separate copy of your original photos.</p>
-        <p>Your saved edits stay the same. Rendering version 9 draws some RAW photos slightly differently. Choose <strong>Show photos</strong> after the update to open <strong>After update</strong>. From 0.12.0 this lists every RAW except RAF, even with the drive offline. Some will look the same.</p>
-        <p>To go back to 0.12.0, open a copy of the dated <strong>before v9</strong> backup beside your project. It won’t include later edits.</p>
+        <p>Your saved edits stay the same, but 0.13.0 draws some RAW photos slightly differently. After the update, choose <strong>Show photos</strong> in the notice to go through them. Coming from 0.12.0, the list has every RAW except RAF, even with the drive offline. Some will look the same.</p>
+        <p>To go back to 0.12.0, open a copy of the dated backup beside your project. It has <strong>before v9</strong> in its name. It won’t include later edits.</p>
       </div>
     </section>
   </main>

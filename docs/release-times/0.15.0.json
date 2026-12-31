@@ -173,7 +173,7 @@
         "presetat48"
       ],
       "unit": "s",
-      "step": 4000,
+      "step": 2000,
       "how": "Full-size JPEGs on a 48 GB Mac."
     },
     "drag": {
@@ -184,7 +184,7 @@
         "colourDrag8"
       ],
       "unit": "ms",
-      "step": 20,
+      "step": 10,
       "how": "Slowest 5% left out. 19 RAWs export in the background."
     },
     "shoot": {
@@ -284,8 +284,8 @@
     },
     "memory": {
       "unit": "MB",
-      "step": 3000,
-      "how": "Highest process footprint across the runs, including setup."
+      "step": 2000,
+      "how": "Highest memory use across the runs, including setup."
     }
   },
   "table": [
@@ -908,7 +908,7 @@
             16.202
           ],
           "statistic": "p95",
-          "includes": "From moving the slider to a finished picture, 95th percentile."
+          "includes": "From moving the slider to a finished picture."
         },
         {
           "id": "colourDrag48",
@@ -918,7 +918,7 @@
             38.39
           ],
           "statistic": "p95",
-          "includes": "From moving the slider to a finished picture, 95th percentile."
+          "includes": "From moving the slider to a finished picture."
         },
         {
           "id": "stop48",
@@ -1002,7 +1002,7 @@
             15.866
           ],
           "statistic": "p95",
-          "includes": "From moving the slider to a finished picture, 95th percentile."
+          "includes": "From moving the slider to a finished picture."
         },
         {
           "id": "colourDrag8",
@@ -1012,7 +1012,7 @@
             37.277
           ],
           "statistic": "p95",
-          "includes": "From moving the slider to a finished picture, 95th percentile."
+          "includes": "From moving the slider to a finished picture."
         },
         {
           "id": "stop8",

@@ -177,7 +177,7 @@
             <p>20 RAWs with Texture, Clarity, Dehaze and Noise Reduction <strong>level</strong></p>
             <div><span>0.14.0</span><svg class="old" width="29.416%"><rect width="100%" height="100%"/></svg><span>3.30 s</span></div>
             <div><span>0.15.0</span><svg class="new" width="30.301%"><rect width="100%" height="100%"/></svg><span>3.40 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.639%" x2="35.639%" y2="100%"/><text x="35.639%" y="100%" dy="1.4em">4 s</text><line x1="71.278%" x2="71.278%" y2="100%"/><text x="71.278%" y="100%" dy="1.4em">8 s</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="17.819%" x2="17.819%" y2="100%"/><text class="between" x="17.819%" y="100%" dy="1.4em">2 s</text><line x1="35.639%" x2="35.639%" y2="100%"/><text x="35.639%" y="100%" dy="1.4em">4 s</text><line x1="53.458%" x2="53.458%" y2="100%"/><text class="between" x="53.458%" y="100%" dy="1.4em">6 s</text><line x1="71.278%" x2="71.278%" y2="100%"/><text x="71.278%" y="100%" dy="1.4em">8 s</text><line x1="89.097%" x2="89.097%" y2="100%"/><text class="between" x="89.097%" y="100%" dy="1.4em">10 s</text></svg>
           </div>
           <figcaption>Shorter is better. Full-size JPEGs on a 48 GB Mac.</figcaption>
         </figure>
@@ -212,9 +212,9 @@
             <p>50 RAWs and 50 JPEGs <strong>level</strong></p>
             <div><span>0.14.0</span><svg class="old" width="67.578%"><rect width="100%" height="100%"/></svg><span>4,395 MB</span></div>
             <div><span>0.15.0</span><svg class="new" width="65.359%"><rect width="100%" height="100%"/></svg><span>4,251 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="46.127%" x2="46.127%" y2="100%"/><text x="46.127%" y="100%" dy="1.4em">3,000 MB</text><line x1="92.254%" x2="92.254%" y2="100%"/><text x="92.254%" y="100%" dy="1.4em">6,000 MB</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="30.751%" x2="30.751%" y2="100%"/><text class="between" x="30.751%" y="100%" dy="1.4em">2,000 MB</text><line x1="61.503%" x2="61.503%" y2="100%"/><text x="61.503%" y="100%" dy="1.4em">4,000 MB</text><line x1="92.254%" x2="92.254%" y2="100%"/><text class="between" x="92.254%" y="100%" dy="1.4em">6,000 MB</text></svg>
           </div>
-          <figcaption>Shorter is better. Highest process footprint across the runs, including setup.</figcaption>
+          <figcaption>Shorter is better. Highest memory use across the runs, including setup.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -262,7 +262,7 @@
         <p>If you open the report while a photo exports, flowstate needs more memory. For one Ricoh GR III photo the peak rose from 997 to 1,082 MB, and from 847 to 933 MB with the limits for an 8 GB Mac.</p>
         <!-- /times -->
         <p>In a very noisy photo, the quick preview can look slightly smoother than the exported file. On a Leica Q3 photo with two masks at ISO 100,000, the two differ by 2.1 of 255 levels on average. 0.14.0 does the same. Once Fit has settled, and at 100%, Develop matches the file.</p>
-        <p>In the table, peak memory is also higher for dragging Exposure during an export and for the first zoom on a Canon CR3. Each comes from a single run. In the middle run, both versions need the same.</p>
+        <p>The table also shows a higher memory peak for dragging Exposure during an export and for the first zoom on a Canon CR3. Both happened in one run only. In the middle run, both versions need the same.</p>
       </div>
     </section>
 
@@ -291,9 +291,9 @@
             <p>Drag Colour under Noise Reduction at 100%, 8 GB limits <strong>level</strong></p>
             <div><span>0.14.0</span><svg class="old" width="94.579%"><rect width="100%" height="100%"/></svg><span>38.9 ms</span></div>
             <div><span>0.15.0</span><svg class="new" width="90.665%"><rect width="100%" height="100%"/></svg><span>37.3 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="48.644%" x2="48.644%" y2="100%"/><text x="48.644%" y="100%" dy="1.4em">20 ms</text><line x1="97.288%" x2="97.288%" y2="100%"/><text x="97.288%" y="100%" dy="1.4em">40 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="24.322%" x2="24.322%" y2="100%"/><text x="24.322%" y="100%" dy="1.4em">10 ms</text><line x1="48.644%" x2="48.644%" y2="100%"/><text x="48.644%" y="100%" dy="1.4em">20 ms</text><line x1="72.966%" x2="72.966%" y2="100%"/><text x="72.966%" y="100%" dy="1.4em">30 ms</text><line x1="97.288%" x2="97.288%" y2="100%"/><text x="97.288%" y="100%" dy="1.4em">40 ms</text></svg>
           </div>
-          <figcaption>Shorter is better. Slowest 5% left out. 19 RAWs export in the background. From moving the slider to a finished picture, 95th percentile.</figcaption>
+          <figcaption>Shorter is better. Slowest 5% left out. 19 RAWs export in the background. From moving the slider to a finished picture.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -331,8 +331,8 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">How long each job took</h2>
-        <p>We ran each kind of job once on both versions, then switched the order each time on an M5 Pro with 48 GB. We show the average of two runs, or the middle of three where the first two disagreed or the difference was small. Differences below 5% count as level. For 8 GB and 16 GB we used the limits flowstate sets itself on those Macs. We haven’t tested on a real one.</p>
-        <p>We used pre-release builds. Files were on the internal SSD.</p>
+        <p>We ran each job two or three times on both versions, on an M5 Pro with 48 GB, and swapped which version went first. We show the average of two runs, or the middle of three where the first two disagreed or the difference was small. Differences below 5% count as level. We round gains down and losses up, and show a small gain as a percentage. For 8 GB and 16 GB we used the limits flowstate sets itself on those Macs. We haven’t tested on a real one.</p>
+        <p>We used pre-release builds. Files were on the internal SSD. We measure the older version again for each release, so its figures can differ a little from the post before.</p>
         <p><a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.15.0.json">Measurements and method</a></p>
       </div>
       <div>

@@ -53,10 +53,10 @@
     <section class="prose" aria-labelledby="fixes-title">
       <h2 id="fixes-title">What’s fixed</h2>
       <div>
-        <p>This happened when flowstate had only saved the unedited picture. Now it puts most of your edits on that picture and marks it Preview out of date. Connect the drive to see all of them.</p>
+        <p>The photo said Preview unavailable if flowstate had only saved the unedited picture. Now flowstate puts most of your edits on that picture and marks it Preview out of date. Connect the drive to see all of them.</p>
         <p>We also fixed a rare crash with RAW files. It could happen if a drive or card went away at the exact moment flowstate read lens data from a RAW on it: when you opened a RAW in Develop with the Profile tab showing in Lens Corrections, when you copied photos to a drive that disappeared, or when you used Locate Original on a photo that was never fully added.</p>
         <p>We caused the first two on purpose, by making flowstate think a drive had gone. flowstate only reads the file at that point, so the crash didn’t change your originals.</p>
-        <p>On macOS 15, a file on a damaged card could also make flowstate quit in Import, if it claimed an impossible size. It now has no thumbnail.</p>
+        <p>On macOS 15, a file on a damaged card could also make flowstate quit in Import, if it claimed an impossible size. Import now shows a file like that without a thumbnail.</p>
       </div>
     </section>
 
