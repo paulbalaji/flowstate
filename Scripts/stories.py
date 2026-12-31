@@ -15,7 +15,15 @@ import code_colours
 import release_times
 
 HUB = "https://github.com/paulbalaji/flowstate"
-TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests"}
+TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests", "How it’s made": "made"}
+# What a reader sees for a topic. Short, so that all of them fit on two rows of a phone.
+SHORT = {"Colour and detail": "Colour", "Files and safety": "Files", "How we test": "Testing"}
+
+
+def label(topic):
+    return escape(SHORT.get(topic, topic))
+
+
 LONGEST_TITLE, LONGEST_LINE, LONGEST_LABEL = 70, 110, 20
 # This many characters of code fit beside each other in the column of the text on a laptop.
 LONGEST_CODE = 70
@@ -363,7 +371,7 @@ def beside(story):
           </ol>
         </nav>""" if len(parts) > 2 else ""
     return f"""      <div class="margin">
-        <p class="when"><a href="/blog/#{TOPICS.get(story.topic, "")}">{escape(story.topic)}</a> <span><time datetime="{story.published}">{day(when)}</time>{place}</span></p>{listed}
+        <p class="when"><a href="/blog/#{TOPICS.get(story.topic, "")}">{label(story.topic)}</a> <span><time datetime="{story.published}">{day(when)}</time>{place}</span></p>{listed}
       </div>"""
 
 
@@ -399,19 +407,33 @@ def own(main):
     return found[1] if found else ""
 
 
+COVERS = ("cover.svg", "cover.jpg")
+
+
+def cover(story):
+    """The picture of a story in the list: its cover, a drawing beside the page, or the small copy of its link preview."""
+    made = next((name for name in COVERS if story.file.with_name(name).is_file()), "")
+    return (f"{story.path}{made}", 1200, 800) if made else (f"{story.path}small.jpg", 720, 480)
+
+
 def listing(stories):
-    """The list, newest first. A topic in the address leaves only its stories, without a script."""
+    """The list, newest first: the newest large, eight with large covers, the rest with small ones. A topic in the address
+    leaves only its stories and keeps that shape, without a script: website/style.css counts within the topic."""
     used = [(short, name, count) for name, short in TOPICS.items() if (count := sum(story.topic == name for story in stories))]
     rules = " ".join(f".stories:has(#{short}:target) li:not(.{short}) {{ display: none }}" for short, _, _ in used)
-    links = "\n".join(f'        <a href="#{short}"><span id="{short}">{name}</span> <small>{count}</small></a>' for short, name, count in used)
-    rows = "\n".join(f"""        <li class="{TOPICS.get(story.topic, "")}">
-          <img src="{story.path}small.jpg" {'loading="lazy"' if place > 1 else 'fetchpriority="high"'} width="720" height="480" alt="">
+    links = "\n".join(f'        <a href="#{short}"><span id="{short}">{label(name)}</span> <small>{count}</small></a>' for short, name, count in used)
+    rows = []
+    for place, story in enumerate(sorted(stories, key=lambda story: story.published, reverse=True)):
+        source, width, height = cover(story)
+        rows.append(f"""        <li class="{TOPICS.get(story.topic, "")}">
+          <img src="{source}" {'fetchpriority="high"' if not place else 'loading="lazy"' if place > 4 else 'decoding="async"'} width="{width}" height="{height}" alt="">
           <div>
+            <p class="about"><time datetime="{story.published}">{day(moment(story.published))}</time> <span>{label(story.topic)}</span></p>
             <h2><a href="{story.path}">{story.name}</a></h2>
             <p>{story.description}</p>
-            <p class="about"><time datetime="{story.published}">{day(moment(story.published))}</time> <span>{escape(story.topic)}</span></p>
           </div>
-        </li>""" for place, story in enumerate(sorted(stories, key=lambda story: story.published, reverse=True)))
+        </li>""")
+    rows = "\n".join(rows)
     return f"""      <style>{rules}</style>
       <nav class="topics" aria-label="Topics">
         <a href="#all"><span id="all">All</span> <small>{len(stories)}</small></a>
@@ -420,6 +442,7 @@ def listing(stories):
       <ol>
 {rows}
       </ol>
+      <p class="more end"><a href="/releases/">All releases</a> <a href="/feed.xml">Atom feed</a></p>
 """
 
 
