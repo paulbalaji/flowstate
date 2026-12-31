@@ -450,6 +450,7 @@ private let longerChecks = [
     check("export reports name collisions and reveals the failed photo") { try checkExportCollisions(root) }
     check("export marks, the summary and VoiceOver match each format") { try checkExportResults(root, .formats) }
     check("export marks match the folder after Replace, Try Again and Stop") { try checkExportResults(root, .conflicts) }
+    check("Stop marks only the photos an export did not write") { try checkExportResults(root, .stops) }
     check("After export keeps the chosen app in settings and presets") { try checkAfterExport() }
     check("Return exports from Develop with the name on screen and keeps zoom") { try checkQuickExport(root) }
     check("Original RAW keeps both copies unchanged, Escape saves nothing and Replace keeps the previous file without a Trash") { try checkRawExport(root) }
@@ -1540,7 +1541,7 @@ private enum Interruption { case cancel, abandon, move }
     } else {
         rate([pending.id], 0)
         if interruption == .abandon {
-            // Exercise the 500 ms deadline without depending on JPEG speed.
+            // Give up on the drive without depending on JPEG speed.
             lib.abandonJob()
             guard lib.unfinished == nil, !lib.status.contains("drive") else {
                 throw Failure("Stopping Add blamed a healthy drive or left stale progress")
@@ -3724,6 +3725,15 @@ private struct LateField: View {
     }
 }
 
+/// Presses Stop in the moment a photo is complete. Add lists it first and reads it later.
+@MainActor private func stopOnArrival(_ lib: Library, adding: Bool) {
+    withObservationTracking { _ = lib.photos } onChange: {
+        MainActor.assumeIsolated {
+            if !adding || lib.photos.last?.needsDetails == true { lib.job?.cancel() } else { stopOnArrival(lib, adding: adding) }
+        }
+    }
+}
+
 /// Stop in the middle of a copy.
 @MainActor private func checkStoppedCopy(_ root: URL) throws {
     let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Stopped copy", directoryHint: .isDirectory)
@@ -3773,6 +3783,56 @@ private struct LateField: View {
     guard lib.error == nil, lib.status == "60 already there · Checked again, nothing new to copy." else { throw Failure("Nothing to copy: \(lib.error ?? lib.status)") }
     guard lib.error == nil, lib.photos.count == 60, try manager.contentsOfDirectory(atPath: out.path).count == 60 else {
         throw Failure(lib.error ?? "The second copy does not use what the first one left")
+    }
+
+    // Stop as the last photo arrives leaves nothing out, so nothing was cancelled.
+    for (folder, text) in [(nil, "1 photo added. The file stays where it is."), (shoot, "1 photo copied and checked.")] {
+        let whole = try Library(project: Project.fixture(at: base.appending(path: text)))
+        defer { whole.stopMonitoring() }
+        stopOnArrival(whole, adding: folder == nil)
+        let one = base.appending(path: folder == nil ? "added.jpg" : "copied.jpg")
+        try (jpeg + Data([folder == nil ? 70 : 71])).write(to: one)
+        whole.ingest([one], destination: folder, photographer: "")
+        try waitFor("One photo did not arrive") { whole.job == nil }
+        guard whole.photos.count == 1, !whole.photos[0].needsDetails, whole.error == nil, whole.status == text else {
+            throw Failure("Stop after the last photo: \(whole.error ?? whole.status)")
+        }
+    }
+
+    // Stop between the two copies of one photo. The first is complete, so the report can't call it not copied.
+    let pair = ["One", "Two"].map { base.appending(path: $0, directoryHint: .isDirectory) }
+    for folder in pair { try manager.createDirectory(at: folder, withIntermediateDirectories: false) }
+    let held = files[2], reached = OSAllocatedUnfairLock(initialState: false), resume = DispatchSemaphore(value: 0)
+    PhotoBudget.asking = { file in
+        guard file == held else { return }
+        // The first copy reads the card once more before it is in place, the second one twice. So the second falls behind.
+        for _ in 0..<200 where !FileManager.default.fileExists(atPath: pair[0].appending(path: "3.jpg").path) { usleep(1000) }
+        guard FileManager.default.fileExists(atPath: pair[0].appending(path: "3.jpg").path) else { return }
+        reached.withLock { $0 = true }
+        _ = resume.wait(timeout: .now() + 15)
+    }
+    defer { PhotoBudget.asking = { _ in }; resume.signal() }
+    let twice = try Library(project: Project.fixture(at: base.appending(path: "Twice")))
+    defer { twice.stopMonitoring() }
+    func copyTwice() {
+        CardImport.$testDrives.withValue([card] + pair) { twice.ingest(files, destination: pair[0], second: pair[1], photographer: "") }
+    }
+    copyTwice()
+    try waitFor("The second copy did not wait: \(twice.error ?? twice.status)") { reached.withLock { $0 } }
+    twice.job?.cancel()
+    PhotoBudget.asking = { _ in }
+    resume.signal()
+    try waitFor("Copy to two drives did not stop") { twice.job == nil }
+    guard try pair.map({ try manager.contentsOfDirectory(atPath: $0.path).sorted() }) == [["1.jpg", "2.jpg", "3.jpg"], ["1.jpg", "2.jpg"]],
+          twice.status.hasPrefix("Cancelled. 57 photos not copied yet. 3.jpg is only on one drive."),
+          let half = twice.error, half.contains("\(held.path) · Only on one drive."), !half.contains("\(held.path) · Not copied yet.") else {
+        throw Failure("Stop between two copies: \(twice.error ?? twice.status)")
+    }
+    twice.error = nil
+    copyTwice()
+    try waitFor("The rest was not copied") { twice.job == nil }
+    guard twice.error == nil, twice.photos.count == 60, try pair.allSatisfy({ try manager.contentsOfDirectory(atPath: $0.path).count == 60 }) else {
+        throw Failure("After Stop between two copies: \(twice.error ?? twice.status), \(twice.photos.count) photos")
     }
 
     // One photo can't be copied. That shows while the others are opened.
@@ -7340,8 +7400,8 @@ private func checkImportSafety() throws -> Bool {
     lib.cancelPresentation()
     let first = folder.appending(path: photos[0].name)
     try Data([1]).write(to: first)
-    let release = DispatchSemaphore(value: 0)
-    defer { release.signal() }
+    let release = DispatchSemaphore(value: 0), asleep = DispatchSemaphore(value: 0)
+    defer { release.signal(); asleep.signal() }
     let delay = OSAllocatedUnfairLock<Duration?>(initialState: nil)
     let expired = OSAllocatedUnfairLock(initialState: false)
     Task {
@@ -7351,7 +7411,15 @@ private func checkImportSafety() throws -> Bool {
             let batch = try await lib.worker.prepareExport(photos, project: photos, folder: folder, options: options) { previous in
                 let start = ContinuousClock.now
                 DispatchQueue.main.async { delay.withLock { $0 = start.duration(to: .now) } }
+                // The job also reads from this drive. Stop ends that read, but not the replacement.
+                let read = Task {
+                    try? await PhotoBudget.reading(previous) {
+                        Task { await PhotoBudget.simulateSilence(.seconds(4)) }
+                        _ = asleep.wait(timeout: .now() + 30)
+                    }
+                }
                 for _ in 0..<30 {
+                    if Task.isCancelled { read.cancel() }
                     if release.wait(timeout: .now() + 1) == .success {
                         return try FileManager.default.removeItem(at: previous)
                     }
@@ -7400,10 +7468,16 @@ private func checkImportSafety() throws -> Bool {
         throw Failure("Paste missed upgraded RAWs while the drive was blocked")
     }
     guard let job = lib.job else { throw Failure("Missing export job") }
+    try waitFor("Export does not name the drive") { lib.waitingForDrive == "Waiting for this Mac" }
     let start = ContinuousClock.now
     lib.stopJob()
     print("Response Stop \(start.duration(to: .now) / .milliseconds(1)) ms")
     guard job.isCancelled else { throw Failure("Stop did not cancel the stalled job") }
+    try waitFor("Stop waited for a drive that says nothing") { lib.job == nil }
+    guard lib.status == "The drive isn’t responding. The state of first.jpg is unknown. Check before trying again. 0 photos exported.",
+          lib.exporting == [photos[0].id: .unfinished, photos[1].id: .unfinished] else {
+        throw Failure("After Stop on a silent drive: \(lib.status), \(lib.exporting)")
+    }
     let previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
     guard setenv("FLOWSTATE_HOME", root.appending(path: "BlockedSwitch").path, 1) == 0 else { throw Failure("Cannot isolate project") }
     defer {
@@ -7918,6 +7992,12 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
     private let window: NSWindow
     let host: NSView
     let layouts: () -> Int
+
+    func views<T: NSView>(_ type: T.Type, in view: NSView? = nil) -> [T] {
+        let view = view ?? host
+        if let match = view as? T { return [match] }
+        return view.subviews.flatMap { views(type, in: $0) }
+    }
 
     convenience init(_ view: some View, size: CGSize) throws {
         try self.init(view, in: NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless, backing: .buffered, defer: false))

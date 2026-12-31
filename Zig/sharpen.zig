@@ -18,6 +18,15 @@ fn sample(rgb: local.RGB) Field {
     return .{ y, y, y * y };
 }
 
+fn spacingFor(radius: f32) f32 {
+    return 1 + 0.75 * @max(0, radius - 1);
+}
+
+pub fn support(radius: f32) usize {
+    // Parameters.init rejects invalid radii after section planning.
+    return @intFromFloat(@ceil(2 * spacingFor(@min(3, radius))));
+}
+
 pub const Parameters = extern struct {
     spacing: f32,
     fine: f32,
@@ -36,7 +45,7 @@ pub const Parameters = extern struct {
         const r = s.radius * scale;
         const strength = a * scale;
         return .{
-            .spacing = 1 + 0.75 * @max(0, r - 1),
+            .spacing = spacingFor(r),
             .fine = strength * (0.65 + 0.75 * @min(1, t) + 0.55 * @max(0, t - 1)) / @max(1, r),
             .broad = strength * (1.15 - 0.37 * t - 2.9 * @max(0, 1 - s.radius)),
             .boost = 0.98 * std.math.pow(f32, strength, 2.79) * std.math.pow(f32, t, 0.61) / @max(1, r),

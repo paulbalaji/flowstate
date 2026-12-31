@@ -10,6 +10,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Blown lamps, skies and windows no longer turn pink in photos from many Canon EOS cameras at certain ISOs, such as ISO 2,500 on the 5D Mark IV or ISO 100 on the 70D.
 
+## [0.15.0] - 2026-12-31
+
+[See what changed in 0.15.0](https://flowstate.rocks/blog/0-15-0/)
+
+### Changed
+
+- Export starts writing sooner after you press Return.
+- Full-size RAW exports with masks, Glow, Grain, Heal or straightening finish sooner and need less memory.
+- One RAW with Texture, Clarity, Dehaze and noise reduction exports sooner. A batch takes about half the processor time, but on a 48 GB Mac with Develop open 19 of them took 3.53 seconds instead of 3.15.
+- Opening the report while a photo exports needs more memory. For one RAW from a Ricoh GR III, the peak rose by 9%.
+- An export stops sooner when you press **Stop**.
+- Sharpened RAW photos settle faster as you pan at 100% or 200%.
+
+### Fixed
+
+- After **Stop**, only photos an export didn’t finish say **Not exported**. Before, some finished ones did too.
+- **Stop** after the last file no longer says an export, **Copy** or **Add** was cancelled.
+- **Stop** says **Stopping…** until the job has ended, then reports what it finished. Before, it could blame a drive that was fine while a large photo was still opening, and leave out the report.
+- If you click **Stop** while a job waits for a drive that doesn’t answer, the message says how many photos are done, **Copy** lists the ones it checked, and the rest of an export says **Not exported**.
+- A photo added at the path of one you removed no longer inherits its **Not exported** mark.
+- If you stop **Copy** to two drives between the two copies of a photo, the report says it’s only on one drive.
+- An export report shows its photo again after **Check Originals** accepts a DNG with a new rating.
+
 ## [0.14.0] - 2026-12-31
 
 [See what changed in 0.14.0](https://flowstate.rocks/blog/0-14-0/)
@@ -710,7 +733,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/paulbalaji/flowstate/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/paulbalaji/flowstate/compare/v0.11.2...v0.12.0

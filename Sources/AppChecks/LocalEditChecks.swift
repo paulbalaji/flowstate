@@ -690,12 +690,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let ui = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade)), in: window)
     window.orderBack(nil)
     defer { ui.close() }
-    func views<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
-        if let match = view as? T { return [match] }
-        return view.subviews.flatMap { views(type, in: $0) }
-    }
     func pictures() throws -> [MTLTexture] {
-        try views(PhotoSurface.self, in: ui.host).compactMap { try $0.captureTexture() }
+        try ui.views(PhotoSurface.self).compactMap { try $0.captureTexture() }
     }
     let label = "Masks, Exposure"
     try waitFor("No mask slider or initial picture") { try ui.frame(label).width > 0 && pictures().count == 2 }
@@ -713,7 +709,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     ui.host.layoutSubtreeIfNeeded()
     guard try pictures().count == 2 else { throw Failure("The original refresh cleared a picture") }
     RunLoop.main.run(until: .now + 1.2)
-    guard views(NSProgressIndicator.self, in: ui.host).isEmpty else { throw Failure("A spinner replaced the photo during a drag") }
+    guard ui.views(NSProgressIndicator.self).isEmpty else { throw Failure("A spinner replaced the photo during a drag") }
     try window.send(.leftMouseUp, at: end)
     guard let photo = lib.active, photo.edits == draft.edits else { throw Failure("Exposure did not commit") }
     var latest: CanvasFrame?

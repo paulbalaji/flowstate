@@ -321,6 +321,7 @@ table + .fine { margin-top: 1rem }
 .drag-map { padding: 0; width: min(100%, 46rem); margin-inline: auto }
 /* How a RAW opens. The drawing keeps its text readable at the width of a phone. */
 .raw-map { padding: 0; width: min(100%, 34rem); margin-inline: auto }
+p + .raw-map { margin-top: 2rem }
 .raw-map svg { display: block; width: 100%; height: auto }
 .raw-map figcaption { margin-top: 1.25rem }
 .raw-map text { font-size: 16px; fill: var(--text) }
@@ -329,6 +330,8 @@ table + .fine { margin-top: 1rem }
 .raw-map .on { fill: #000 }
 .raw-map .card { fill: #1c1c1c; stroke: #4a4a4a }
 .raw-map .new { fill: var(--red) }
+.raw-map .old { fill: #a3a3a3 }
+.raw-map .near { fill: #5c2a28 }
 .raw-map .frame { fill: none; stroke: #888; stroke-width: 3 }
 .raw-map .wire { fill: none; stroke: #8a8a8a; stroke-width: 2 }
 .raw-map .red { stroke: var(--red) }

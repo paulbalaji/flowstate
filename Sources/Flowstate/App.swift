@@ -811,7 +811,7 @@ struct Workspace: View {
         var body: some View {
             if lib.job != nil {
                 if lib.exportProgress != nil {
-                    Button(lib.status) { lib.show(.export) }.fixedSize()
+                    Button(lib.stopping ? lib.progressMessage : lib.status) { lib.show(.export) }.fixedSize()
                 }
                 ProgressView().controlSize(.small)
                 Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))

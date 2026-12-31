@@ -415,7 +415,7 @@ Release RGB scratch before converting the finished picture. TIFF and Find Origin
 Each queue groups URLs by their first three path components and runs up to ten reads, one per URL. A rename or a symbolic link can put the same volume in more than one queue. Requests for the same stamp or bytes can share a reply.
 After a second without progress, a read can lend its place to another photo. When several reads for one photo resume, they reclaim one place together. If a file opens after lending its place, the reader can retry once the queue reserves the buffer.
 Cached planes and partial files count towards the memory limit. Cancelling the photo that started a shared read can release its reservation while another photo still needs the buffer. When nothing is running or drawing, one photo can always start because cached data may stay in memory indefinitely.
-Stop detaches the caller. Waiting alone never fails a read. The slow drive checks hold the system calls while another drive finishes Grid, Develop and Export.
+Stop detaches the caller. Waiting alone never fails a read. After Stop the app waits for the job and its report. It gives up on the job only if one of its reads was already waiting for a drive. The slow drive checks hold the system calls while another drive finishes Grid, Develop and Export.
 Export uses the drive prefix to defer checks of other folders. New files claim their names exclusively. When a replacement might need another drive, new files go first.
 Before replacing a file, flowstate checks the live project, including deferred folders. A file or folder can become a link after confirmation.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
@@ -466,7 +466,7 @@ A saved reduction may still need the original for noise reduction. These later r
 Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
 From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. The first tiles avoid competing for the CPU during shader compilation. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
 On smaller Macs and under memory pressure, Grid prepares one original at a time. No Grid decode on this queue runs on the canvas actor.
-Develop holds new background starts until 200 ms after the last slider or brush draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle. A second worker on the same batch can delay the next draw. Grid and Add share one check per pending original.
+Export sets the journal snapshot before returning to Grid, so file delivery can start while the side panels redraw. Navigator and the histogram take screen priority while drawing. Showing a finished edit leaves the queue free as soon as the draw ends. Develop holds new background starts until 200 ms after the last slider, brush or detail draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle. A second worker on the same batch can delay the next draw. Grid and Add share one check per pending original.
 When a RAW is open and there is no memory pressure, one cold thumbnail can decode and reduce away from the queue serving zoomed drags.
 
 ### Light around the photo
@@ -519,7 +519,7 @@ Keep Metal maths safe. Only the positive branch of the Lab transfer uses a fast 
 Its input is non-negative and the linear branch handles values up to (6/29)³.
 Check saturated lamps against the processor and inspect the darkest and brightest edited crops.
 
-The built-in RAW profile owns its linear working plane unless the caller supplies one.
+When Develop needs a linear working plane, the built-in RAW profile owns it unless the caller supplies one.
 Both the processor and Metal fill it before Develop reads it, so use the page allocator
 without a fill on allocation or release. Keep the checks on the pixel loops.
 Compare the complete 16-bit output including the last partial band after a change.
@@ -530,7 +530,10 @@ For #141, measure the native profile through delivery directly. Scaling an idle 
 
 First zoom and full export share Metal passes through Dehaze on large photos with Highlights, Shadows, Clarity or Dehaze.
 Large RAWs without masks also use Metal for light edits. A section reads the full sensor plane from its own starting pixel.
-Submit independent colour work in bands of at most 256 rows. Live texture draws have a separate queue so they can start while exports are running.
+When a RAW section needs no whole-photo guides, masks or further noise reduction, Metal sharpens it before projection.
+Rows read the original light. Columns read those rows and update only their own pixel, so the section needs no second colour buffer.
+Check the centre, corners and adjacent sections against a full export at radii 0.5 and 3.
+Submit independent colour work in bands of at most 256 rows. Live texture draws run on a separate queue. Before submitting more native work, wait for the draw already on the GPU. The next band can then run even if the slider is still moving.
 Check Exposure through a completed Fit draw while exporting a mixed batch, including the 8 GiB policy.
 Measure Clarity after Texture to preserve strong edits at 100%. The tone pyramid, a 256-row Texture buffer and the Clarity grid reuse one allocation.
 Glow keeps its CPU stages. Retry a failed command once from the original input and report a second failure.
@@ -539,8 +542,9 @@ Glow keeps its CPU stages. Retry a failed command once from the original input a
 
 When a batch has two workers, take turns rendering independent RAWs so both full-size working buffers need not be live together. Decoding, colour conversion and encoding can still overlap. A prepared brush mask stays with its worker. Runs of virtual copies share their original as before. Three-worker batches keep independent renderers to maintain throughput.
 
-Metal writes ProPhoto16 directly into page-aligned output. Keep bands to 512 rows to limit uninterrupted work between cancellation checks.
-Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
+RAW exports on Metal request bands from the output back to the sensor. Add each filter's neighbours in reverse order, including the extra rows for noise reduction. Window sums restart every eight pixels. Each band delivers only its centre. A rotated or resized band requests the sensor rectangle behind each tile.
+Measure whole-photo guides in edit order. Clarity needs the result of Texture and Dehaze needs the result of Clarity. With neither projection nor staging, the first such measurement saves the textured RGB as three floats per pixel. Use the idle output pages beyond the first band and its neighbours, plus at most 256 MiB of scratch. Otherwise repeat the earlier filters in bands.
+The last sweep replaces those floats with eight bytes per output pixel, so it cannot catch the unread rows. An unaligned destination gets a separate staging band. Stop discards unfinished output. Check both layouts across the band boundaries, including a partial last band.
 
 Only the JPEG encoder's conversion of weighted coefficients to signed 16-bit integers skips the range check.
 The 8 × 8 input holds centred colour samples. Its norm is at most 1,024, and the normalised transform

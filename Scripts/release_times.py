@@ -10,7 +10,7 @@ one of its measures in "work" as id.measure. "settings" lists numbers in the pos
 Before you name a row, open the script that measured it. Write what else is inside the number into "includes", such as a
 pause, another job or something prepared in advance, as a sentence for the reader. It is printed beside the row. Leave it
 empty if there is nothing. The table has the rows that no chart shows, except those with a reason under "hidden".
-With cpuMs and peakMB on every row, those two tables show the cost of all jobs, including the ones in charts.
+The tables for cpuMs and peakMB show the cost of every job that has them, including the ones in charts.
 
 When every number is final, set "preliminary" to false. Until then the check fails as soon as Scripts/host.sh has the
 version of the post."""
@@ -38,9 +38,9 @@ def at_or_before_app_version(version):
 
 
 def show(ms, unit):
-    """Milliseconds as ms or s, or megabytes as they are."""
+    """Milliseconds as ms or s, or megabytes as they are. Enough decimals to follow the change beside it."""
     value = Decimal(str(ms)) / (1000 if unit == "s" else 1)
-    places = "0.1" if unit == "s" or ms < 10 else "1"
+    places = "0.01" if unit == "s" and value < 10 else "0.1" if unit == "s" or unit == "ms" and value < 100 else "1"
     return f"{value.quantize(Decimal(places), ROUND_HALF_UP):,}\N{NO-BREAK SPACE}{unit}"
 
 
@@ -48,10 +48,11 @@ def unit(pair):
     return "s" if max(pair) >= 2000 else "ms"
 
 
-def change(before, after, amount=False):
-    """A gain is rounded down and a loss up. Processor work and memory are amounts, not waits."""
+def change(before, after, unit, amount=False):
+    """Follows from the two numbers as shown. A gain is rounded down and a loss up. Processor work and memory are amounts, not waits."""
     if abs(after - before) < LEVEL * before:
         return "level"
+    before, after = (float(show(value, unit).split()[0].replace(",", "")) for value in (before, after))
     if after > before:
         return f"{ceil(100 * (after / before - 1))}% {'more' if amount else 'more time'}"
     if amount:
@@ -84,7 +85,7 @@ def bars(data, chart, rows, amount=False):
     drawn, said = [], []
     for row in rows:
         why = f'<span>{escape(row["why"])}</span>' if "why" in row else ""
-        drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"], amount)}</strong>{why}</p>')
+        drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"], unit, amount)}</strong>{why}</p>')
         drawn += [bar(version, name, ms, longest, unit) for version, ms, name in zip(versions, row["ms"], ("old", "new"))]
         said.append(f'{row["name"]}, {show(row["ms"][0], unit)} before and {show(row["ms"][1], unit)} now.' + (f' {row["why"]}.' if why else ""))
     return figure("bars", " ".join(said), drawn + [axis(longest, chart["step"], unit)], " ".join(["Shorter is better.", chart["how"], *dict.fromkeys(row["includes"] for row in rows if row.get("includes"))]))
@@ -147,7 +148,7 @@ def boasts(data, chosen, rows):
             pair, shown = next(row for row in data["work"]["rows"] if row.get("id") == job)[measure], data["work"][measure]["unit"]
         else:
             pair, shown = rows[name]["ms"], unit(rows[name]["ms"])
-        items.append(f'          <li><strong>{change(*pair, bool(measure))}</strong> {escape(words)}<span>{show(pair[0], shown)} down to {show(pair[1], shown)}</span></li>')
+        items.append(f'          <li><strong>{change(*pair, shown, bool(measure))}</strong> {escape(words)}<span>{show(pair[0], shown)} down to {show(pair[1], shown)}</span></li>')
     return "        <ul>\n" + "\n".join(items) + "\n        </ul>\n"
 
 
@@ -155,25 +156,25 @@ def note(row):
     return f"<span>{escape(row['includes'])}</span>" if row.get("includes") else ""
 
 
+def table_unit(row, measure):
+    return "MB" if measure == "peakMB" else unit(row[measure])
+
+
 def table_times(row, measure="ms"):
-    pair = row[measure]
-    if measure == "ms" and row.get("statistic") == "p95":
-        return [f"{ms:.1f}\N{NO-BREAK SPACE}ms" for ms in pair]
-    display = "MB" if measure == "peakMB" else unit(pair)
-    return [show(value, display) for value in pair]
+    return [show(value, table_unit(row, measure)) for value in row[measure]]
 
 
 def table(data, groups, _, measure="ms"):
     def line(row):
         label = escape(row["name"]) + (note(row) if measure == "ms" else "")
         cells = "".join(f"<td>{value}</td>" for value in table_times(row, measure))
-        return f'            <tr><th scope="row">{label}</th>{cells}<td>{change(*row[measure], measure != "ms")}</td></tr>'
+        return f'            <tr><th scope="row">{label}</th>{cells}<td>{change(*row[measure], table_unit(row, measure), measure != "ms")}</td></tr>'
 
     head = "".join(f'<th scope="col">{version}</th>' for version in data["versions"])
     bodies = []
     charted = {row for chart in data["charts"].values() for row in chart["rows"]}
     for group in groups:
-        shown = [row for row in group["rows"] if (measure != "ms" or row["id"] not in charted) and "hidden" not in row]
+        shown = [row for row in group["rows"] if measure in row and (measure != "ms" or row["id"] not in charted) and "hidden" not in row]
         if not shown:
             continue
         rows = "\n".join(line(row) for row in shown)
@@ -236,14 +237,15 @@ def problems(version, main):
         if len(widths) != len(wanted) or any(abs(width - 100 * ms / wanted[-1]) > .01 for width, ms in zip(widths, wanted)):
             yield f"A bar in the post for {version} has the wrong length"
         for width, value, unit in labels:
-            ms, half = float(value.replace(",", "")) * (1000 if unit == "s" else 1), 50 if unit == "s" else .5
+            scale = 1000 if unit == "s" else 1
+            ms, half = float(value.replace(",", "")) * scale, scale * .5 / 10 ** len(value.partition(".")[2])
             if abs(float(width) / 100 * wanted[-1] - ms) > half + .0001 * wanted[-1]:
                 yield f"The bar for {value} {unit} in the post for {version} doesn’t match its label"
     for row in [*(row for group in data["table"] for row in group["rows"]), *data["work"]["rows"]]:
         if "includes" not in row:
             yield f"{name} doesn’t say what “{row['name']}” includes. Look into the script that measured it"
     for row in data["work"]["rows"]:
-        if "memory" in row and row["memory"][1] > row["memory"][0] and change(*row["memory"]) != "level" and not row.get("why"):
+        if "memory" in row and row["memory"][1] > row["memory"][0] and change(*row["memory"], "MB") != "level" and not row.get("why"):
             yield f"{name} doesn’t say why “{row['name']}” needs more memory"
     for loose in LOOSE.findall(re.sub("<[^>]+>", " ", PART.sub("", main))):
         if loose not in ALLOWED | set(data.get("settings", [])):
