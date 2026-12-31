@@ -817,7 +817,10 @@ final class Library {
     /// Sync leaves these white balances alone, as the dialogue said when it opened.
     var sheetPendingBalance: Set<Photo.ID> { Set(whenOpened.photos.filter(\.pendingBalance).map(\.id)) }
 
-    private func latest(_ photo: Photo) -> Photo? { model.find(photo.id).map { photos[$0] } }
+    private func latest(_ photo: Photo) -> Photo? {
+        guard let i = model.find(photo.id), photos[i].digest == photo.digest else { return nil }
+        return photos[i]
+    }
     private var sheetRevision: Int?
 
     func confirmProjectChange() -> Bool {
@@ -3053,8 +3056,8 @@ final class Library {
         var retry: DeliveryBatch?
         var outcomes: [Photo.ID: ExportOutcome]
 
-        mutating func relink(_ moved: [Photo.ID: Photo]) {
-            batch.relink(moved)
+        mutating func relink(_ candidates: [Photo.ID: Photo]) {
+            let moved = batch.relink(candidates)
             retry?.relink(moved)
             for i in groups.indices {
                 for j in groups[i].items.indices { groups[i].items[j].relink(moved) }

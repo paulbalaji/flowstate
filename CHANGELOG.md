@@ -37,8 +37,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - If you stop **Copy** or a drive disconnects, the report counts saved photos and lists checked copies still waiting to be added.
-- Retrying **Copy** with the drives swapped or just the backup keeps your edits, avoids duplicates and keeps RAW and JPEG pairs together.
+- Retrying **Copy** with the drives swapped or just the backup keeps your edits. If you stopped halfway through adding a RAW and JPEG pair, flowstate keeps them together when the original folder and filename are available.
 - Import opens JPEGs that couldn’t produce a smaller preview.
+- **Try Again** in Export skips a different photo that has taken a removed photo’s place, even after **Locate Original**.
 
 - Develop no longer shows an older edit over the latest one when you uncover the window.
 - Shadows look less purple in Leica Q3 photos with missing ISO. Develop leaves out the ISO number when it can’t read it or two readings disagree.

@@ -220,6 +220,35 @@ enum ExportResultRun: String { case formats, conflicts }
     guard try Data(contentsOf: retry.appending(path: "pair.jpg")) == Data(contentsOf: fresh.appending(path: "pair.jpg")) else {
         throw Failure("Try Again used the removed JPEG instead of the remaining RAW")
     }
+
+    // A different photo at an old path must not inherit the failed export,
+    // even when Locate Original subsequently changes its path.
+    lib.cancelPresentation()
+    let reused = try folder("Reused"), moved = base.appending(path: "New.jpg")
+    _ = lib.select([only.id], current: only.id)
+    lib.monochrome()
+    try manager.moveItem(at: only.url, to: base.appending(path: "Offline.jpg"))
+    _ = try export([items[0].1], .jpeg, to: reused)
+    try waitFor("No report for the offline photo") { stage.spoken.contains("Show in Library") }
+    try stage.click("Show in Library")
+    try actions.press("Remove Photo from Project…")
+    try waitFor("Remove did not ask") { stage.spoken.contains("Remove") }
+    try stage.click("Remove")
+    try waitFor("The old photo was not removed") { !lib.photos.contains { $0.id == only.id } }
+    try plainPicture(768, 512, white: 0.8).write(to: only.url)
+    lib.ingest([only.url], destination: nil, photographer: "")
+    try waitFor("The replacement was not added") { lib.job == nil && lib.photos.contains { $0.id == only.id && !$0.needsDetails } }
+    guard let replacement = lib.photos.first(where: { $0.id == only.id }), replacement.digest != only.digest,
+          let report = lib.exportSummary else { throw Failure("Expected a different photo and the original report") }
+    if lib.canRetry(report) { problems.append("Try Again offered a different photo at the same path") }
+    try manager.moveItem(at: replacement.url, to: moved)
+    lib.applyRelinks([replacement.url: try project.relinkForCheck(replacement, to: moved)])
+    try stage.click("Export incomplete")
+    try waitFor("The original report did not reopen") { stage.spoken.contains("Done") }
+    if stage.spoken.contains("Try Again") || !stage.spoken.texts.contains("No photos left to retry in this project.")
+        || lib.exportSummary?.groups.first?.items.first?.source.url != only.url {
+        problems.append("Locate Original gave the failed export to a different photo")
+    }
     return try result()
 }
 

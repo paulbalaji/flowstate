@@ -777,7 +777,19 @@ package struct DeliveryBatch: Sendable {
     }
 
     // A report still shows the edits used at export, even after Locate Original.
-    package mutating func relink(_ moved: [Photo.ID: Photo]) {
+    // A later import can reuse a removed photo’s path. Relink only the
+    // originals in this batch, including their entries in the report.
+    @discardableResult
+    package mutating func relink(_ candidates: [Photo.ID: Photo]) -> [Photo.ID: Photo] {
+        var moved = [Photo.ID: Photo]()
+        func match(_ photo: Photo?) {
+            guard let photo, let found = candidates[photo.id], found.digest == photo.digest else { return }
+            moved[photo.id] = found
+        }
+        for plan in plans {
+            match(plan.missingRaw)
+            for output in plan.outputs { match(output.source); match(output.partner) }
+        }
         for i in plans.indices {
             plans[i].members = plans[i].members.map { moved[$0]?.id ?? $0 }
             if let photo = plans[i].missingRaw, let found = moved[photo.id] {
@@ -785,6 +797,7 @@ package struct DeliveryBatch: Sendable {
             }
             for j in plans[i].outputs.indices { plans[i].outputs[j].relink(moved) }
         }
+        return moved
     }
 
     /// Keep the checked filenames, but choose from the photos still in the project.
