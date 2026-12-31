@@ -9,7 +9,7 @@ import re
 from datetime import datetime
 from html import escape, unescape
 from html.parser import HTMLParser
-from math import floor, log10
+from math import ceil, floor, log10
 
 import code_colours
 import release_times
@@ -91,11 +91,12 @@ def value(text):
     return float(text.replace(",", "")) if NUMBER.fullmatch(text) else None
 
 
-def steps(longest, most=4):
-    """Round numbers from zero, never more than fit on a phone."""
+def steps(longest, most=4, beyond=False):
+    """Round numbers from zero, never more than fit on a phone. With beyond the last one is at the longest or past it."""
     size = 10 ** floor(log10(longest))
     step = next(step for step in (size / 10, size / 5, size / 2, size, 2 * size, 5 * size) if longest / step < most)
-    return [round(tick * step, 10) for tick in range(floor(longest / step + 1e-9) + 1)]
+    count = ceil(longest / step - 1e-9) if beyond else floor(longest / step + 1e-9)
+    return [round(tick * step, 10) for tick in range(count + 1)]
 
 
 def short(number):
@@ -107,15 +108,38 @@ def with_unit(text, unit):
 
 
 def marks(longest, unit, width):
-    """The round numbers below a chart with their labels, as many as fit side by side on the narrowest phone."""
-    for most in (4, 3, 2):
-        ticks = steps(longest, most)
+    """The round numbers below a chart with their labels, as many as fit side by side on the narrowest phone. The last one is
+    at the longest bar or beyond it."""
+    for most in (4, 3, 2, 1):
+        ticks = steps(longest, most, beyond=True)
         labels = [short(tick) for tick in ticks[:-1]] + [with_unit(short(ticks[-1]), unit)]
-        middles = [width * tick / longest for tick in ticks]
+        middles = [width * tick / ticks[-1] for tick in ticks]
         if all(right - left > 4 * (len(one) + len(other)) + 10 for left, right, one, other in zip(middles, middles[1:], labels, labels[1:])):
             return list(zip(ticks, labels))
     # The bars have the unit too, so the last number can do without where it would run into the zero.
     return list(zip(ticks, map(short, ticks)))
+
+
+def follows(said, before, after):
+    """Whether two numbers allow what is said about their change. Each stands for all that is printed the same way."""
+    number, kind = re.fullmatch(r"([\d.,]+)(x faster|% less|% more)(?: time)?", said).groups()
+    last = {text: .5 / 10 ** len(text.partition(".")[2]) for text in (number, before, after)}
+    ends = [(value(before) + one * last[before], value(after) + other * last[after]) for one in (-1, 1) for other in (-1, 1)]
+    if any(first <= 0 or second <= 0 for first, second in ends):
+        return True
+    changes = [first / second if kind == "x faster" else 100 * (1 - second / first) * (1 if kind == "% less" else -1) for first, second in ends]
+    # A gain may be rounded down and a loss up, the other way only to the nearest.
+    down, up = (1, 2) if kind == "% more" else (2, 1)
+    return min(changes) - down * last[number] < value(number) < max(changes) + up * last[number]
+
+
+def untrue(table):
+    """What a row says about its change and its two numbers don't bear out."""
+    for row, said in zip(table.rows, table.said):
+        for before, after, words in [*zip(row[1:], row[2:], [said] if len(row) == 3 else []), *zip(row, row[1:], row[2:])]:
+            before, after = (re.sub(r"\s(?:ms|s|MB|KB|GB)$", "", cell) for cell in (before, after))
+            if words and re.fullmatch(r"[\d.,]+(?:x faster|% (?:less|more)(?: time)?)", words) and None not in (value(before), value(after)) and not follows(words, before, after):
+                yield f"“{words}” doesn’t follow from {before} and {after}"
 
 
 def bars(tag, body):
@@ -131,23 +155,24 @@ def bars(tag, body):
     beside = len(head) == 1 and max(len(row[0]) for row in rows) <= 12
     names = head if len(head) > 1 else [row[0] for row in rows] if beside else [""]
     numbers = [with_unit(cell, unit) for row in rows for cell in row[1:]]
+    longest_name = max(map(len, names)) if len(names) > 1 else 0
+    left, wordy = longest_name and longest_name * .5 + .75, longest_name > 12
+    room = max(len(number) + number.count("%") for number in numbers) * .5 + 1
+    ticks = [(0, "0"), (total, short(total))] if total else marks(longest, unit, 284 - 16 * ((0 if wordy else left) + room))
+    longest = ticks[-1][0]
     drawn = []
     for row, on, said in zip(rows, marked, table.said[1:]):
         change = f" <strong>{escape(said)}</strong>" if said else ""
         if not said and len(head) == 2 and unit in ("ms", "s", "MB") and attribute(tag, "data-change") != "no":
-            scale = 1000 if unit == "s" else 1
-            change = f" <strong>{release_times.change(*(value(cell) * scale for cell in row[1:]), unit, unit == 'MB')}</strong>"
+            change = f" <strong>{release_times.follows(*row[1:], unit == 'MB')}</strong>"
         if not beside:
             drawn.append(f"          <p>{escape(row[0])}{change}</p>")
         for place, (name, cell) in enumerate(zip([row[0]] if beside else names, row[1:])):
             red = on or columns[place] or newest and place == len(head) - 1
             label = f"<span>{escape(name)}</span>" if name else ""
             drawn.append(f'          <div>{label}<svg class="{"new" if red else "old"}" width="{100 * value(cell) / longest:.3f}%"><rect width="100%" height="100%"/></svg><span>{escape(with_unit(cell, unit))}</span></div>')
-    longest_name = max(map(len, names)) if len(names) > 1 else 0
-    left, wordy = longest_name and longest_name * .5 + .75, longest_name > 12
-    room = max(len(number) + number.count("%") for number in numbers) * .5 + 1
     lines = []
-    for tick, label in [(0, "0"), (total, short(total))] if total else marks(longest, unit, 284 - 16 * ((0 if wordy else left) + room)):
+    for tick, label in ticks:
         place = f"{100 * tick / longest:.3f}%"
         lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{label}</text>')
     drawn.append(f'          <svg class="axis">{"".join(lines)}</svg>')
@@ -267,27 +292,57 @@ APART = re.compile(r"(<!--.*?-->|<(script|style|svg|pre|code|kbd)\b.*?</\2>|<[^>
 def held(body):
     """A number and its unit, or two numbers with × between them, never part at the end of a line. Neither does the unit a
     column has in its head."""
-    parts, at = [], 0
+    parts, at, room = [], 0, code_colours.SMALL
     for tag in APART.finditer(body):
+        # The columns of a demo or a table are narrower than the text.
+        if tag[0].startswith(("<figure", "</figure")):
+            room = 15 if re.search(r'class="[^"]*\b(?:own|table)\b', tag[0]) else code_colours.SMALL
         # What a demo says at its longest has to break where the text does.
         longest = re.sub(r'(?<= data-longest=")[^"]*', lambda said: held_text(said[0]), tag[0])
-        parts += [held_text(body[at:tag.start()]), breakable(tag[0]) if tag[2] == "code" else longest]
+        parts += [held_text(body[at:tag.start()]), breakable(tag[0], room) if tag[2] == "code" else longest]
         at = tag.end()
     body = "".join(parts) + held_text(body[at:])
     return re.sub(rf"(<th\b[^>]*>[^<]*,) ({UNITS})(?=</th>)", r"\1&nbsp;\2", body)
 
 
-def breakable(code):
-    """A long name in the text may break where its words meet, on a phone it has to."""
-    def humps(name):
-        return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=_)(?=\w)", "<wbr>", name[0])
-    return re.sub(r"(?<![&\w])\w{16,}", humps, code.replace("<wbr>", ""))
+def breakable(code, room):
+    """What fits on a phone stays in one piece and moves to the next line. A longer call may break at its bracket and its dots,
+    a longer name where its words meet."""
+    def pieces(run):
+        if len(unescape(run[0])) <= room:
+            return run[0]
+        return re.sub(rf"(?<![&\w])\w{{{room + 1},}}", lambda name: code_colours.HUMPS.sub("<wbr>", name[0]), re.sub(r"(?<=\()(?=\w)|(?<=::)(?=\w)|(?<=\w)(?=\.[A-Za-z])", "<wbr>", run[0]))
+    tag, inside, end = re.fullmatch(r"(<code\b[^>]*>)(.*)(</code>)", code.replace("<wbr>", ""), re.S).groups()
+    return tag + re.sub(r"[^\s<>]+", pieces, inside) + end
 
 
 def held_text(text):
     text = re.sub(rf"(?<=\d) ({UNITS})(?![\w%])", r"&nbsp;\1", text)
     text = re.sub(r"(?<=\d) × (?=\d)", "&nbsp;×&nbsp;", text)
     return re.sub(r"(?<=\w)'(?=\w)", "’", text)
+
+
+def shaped(words, inside):
+    """What a table does on a phone goes by what is in it. Short numbers keep their columns (few). Long words get a row for
+    each cell, with the name of its column before it (tall). style.css gives the rest of the wide ones a row for their names."""
+    inside = re.sub(r' data-head="[^"]*"', "", re.sub(r'<table class="(?:few|tall)">', "<table>", inside))
+    rows = [row for row in Table(inside).rows if row]
+    if len(rows) < 2 or len(rows[0]) < 3 or any(len(row) != len(rows[0]) for row in rows):
+        return inside
+    wide = [max([len(cell) for cell in column[1:]] + [len(word) for word in column[0].split()]) for column in zip(*rows)]
+    if not words:
+        return inside.replace("<table>", '<table class="few">', 1) if len(wide) > 3 and sum(wide) <= 31 else inside
+    if sum(wide) <= 60:
+        return inside
+
+    def row(found):
+        names = iter(rows[0])
+        return re.sub(r"<(t[hd])\b([^>]*)>", lambda cell: f'<{cell[1]}{cell[2]}{heading(next(names, ""), cell[1])}>', found[0])
+
+    def heading(name, tag):
+        return f' data-head="{escape(name)}"' if tag == "td" and name and name != rows[0][0] else ""
+    top, start, rest = inside.partition("<tbody>")
+    return top.replace("<table>", '<table class="tall">', 1) + start + re.sub(r"<tr\b.*?</tr>", row, rest, flags=re.S)
 
 
 def fill(body):
@@ -301,6 +356,8 @@ def fill(body):
             inside = f"\n      <!-- drawn -->{part}<!-- /drawn -->{inside}"
         if "code" in names.split():
             inside = CODE.sub(lambda found: code(found[1], written_in(tag)), inside)
+        if "table" in names.split():
+            inside = shaped("words" in names.split(), inside)
         if "lines" in names.split():
             inside = re.sub(r"<table>.*?</table>", lambda table: f"<!-- drawn --><details><summary>The numbers</summary><!-- /drawn -->{table[0]}<!-- drawn --></details><!-- /drawn -->", inside, count=1, flags=re.S)
         return tag + inside + end
@@ -311,6 +368,7 @@ def broken(tag, names, inside):
     """What keeps a figure from being drawn."""
     kind = next((name for name in names.split() if name in DRAW), "")
     table = Table(inside)
+    yield from untrue(table)
     if kind in ("bars", "lines"):
         if len(table.rows) < 2 or len({len(row) for row in table.rows}) != 1 or not 2 <= len(table.rows[0]) <= (5 if kind == "bars" else 4):
             yield f"A figure “{kind}” needs a table with a heading and {'one to four' if kind == 'bars' else 'one to three'} columns of numbers, each row equally long"

@@ -119,7 +119,7 @@
 <pre><code><span class="l">TAP <b>frame-1.jpg</b> <b>event=2</b> <b>flags=1048576</b> <b>live=0</b>
 </span><span class="l">AFTER frame-1.jpg selected=1
 </span><span class="l">FAIL Grid clicks · <b>Command-click</b> in Grid did not add the second photo</span></code></pre>
-<figcaption>The forced case on the old code. 1048576 is bit 20, <code>NSEvent.ModifierFlags.command</code>.</figcaption>
+<figcaption>The forced case on the old code. 1048576 is bit 20, <code>NSEvent<wbr>.ModifierFlags<wbr>.command</code>.</figcaption>
   </figure>
   <p>Pretend ⌘ is down while handling the six plain clicks and we get the original six failure messages word for word.</p>
   <p>Could ⌘ have been down outside the check? Possibly. Even our forced ⌘-click had <code>live=0</code>. We didn’t log the keys during the six original failures, so we can reproduce the symptoms without knowing what caused them.</p>

@@ -253,9 +253,18 @@ class Links(HTMLParser):
                 self.links.append(value)
 
 
+def number(version):
+    return tuple(map(int, version.split(".")))
+
+
+# The first version that opens the projects of today. /install/ says so too, and problems() compares the two.
+OPENS = "0.13.0"
+
+
 def download(page, newest):
     """The button of every release post offers the newest version. Its own version stays as a link, with the full list of
-    changes. So the day a release comes out no older post offers something older any more."""
+    changes. So the day a release comes out no older post offers something older any more. What a post says about going back
+    was true for its version. The way back from the newest one is another, so the button says it."""
     file = "{0}/releases/download/v{1}/flowstate-{1}.zip"
     changes = f'{HUB}/releases/tag/v{page.version}'
     if page is newest:
@@ -263,6 +272,8 @@ def download(page, newest):
         words = f'Free and open source. {update}See <a href="{changes}">every change in {page.version}</a>'
     else:
         words = f'The newest version. <a href="{file.format(HUB, page.version)}">Download {page.version}</a> or see <a href="{changes}">every change in it</a>'
+        if number(page.version) < number(OPENS):
+            words += f'. Updating changes your project, and versions before {OPENS} can’t open it any more. flowstate keeps a dated backup beside it. <a href="/install/#update">How to go back</a>'
     return f'<p class="get"><a class="button" href="{file.format(HUB, newest.version)}">Download {newest.version}</a> <span>{words}</span></p>'
 
 
@@ -311,6 +322,11 @@ def problems(pages):
     wanted = [path for _, path in sorted(((page.published, page.path) for page in pages if page.is_story), reverse=True)]
     if re.findall(r'<h2><a href="([^"]+)">', blog.main) != wanted:
         yield f"/blog/ should list these once each, newest first: {', '.join(wanted)}"
+    # A rule for the switches of a picture that doesn't say so also reaches a slider in a demo that has labels behind it.
+    for rule in re.findall(r"[^{}]*(?=\{)", re.sub(r"/\*.*?\*/", "", (ROOT / "style.css").read_text(), flags=re.S)):
+        for selector in rule.split(","):
+            if re.match(r"\s*input\b[^ ]* ~", selector):
+                yield f"website/style.css: “{' '.join(selector.split())}” reaches every input. Start it with .pick >"
     minutes = {}
     for page in pages:
         if page.published:
@@ -345,6 +361,8 @@ def problems(pages):
         for name in ("title", "description"):
             if any(getattr(page, name) == getattr(other, name) for other in pages if other is not page):
                 yield f"{page.path} has the same {name} as another page"
+        if page.path == "/install/" and f"Versions before {OPENS} can’t open an updated project" not in page.main:
+            yield f"/install/ and OPENS in Scripts/website.py name different versions that open today’s projects"
         if page.version:
             yield from release_times.problems(page.version, page.main)
             if page.main.count('<p class="get">') != 1:

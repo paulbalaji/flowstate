@@ -230,9 +230,9 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>The same step after the change.</figcaption>
   </figure>
-<p><code>Library</code> is <code>@Observable</code>. Reading <code>lib.exporting</code> inside <code>with<wbr>Observation<wbr>Tracking</code> registers interest in the <a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0395-observability.md">first change</a> to that property. Here that’s the assignment that publishes the queue.</p>
+<p><code>Library</code> is <code>@Observable</code>. Reading <code>lib.exporting</code> inside <code>withObservationTracking</code> registers interest in the <a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0395-observability.md">first change</a> to that property. Here that’s the assignment that publishes the queue.</p>
 <p>We depend on a detail of Swift’s <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/Observation/Sources/Observation/ObservationTracking.swift">implementation</a> here. It installs a <code>willSet</code> observer, so the <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/Observation/Sources/Observation/ObservationRegistrar.swift">registrar</a> calls us synchronously before storing the value. The assignment runs on the main actor. That lets us use <code>MainActor.assumeIsolated</code> to access <code>lib</code> in the callback. On the wrong executor it would trap.</p>
-<p>The callback cancels the task while it’s still assigning the queue. The assignment completes and the task installs its <code>defer</code>. On the first iteration <code>Task.check<wbr>Cancellation()</code> throws before <code>deliver</code>. The deferred cleanup changes both waiting marks to <code>.unfinished</code>.</p>
+<p>The callback cancels the task while it’s still assigning the queue. The assignment completes and the task installs its <code>defer</code>. On the first iteration <code>Task.checkCancellation()</code> throws before <code>deliver</code>. The deferred cleanup changes both waiting marks to <code>.unfinished</code>.</p>
 <p>We now require both photo IDs. We also check that a fresh destination folder stays empty. We’d been reusing the folder with the first export in it.</p>
 
   <h2 id="why-we-still-poll-for-completion">Why we still poll for completion</h2>

@@ -64,7 +64,7 @@
 <p>The awkward bit is that a burst can last as long as you hold the shutter down, and we can’t tell from these files when you let go. So in flowstate 0.6.0 we suggest stacks based on the gaps between exposures. Accept after import and Grid shows one thumbnail per stack. One Undo puts the frames back.</p>
 
 <h2 id="how-much-of-a-second-do-we-get">How much of a second do we get?</h2>
-<p><a href="https://www.cipa.jp/std/documents/e/CIPA_DC-X008-Translation-2016-E.pdf#page=55">Exif</a> stores the whole seconds in <code>Date<wbr>Time<wbr>Original</code> (tag <code>0x9003</code>). The 19 characters, for example <code>2026:01:01 12:00:00</code>, leave no room for a fraction or time zone. A separate tag, <code>Sub<wbr>Sec<wbr>Time<wbr>Original</code> (<code>0x9291</code>), holds the digits after the decimal point. A value of <code>14</code> means 0.14&nbsp;s.</p>
+<p><a href="https://www.cipa.jp/std/documents/e/CIPA_DC-X008-Translation-2016-E.pdf#page=55">Exif</a> stores the whole seconds in <code>DateTimeOriginal</code> (tag <code>0x9003</code>). The 19 characters, for example <code>2026:01:01 12:00:00</code>, leave no room for a fraction or time zone. A separate tag, <code>SubSecTimeOriginal</code> (<code>0x9291</code>), holds the digits after the decimal point. A value of <code>14</code> means 0.14&nbsp;s.</p>
 <p>The Canon and Nikon files in our sample had two digits of precision, or 10&nbsp;ms. The one iPhone file had three. The parser gives each digit its place value, so <code>5</code>, <code>50</code> and <code>500</code> all mean half a second. From the seventh digit on, <code>place</code> is zero. We still check those characters but they add nothing to the time.</p>
 <figure class="code" data-file="Zig/bursts.zig" data-lines="36-46" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Zig/bursts.zig#L36-L46">Zig/bursts.zig</a> <span>Lines 36 to 46</span></p><!-- /drawn -->
@@ -170,7 +170,7 @@
 <p>The most common diving gap was 150&nbsp;ms, about seven frames a second. We counted 217 gaps from 130 to 170&nbsp;ms, 104 from 280 to 330&nbsp;ms and 36 from 430 to 470&nbsp;ms. The last two clusters are close to twice and three times the frame interval. Skipping one or two frames when choosing what to upload would produce that pattern. We don’t know which frames were left out, if any.</p>
 <p>Only five diving gaps fell between 340 and 420&nbsp;ms. At that cadence 350&nbsp;ms lets us miss a frame and keep the burst together. Going from 200 to 350&nbsp;ms took us from 44 stacks covering 174 frames to 63 covering 347.</p>
 <figure class="table">
-<table>
+<table class="few">
 <thead><tr><td></td><th>Diving</th><th>Racing</th><th>Mixed</th></tr></thead>
 <tbody>
 <tr><th>200&nbsp;ms</th><td>44 / 174</td><td>1 / 3</td><td>0</td></tr>
