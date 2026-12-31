@@ -75,14 +75,12 @@ package final class Panorama: @unchecked Sendable {
     }
 
     fileprivate func solve() throws {
-        var photo = 0
-        let status = sg_panorama_solve(handle, { Task.isCancelled }, &photo)
+        var apart: UInt32 = 0
+        let status = sg_panorama_solve(handle, { Task.isCancelled }, &apart)
         try Task.checkCancellation()
         switch Int(status) {
         case 0: break
-        case Int(SG_PANORAMA_ALONE):
-            throw Failure(photos.count == 2 ? "\(photos[0].name) and \(photos[1].name) don’t overlap enough."
-                : "\(photos[photo].name) doesn’t overlap enough with its neighbours. Leave it out, or add a photo between them.")
+        case Int(SG_PANORAMA_APART): throw Failure(Self.gap(photos.map(\.name), apart: apart))
         case Int(SG_PANORAMA_ROUND): throw Failure("These photos go too far around. Choose fewer photos.")
         case Int(SG_PANORAMA_LIGHT): throw Failure("The exposures of these photos are too far apart.")
         default: throw Failure("Could not join these photos.")
@@ -90,6 +88,17 @@ package final class Panorama: @unchecked Sendable {
         var pixels = [0, 0]
         sg_panorama_size(handle, &pixels)
         size = CGSize(width: pixels[0], height: pixels[1])
+    }
+
+    /// `apart` has a bit for each photo that doesn't join the others. Several of
+    /// them belong together.
+    static func gap(_ names: [String], apart: UInt32) -> String {
+        if names.count == 2 { return "\(names[0]) and \(names[1]) don’t overlap enough." }
+        let some = names.indices.filter { apart >> $0 & 1 == 1 }
+        guard some.count > 1 else { return "\(names[some[0]]) doesn’t overlap enough with its neighbours. Leave it out, or add a photo between them." }
+        let row = some.count > 2 && some.last! - some[0] == some.count - 1
+        let list = row ? "\(names[some[0]]) to \(names[some.last!])" : some.map { names[$0] }.formatted(.list(type: .and))
+        return "This is more than one panorama. \(list) belong together. Merge them on their own, or add a photo between them and the rest."
     }
 
     fileprivate func sketch(_ image: CGImage, at index: Int) throws {

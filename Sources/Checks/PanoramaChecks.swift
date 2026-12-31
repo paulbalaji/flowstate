@@ -29,6 +29,14 @@ extension Checks {
                    "another camera is refused by its photo")
         try expect(Panorama.refusal((0..<33).map { photo("\($0).ARW", "1 10:00:00") }) == "Choose up to 32 photos.", "33 photos are too many")
 
+        let five = ["a", "b", "c", "d", "e"]
+        for (apart, sentence) in [(0b00100 as UInt32, "c doesn’t overlap enough with its neighbours. Leave it out, or add a photo between them."),
+                                  (0b01010, "This is more than one panorama. b and d belong together. Merge them on their own, or add a photo between them and the rest."),
+                                  (0b11100, "This is more than one panorama. c to e belong together. Merge them on their own, or add a photo between them and the rest.")] {
+            try expect(Panorama.gap(five, apart: apart) == sentence, "photos that don’t join the others: \(sentence)")
+        }
+        try expect(Panorama.gap(["a", "b"], apart: 0b10) == "a and b don’t overlap enough.", "two photos that don’t join")
+
         let row = CGSize(width: 16_375, height: 3_203), large = CGSize(width: 21_000, height: 8_200)
         try expect(Panorama.tooLarge(row, memory: 8 << 30) == nil, "five photos in a row fit a Mac with 8 GB")
         try expect(Panorama.tooLarge(large, memory: 48 << 30) == nil && Panorama.tooLarge(large, memory: 8 << 30)

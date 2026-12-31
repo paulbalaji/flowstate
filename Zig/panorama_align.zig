@@ -72,9 +72,14 @@ pub const Camera = struct { focal: f64, bend: f64 = 0, turn: Matrix = perspectiv
 pub const most_bend = 0.1;
 pub const Result = union(enum) {
     cameras: []Camera,
-    /// This photo shares too little with its neighbours.
-    alone: usize,
+    /// One bit for each photo that shares too little with the others. Several of
+    /// them belong together.
+    apart: u32,
 };
+
+pub fn bit(photo: usize) u32 {
+    return @as(u32, 1) << @intCast(photo);
+}
 
 const Match = struct { a: u32, b: u32, distance: u32 };
 const Pair = struct {
@@ -564,6 +569,18 @@ const Tree = struct {
     }
 };
 
+/// The largest group that no photo in `members` belongs to, or only `next`.
+fn strangers(groups: []const usize, members: []const usize, next: usize) u32 {
+    var sets: [32]u32 = @splat(0);
+    for (groups, 0..) |group, i| sets[group] |= bit(i);
+    for (members) |i| sets[groups[i]] = 0;
+    var most = bit(next);
+    for (sets) |set| if (@popCount(set) > @popCount(most)) {
+        most = set;
+    };
+    return most;
+}
+
 const worth = 0.9;
 
 /// Where a photo points that shares only a few places with each of several
@@ -693,15 +710,19 @@ pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () c
         try pairs.append(temporary, pair);
         groups.parent[groups.root(pair.a)] = groups.root(pair.b);
     }
+    const together = try temporary.alloc(usize, n);
     const sizes = try temporary.alloc(usize, n);
     @memset(sizes, 0);
-    for (0..n) |i| sizes[groups.root(i)] += 1;
+    for (together, 0..) |*group, i| {
+        group.* = groups.root(i);
+        sizes[group.*] += 1;
+    }
     const main = std.mem.findMax(usize, sizes);
-    if (sizes[main] < 2) return .{ .alone = 0 };
+    if (sizes[main] < 2) return .{ .apart = bit(0) };
     var members: std.ArrayList(usize) = .empty;
-    for (0..n) |i| if (groups.root(i) == main) try members.append(temporary, i);
+    for (together, 0..) |group, i| if (group == main) try members.append(temporary, i);
     var kept: usize = 0;
-    for (pairs.items) |pair| if (groups.root(pair.a) == main) {
+    for (pairs.items) |pair| if (together[pair.a] == main) {
         pairs.items[kept] = pair;
         kept += 1;
     };
@@ -752,7 +773,7 @@ pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () c
             const back = if (pair.a == from) perspective.inverse(pair.map).? else pair.map;
             const f = cameras[from].focal;
             const g = cameras[to].focal;
-            const turn = nearest(product(perspective.scale(1 / f, 1 / f), product(back, perspective.scale(g, g)))) orelse return .{ .alone = to };
+            const turn = nearest(product(perspective.scale(1 / f, 1 / f), product(back, perspective.scale(g, g)))) orelse return .{ .apart = bit(to) };
             cameras[to].turn = product(cameras[from].turn, turn);
             break;
         }
@@ -776,7 +797,7 @@ pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () c
             best = guess;
             next = i;
         }
-        if (best.confidence < sure) return .{ .alone = next };
+        if (best.confidence < sure) return .{ .apart = strangers(together, members.items, next) };
         cameras[next].turn = best.turn;
         for (all) |*pair| {
             const other = if (pair.a == next) pair.b else if (pair.b == next) pair.a else continue;
@@ -806,7 +827,7 @@ pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () c
     if (try bundle.refine(temporary) > energy * worth or @abs(cameras[0].bend) >= most_bend) @memcpy(cameras, unbent);
     for (cameras, photos, 0..) |c, photo, i| {
         const side = number(@max(photo.width, photo.height));
-        if (!(c.focal > side * 0.2 and c.focal < side * 12)) return .{ .alone = i };
+        if (!(c.focal > side * 0.2 and c.focal < side * 12)) return .{ .apart = bit(i) };
     }
     const home = transpose(cameras[centre].turn);
     for (cameras) |*c| c.turn = product(home, c.turn);
@@ -1004,6 +1025,17 @@ test "photos of a turning camera find their turns and focal length" {
     const joined = (try solve(a, &five, null)).cameras;
     const across = product(transpose(joined[1].turn), joined[4].turn);
     for (across, product(transpose(truth[1].turn), last.turn)) |u, v| try t.expectApproxEqAbs(v, u, 0.004);
+    // Two photos of somewhere else belong together. The fifth one belongs nowhere.
+    var two = photos;
+    for (two[2..4]) |*photo| {
+        const other = try a.dupe(sift.Descriptor, photo.features.descriptors);
+        for (other) |*look| for (look) |*v| {
+            v.* = ~v.*;
+        };
+        photo.features.descriptors = other;
+    }
+    try t.expectEqual(bit(2) | bit(3), (try solve(a, two[0..4], null)).apart);
+    try t.expectEqual(bit(2) | bit(3), (try solve(a, &two, null)).apart);
     // The same through a lens that bends lines.
     for (photos[0..4]) |*photo| for (@constCast(photo.features.points)) |*p| {
         const x = p.x - 383.5;
@@ -1019,7 +1051,7 @@ test "photos of a turning camera find their turns and focal length" {
     }
     for (found) |c| try t.expect(@abs(c.bend) < 0.002);
     // The fifth photo shows none of these points.
-    try t.expectEqual(@as(usize, 4), (try solve(a, &photos, null)).alone);
+    try t.expectEqual(bit(4), (try solve(a, &photos, null)).apart);
 }
 
 test "a row that the photographer turned is level the way it was turned" {

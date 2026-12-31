@@ -29,8 +29,8 @@ pub const Status = enum(c_int) {
     ok = 0,
     invalid = 1,
     cancelled = 2,
-    /// `photo` shows too little of what the others show.
-    alone = 3,
+    /// The photos in `apart` show too little of what the others show.
+    apart = 3,
     /// The photos go too far around, or up to the zenith.
     round = 4,
     memory = 5,
@@ -242,7 +242,7 @@ pub const Panorama = struct {
         return found;
     }
 
-    fn solve(self: *Panorama, cancelled: Cancelled, photo: *usize) !Status {
+    fn solve(self: *Panorama, cancelled: Cancelled, apart: *u32) !Status {
         const keep = self.arena.allocator();
         var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer scratch.deinit();
@@ -263,9 +263,12 @@ pub const Panorama = struct {
             p.* = s.photo();
         }
         const cameras = switch (try align_.solve(temporary, photos, cancelled)) {
-            .alone => |i| {
-                photo.* = self.sources[i].index;
-                return .alone;
+            .apart => |set| {
+                apart.* = 0;
+                for (self.sources, 0..) |s, i| if (set & bit(i) != 0) {
+                    apart.* |= bit(s.index);
+                };
+                return .apart;
             },
             .cameras => |c| c,
         };
@@ -451,9 +454,7 @@ fn reserve(fd: c_int, length: usize) !void {
     if (std.c.ftruncate(fd, @intCast(length)) != 0) return error.Disk;
 }
 
-fn bit(index: usize) u32 {
-    return @as(u32, 1) << @intCast(index);
-}
+const bit = align_.bit;
 
 fn transfer(comptime call: anytype, fd: c_int, bytes: anytype, offset: usize) !void {
     var done: usize = 0;
@@ -747,8 +748,8 @@ pub export fn sg_panorama_sketch(self: *Panorama, index: usize, rgba: [*]const [
     return 0;
 }
 
-pub export fn sg_panorama_solve(self: *Panorama, cancelled: Cancelled, photo: *usize) c_int {
-    const status = self.solve(cancelled, photo) catch |err| return @backingInt(if (err == error.Cancelled) Status.cancelled else Status.memory);
+pub export fn sg_panorama_solve(self: *Panorama, cancelled: Cancelled, apart: *u32) c_int {
+    const status = self.solve(cancelled, apart) catch |err| return @backingInt(if (err == error.Cancelled) Status.cancelled else Status.memory);
     return @backingInt(status);
 }
 
@@ -829,8 +830,8 @@ test "photos of different light join without a step, a blown out one included" {
         };
         try t.expectEqual(0, sg_panorama_add(self, i, &frame, w * 4, h * 4, exposure, 0, 0));
     }
-    var photo: usize = undefined;
-    try t.expectEqual(0, sg_panorama_solve(self, null, &photo));
+    var apart: u32 = undefined;
+    try t.expectEqual(0, sg_panorama_solve(self, null, &apart));
     var size: [2]usize = undefined;
     // Around the cuts both photos say the same, and white keeps its colour.
     const owners = try t.allocator.dupe(u8, self.owners);
@@ -898,8 +899,8 @@ test "the same photos in any order make the same panorama" {
         for (0..24) |_| {
             random.random().shuffle(Source, self.sources);
             for (self.sources, 0..) |*s, i| s.index = i;
-            var photo: usize = undefined;
-            try t.expectEqual(0, sg_panorama_solve(self, null, &photo));
+            var apart: u32 = undefined;
+            try t.expectEqual(0, sg_panorama_solve(self, null, &apart));
             var size: [2]usize = undefined;
             const next = sg_panorama_preview(self, 4096, &size).?;
             if (first) |before| {
@@ -967,8 +968,8 @@ test "the merged file shows what the preview showed, with a turned photo in it" 
         small.reduced = true;
         try t.expectEqual(0, sg_panorama_add(self, i, &small, w, h, 1, 0, 0));
     }
-    var photo: usize = undefined;
-    try t.expectEqual(0, sg_panorama_solve(self, null, &photo));
+    var apart: u32 = undefined;
+    try t.expectEqual(0, sg_panorama_solve(self, null, &apart));
     const stdio = struct {
         extern fn tmpfile() ?*std.c.FILE;
         extern fn fileno(file: *std.c.FILE) c_int;

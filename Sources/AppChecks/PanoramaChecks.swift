@@ -79,6 +79,7 @@ enum PanoramaRun: String {
     }
     if run == .trouble {
         try turningRAW(yaw: 0.2, scene: 7).write(to: shoot.appending(path: "other.dng"))
+        try turningRAW(yaw: 0.7, scene: 7).write(to: shoot.appending(path: "other-2.dng"))
         try plainPicture(768, 512, white: 0.4).write(to: shoot.appending(path: "alone.jpg"))
         try plainPicture(768, 512, white: 0.6).write(to: shoot.appending(path: "turn-1.jpg"))
         var camera = try turningRAW(yaw: 0.5)
@@ -251,7 +252,8 @@ enum PanoramaRun: String {
                               (["turn-1.dng", "turn-1.jpg"], "Choose at least two different photos."),
                               (["turn-0.dng", "twin.dng"], "Choose at least two different photos."),
                               (["turn-0.dng", "turn-1.dng", "camera.dng"], "camera.dng is from another camera. Choose photos from one camera."),
-                              (["turn-0.dng", "turn-1.dng", "other.dng"], "other.dng doesn’t overlap enough with its neighbours. Leave it out, or add a photo between them.")] {
+                              (["turn-0.dng", "turn-1.dng", "other.dng"], "other.dng doesn’t overlap enough with its neighbours. Leave it out, or add a photo between them."),
+                              (raws + ["other.dng", "other-2.dng"], "This is more than one panorama. other.dng and other-2.dng belong together. Merge them on their own, or add a photo between them and the rest.")] {
         try shoot.pick(names)
         try shoot.menu("Merge to Panorama…")
         menuStep("Open for \(names)")

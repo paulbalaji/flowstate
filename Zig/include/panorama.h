@@ -14,7 +14,7 @@ typedef struct sg_panorama sg_panorama;
 
 enum {
     SG_PANORAMA_CANCELLED = 2,
-    SG_PANORAMA_ALONE = 3, // One photo shares too little with the others
+    SG_PANORAMA_APART = 3, // Some photos share too little with the others
     SG_PANORAMA_ROUND = 4, // Too far around, or up to the zenith
     SG_PANORAMA_LIGHT = 6, // Exposures too far apart
     SG_PANORAMA_SIZE = 7,
@@ -40,8 +40,9 @@ int32_t sg_panorama_sketch(sg_panorama *panorama, size_t photo, const uint8_t *r
                            size_t width, size_t height, int32_t turns);
 // Its size without `rgba`, then the picture itself.
 bool sg_panorama_sketched(const sg_panorama *panorama, size_t edge, size_t size[2], uint8_t *rgba);
-// Once all photos are in. Names the photo that doesn't fit.
-int32_t sg_panorama_solve(sg_panorama *panorama, bool (*cancelled)(void), size_t *photo);
+// Once all photos are in. `apart` gets a bit for each photo that doesn't join the
+// others. Several of them belong together.
+int32_t sg_panorama_solve(sg_panorama *panorama, bool (*cancelled)(void), uint32_t *apart);
 // Full size of the result, after a successful solve.
 void sg_panorama_size(const sg_panorama *panorama, size_t size[2]);
 // Starts a linear DNG in an empty file that is open for reading and writing.
