@@ -1141,8 +1141,10 @@ fn renderProfile(frame: *const Prepared, selection: c_int, supplied: ?[]Linear, 
         const original = @import("region.zig").Original{ .camera = source };
         if (original.exposureCrop(develop_settings, @ptrCast(target.data.?)) catch |err| return Destination.failure(err)) return 0;
     }
-    const output = supplied orelse allocator.alloc(Linear, frame.width * frame.height) catch return 5;
-    defer if (supplied == null) allocator.free(output);
+    // The profile writes every pixel before Develop reads it. Avoid filling
+    // the whole working plane on allocation and again on release.
+    const output = supplied orelse pages.buffer(allocator, Linear, frame.width * frame.height) catch return 5;
+    defer if (supplied == null) pages.discard(allocator, output);
     if (!target.native) {
         var response: ProfileTables = undefined;
         var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;

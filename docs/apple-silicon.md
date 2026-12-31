@@ -512,6 +512,11 @@ Keep edits with each record. Deferring reads saved little, and Grid uses them fo
 Both isolated SwiftUI cells and an AppKit scroll view missed 8.3 ms per arrow step.
 Preset discovery stays off the main thread. Scanning overlapped the first rating and Exposure drag.
 
+The built-in RAW profile owns its linear working plane unless the caller supplies one.
+Both the processor and Metal fill it before Develop reads it, so use the page allocator
+without a fill on allocation or release. Keep the checks on the pixel loops.
+Compare the complete 16-bit output including the last partial band after a change.
+
 For #141, measure the native profile through delivery directly. Scaling an idle Fit by pixel count overstates the work.
 
 ### Full-size edits on Metal
