@@ -3299,8 +3299,8 @@ final class Library {
         unfinished = UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))
         // An in-flight decoder may still be finishing a synchronous call.
         // Drain the cancelled checks before Export can open the same RAW.
+        // Export itself reports any photos stopped during this wait.
         for task in rawChecks.values { await task.value }
-        try Task.checkCancellation()
         let results = try await viewer.export(batch, journal: journal) { [self] finished, ids, report in
             guard generation == jobGeneration else { return }
             // Each proof represents one plan, which can have both a JPEG and a RAW.
