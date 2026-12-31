@@ -836,6 +836,13 @@ test "native export delivers rotated bands up to Stop and keeps the final short 
         .neutral = .{ 0.5, 1, 0.625 },
         .baseline = 0,
     };
+    // A sloping edge between two flat fields crosses every band.
+    // Exercise the edge and uniform sky independently of sensor order.
+    for (0..h) |y| {
+        for (w - 256..w) |x| {
+            samples[frame.sensorIndex(x, y)] = if (x < w - 192 + y / 8) .{ 7300, 19300, 21600 } else .{ 500, 900, 300 };
+        }
+    }
     const Stop = struct {
         var first: *Pixel = undefined;
         fn ask() callconv(.c) bool {
@@ -866,12 +873,12 @@ test "native export delivers rotated bands up to Stop and keeps the final short 
         options.cancelled = null;
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
         for ([_]usize{ rows - 1, 255, 511, 767, 1023 }) |y| {
-            var tile: [2 * 31]Pixel = undefined;
-            const rect = Rect{ .x = w - 31, .y = y, .width = 31, .height = 2 };
+            var tile: [2 * 256]Pixel = undefined;
+            const rect = Rect{ .x = w - 256, .y = y, .width = 256, .height = 2 };
             try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, &tile, null, null));
             for (0..2) |j| {
-                const expected = tile[j * 31 ..][0..31];
-                const actual = full[(y + j) * w + rect.x ..][0..31];
+                const expected = tile[j * 256 ..][0..256];
+                const actual = full[(y + j) * w + rect.x ..][0..256];
                 if (edits.luminance == 0) {
                     try std.testing.expectEqualSlices(Pixel, expected, actual);
                 } else for (expected, actual) |a, b| {
@@ -879,6 +886,24 @@ test "native export delivers rotated bands up to Stop and keeps the final short 
                 }
             }
         }
+    }
+    {
+        // An offset destination still stops after one completed band. Leave
+        // the caller's prefix alone and deliver the same short last row.
+        const shifted = try allocator.alloc(Pixel, w * h + 1);
+        defer allocator.free(shifted);
+        const edits = d.Settings{ .texture = 55, .clarity = 60, .dehaze = 40, .luminance = 75 };
+        @memset(shifted, @splat(0));
+        Stop.first = &shifted[1];
+        var options = raw.Settings{ .develop = &edits, .cancelled = Stop.ask };
+        try std.testing.expectEqual(9, raw.sg_raw_profile(&frame, 1, shifted.ptr + 1, w, h, &options));
+        try std.testing.expectEqual(65535, shifted[128 * w][3]);
+        try std.testing.expectEqual(0, shifted[128 * w + 1][3]);
+        options.cancelled = null;
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, shifted.ptr + 1, w, h, &options));
+        try std.testing.expectEqualSlices(Pixel, full, shifted[1..]);
+        try std.testing.expectEqual(@as(Pixel, @splat(0)), shifted[0]);
     }
 }
 
@@ -924,6 +949,15 @@ test "native sections match export across seams, the noise grid and the corners 
         const plan = try geometry.Plan.init(w, h, s);
         const settings = raw.Settings{ .develop = &s, .exposure_ev = 0.35 };
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, plan.width, plan.height, &settings));
+        // Native detail projects in f64. Check tile boundaries against a
+        // single native viewport too when Metal projects in f32.
+        const warped = s.distortion != 0 or s.straighten != 0 or s.rotation != 0;
+        const reference = try std.testing.allocator.alloc(Pixel, if (warped) plan.width * plan.height else 0);
+        defer std.testing.allocator.free(reference);
+        if (warped) {
+            const all = Rect{ .x = 0, .y = 0, .width = plan.width, .height = plan.height };
+            try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, all, reference.ptr, null, null));
+        }
         var scene = Scene{ .whole = s.glow.on() };
         defer sg_scene_release(&scene);
         // Measure the scene at one viewport, then jump to unrelated
@@ -946,8 +980,10 @@ test "native sections match export across seams, the noise grid and the corners 
             if (s.glow.on()) try std.testing.expect(scene.pixels != null);
             try std.testing.expectEqualSlices(Pixel, patch, &repeated);
             for (patch, 0..) |pixel, i| {
-                const expected = full[(rect.y + i / rect.width) * plan.width + rect.x + i % rect.width];
-                for (expected, pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+                const at = (rect.y + i / rect.width) * plan.width + rect.x + i % rect.width;
+                const tolerance: u16 = if (warped) 8 else 1;
+                for (full[at], pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= tolerance);
+                if (warped) for (reference[at], pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
             }
         }
     }

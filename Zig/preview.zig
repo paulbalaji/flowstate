@@ -1694,6 +1694,7 @@ const Bands = struct {
     settings: d.Settings,
     size: [2]usize,
     stages: Stages,
+    copy_to: ?[*]Pixel,
     geometry_plan: geometry.Plan,
     late: ?Pass,
     const Measure = Stages.Key;
@@ -1767,6 +1768,11 @@ const Bands = struct {
                 try b.picture.submit(plan, &seconds, null);
                 plan.count = 0;
             }
+            if (stage == .output) {
+                if (b.copy_to) |dest| {
+                    @memcpy(dest[y * w ..][0 .. w * height], b.picture.output[0 .. w * height]);
+                }
+            }
         }
     }
 
@@ -1784,9 +1790,14 @@ const Bands = struct {
         colour.width = @intCast(w);
         colour.count = @intCast(w * h);
         pass.extent = .{ @intCast(w), @intCast(h) };
-        plan.sizes[4] = @max(plan.sizes[4], w * h * 12);
         var src: u32 = 4;
         if (plan.masks.list.items.len != 0) plan.masks.list.items[0].origin = .{ @intCast(source.x), @intCast(source.y) };
+        const row = if (b.copy_to == null) r.y else 0;
+        if (b.stages.last() == null) {
+            pass.second_offset = @intCast(row * w * @sizeOf(Pixel));
+            return;
+        }
+        plan.sizes[4] = @max(plan.sizes[4], w * h * 12);
         if (b.stages.has(.tone)) {
             try plan.local(w, h, s, b.picture.frame.?.meter, .{ .size = b.size, .source = source, .measure = if (stage == .tone) r else null });
             if (stage == .tone) return;
@@ -1823,7 +1834,7 @@ const Bands = struct {
         }
         const last = b.stages.last();
         if (b.stages.has(.texture)) {
-            const fused = stage == .output and last == .texture;
+            const fused = stage == .output and last == .texture and b.copy_to == null;
             plan.window(src, w, h, if (fused) Plan.encode_window else 0, @import("texture.zig").radius, @import("texture.zig").strength(s.texture), 0, 0);
             if (fused) return b.centre(r, source);
             src = Plan.next(src);
@@ -1851,7 +1862,7 @@ const Bands = struct {
             src = Plan.next(src);
         }
         if (b.stages.has(.luminance)) {
-            const direct = last == .luminance;
+            const direct = last == .luminance and b.copy_to == null;
             plan.window(src, w, h, if (direct) 4 | Plan.encode_window else 4, 0, 0, 0, 0);
             if (direct) return b.centre(r, source);
             src = Plan.next(src);
@@ -1866,7 +1877,7 @@ const Bands = struct {
             src = 9;
         }
         try b.picture.deliver(plan, s, src, g, r, bounds);
-        plan.passes[plan.count - 1].second_offset = @intCast((r.y * g.width + r.x) * @sizeOf(Pixel));
+        plan.passes[plan.count - 1].second_offset = @intCast((row * g.width + r.x) * @sizeOf(Pixel));
     }
 
     fn centre(b: *Bands, r: region.Rect, source: region.Rect) void {
@@ -1880,9 +1891,14 @@ pub fn exportColour(source: raw.Source, s: d.Settings, output: [*]Pixel) !bool {
     const frame = source.frame;
     const w = frame.width;
     const h = frame.height;
-    if (s.edge != 0 or @intFromPtr(output) % std.heap.pageSize() != 0) return false;
+    if (s.edge != 0) return false;
     const g = try geometry.Plan.init(w, h, s);
-    var picture = try nativePicture(frame, .{ .width = w, .height = h }, @max(w, h), std.mem.sliceAsBytes(output[0 .. g.width * g.height]));
+    // Metal can borrow only whole pages. For a caller with an offset
+    // destination, copy the completed band before the next submission.
+    const aligned = @intFromPtr(output) % std.heap.pageSize() == 0;
+    const destination = if (aligned) output[0 .. g.width * g.height] else try allocator.alloc(Pixel, g.width * @min(256, g.height));
+    defer if (!aligned) allocator.free(destination);
+    var picture = try nativePicture(frame, .{ .width = w, .height = h }, @max(w, h), std.mem.sliceAsBytes(destination));
     defer sg_metal_release(picture.metal);
     picture.tables.delivery = delivery_codes;
     var plan = Plan{ .native = true, .banded = true };
@@ -1893,13 +1909,20 @@ pub fn exportColour(source: raw.Source, s: d.Settings, output: [*]Pixel) !bool {
     const stages = Stages.init(s, &plan.masks, !geometry.unchanged(w, h, s), radius);
     const direct = stages.last() == null;
     try picture.colour(&plan, source.settings, s, if (direct) 1 else 4, direct);
-    if (direct) {
-        try colourBands(&picture, &plan, source.settings.cancelled);
-    } else {
-        var bands = Bands{ .picture = &picture, .plan = &plan, .profile = plan.passes[0], .late = if (plan.count > 1) plan.passes[1] else null, .stages = stages, .geometry_plan = g, .cancelled = source.settings.cancelled, .settings = s, .size = .{ w, h } };
-        plan.count = 0;
-        try bands.run();
-    }
+    var bands = Bands{
+        .picture = &picture,
+        .plan = &plan,
+        .profile = plan.passes[0],
+        .late = if (plan.count > 1) plan.passes[1] else null,
+        .stages = stages,
+        .geometry_plan = g,
+        .copy_to = if (aligned) null else output,
+        .cancelled = source.settings.cancelled,
+        .settings = s,
+        .size = .{ w, h },
+    };
+    plan.count = 0;
+    try bands.run();
     return true;
 }
 
