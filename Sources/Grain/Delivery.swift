@@ -843,6 +843,7 @@ package struct DeliveryBatch: Sendable {
 
     package var preview: Preview { Preview(plans) }
     package var skippedRaw: Set<Photo.ID> { Set(plans.compactMap(\.skippedRaw)) }
+    package var skippedRawPhotos: [Photo] { plans.compactMap { $0.skippedRaw == nil ? nil : $0.outputs.first?.partner } }
 
     @concurrent package static func preview(_ photos: [Photo], options: ExportOptions) async throws -> Preview {
         Preview(try options.plan(photos))

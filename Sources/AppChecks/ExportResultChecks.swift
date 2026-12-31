@@ -195,6 +195,22 @@ enum ExportResultRun: String { case formats, conflicts }
         problems.append("Stop after \(try files(stopped).keys.sorted()): the mark says \(outcome.description)")
     }
 
+    // Show in Library must not select a different RAW at a skipped edit’s path.
+    lib.change([jpeg.id, raw.id], editsOnly: true) { $0.edits.exposure = 1 }
+    _ = try export([items[1].1], .jpeg, to: folder("Skipped edit"))
+    guard let skipped = lib.exportSummary, lib.remainingSkippedRaw(in: skipped) == [raw.id] else {
+        throw Failure("Expected the edited RAW in the report")
+    }
+    let replaced = try Project.fixture(at: base.appending(path: "Replaced RAW"))
+    try replaced.save([try workspacePhoto(raw.url, bytes: greyDNG(8000))])
+    let otherLibrary = try Library(project: replaced)
+    defer { otherLibrary.stopMonitoring() }
+    if !otherLibrary.remainingSkippedRaw(in: skipped).isEmpty {
+        problems.append("Show in Library offered a different RAW at the same path")
+    }
+    lib.cancelPresentation()
+    lib.change([jpeg.id, raw.id], editsOnly: true) { $0.edits.exposure = 0 }
+
     // The JPEG is back on disk but no longer belongs to this project.
     let retry = try folder("Removed JPEG"), fresh = try folder("RAW alone")
     let away = base.appending(path: "away.jpg")
