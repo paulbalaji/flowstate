@@ -141,7 +141,7 @@ final class Projects {
         if let backingUp { return "Finish backing up \(backingUp.name) before switching projects" }
         guard let library else { return nil }
         if library.job != nil {
-            let work = library.unfinished.map { $0.importing ? "importing" : "exporting" } ?? "the current operation"
+            let work = library.unfinished?.kind.rawValue ?? "the current operation"
             return "Finish \(work) before switching projects"
         }
         return library.presenting ? "Go back to \(title) first. It has a message for you." : nil

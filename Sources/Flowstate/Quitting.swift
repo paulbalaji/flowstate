@@ -3,14 +3,16 @@ import Grain
 
 /// What quitting now would cut short.
 struct UnfinishedWork {
-    var importing = false
-    var merging = false
+    enum Kind: String { case importing, exporting, merging }
+
+    var kind = Kind.exporting
     var left: Int
     let total: PhotoCount
 
     @MainActor var question: NSAlert {
         let alert = NSAlert()
-        if merging {
+        let importing = kind == .importing
+        if kind == .merging {
             alert.messageText = "Quit while merging?"
             alert.informativeText = "The panorama isn’t finished yet."
             alert.addButton(withTitle: "Keep Merging")

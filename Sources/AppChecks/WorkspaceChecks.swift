@@ -416,7 +416,9 @@ private let longerChecks = [
 
 /// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
 @MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
-    check("Merge to Panorama in the Photo menu joins RAW photos") { try checkPanoramas(root) }
+    check("Merge to Panorama in the Photo menu joins RAW photos") { try checkPanoramas(root, .merge) }
+    check("A panorama that doesn’t fit, fails or stops says so and leaves nothing behind") { try checkPanoramas(root, .trouble) }
+    check("A panorama takes edits like its photos and survives Check Originals and Try Again") { try checkPanoramas(root, .afterwards) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
     check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }
@@ -2420,8 +2422,8 @@ func menuStep(_ name: String) {
         throw Failure("Timed out after 10 s: \(failure())")
     }
     let transform = CommandLine.arguments.last.flatMap(TransformRun.init(rawValue:))
-    let panorama = CommandLine.arguments.last == "Panorama"
-    if transform != nil || panorama || CommandLine.arguments.last == "Export" {
+    let panorama = CommandLine.arguments.last.flatMap(PanoramaRun.init)
+    if transform != nil || panorama != nil || CommandLine.arguments.last == "Export" {
         // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
         let order = Flowstate.goBehind
         Flowstate.goBehind = {
@@ -2430,7 +2432,7 @@ func menuStep(_ name: String) {
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
                     do {
-                        if let transform { try checkTransformTransfers(projects, transform) } else if panorama { try checkPanorama(projects) } else { try checkExportVisits(projects) }
+                        if let transform { try checkTransformTransfers(projects, transform) } else if let panorama { try checkPanorama(projects, panorama) } else { try checkExportVisits(projects) }
                         exit(0)
                     }
                     catch { print(error.localizedDescription); exit(1) }
@@ -7533,12 +7535,12 @@ private func checkImportSafety() throws -> Bool {
         return names.count
     }
 
-    for (work, text) in [(UnfinishedWork(importing: true, left: 3, total: PhotoCount(files: 3, pairs: 1)), "2 photos, 3 files still to import."),
-                         (UnfinishedWork(importing: true, left: 1, total: PhotoCount(files: 3, pairs: 1)), "1 of 3 files hasn’t been imported yet."),
+    for (work, text) in [(UnfinishedWork(kind: .importing, left: 3, total: PhotoCount(files: 3, pairs: 1)), "2 photos, 3 files still to import."),
+                         (UnfinishedWork(kind: .importing, left: 1, total: PhotoCount(files: 3, pairs: 1)), "1 of 3 files hasn’t been imported yet."),
                          (UnfinishedWork(left: 1, total: PhotoCount(files: 1, pairs: 0)), "1 photo hasn’t been exported yet."),
                          (UnfinishedWork(left: 1, total: PhotoCount(files: 12, pairs: 0)), "1 of 12 photos hasn’t been exported yet."),
                          (UnfinishedWork(left: 7, total: PhotoCount(files: 12, pairs: 0)), "7 of 12 photos haven’t been exported yet."),
-                         (UnfinishedWork(importing: true, left: 12, total: PhotoCount(files: 12, pairs: 0)), "12 photos haven’t been imported yet.")] {
+                         (UnfinishedWork(kind: .importing, left: 12, total: PhotoCount(files: 12, pairs: 0)), "12 photos haven’t been imported yet.")] {
         guard work.question.informativeText == text else { throw Failure("Question before quitting: \(work.question.informativeText)") }
     }
     guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks without an export") }
@@ -7629,7 +7631,7 @@ private func checkImportSafety() throws -> Bool {
     try waitFor("The review did not open its copies") {
         reviewer.status.hasPrefix("Opening") && !["Opening 1 ", "Opening 2 "].contains(where: reviewer.status.hasPrefix)
     }
-    let question = UnfinishedWork(importing: true, left: total, total: PhotoCount(files: total, pairs: 0)).question.informativeText
+    let question = UnfinishedWork(kind: .importing, left: total, total: PhotoCount(files: total, pairs: 0)).question.informativeText
     guard try quit(reviewer, reviewing, answer: false).asked.dropFirst().first == question, reviewer.job != nil else {
         throw Failure("Quitting counts a review that is not saved yet")
     }

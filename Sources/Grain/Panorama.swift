@@ -73,13 +73,13 @@ package final class Panorama: @unchecked Sendable {
     }
 
     /// Opening the result takes more memory than joining the photos.
-    fileprivate func checkMemory(_ memory: UInt64) throws {
+    static func tooLarge(_ size: CGSize, memory: UInt64) -> String? {
         // Whole tiles of 256 pixels, at 6 bytes each
         let file = (size.width / 256).rounded(.up) * (size.height / 256).rounded(.up) * 393_216 + 1e6
         let largest = Double(PhotoBudget.limit(memory) / 6), pixels = size.width * size.height
         let room = min(320e6, Double(memory) * 0.75 / Imaging.bytesPerPixel)
-        guard file > largest || pixels > room || max(size.width, size.height) > 65535 else { return }
-        throw Failure("This panorama would have \(Int((pixels / 1e6).rounded()).formatted()) megapixels. This Mac can open about \(Int(min(room, largest / 6) / 1e6).formatted()). Choose fewer photos.")
+        guard file > largest || pixels > room || max(size.width, size.height) > 65535 else { return nil }
+        return "This panorama would have \(Int((pixels / 1e6).rounded()).formatted()) megapixels. This Mac can open about \(Int(min(room, largest / 6) / 1e6).formatted()). Choose fewer photos."
     }
 
     fileprivate func write(_ frame: EngineFrame, at index: Int, original: Data, to fd: Int32) throws {
@@ -125,7 +125,7 @@ extension Imaging {
             try await group.waitForAll()
         }
         try panorama.solve()
-        try panorama.checkMemory(memory)
+        if let reason = Panorama.tooLarge(panorama.size, memory: memory) { throw Failure(reason) }
         return panorama
     }
 

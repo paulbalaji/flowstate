@@ -2746,7 +2746,7 @@ final class Library {
     func merge(_ panorama: Panorama) {
         guard job == nil else { return }
         sheet = nil
-        let work = UnfinishedWork(merging: true, left: 1, total: PhotoCount(files: 1, pairs: 0))
+        let work = UnfinishedWork(kind: .merging, left: 1, total: PhotoCount(files: 1, pairs: 0))
         run(wait: "Finish merging first", work: work) { [self] in
             let generation = jobGeneration, revision = selectionRevision
             incoming = ([], false)
@@ -2780,7 +2780,7 @@ final class Library {
         final class Folders { var made = [URL]() }
         let folders = Folders()
         let submitted = sheet == .ingest ? importDraft : nil
-        let work = UnfinishedWork(importing: true, left: files.count, total: PhotoCount(urls: files))
+        let work = UnfinishedWork(kind: .importing, left: files.count, total: PhotoCount(urls: files))
         run(wait: "Finish importing first", work: work, finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"

@@ -1,0 +1,35 @@
+import Foundation
+@testable import Grain
+
+extension Checks {
+    /// Which photos of a selection make a panorama, and what stops one before it starts.
+    static func panoramaChecks(_ root: URL) throws {
+        func photo(_ name: String, _ time: String, _ camera: String = "ILCE-7M4") -> Photo {
+            Photo(url: URL(filePath: "/Shoot/" + name), digest: name, width: 6000, height: 4000, camera: camera, lens: "",
+                  capture: "2026:05:0" + time, settings: "", correctable: false)
+        }
+        let first = photo("b.ARW", "1 10:00:00"), second = photo("a.ARW", "1 10:00:02"), jpeg = photo("a.JPG", "1 10:00:02")
+        let shots = Panorama.shots([second, jpeg, first.copyVersion(), first])
+        try expect(shots.map(\.name) == ["b.ARW", "a.ARW"], "a panorama takes each shot once, in the order it was taken")
+        try expect(Panorama.refusal(shots) == nil, "two RAWs of one camera can make a panorama")
+        try expect(Panorama.refusal(Panorama.shots([first, first.copyVersion()])) == "Choose at least two different photos.",
+                   "a photo and its copy are no panorama")
+        try expect(Panorama.refusal([first, jpeg]) == "a.JPG isn’t a RAW photo. A panorama needs RAW photos.", "a JPEG is refused by its name")
+        try expect(Panorama.refusal([first, photo("c.NEF", "1 10:00:03", "NIKON ZR")]) == "c.NEF is from another camera. Choose photos from one camera.",
+                   "another camera is refused by its photo")
+        try expect(Panorama.refusal((0..<33).map { photo("\($0).ARW", "1 10:00:00") }) == "Choose up to 32 photos.", "33 photos are too many")
+
+        let row = CGSize(width: 16_375, height: 3_203), large = CGSize(width: 21_000, height: 8_200)
+        try expect(Panorama.tooLarge(row, memory: 8 << 30) == nil, "five photos in a row fit a Mac with 8 GB")
+        try expect(Panorama.tooLarge(large, memory: 48 << 30) == nil && Panorama.tooLarge(large, memory: 8 << 30)
+                   == "This panorama would have 172 megapixels. This Mac can open about 69. Choose fewer photos.",
+                   "a panorama that this Mac could not open is refused before the merge")
+        for memory: UInt64 in [8, 16, 24, 48] {
+            let side = min(17_888, (Double(PhotoBudget.limit(memory << 30)) / 36).squareRoot())
+            func allows(_ scale: Double) -> Bool { Panorama.tooLarge(CGSize(width: side * scale, height: side * scale), memory: memory << 30) == nil }
+            try expect(allows(0.97) && !allows(1.02), "the largest panorama for \(memory) GB is the largest that opens again")
+        }
+        let full = WriteLocation(root).panoramaFailure(POSIXError(.ENOSPC))
+        try expect(full.hasSuffix(" is full. Free up space and try again. Originals are safe. No partial file was saved."), "a full drive says so")
+    }
+}
