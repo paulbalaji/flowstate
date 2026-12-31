@@ -98,7 +98,7 @@
 <p>At 15:20 we started counting the memory kept by <strong>Limit to</strong>. It narrows a mask to a brightness range. While Masks is open we keep a plane of data so Fit, 100% and export can share it. That added 24,000,000 bytes to <code>reserved</code> in our test, right up until we freed the plane.</p>
 <p>At 20:16 we changed how we handled a stalled read. If the drive goes quiet halfway through a file, the buffer is still allocated. A read for the screen now gave up its priority but kept the buffer charged. Checking <code>reserved &gt; 0</code> kept a large photo from starting on top of that buffer.</p>
 <p>That also meant waiting for the mask to give back its memory. A job can finish by itself. The mask was waiting for us to close the panel.</p>
-<p class="formula">2,500&nbsp;MB&nbsp;−&nbsp;400&nbsp;MB&nbsp;−&nbsp;24&nbsp;MB =&nbsp;2,076&nbsp;MB =&nbsp;32,437,500&nbsp;pixels&nbsp;×&nbsp;64&nbsp;bytes</p>
+<p class="formula">2,500&nbsp;MB&nbsp;−&nbsp;400&nbsp;MB&nbsp;−&nbsp;24&nbsp;MB =&nbsp;2,076&nbsp;MB =&nbsp;32,437,500&nbsp;pixels ×&nbsp;64&nbsp;bytes</p>
 <p>Up to and including that size an export fits beside the plane if the process footprint stays below 424&nbsp;MB. Above it, it needs to be alone and can’t be.</p>
 <figure class="own" id="budget">
   <style>
@@ -194,7 +194,7 @@
         if (!blocked && !over) { head = 'It starts.'; text = sum + ', which is within ' + mb(most) + '.' }
         else if (!blocked) { head = 'It starts, alone.'; text = sum + ' is over ' + mb(most) + ', but ' + (rule === 'old' ? 'nothing is reserved' : 'nothing is running') + ', so the test is skipped.' + (kept ? ' The 24 MB of the mask stay where they are.' : '') }
         else if (count) { head = 'It waits for the other export.'; text = sum + ' is over ' + mb(most) + '. That wait ends when the other export does.' + (kept && rule === 'old' ? ' Then the mask only blocks it if it still exceeds the limit.' : '') }
-        else { head = 'It waits while the mask stays open.'; text = sum + ' is over ' + mb(most) + ' by ' + mb(headroom + reserved + bytes - most) + '. Nothing is running, so nothing will end and call admit() with less reserved. The 24 MB go when you leave Masks.' }
+        else { head = 'It waits while the mask stays open.'; text = sum + ' is over ' + mb(most) + ' by ' + mb(headroom + reserved + bytes - most) + '. Nothing is running, so nothing will end and call admit() with less reserved. The 24\u00a0MB go when you leave Masks.' }
         say.classList.toggle('stuck', blocked && !count)
         say.innerHTML = '<strong></strong><span></span>'
         say.firstChild.textContent = head; say.lastChild.textContent = text
