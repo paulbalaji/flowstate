@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Our title bar asked for a zoom on the press. AppKit asked for another on the release.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-30T16:48:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:48:00Z">
+  <meta property="article:section" content="Interface">
+  <meta property="article:tag" content="0.11.2">
+  <meta property="og:url" content="https://flowstate.rocks/blog/the-double-click-that-undid-itself/">
+  <meta property="og:title" content="The double-click that undid itself · flowstate">
+  <meta property="og:description" content="Our title bar asked for a zoom on the press. AppKit asked for another on the release.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/the-double-click-that-undid-itself/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The double-click that undid itself, Interface. Our title bar asked for a zoom on the press. AppKit asked for another on the release. A window asked to zoom out and straight back in: two requests from one double-click">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Our title bar asked for a zoom on the press. AppKit asked for another on the release.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>The double-click that undid itself · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/the-double-click-that-undid-itself/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-30T16:48:00Z">30 December 2026</time>, after <a href="/blog/0-11-2/">0.11.2</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#did-we-get-the-same-event-twice">Did we get the same event twice?</a></li>
+            <li><a href="#why-were-we-handling-the-double-click-at-all">Why were we handling the double-click at all?</a></li>
+            <li><a href="#what-did-the-test-actually-do">What did the test actually do?</a></li>
+            <li><a href="#whats-left-to-check">What’s left to check?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>The double-click that undid itself</h1>
+        <p class="line">Our title bar asked for a zoom on the press. AppKit asked for another on the release.</p>
+      </div>
+      <!-- story -->
+<p>On 30 December a test double-clicked the empty part of flowstate’s top bar on macOS 26. We asked the window to zoom. So did AppKit.</p>
+<p>Zoom a window twice and you’re back where you started. You’d think the double-click did nothing. We caught the two requests in CI and fixed it in 0.11.2. We still don’t know how to do it by hand.</p>
+<h2 id="did-we-get-the-same-event-twice">Did we get the same event twice?</h2>
+<p>With double-click set to Maximize, a click then a double-click should give us <code>["drag", "zoom"]</code>. We got <code>["drag", "zoom", "zoom"]</code>. It failed again on the second run.</p>
+<p>Did two things answer the same double-click? We recorded the call stack for each zoom request on macOS 15 and 26.</p>
+<figure class="code" data-language="text">
+<pre><code><span class="l">zoom  LMouseDown  click=2
+</span><span class="l" style="--in:2"><b>  F</b>lowstate.WindowGrip.Grip.mouseDown(with:)
+</span><span class="l">
+</span><span class="l">zoom  LMouseUp    click=2
+</span><span class="l" style="--in:2">  <b>-[NSTitledFrame</b> _handlePossibleDoubleClickForEvent:onlyZoomInDragRegion:]
+</span><span class="l" style="--in:2">  -[NSTitledFrame mouseUp:]
+</span><span class="l" style="--in:2">  -[NSThemeFrame mouseUp:]
+</span><span class="l" style="--in:2"><b>  S</b>wiftUI.NSHostingView.mouseUp(with:)</span></code></pre>
+<figcaption>The two requests of one double-click on macOS 26.7.3, shortened to the frames that say who it was. The same on macOS 15.8.3.</figcaption>
+</figure>
+<p>They weren’t even answering the same half of the click. We asked for a zoom on the second press. AppKit waited for the release.</p>
+<figure class="diagram">
+  <svg viewBox="0 0 340 222" role="img" aria-label="A timeline of 31 milliseconds. Press at 0, release at 2.1 ms, second press at 18.2 ms, where our bar asks for a zoom, and second release at 27.2 ms, where AppKit asks for a zoom again." data-card>
+    <text class="dim" x="200" y="14" text-anchor="middle">18.2 ms</text>
+    <text x="0" y="36">press</text>
+    <text x="200" y="36" text-anchor="middle">press</text>
+    <path class="wire" d="M0 60H340"/>
+    <path class="wire" d="M1 48V72M24 48V72"/>
+    <path class="wire on" d="M200 48V124M299 48V178"/>
+    <text x="30" y="92">release</text>
+    <text class="dim" x="30" y="110">2.1 ms</text>
+    <text x="292" y="92" text-anchor="end">release</text>
+    <text class="dim" x="292" y="110" text-anchor="end">27.2 ms</text>
+    <rect class="box on" x="130" y="124" width="140" height="40"/>
+    <text class="head" x="200" y="149" text-anchor="middle">Our bar: zoom</text>
+    <rect class="box on" x="199" y="178" width="140" height="40"/>
+    <text class="head" x="269" y="203" text-anchor="middle">AppKit: zoom</text>
+  </svg>
+  <figcaption>One double-click on macOS 26.7.3, to scale. The check lets go 9 ms after the second press. That’s when AppKit asks for the second zoom.</figcaption>
+</figure>
+<h2 id="why-were-we-handling-the-double-click-at-all">Why were we handling the double-click at all?</h2>
+<p>Since 0.9.0 the project, the four views and the window buttons have shared one row. SwiftUI fills the title bar. You still need to be able to drag the window by the empty space and double-click it to do whatever you picked in System Settings. We put a view there to do both. Have a look at the comment we took out.</p>
+<figure class="code" data-file="Sources/Flowstate/TopBar.swift" data-lines="223-242" data-commit="bff4648c171647e0cc72bee3a4332a2d2a113286" data-before="bf595f94d05b11cc96181638e10b4872f60d8fd9">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/bff4648c171647e0cc72bee3a4332a2d2a113286/Sources/Flowstate/TopBar.swift#L223-L242">Sources/Flowstate/TopBar.swift</a> <span>Lines 223 to 242</span></p><!-- /drawn -->
+<pre><code><span class="l"><del><b><i>///</i></b><i> Empty space in the top bar. It moves the window, and a </i><b><i>double-click</i></b><i> does what System Settings says. AppKit does the</i></del>
+</span><span class="l"><del><b><i>///</i></b><i> second only now and then where SwiftUI fills the title bar.</i></del>
+</span><span class="l"><ins><b><i>///</i></b><i> Empty space in the top bar. It moves the window, and a </i><b><i>double-click</i></b><i> does what System Settings says.</i></ins>
+</span><span class="l"><span class="k">struct</span> <span class="t">WindowGrip</span>: <span class="t">NSViewRepresentable</span> {
+</span><span class="l" style="--in:4">    …
+</span><span class="l" style="--in:4">    <span class="k">final</span> <span class="k">class</span> <span class="t">Grip</span>: <span class="t">NSView</span> {
+</span><span class="l" style="--in:8">        <span class="k">override</span> <span class="k">var</span> mouseDownCanMoveWindow: <span class="t">Bool</span> <b>{ <span class="k">false</span> }</b>
+</span><span class="l" style="--in:8">        <span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">acceptsFirstMouse</span>(<span class="k">for</span> event: <b><span class="t">NSEvent</span>?)</b></b> <b>-&gt;</b> <span class="t">Bool</span> <b>{ <span class="k">true</span> }</b>
+</span><span class="l" style="--in:8"><ins>        <b><i>//</i></b><i> We act on the press. After a title bar rebuild AppKit acts again if the release reaches the frame.</i></ins>
+</span><span class="l" style="--in:8"><ins>        <span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">mouseUp</span>(with event: <span class="t">NSEvent</span>)</b> <b>{}</b></ins>
+</span><span class="l" style="--in:8">        <span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">mouseDown</span>(with event: <span class="t">NSEvent</span>)</b> {
+</span><span class="l" style="--in:12">            <span class="k">guard</span> event.clickCount <b>==</b> <span class="n">2</span> <span class="k">else</span> {
+</span><span class="l" style="--in:16">                <span class="k">if</span> event.clickCount <b>==</b> <span class="n">1</span> { <b class="w">window?.performDrag(with: event)</b> }
+</span><span class="l" style="--in:16">                <span class="k">return</span>
+</span><span class="l" style="--in:12">            }
+</span><span class="l" style="--in:12">            <span class="k">switch</span> <span class="t">WindowGrip</span>.setting() {
+</span><span class="l" style="--in:12">            <span class="k">case</span> <span class="s">"None"</span>: <span class="k">break</span>
+</span><span class="l" style="--in:12">            <span class="k">case</span> <span class="s">"Minimize"</span>: window?.performMiniaturize(<span class="k">nil</span>)
+</span><span class="l" style="--in:12">            <span class="k">default</span>: window?.performZoom(<span class="k">nil</span>)
+</span><span class="l" style="--in:12">            }
+</span><span class="l" style="--in:8">        }</span></code></pre>
+<figcaption>The fix is the empty <code>mouseUp</code>. The release ends in our view and never reaches AppKit’s frame.</figcaption>
+</figure>
+<p>“Only now and then” was why we took over. What did we think would happen on the “then”? We don’t know if what we saw in 0.9.0 had anything to do with rebuilding the title bar. But we’d left AppKit free to answer as well.</p>
+<p>Why not ignore the second request if it comes soon enough after the first? How soon? Between the second press and release we measured 9 ms in one run and 26 in another. By hand it depends how long you hold the button down.</p>
+<p>We already handle the press. If we do nothing about the release our view <a href="https://developer.apple.com/documentation/appkit/nsresponder/mouseup(with:)">passes it on</a>. That’s how we think the release got as far as AppKit’s frame. The fix was to handle <code>mouseUp</code> and do nothing in it.</p>
+<h2 id="what-did-the-test-actually-do">What did the test actually do?</h2>
+<p>The check doesn’t go to full screen, because that takes over the display of whoever is at the Mac. It removes the window’s title bar and puts it back:</p>
+<figure class="code" data-file="Sources/AppChecks/TopBarChecks.swift" data-lines="116-121" data-commit="bff4648c171647e0cc72bee3a4332a2d2a113286">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/bff4648c171647e0cc72bee3a4332a2d2a113286/Sources/AppChecks/TopBarChecks.swift#L116-L121">Sources/AppChecks/TopBarChecks.swift</a> <span>Lines 116 to 121</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Rebuild the title bar as on leaving full screen, without taking over the display.</i>
+</span><span class="l"><span class="k">let</span> style = window.styleMask
+</span><span class="l"><mark>window.styleMask = .borderless</mark>
+</span><span class="l"><span class="k">try</span> nextTurn(<span class="s">"The title bar did not go away"</span>)
+</span><span class="l"><mark>window.styleMask = style</mark>
+</span><span class="l"><span class="k">try</span> row(<span class="s">"Restoring the title bar"</span>, appearance)</span></code></pre>
+<figcaption>Added to the check on the same day, with a change to the window’s buttons. The fault turned up in CI on macOS 26 and not on our Mac.</figcaption>
+</figure>
+<p>On macOS 15 and 26 we got two requests every time with the rebuild in 0.11.1. Without it we never did.</p>
+<p>That left us with a way to check the fix without having to guess when AppKit would decide to rebuild the bar.</p>
+<figure class="table words">
+  <table>
+    <thead><tr><th>macOS</th><th>Version</th><th>After a rebuild</th><th>Without</th></tr></thead>
+    <tbody>
+      <tr><td>15.8.3</td><td>0.11.1</td><td>6 of 6 twice</td><td>0 of 6</td></tr>
+      <tr><td>26.7.3</td><td>0.11.1</td><td>6 of 6 twice</td><td>0 of 6</td></tr>
+      <tr><td>27.3.1</td><td><code>bf595f94</code>, before the fix</td><td>0 of 4</td><td>0 of 4</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Double-clicks that asked for two zooms. With the fix, the whole check passed 32 of 32 times on macOS 15 and on 26.</figcaption>
+</figure>
+<p>The test sends the clicks to the window. They go through the real views, but the window records the requests without zooming. We didn’t see a window jump out and back.</p>
+<p>And “as on leaving full screen” in the comment is a guess. We haven’t tried leaving full screen in 0.11.1 on macOS 15 or 26 and double-clicking the bar. The first changelog entry began “After leaving full screen”. We shipped “On macOS 15 and 26”.</p>
+<h2 id="whats-left-to-check">What’s left to check?</h2>
+<ul>
+<li>Does leaving full screen rebuild the title bar the way our test does?</li>
+<li>Why does AppKit start answering double-clicks after the rebuild?</li>
+<li>Why didn’t we get two requests on our development Mac? That ran macOS 27 and we tested a different build there.</li>
+<li>Has anyone seen this happen since we put our handler in with 0.9.0?</li>
+</ul>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/a-small-mask-in-the-way/" rel="prev"><span>Previous</span> <strong>A small mask stood in the way of every large photo</strong></a>
+      <a class="next" href="/blog/four-places-for-a-panel/" rel="next"><span>Next</span> <strong>Where do six masks go?</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

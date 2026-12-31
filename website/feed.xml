@@ -4,7 +4,7 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T14:31:00Z</updated>
+  <updated>2026-12-31T14:48:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>We held the export back for a drag nobody made</title>
@@ -15,12 +15,28 @@
     <summary>After every draw we kept 200 ms free for the next pointer sample. Pressing Return in Export isn’t a drag.</summary>
   </entry>
   <entry>
+    <title>Three RAW decoders, one impossible number</title>
+    <link href="https://flowstate.rocks/blog/three-decoders-one-impossible-number/"/>
+    <id>https://flowstate.rocks/blog/three-decoders-one-impossible-number/</id>
+    <published>2026-12-31T12:00:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>What do you do with a sensor value of −131,071? We read three RAW decoders and got three answers.</summary>
+  </entry>
+  <entry>
     <title>0.15.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-15-0/"/>
     <id>https://flowstate.rocks/blog/0-15-0/</id>
     <published>2026-12-31T11:54:19Z</published>
     <updated>2026-12-31T11:54:19Z</updated>
     <summary>RAW exports finish sooner and use less memory, especially with masks and effects.</summary>
+  </entry>
+  <entry>
+    <title>Two reds become one before the JPEG</title>
+    <link href="https://flowstate.rocks/blog/two-reds-become-one/"/>
+    <id>https://flowstate.rocks/blog/two-reds-become-one/</id>
+    <published>2026-12-31T08:00:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>Two different reds in an edit both leave as 255, 0, 79. The JPEG encoder never sees the difference.</summary>
   </entry>
   <entry>
     <title>Three memory leaks, and what they really were</title>
@@ -111,6 +127,14 @@
     <summary>Masks leave the photo clear. One tick imports a RAW and its JPEG.</summary>
   </entry>
   <entry>
+    <title>The double-click that undid itself</title>
+    <link href="https://flowstate.rocks/blog/the-double-click-that-undid-itself/"/>
+    <id>https://flowstate.rocks/blog/the-double-click-that-undid-itself/</id>
+    <published>2026-12-30T16:48:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>Our title bar asked for a zoom on the press. AppKit asked for another on the release.</summary>
+  </entry>
+  <entry>
     <title>A small mask stood in the way of every large photo</title>
     <link href="https://flowstate.rocks/blog/a-small-mask-in-the-way/"/>
     <id>https://flowstate.rocks/blog/a-small-mask-in-the-way/</id>
@@ -141,6 +165,14 @@
     <published>2026-12-30T12:30:00Z</published>
     <updated>2026-12-31T13:34:00Z</updated>
     <summary>Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?</summary>
+  </entry>
+  <entry>
+    <title>Return, Backspace, and the mask was gone</title>
+    <link href="https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/"/>
+    <id>https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/</id>
+    <published>2026-12-30T12:22:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>A name field takes the keyboard a moment after Return. On 0.10.0 a key in that moment went to the photo.</summary>
   </entry>
   <entry>
     <title>Three themes that looked like one</title>
@@ -271,6 +303,14 @@
     <summary>A fix for a freeze while photos load. Update if you use 0.8.0. 0.8.1 uses the same projects, so you can go back.</summary>
   </entry>
   <entry>
+    <title>The next photo got 21 times faster. Zooming in took twice as long</title>
+    <link href="https://flowstate.rocks/blog/21-times-faster-twice-as-long/"/>
+    <id>https://flowstate.rocks/blog/21-times-faster-twice-as-long/</id>
+    <published>2026-12-28T20:35:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it.</summary>
+  </entry>
+  <entry>
     <title>What we kept just outside the frame</title>
     <link href="https://flowstate.rocks/blog/moving-around-at-100/"/>
     <id>https://flowstate.rocks/blog/moving-around-at-100/</id>
@@ -317,6 +357,14 @@
     <published>2026-12-28T10:55:00Z</published>
     <updated>2026-12-31T14:31:00Z</updated>
     <summary>We got rid of every pure white pixel in a photo of clouds. The difference showed up under lamps.</summary>
+  </entry>
+  <entry>
+    <title>The docs folder reached 200,000 words</title>
+    <link href="https://flowstate.rocks/blog/200000-words/"/>
+    <id>https://flowstate.rocks/blog/200000-words/</id>
+    <published>2026-12-28T10:40:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>What went, what came back fifteen minutes later, and the five lines that now stop a page at 4,000 words.</summary>
   </entry>
   <entry>
     <title>Nothing got faster, only the order changed</title>
@@ -373,6 +421,14 @@
     <published>2026-12-28T03:31:00Z</published>
     <updated>2026-12-31T14:21:00Z</updated>
     <summary>A noise filter that returns the exact noise-free picture scores 1.86 to 2.06 on a rule whose limit is 2.</summary>
+  </entry>
+  <entry>
+    <title>Why blue stage lights turned black</title>
+    <link href="https://flowstate.rocks/blog/why-stage-lights-turned-black/"/>
+    <id>https://flowstate.rocks/blog/why-stage-lights-turned-black/</id>
+    <published>2026-12-28T03:17:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>For a lamp of 400 to 460 nm our colour matrices compute less light than none. We drew that as black.</summary>
   </entry>
   <entry>
     <title>0.6.0 Release Notes</title>
@@ -503,6 +559,14 @@
     <summary>The export finished before the test could cancel it. One missing original made the assertion pass.</summary>
   </entry>
   <entry>
+    <title>We were closer on hue. Lightroom was closer on colour</title>
+    <link href="https://flowstate.rocks/blog/whose-blue-sky-is-right/"/>
+    <id>https://flowstate.rocks/blog/whose-blue-sky-is-right/</id>
+    <published>2026-12-27T06:30:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?</summary>
+  </entry>
+  <entry>
     <title>0.3.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-3-0/"/>
     <id>https://flowstate.rocks/blog/0-3-0/</id>
@@ -549,5 +613,13 @@
     <published>2026-12-26T22:00:00Z</published>
     <updated>2026-12-31T14:31:00Z</updated>
     <summary>The same grey patch comes out of Shadows +50 at 0.3747 on black and at 0.2256 on white.</summary>
+  </entry>
+  <entry>
+    <title>2,442 edges from one shade of grey</title>
+    <link href="https://flowstate.rocks/blog/edges-too-small-to-see/"/>
+    <id>https://flowstate.rocks/blog/edges-too-small-to-see/</id>
+    <published>2026-12-26T21:50:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>We tried a rule for blown highlights again. Every new edge on the plate was grey 254 beside 255.</summary>
   </entry>
 </feed>
