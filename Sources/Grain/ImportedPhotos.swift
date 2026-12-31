@@ -212,10 +212,10 @@ package enum ImportedPhotos {
                 let shot = await estimate.header(file)
                 var unsure = [Photo]()
                 for photo in same where exact.contains(photo) {
-                    switch shot?.matches(ImportEstimate.Header(photo)) {
-                    case true? where intact[photo.url] != nil || sizes[photo.digest] != nil: return photo
-                    case false?: break
-                    default: unsure.append(photo)
+                    switch shot?.compared(to: ImportEstimate.Header(photo)) ?? .unknown {
+                    case .same where intact[photo.url] != nil || sizes[photo.digest] != nil: return photo
+                    case .same, .unknown: unsure.append(photo)
+                    case .different: break
                     }
                 }
                 rewritten += away.filter { shot?.contradicts(ImportEstimate.Header($0)) != true }
