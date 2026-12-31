@@ -1111,14 +1111,16 @@ package actor ImportBatch {
             }
             return
         }
-        // Only one read may race the first edit. All subsequent reads
-        // still wait for a place in the same photo budget as Grid.
+        // Only one read may race the first edit.
+        let adaptive = engine.memory < 24 << 30
         if start == 1 {
-            guard try await visit(1, prepare(items[1], using: engine)) else { return }
+            // Keep the usual serial path through the first edit. Taking
+            // a read-ahead slot here would stall a single reader too.
+            let second = if adaptive { items[1] } else { await prepare(items[1], using: engine) }
+            guard try await visit(1, second) else { return }
             start += 1
         }
         guard start < items.endIndex else { return }
-        let adaptive = engine.memory < 24 << 30
         let width = min(adaptive ? 2 : 4, items.endIndex - start)
         let readers = [engine] + (1..<width).map { _ in Imaging(sharingContextWith: engine) }
         try await withThrowingTaskGroup(of: (Int, Original).self) { group in
