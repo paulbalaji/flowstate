@@ -135,6 +135,16 @@ fn read(data: []const u8) !Corrections {
         const file = try @import("r6_container.zig").parse(data);
         if (file.lens.len != 0) try canon(file.lens, &out.carried);
         out.adjustable = out.carried.distortion;
+        // The renderer checks both copies of the lateral map. A conflicting
+        // pair still carries a correction, but leaves the planes alone.
+        if (out.carried.chromatic or file.corrections.len != 0) {
+            const frame = try @import("r6_cr3.zig").fromContainer(file);
+            if (frame.geometry.corrected) {
+                out.carried.chromatic = true;
+                out.applied.chromatic = true;
+            }
+        }
+        return out;
     } else {
         const root = try tiff.Ifd.root(data);
         const make = root.get(271) orelse "";
