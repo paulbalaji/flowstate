@@ -64,7 +64,7 @@ section, .app { padding: var(--gap) var(--side) 0 }
 legend, .pick input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .pick { min-width: 0; position: relative }
 /* The label with the ring stands below them, under a line or two of text. */
-.pick input { scroll-margin-block: 6rem 16rem }
+.pick input:focus-visible { scroll-margin-block: 6rem 16rem }
 .bar { display: flex; gap: 1.75rem }
 .bar label { position: relative; padding: .625rem 0; cursor: pointer }
 .bar label::after { content: ""; position: absolute; left: 0; bottom: .25rem; right: 0; height: 4px }
