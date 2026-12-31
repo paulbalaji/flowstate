@@ -320,7 +320,8 @@ table + .fine { margin-top: 1rem }
 .whole { grid-template-columns: minmax(0, 1fr); container-type: inline-size }
 .drag-map { padding: 0; width: min(100%, 46rem); margin-inline: auto }
 /* How a RAW opens. The drawing keeps its text readable at the width of a phone. */
-.raw-map { padding: 0; width: min(100%, 34rem); margin: 2rem auto 0 }
+.raw-map { padding: 0; width: min(100%, 34rem); margin-inline: auto }
+p + .raw-map { margin-top: 2rem }
 .raw-map svg { display: block; width: 100%; height: auto }
 .raw-map figcaption { margin-top: 1.25rem }
 .raw-map text { font-size: 16px; fill: var(--text) }

@@ -330,7 +330,7 @@
             1512.885
           ],
           "includes": "",
-          "sentence": "A Ricoh GR III photo with every kind of edit now takes {seconds[1]:.1f} seconds from Return to the finished JPEG. In 0.14.0 it took {seconds[0]:.1f} seconds."
+          "sentence": "A Ricoh GR III photo with every kind of edit now takes {seconds[1]:.2f} seconds from Return to the finished JPEG. In 0.14.0 it took {seconds[0]:.2f} seconds."
         },
         {
           "id": "allGRIIITiff",
@@ -863,7 +863,7 @@
             2663.943
           ],
           "includes": "JPEGs with Texture, Clarity, Dehaze and Noise Reduction. Develop is open.",
-          "sentence": "With Develop open on a 48 GB Mac, 19 RAWs with Texture, Clarity, Dehaze and Noise Reduction took {seconds[1]:.1f} seconds to export instead of {seconds[0]:.1f}. That’s 13% more time for 47% less processor time."
+          "sentence": "With Develop open on a 48 GB Mac, 19 RAWs with Texture, Clarity, Dehaze and Noise Reduction took {seconds[1]:.2f} seconds to export instead of {seconds[0]:.2f}. That’s 13% more time for 47% less processor time."
         },
         {
           "id": "exposure48",
@@ -881,7 +881,7 @@
             2636.926
           ],
           "includes": "The slider moves until the last file is written.",
-          "sentence": "An export still takes much longer while a slider keeps moving. With Exposure moving the whole time, the 19 RAWs took {seconds[1]:.1f} seconds instead of 3.5. In 0.14.0 it was {seconds[0]:.1f} instead of 3.2."
+          "sentence": "An export still takes much longer while a slider keeps moving. With Exposure moving the whole time, the 19 RAWs took {seconds[1]:.1f} seconds instead of 3.53. In 0.14.0 it was {seconds[0]:.1f} instead of 3.15."
         },
         {
           "id": "colour48",

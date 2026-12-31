@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Export starts writing sooner after you press Return.
 - Full-size RAW exports with masks, Glow, Grain, Heal or straightening finish sooner and need less memory.
-- One RAW with Texture, Clarity, Dehaze and noise reduction exports sooner. A batch takes about half the processor time, but on a 48 GB Mac with Develop open 19 of them took 3.5 seconds instead of 3.2.
+- One RAW with Texture, Clarity, Dehaze and noise reduction exports sooner. A batch takes about half the processor time, but on a 48 GB Mac with Develop open 19 of them took 3.53 seconds instead of 3.15.
 - Opening the report while a photo exports needs more memory. For one RAW from a Ricoh GR III, the peak rose by 9%.
 - An export stops sooner when you press **Stop**.
 - Sharpened RAW photos settle faster as you pan at 100% or 200%.
