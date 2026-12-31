@@ -136,8 +136,8 @@ pub const Layer = struct {
     pixels: []RGB,
     /// 0 outside the photo, 1 too near its edge for a soft cut, 2 inside.
     cover: []u8,
-    /// A channel is at the top of its range, so the light was at least this.
-    blown: []bool,
+    /// How sure it is that each channel is at the top of its range.
+    cut: []RGB,
     /// Largest for the photo with the least exposure.
     gain: f32 = 1,
 
@@ -147,8 +147,15 @@ pub const Layer = struct {
     }
 };
 
-/// Codes above this can be cut off. Averages of a cut off edge lie below 1.
-pub const full = 0.96;
+/// How sure it is that each channel is cut off, 0 to 1. Averages of a cut off
+/// edge lie below 1.
+pub fn cutBy(code: RGB) RGB {
+    return std.math.clamp((code - @as(RGB, @splat(0.96))) / @as(RGB, @splat(0.03)), @as(RGB, @splat(0)), @as(RGB, @splat(1)));
+}
+
+fn blown(cut: RGB) bool {
+    return @reduce(.Max, cut) > 0;
+}
 
 const Roll = struct {
     source: *const Source,
@@ -169,7 +176,7 @@ const Roll = struct {
         for (first..end) |y| for (0..self.layer.width) |x| {
             const i = y * self.layer.width + x;
             self.layer.cover[i] = 0;
-            self.layer.blown[i] = false;
+            self.layer.cut[i] = @splat(0);
             self.layer.pixels[i] = @splat(0);
             const u, const v = view.at(self.canvas.ray(number(self.layer.left + x), number(self.layer.top + y))) orelse continue;
             const inside = @min(u, right - u, v, bottom - v);
@@ -180,7 +187,7 @@ const Roll = struct {
             const r = ((u - right / 2) * (u - right / 2) + (v - bottom / 2) * (v - bottom / 2)) * corner;
             const gain: f32 = @floatCast(self.source.gain * @exp(self.shade * r));
             const code = bilinear(self.half, self.cols, cu, cv);
-            self.layer.blown[i] = @reduce(.Max, code) > full;
+            self.layer.cut[i] = cutBy(code);
             self.layer.pixels[i] = panorama.recovered(code, self.neutral) * @as(RGB, @splat(gain));
         };
     }
@@ -197,10 +204,10 @@ pub fn roll(arena: Allocator, sources: []const Source, shade: f64, neutral: RGB,
             half[y * cols + x] = (s.small[k] + s.small[k + 1] + s.small[k + s.width] + s.small[k + s.width + 1]) * @as(RGB, @splat(0.25));
         };
         const box = canvas.bounds(s);
-        layer.* = .{ .left = box[0], .top = box[1], .width = box[2] - box[0], .height = box[3] - box[1], .pixels = undefined, .cover = undefined, .blown = undefined, .gain = s.gain };
+        layer.* = .{ .left = box[0], .top = box[1], .width = box[2] - box[0], .height = box[3] - box[1], .pixels = undefined, .cover = undefined, .cut = undefined, .gain = s.gain };
         layer.pixels = try arena.alloc(RGB, layer.width * layer.height);
         layer.cover = try arena.alloc(u8, layer.width * layer.height);
-        layer.blown = try arena.alloc(bool, layer.width * layer.height);
+        layer.cut = try arena.alloc(RGB, layer.width * layer.height);
         const job = Roll{ .source = s, .shade = shade, .half = half, .cols = cols, .lines = lines, .canvas = canvas, .neutral = neutral, .layer = layer };
         strips(job, layer.height, @min(48, layer.height), Roll.rows);
     }
@@ -354,13 +361,44 @@ fn settle(arena: Allocator, grids: []const Field, x: []RGB, ties: []Tie, smooth:
 /// cut. Every photo gets the smoothest gains that agree with its neighbours.
 /// Then blown out places continue the light around them.
 pub fn even(keep: Allocator, arena: Allocator, layers: []Layer) ![]Light {
-    const step = Field.step;
     const lights = try keep.alloc(Light, layers.len);
+    for (lights, layers) |*l, *layer| l.* = .{ .gain = try .over(keep, layer), .fill = try .over(keep, layer) };
+    try agree(arena, layers, lights, null);
+    for (layers, lights, 0..) |*layer, *l, i| try fill(arena, layers, layer, i, &l.fill);
+    for (layers, lights) |*layer, *l| for (layer.pixels, layer.cut, 0..) |*p, cut, k| {
+        if (blown(cut)) p.* *= @exp(l.fill.at(number(layer.left + k % layer.width), number(layer.top + k / layer.width)) * cut);
+    };
+    return lights;
+}
+
+/// Three photos of one place can contradict each other. Only the two that meet
+/// at the cut show, so what is left between those is spread over both.
+pub fn meet(arena: Allocator, layers: []Layer, lights: []Light, owner: []const u8, width: usize) !void {
+    try agree(arena, layers, lights, .{ .owner = owner, .width = width });
+}
+
+const Cut = struct {
+    owner: []const u8,
+    width: usize,
+
+    fn between(self: Cut, i: usize, j: usize, left: usize, top: usize, right: usize, bottom: usize) bool {
+        for (top..bottom) |y| for (left..right) |x| {
+            const k = y * self.width + x;
+            for ([_]usize{ k + @intFromBool(x + 1 < right), k + self.width * @intFromBool(y + 1 < bottom) }) |m| {
+                if (@min(self.owner[k], self.owner[m]) == i and @max(self.owner[k], self.owner[m]) == j) return true;
+            }
+        };
+        return false;
+    }
+};
+
+// Adds the smoothest gains that agree, everywhere or along a cut.
+fn agree(arena: Allocator, layers: []Layer, lights: []Light, cut: ?Cut) !void {
+    const step = Field.step;
     const grids = try arena.alloc(Field, layers.len);
     const starts = try arena.alloc(usize, layers.len);
     var count: usize = 0;
-    for (lights, grids, starts, layers) |*l, *g, *start, *layer| {
-        l.* = .{ .gain = try .over(keep, layer), .fill = try .over(keep, layer) };
+    for (grids, starts, lights) |*g, *start, *l| {
         g.* = l.gain;
         start.* = count;
         count += g.values.len;
@@ -374,15 +412,20 @@ pub fn even(keep: Allocator, arena: Allocator, layers: []Layer) ![]Light {
         while (cy < box.bottom) : (cy += step) {
             var cx = box.left;
             while (cx < box.right) : (cx += step) {
+                const top = @max(box.top, cy -| step);
+                const left = @max(box.left, cx -| step);
+                const bottom = @min(box.bottom, cy + step + 1);
+                const right = @min(box.right, cx + step + 1);
+                if (cut) |c| if (!c.between(i, j, left, top, right, bottom)) continue;
                 var sum_a: RGB = @splat(0);
                 var sum_b: RGB = @splat(0);
                 var spread: f32 = 0;
                 var middle: f32 = 0;
                 var total: f32 = 0;
-                for (@max(box.top, cy -| step)..@min(box.bottom, cy + step + 1)) |y| for (@max(box.left, cx -| step)..@min(box.right, cx + step + 1)) |x| {
+                for (top..bottom) |y| for (left..right) |x| {
                     const k = a.at(x, y).?;
                     const m = b.at(x, y).?;
-                    if (a.cover[k] < 2 or b.cover[m] < 2 or a.blown[k] or b.blown[m]) continue;
+                    if (a.cover[k] < 2 or b.cover[m] < 2 or (cut == null and (blown(a.cut[k]) or blown(b.cut[m])))) continue;
                     const p = a.pixels[k];
                     const q = b.pixels[m];
                     if (@reduce(.Min, @min(p, q)) <= 1e-4) continue;
@@ -410,15 +453,12 @@ pub fn even(keep: Allocator, arena: Allocator, layers: []Layer) ![]Light {
     };
     const x = try arena.alloc(RGB, count);
     @memset(x, @splat(0));
-    if (ties.items.len > 0) try settle(arena, grids, x, ties.items, 2, 2e-3, 0.05);
-    for (lights, starts) |*l, start| @memcpy(l.gain.values, x[start..][0..l.gain.values.len]);
-    for (layers, lights) |*layer, *l| {
-        for (0..layer.height) |y| for (0..layer.width) |c| {
-            layer.pixels[y * layer.width + c] *= @exp(l.gain.at(number(layer.left + c), number(layer.top + y)));
-        };
+    if (ties.items.len > 0) try settle(arena, grids, x, ties.items, 2, if (cut == null) 2e-3 else 0.02, 0.05);
+    for (layers, grids, starts) |*layer, g, start| {
+        const more = Field{ .left = g.left, .top = g.top, .cols = g.cols, .lines = g.lines, .values = x[start..][0..g.values.len] };
+        for (g.values, more.values) |*v, d| v.* += d;
+        for (layer.pixels, 0..) |*p, k| p.* *= @exp(more.at(number(layer.left + k % layer.width), number(layer.top + k / layer.width)));
     }
-    for (layers, lights, 0..) |*layer, *l, i| try fill(arena, layers, layer, i, &l.fill);
-    return lights;
 }
 
 fn nearest(grid: *const Field, x: usize, y: usize) usize {
@@ -435,13 +475,13 @@ fn fill(arena: Allocator, layers: []const Layer, layer: *const Layer, index: usi
     @memset(counts, 0);
     for (0..layer.height) |y| for (0..layer.width) |c| {
         const k = y * layer.width + c;
-        if (!layer.blown[k]) continue;
+        if (!blown(layer.cut[k])) continue;
         const node = nearest(out, layer.left + c, layer.top + y);
         for (layers, 0..) |*other, j| {
             if (j == index) continue;
             const m = other.at(layer.left + c, layer.top + y) orelse continue;
             // The shorter exposure knows more about a place that both cut off.
-            if (other.cover[m] < 2 or (other.blown[m] and other.gain <= layer.gain * 1.1)) continue;
+            if (other.cover[m] < 2 or (blown(other.cut[m]) and other.gain <= layer.gain * 1.1)) continue;
             sums[node][0] += other.pixels[m];
             sums[node][1] += layer.pixels[k];
             counts[node] += 1;
@@ -491,7 +531,7 @@ fn split(scratch: Allocator, a: *const Layer, b: *const Layer, mine: []u8, yours
             const k = layer.at(@intCast(u), @intCast(v)) orelse continue;
             side.pixels[i] = shown(layer.pixels[k]);
             side.held[i] = held[k] != 0;
-            side.blown[i] = layer.blown[k];
+            side.blown[i] = blown(layer.cut[k]);
         };
         for (1..h - 1) |y| for (1..w - 1) |x| {
             const i = y * w + x;
@@ -750,6 +790,34 @@ test "the shares of a cut add up and the largest rectangle avoids the gaps" {
     try t.expectEqual([4]usize{ 0, 0, 4, 3 }, try rectangle(arena.allocator(), &labels, 5));
 }
 
+fn plain(a: Allocator, left: usize, value: f32, cut: f32) !Layer {
+    const n = 120 * 60;
+    const layer = Layer{ .left = left, .top = 0, .width = 120, .height = 60, .pixels = try a.alloc(RGB, n), .cover = try a.alloc(u8, n), .cut = try a.alloc(RGB, n) };
+    @memset(layer.pixels, @splat(value));
+    @memset(layer.cover, 2);
+    @memset(layer.cut, @splat(cut));
+    return layer;
+}
+
+test "a photo that is blown out meets its neighbour without a step" {
+    const t = std.testing;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // The only photo that knows how bright the sky is ends after 16 columns.
+    var layers = [_]Layer{ try plain(a, 0, 0.4, 0), try plain(a, 104, 0.25, 1) };
+    const lights = try even(a, a, &layers);
+    const canvas = Canvas{ .scale = 200, .left = 0, .top = 0, .width = 224, .height = 60 };
+    const labels = try owners(a, &layers, canvas, null);
+    try meet(a, &layers, lights, labels, canvas.width);
+    for (0..60) |y| {
+        const x = std.mem.findScalar(u8, labels[y * 224 ..][0..224], 1).?;
+        const one = layers[0].pixels[layers[0].at(x, y).?][1];
+        const two = layers[1].pixels[layers[1].at(x, y).?][1];
+        try t.expectApproxEqAbs(@as(f32, 1), two / one, 0.02);
+    }
+}
+
 test "someone who walked on between two photos stays whole" {
     const t = std.testing;
     var arena = std.heap.ArenaAllocator.init(t.allocator);
@@ -760,9 +828,7 @@ test "someone who walked on between two photos stays whole" {
     const stood = [_]usize{ 72, 84 };
     var layers: [2]Layer = undefined;
     for (&layers, stood, [_]usize{ 0, 40 }) |*layer, at, left| {
-        layer.* = .{ .left = left, .top = 0, .width = 120, .height = 60, .pixels = try a.alloc(RGB, 120 * 60), .cover = try a.alloc(u8, 120 * 60), .blown = try a.alloc(bool, 120 * 60) };
-        @memset(layer.cover, 2);
-        @memset(layer.blown, false);
+        layer.* = try plain(a, left, 0.2, 0);
         for (layer.pixels, 0..) |*p, i| {
             const x = left + i % 120;
             const y = i / 120;

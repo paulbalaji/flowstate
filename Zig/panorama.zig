@@ -250,6 +250,7 @@ pub const Panorama = struct {
         self.lights = try seams.even(keep, temporary, layers);
         if (cancelled) |f| if (f()) return .cancelled;
         const owners = try seams.owners(temporary, layers, self.canvas, cancelled);
+        try seams.meet(temporary, layers, self.lights, owners, self.canvas.width);
         const box = seams.rectangle(temporary, owners, self.canvas.width) catch return .alone;
         // Room for the brightest place. Every channel stays below 15/16 of its
         // white, where Develop starts to take the colour out of highlights.
@@ -444,18 +445,13 @@ const Output = struct {
     };
 };
 
-// How sure it is that each channel is cut off, 0 to 1.
-fn blownBy(code: RGB) RGB {
-    return std.math.clamp((code - @as(RGB, @splat(seams.full))) / @as(RGB, @splat(0.03)), @as(RGB, @splat(0)), @as(RGB, @splat(1)));
-}
-
 /// Develop estimates green that is cut off near sensor white, and calls a place
 /// white where every channel is. Values that a panorama holds down never get
 /// there, so the same happens here, on what the photo itself says.
 pub fn recovered(code: RGB, neutral: RGB) RGB {
     if (code[1] <= 0.5) return code;
     const value: RGB = @floatCast(@as(Vec, headroom.recoverGreen(@as(Vec, code), @as(Vec, neutral))));
-    const cut = @reduce(.Min, blownBy(code));
+    const cut = @reduce(.Min, seams.cutBy(code));
     if (cut == 0) return value;
     const white = neutral * @as(RGB, @splat(@reduce(.Max, value / neutral)));
     return value + (white - value) * @as(RGB, @splat(cut));
@@ -583,7 +579,7 @@ fn Compose(comptime Pixel: type) type {
                     const py = y + self.panorama.crop[1];
                     const light = @as(RGB, @splat(self.gain * @exp(@as(f32, @floatCast(self.panorama.shade)) * r))) * @exp(lights.gain.at(px, py));
                     var value = recovered(code, self.neutral) * light;
-                    const cut = blownBy(code);
+                    const cut = seams.cutBy(code);
                     if (@reduce(.Or, cut > @as(RGB, @splat(0)))) value = @max(code * light, value * @exp(lights.fill.at(px, py) * cut));
                     o.* += value * @as(RGB, @splat(share * self.held));
                 }
