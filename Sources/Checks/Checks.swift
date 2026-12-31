@@ -401,6 +401,24 @@ import UniformTypeIdentifiers
                 if raw {
                     try expect(report.failed.first?.hasSuffix("Original changed since import. Locate the original file in Library.") == true &&
                                report.written.isEmpty, "\(label) checks the edited RAW")
+                    guard let retry = checked.retry([report]) else { throw Failure("Missing retry") }
+                    let both = retry.updating { item in
+                        var changed = item
+                        if !changed.isRaw { changed.edits.exposure = 1 }
+                        return changed
+                    }
+                    try expect(both.skippedRaw == [negative.id] && both.pictures.first?.id == renderedSibling.id,
+                               "Try Again uses the newly edited JPEG and warns about the RAW")
+                    for resetRaw in [true, false] {
+                        let refreshed = both.updating { item in
+                            var changed = item
+                            if changed.isRaw == resetRaw { changed.edits = changed.initialEdits }
+                            return changed
+                        }
+                        try expect(refreshed.skippedRaw.isEmpty &&
+                                   refreshed.pictures.first?.id == (resetRaw ? renderedSibling.id : negative.id),
+                                   "Try Again follows the remaining edit after a reset")
+                    }
                 } else {
                     try expect(report.failed.isEmpty && report.written.count == 1, "\(label) delivers the JPEG")
                 }

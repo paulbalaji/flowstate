@@ -3115,7 +3115,8 @@ final class Library {
 
     func retryExport() {
         guard job == nil, let summary = exportSummary, let retry = summary.retry else { return }
-        export(retry)
+        // Refresh both siblings before deciding whether to warn.
+        export(retry.updating { latest($0) })
     }
 
     func showMissingExports() {

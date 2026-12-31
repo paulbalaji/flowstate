@@ -519,18 +519,23 @@ struct Workspace: View {
                     Text(names.isEmpty ? "Export using camera JPEGs?" : "Replace existing files?")
                         .font(.system(size: Style.title, weight: .medium))
                     StudioForm {
-                        let skipped = batch.skippedRaw
-                        if !skipped.isEmpty {
-                            Text(PhotoCount.skippedRaw(skipped.count)).foregroundStyle(Color.warning)
-                            Text("Both files have edits. Export each separately to keep both.")
-                        }
-                        if !names.isEmpty {
-                            Text("\(names.count.formatted()) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
-                                 (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
-                        }
-                        if batch.replacedEdits > 0 {
-                            Text("\(PhotoCount.fileLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
-                                .foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 6) {
+                            let skipped = batch.skippedRaw
+                            if !skipped.isEmpty {
+                                Text(PhotoCount.skippedRaw(skipped.count)).foregroundStyle(Color.warning)
+                                Text("Both files have edits. Export each separately to keep both.")
+                            }
+                            if !names.isEmpty {
+                                Text("\(names.count.formatted()) in \(batch.folder.path)").lineLimit(1).truncationMode(.middle)
+                                ForEach(names.prefix(5), id: \.self) { name in
+                                    Text(name).lineLimit(1).truncationMode(.middle)
+                                }
+                                if names.count > 5 { Text("… and \(names.count - 5) more") }
+                            }
+                            if batch.replacedEdits > 0 {
+                                Text("\(PhotoCount.fileLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
+                                    .foregroundStyle(Color.active)
+                            }
                         }
                     }
                     HStack {
@@ -1215,7 +1220,7 @@ struct Workspace: View {
                     Stars(count: item.rating, size: grid.cell >= 190 ? 10 : 8)
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
-                    let settings = item.cameraSettings.display
+                    let settings = lib.shootingSettings(item)
                     Text(settings.isEmpty ? item.displayCamera : settings)
                         .lineLimit(1).font(.figures(Style.small)).foregroundStyle(current || selected ? text : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)

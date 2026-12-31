@@ -30,6 +30,7 @@ import SwiftUI
         var missing = Set(buttons)
         var sort = false
         var menus = [String: CGRect]()
+        var visible = [(String, CGRect)]()
         func check(_ text: String, _ frame: CGRect, padding: CGFloat, font: NSFont) {
             let width = (text as NSString).size(withAttributes: [.font: font]).width
             if frame.width + 1 < width + padding || frame.height > (scene == "Projects" ? 36 : 26) {
@@ -57,9 +58,18 @@ import SwiftUI
                 menus[text] = view.frame(of: parent)
                 continue
             }
+            if lib.dialogue != nil || lib.asking {
+                let shown = frame.intersection(window.frame)
+                if !shown.isEmpty && !text.isEmpty {
+                    for (other, area) in visible where !area.intersection(shown).isEmpty {
+                        problems.append("\(scene) overlaps “\(text)” and “\(other)”")
+                    }
+                    visible.append((text, shown))
+                }
+            }
             if text == "Sort" { sort = true }
             // Paths can shorten in the middle. Sentences and summaries may wrap.
-            if text != "Choose a folder on the left or drop one here",
+            if lib.replacement?.replacements.contains(text) != true, text != "Choose a folder on the left or drop one here",
                !text.contains("\n"), !text.contains("/"), !text.contains(". "), !text.hasSuffix("."), !text.contains(" · ") {
                 check(text, frame, padding: 0, font: .systemFont(ofSize: text == "Sort" ? Style.body : Style.small))
             }
@@ -151,6 +161,27 @@ import SwiftUI
             try draw(sheet.rawValue, buttons: ["Cancel"])
         }
         lib.sheet = nil
+    }
+    let out = folder.appending(path: "Exports")
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    let stem = String(repeating: "A long filename ", count: 6) + "01"
+    let pair = try ["dng", "jpg"].map { ext in
+        var photo = try workspacePhoto(folder.appending(path: stem + "." + ext), bytes: Data([1]))
+        photo.edits.exposure = 1
+        return photo
+    }
+    for replacing in [false, true] {
+        if replacing { try Data([2]).write(to: out.appending(path: stem + ".jpg")) }
+        lib.replacement = try result("Paired export") {
+            var options = ExportOptions()
+            options.conflict = .replace
+            return try await lib.worker.prepareExport(pair, project: pair, folder: out, options: options)
+        }
+        try draw("Paired export", buttons: ["Cancel", replacing ? "Replace" : "Export JPEGs"])
+        guard view.texts.contains("RAW edits skipped for 1 photo"),
+              view.texts.contains(where: { $0.hasPrefix("Both files have edits") }),
+              !replacing || view.texts.contains(stem + ".jpg") else { throw Failure("Missing paired export warning") }
+        lib.replacement = nil
     }
     lib.error = "Cannot read this photo."
     try draw("Error")
