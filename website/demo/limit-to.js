@@ -13,13 +13,15 @@ const CONTROLS = `
       <label><input type="radio" name="limit" value="1">Brightness</label>
       <label><input type="radio" name="limit" value="2" checked>Colour</label>
     </fieldset>
-    <div data-for="1">
-      <label><span>From</span><input type="range" name="low" value="40"><output></output></label>
-      <label><span>To</span><input type="range" name="high" value="100"><output></output></label>
-    </div>
-    <div data-for="2">
-      <p class="picks"></p>
-      <label><span>Width</span><input type="range" name="width" value="40"><output></output></label>
+    <div class="either">
+      <div data-for="1">
+        <label><span>From</span><input type="range" name="low" value="40"><output></output></label>
+        <label><span>To</span><input type="range" name="high" value="100"><output></output></label>
+      </div>
+      <div data-for="2">
+        <p class="picks"></p>
+        <label><span>Width</span><input type="range" name="width" value="40"><output></output></label>
+      </div>
     </div>
     <label><span>Exposure</span><input type="range" name="exposure" min="-3" max="0" step="0.05" value="-2"><output></output></label>
     <p class="ends"><label><input type="checkbox" name="overlay">Show overlay</label><button type="reset">Reset</button></p>
@@ -45,6 +47,7 @@ async function start(demo) {
   panel.querySelector('.still').outerHTML = CONTROLS
   const form = panel.querySelector('form'), { limit, low, high, width, exposure, overlay } = form.elements
   const swatches = form.querySelector('.picks'), hint = form.querySelector('.hint')
+  hint.dataset.longest = HINTS[1]
   const point = stage.appendChild(Object.assign(document.createElement('span'), { className: 'point', hidden: true }))
   let picks, drag, at = [.5, .15], waiting
 
@@ -61,7 +64,7 @@ async function start(demo) {
   }
   function show() {
     const mode = +limit.value, colour = mode === 2
-    for (const part of form.querySelectorAll('[data-for]')) part.hidden = +part.dataset.for !== mode
+    for (const part of form.querySelectorAll('[data-for]')) part.classList.toggle('off', +part.dataset.for !== mode)
     for (const slider of form.querySelectorAll('[type=range]')) {
       const value = slider === exposure ? (+slider.value).toFixed(2).replace('-', '−') : slider.value
       slider.nextElementSibling.value = value
@@ -164,6 +167,9 @@ if (demo && window.WebAssembly) {
   new IntersectionObserver(([entry], observer) => {
     if (!entry.isIntersecting) return
     observer.disconnect()
-    start(demo).catch(error => console.warn('The demo stays a picture.', error))
+    start(demo).catch(error => {
+      demo.querySelector('.still')?.style.setProperty('min-height', 0)
+      console.warn('The demo stays a picture.', error)
+    })
   }, { rootMargin: '600px' }).observe(demo)
 }
