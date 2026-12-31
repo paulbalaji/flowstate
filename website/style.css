@@ -372,6 +372,12 @@ p + .raw-map { margin-top: var(--block) }
 .raw-map svg { display: block; width: 100%; height: auto }
 .raw-map text { font-size: 16px; fill: var(--text) }
 .raw-map .head { font-size: 17.5px; font-weight: 600; fill: var(--bright) }
+/* The smallest phones: the drawing takes the margin of the page too, and its words stay readable. */
+@media (max-width: 22.5rem) {
+  .raw-map { width: calc(100% + 2 * var(--side) - .5rem); margin-inline: calc(.25rem - var(--side)) }
+  .raw-map text { font-size: 17px }
+  .raw-map .head { font-size: 18px }
+}
 .raw-map .mid { text-anchor: middle }
 .raw-map .on { fill: #000 }
 .raw-map .card { fill: #1c1c1c; stroke: #4a4a4a }
@@ -492,6 +498,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .app > h2 { grid-area: 1 / 1 / span 9; margin-top: calc((1cap - 1lh) / 2) }
   .app > h2 + p { margin-top: calc((1cap - 1lh) / 2) }
   .app > h2 ~ .bar { margin-top: -.625rem }
+  .app > :first-child:not(:has(+ p, + legend + p)) ~ .bar { margin-top: calc((1cap - 1lh) / 2 - .625rem) }
 }
 /* What stands next to each other starts at the same height: the letters of a first line, or the upper edge of a picture. */
 @media (min-width: 62.51rem) {
