@@ -434,27 +434,39 @@ pub const Render = struct {
         }
         const gain = self.localGain(i);
         const light = try self.lightAt(i, gain);
-        var linear = light;
-        if (self.sensor == .matrix_only) {
-            // Use a single scale through both the shoulder and the tone
-            // curve. Clipping or toning each channel loses bright colours.
-            if (self.sensor.matrix_only == .dng) {
-                const peak = @max(0, light[0], light[1], light[2]);
-                const root = 1 + @sqrt(self.sensor.matrix_only.dng.amount * peak);
-                linear = @splat(peak / (root * root));
+        if (self.sensor != .matrix_only) {
+            if (self.look) |look| {
+                if (self.canon_mono_pass) return canon_mono.project(look, self.response, light);
+                return profile.applyLook(look, self.response, light);
             }
-            for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
+            return self.tone(light, gain);
         }
-        if (self.look) |look| {
-            if (self.canon_mono_pass) return canon_mono.project(look, self.response, linear);
-            return profile.applyLook(look, self.response, linear);
+        if (self.look) |look| return profile.applyLook(look, self.response, self.held(light));
+        const balanced = self.colour(light, gain);
+        return if (self.averages.len != 0) balanced else balanceRounding(self.camera[i], self.transform.neutral, balanced);
+    }
+
+    // Use a single scale through both the shoulder and the tone
+    // curve. Clipping or toning each channel loses bright colours.
+    fn held(self: *const Render, light: RGB) RGB {
+        var linear = light;
+        if (self.sensor.matrix_only == .dng) {
+            const peak = @max(0, light[0], light[1], light[2]);
+            const root = 1 + @sqrt(self.sensor.matrix_only.dng.amount * peak);
+            linear = @splat(peak / (root * root));
         }
+        for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
+        return linear;
+    }
+
+    /// Our own Colour from balanced light.
+    pub fn colour(self: *const Render, light: RGB, gain: f64) RGB {
+        const linear = self.held(light);
         const toned = self.tone(linear, gain);
-        if (self.sensor != .matrix_only) return toned;
-        const colour = skyBlue(balanceChroma(linear, toned));
+        const own = skyBlue(balanceChroma(linear, toned));
         const result = switch (self.sensor.matrix_only) {
-            .colour => colour,
-            .soften_white => |cast| softenWhite(linear, colour, cast),
+            .colour => own,
+            .soften_white => |cast| softenWhite(linear, own, cast),
             .dng => |d| blk: {
                 const peak = @max(light[0], light[1], light[2]);
                 if (peak <= 0) break :blk toned;
@@ -473,7 +485,7 @@ pub const Render = struct {
         };
         var balanced = gamut.working(holdHue(light, result));
         if (self.soften_green) softenGreen(&balanced);
-        return if (self.averages.len != 0) balanced else balanceRounding(self.camera[i], self.transform.neutral, balanced);
+        return balanced;
     }
 
     // The SDR curves are measured only between black and white. Carry
