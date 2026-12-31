@@ -302,6 +302,21 @@ The panorama is one DNG next to the first photo, named after it with `-Panorama`
 
 If a photo doesn’t fit the others, or the result would be too large for this Mac, flowstate names the reason before it merges anything. If you selected two panoramas at once, it says which photos belong together. Every photo needs something in its overlap to match, so a photo of nothing but clear sky can’t join. JPEGs and ProRAW photos can’t be joined, and panoramas in the selection stay out. Turn the camera without moving it: branches, railings and other things close by can break where two photos meet if you stepped to the side. Hold it level too, or a long horizon can bow.
 
+### Lay two photos over each other
+
+This isn’t in a release yet. Select two RAWs, or a few to choose from, and choose **Photo → Merge to Double Exposure…**, or right-click the selection. The current photo gives the frame and the next one lies over it. Set how much each one counts with the slider, from 90 to 10 to the reverse. Drag the second photo to move it, scroll or pinch to size it, and double-click to fill the frame again. Every pair keeps its place until you close the window.
+
+| Key | |
+| --- | --- |
+| **←** **→** | Another photo over the same frame |
+| **X** | Swap the two photos |
+| **Return** | Merge |
+| **Esc** | Close and write nothing |
+
+The two photos may come from different cameras. Their light adds up as on film, so bright parts show and dark parts let the other photo through. The result is one DNG next to the photo that gives the frame, named after both, such as `Couple-Cove.dng`, and joins the same project. It has the size and capture time of the frame photo and starts without edits. Edits of the two photos don’t count, but photos you turned by 90° stay turned. Colour noise is reduced in each photo by the usual amount before they mix. The originals don’t change.
+
+JPEGs, HEICs, TIFFs and ProRAW photos can’t be used yet.
+
 ### Find the edit behind an export
 
 Open the project you exported from. Drop a JPEG or TIFF on the window or choose **File → Find Exported Edit…**. A single exact match opens in Develop and shows the export date, even after a rename. If several edits match, flowstate selects the one with the same filename first.
