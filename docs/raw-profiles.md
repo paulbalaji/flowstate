@@ -35,6 +35,12 @@ Metal estimates green, refines it at red and blue sites and fills the missing co
 - Lossless tiles use their own [TIFF offsets and lengths](https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf) (TIFF 6.0, pp. 66 to 68). Full-size tiles hold Bayer groups. Reduced tiles hold balanced YCbCr with separate luma predictors and [lossless JPEG differences](https://www.w3.org/Graphics/JPEG/itu-t81.pdf) (T.81, pp. 136 to 138). Remove the capture gains before the common white balance step.
 - Compression 32766 uses a separate wavelet stream per tile. Rebuild the two greens before red and blue, then linearise the codes. The transfer curve is an estimate. Format references are [Lightcraft on ARW6](https://github.com/storytold/Lightcraft/blob/89af844400c6eb80bef837164cd4c161feb5b7b2/docs/arw6-compression.md) and [flashraw on Sony formats](https://github.com/ybouane/flashraw/blob/db36861970123ab3528a3e84fab3439ba04a98f1/docs/formats/sony.md), both Apache 2.0. No camera tables are required to choose a decoder.
 
+## Full-size RAW export
+
+On Metal, work backwards from each output rectangle through Grain, the crop and lens correction to the sensor samples its filters need. Include neighbouring pixels and keep masks in photo coordinates. Measure tone, Glow, Clarity, Dehaze and noise across the scene before using their results in each band. Repeating earlier filters for later measurements avoids keeping a second full-resolution working image. Heal reads the original before this step because a donor can be anywhere in the photo.
+
+The native export test in `Zig/region.zig` checks the seams, a short final row and stopping with both page-aligned and offset destinations.
+
 ## Render the offline comparison
 
 You need a matching Adobe camera profile (`.dcp`) from your own Lightroom. Supply Adobe Color or Adobe Monochrome as XMP. Use a new destination for the 16-bit ProPhoto TIFF.

@@ -124,7 +124,7 @@ const Plan = struct {
     // 11 is the light lent by the whole photo to a section.
     // 12..14 hold the measured surrounds across export submissions,
     // 15 the tone pyramid and 16 the unmasked scene key.
-    // 17 retains the scattered light while slot 8 goes back to scratch.
+    // 17 retains scattered light, 18 the noise floor while Grain reuses 7.
     sizes: [19]usize = @splat(0),
     overwrites_source: bool = false,
     // Five distinct glows can each add 24 passes.
@@ -571,46 +571,50 @@ const Plan = struct {
         });
     }
 
+    fn surrounds(self: *Plan, input: u32, w: usize, h: usize, s: d.Settings, stages: Stages, strip: ?Strip, stop: Stages.Key) u32 {
+        var src = input;
+        inline for (.{ Stages.Key.soften, Stages.Key.enhance, Stages.Key.dehaze }) |key| {
+            if (stages.has(key)) {
+                const amount = switch (key) {
+                    .soften => @import("clarity.zig").softening(@min(s.clarity, 0) / 100),
+                    .enhance => @max(s.clarity, 0) / 100,
+                    .dehaze => s.dehaze / 100,
+                    else => unreachable,
+                };
+                var field = strip;
+                if (field) |*band| if (key != stop) {
+                    band.measure = null;
+                };
+                self.surround(src, w, h, amount, @field(Surround, @tagName(key)), field);
+                if (key == stop) return src;
+                if (!self.banded) {
+                    src = next(src);
+                    self.sizes[src] = @max(self.sizes[src], w * h * 12);
+                }
+            }
+        }
+        return src;
+    }
+
     fn spatial(self: *Plan, w: usize, h: usize, edge: usize, s: d.Settings) !u32 {
         const full: f32 = @floatFromInt(edge);
         const scale = if (self.section != null) 1 else @as(f32, @floatFromInt(@max(w, h))) / full;
         var src: u32 = if (self.native) 1 else 4;
-        const active = self.masks.active;
-        if (s.texture != 0 or active.texture != 0) {
-            self.window(src, w, h, 0, 21 * scale, @import("texture.zig").strength(s.texture), 0, 0);
+        const stages = Stages.init(s, &self.masks, false, 0);
+        if (stages.has(.texture)) {
+            self.window(src, w, h, 0, @import("texture.zig").radius * scale, @import("texture.zig").strength(s.texture), 0, 0);
             src = next(src);
-            self.sizes[src] = w * h * 12;
         }
-        const signs = if (active.clarity != 0) self.masks.list.items[0].clarity_signs else 0;
-        const a = s.clarity / 100;
-        if (a < 0 or signs & 1 != 0) {
-            self.surround(src, w, h, @import("clarity.zig").softening(a), .soften, null);
-            src = next(src);
-            self.sizes[src] = w * h * 12;
-        }
-        if (a > 0 or signs & 2 != 0) {
-            self.surround(src, w, h, a, .enhance, null);
-            src = next(src);
-            self.sizes[src] = w * h * 12;
-        }
-        if (s.dehaze != 0 or active.dehaze != 0) {
-            self.surround(src, w, h, s.dehaze / 100, .dehaze, null);
-            src = next(src);
-            self.sizes[src] = w * h * 12;
-        }
-        // Native detail, geometry and finishing run after the scene
-        // has been extracted for the viewport or retained for export.
+        src = self.surrounds(src, w, h, s, stages, null, .output);
         if (self.native) return src;
-        if (s.chroma != 0 or s.luminance != 0 or active.noise != 0) {
-            try self.noiseFloor(src, w, h, scale, s);
-            if (s.chroma != 0) {
-                self.window(src, w, h, 1, 0, 0, 0, 0);
-                src = next(src);
-            }
-            if (s.luminance != 0 or active.noise != 0) {
-                self.window(src, w, h, 4, 0, 0, 0, 0);
-                src = next(src);
-            }
+        if (stages.noise()) try self.noiseFloor(src, w, h, scale, s);
+        if (stages.has(.chroma)) {
+            self.window(src, w, h, 1, 0, 0, 0, 0);
+            src = next(src);
+        }
+        if (stages.has(.luminance)) {
+            self.window(src, w, h, 4, 0, 0, 0, 0);
+            src = next(src);
         }
         return self.sharpen(src, w, h, scale, s);
     }
@@ -1141,7 +1145,7 @@ pub const Preview = struct {
             data.exposure = 1;
             data.contrast = 0;
         }
-        const local = s.highlights != 0 or s.shadows != 0 or active.highlights != 0 or active.shadows != 0;
+        const local = Stages.init(s, &plan.masks, false, 0).has(.tone);
         if (local or s.glow.on()) {
             // Camera, RGB lighting and profiles, masks, Calibration, Contrast and endpoints.
             const early = 2 | 4 | 8 | 16 | in_place | packed_sensor | (1 << 26) | (1 << 17) | (3 << 29);
@@ -1433,7 +1437,7 @@ pub const Preview = struct {
             return self.submit(&plan, seconds, target);
         }
         const target_rect = try rect.withGrain(g, @max(frame.width, frame.height), s);
-        const need = (if (moved) target_rect.reach(g, canvas) else target_rect).expanded(canvas, stages.support());
+        const need = (if (moved) target_rect.source(g, canvas) else target_rect).expanded(canvas, stages.support());
         // Leave room for the next steps of a slider that moves the photo.
         const loaded = self.source.holds(need);
         if (!loaded) try self.load(if (moved) need.expanded(canvas, 64) else need, rect);
@@ -1568,7 +1572,8 @@ pub const Preview = struct {
 // whole photo. A scene key, pyramid, noise floor or surround must never be
 // measured on a section.
 pub export fn sg_preview_local(s: *const d.Settings) bool {
-    if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or s.luminance != 0 or s.chroma != 0) return false;
+    const stages = Stages.init(s.*, &.{}, false, 0);
+    if (stages.wide() or stages.noise()) return false;
     if (s.masks) |masks| {
         // The light borrowed from Fit has no mask coverage.
         if (s.glow.on()) return false;
@@ -1611,38 +1616,49 @@ fn colourBands(picture: *Preview, plan: *Plan, cancelled: @FieldType(raw.Setting
 pub const Stages = struct {
     const Key = enum { tone, glow, texture, soften, enhance, dehaze, chroma, luminance, sharpen, lens, geometry, vignette, grain, output };
     const Row = struct {
-        key: Key,
         enabled: bool,
         radius: usize = 0,
         measure: bool = false,
         blocked: bool = false,
     };
-    rows: [std.enums.values(Key).len]Row,
+    rows: std.EnumArray(Key, Row),
 
     pub fn init(s: d.Settings, masks: *const @import("mask_preview.zig").Commands, moved: bool, grain: usize) Stages {
         const active = masks.active;
         const signs = if (active.clarity != 0) masks.list.items[0].clarity_signs else 0;
         const luma = s.luminance != 0 or active.noise != 0;
-        return .{ .rows = .{
-            .{ .key = .tone, .enabled = s.highlights != 0 or s.shadows != 0 or active.highlights != 0 or active.shadows != 0, .measure = true },
-            .{ .key = .glow, .enabled = s.glow.on(), .measure = true },
-            .{ .key = .texture, .enabled = s.texture != 0 or active.texture != 0, .radius = @import("texture.zig").radius, .blocked = true },
-            .{ .key = .soften, .enabled = s.clarity < 0 or signs & 1 != 0, .measure = true },
-            .{ .key = .enhance, .enabled = s.clarity > 0 or signs & 2 != 0, .measure = true },
-            .{ .key = .dehaze, .enabled = s.dehaze != 0 or active.dehaze != 0, .measure = true },
-            .{ .key = .chroma, .enabled = s.chroma != 0, .radius = 43, .blocked = true, .measure = true },
-            .{ .key = .luminance, .enabled = luma, .radius = 6, .blocked = true, .measure = s.chroma == 0 },
-            .{ .key = .sharpen, .enabled = s.sharpen != 0 or active.sharpness != 0, .radius = @import("sharpen.zig").support(s.radius) },
-            .{ .key = .lens, .enabled = s.lens_amount != 0 },
-            .{ .key = .geometry, .enabled = moved },
-            .{ .key = .vignette, .enabled = s.vignette != 0 },
-            .{ .key = .grain, .enabled = s.grain != 0, .radius = grain },
-            .{ .key = .output, .enabled = true },
-        } };
+        return .{ .rows = .init(.{
+            .tone = .{ .enabled = s.highlights != 0 or s.shadows != 0 or active.highlights != 0 or active.shadows != 0, .measure = true },
+            .glow = .{ .enabled = s.glow.on(), .measure = true },
+            .texture = .{ .enabled = s.texture != 0 or active.texture != 0, .radius = @import("texture.zig").radius, .blocked = true },
+            .soften = .{ .enabled = s.clarity < 0 or signs & 1 != 0, .measure = true },
+            .enhance = .{ .enabled = s.clarity > 0 or signs & 2 != 0, .measure = true },
+            .dehaze = .{ .enabled = s.dehaze != 0 or active.dehaze != 0, .measure = true },
+            .chroma = .{ .enabled = s.chroma != 0, .radius = 43, .blocked = true, .measure = true },
+            .luminance = .{ .enabled = luma, .radius = 6, .blocked = true, .measure = s.chroma == 0 },
+            .sharpen = .{ .enabled = s.sharpen != 0 or active.sharpness != 0, .radius = @import("sharpen.zig").support(s.radius) },
+            .lens = .{ .enabled = s.lens_amount != 0 },
+            .geometry = .{ .enabled = moved },
+            .vignette = .{ .enabled = s.vignette != 0 },
+            .grain = .{ .enabled = s.grain != 0, .radius = grain },
+            .output = .{ .enabled = true },
+        }) };
     }
 
-    fn has(self: *const Stages, key: Key) bool {
-        return self.rows[@backingInt(key)].enabled;
+    pub fn wide(self: *const Stages) bool {
+        return self.has(.tone) or self.surrounds();
+    }
+
+    pub fn surrounds(self: *const Stages) bool {
+        return self.has(.soften) or self.has(.enhance) or self.has(.dehaze);
+    }
+
+    pub fn noise(self: *const Stages) bool {
+        return self.has(.chroma) or self.has(.luminance);
+    }
+
+    pub fn has(self: *const Stages, key: Key) bool {
+        return self.rows.get(key).enabled;
     }
 
     // The preview colour command includes the tone and Glow passes.
@@ -1652,7 +1668,7 @@ pub const Stages = struct {
 
     pub fn support(self: *const Stages) usize {
         var margin: usize = 0;
-        for (self.rows[0..@backingInt(Key.geometry)]) |row| {
+        for (self.rows.values[0..@backingInt(Key.geometry)]) |row| {
             if (row.enabled) margin += row.radius;
         }
         return margin;
@@ -1660,9 +1676,9 @@ pub const Stages = struct {
 
     fn last(self: *const Stages) ?Key {
         var last_key: ?Key = null;
-        for (self.rows) |row| {
-            if (row.key == .output) break;
-            if (row.enabled) last_key = row.key;
+        for (std.enums.values(Key), self.rows.values) |key, row| {
+            if (key == .output) break;
+            if (row.enabled) last_key = key;
         }
         return last_key;
     }
@@ -1672,7 +1688,7 @@ pub const Stages = struct {
         var i: usize = @min(@backingInt(stop), @backingInt(Key.geometry));
         while (i > 0) {
             i -= 1;
-            const row = self.rows[i];
+            const row = self.rows.values[i];
             if (!row.enabled or row.radius == 0) continue;
             r = r.expanded(size, row.radius);
             if (row.blocked) {
@@ -1703,9 +1719,9 @@ const Bands = struct {
         const plan = b.plan;
         const w, const h = b.size;
         var spatial = false;
-        for (b.stages.rows) |row| {
+        for (std.enums.values(Measure), b.stages.rows.values) |key, row| {
             if (!row.enabled) continue;
-            if (row.key == .tone) {
+            if (key == .tone) {
                 // The scene key ignores local adjustments. Pack only
                 // sceneRows' samples ahead of the masked half-size level.
                 const step = Plan.sceneStep(w, h);
@@ -1722,13 +1738,13 @@ const Bands = struct {
                 plan.sizes[7] = cols * rows * 12;
                 plan.scene(cols, rows, true, true);
             }
-            if (row.measure and (row.key == .chroma or row.key == .luminance) and !spatial) {
+            if (row.measure and (key == .chroma or key == .luminance) and !spatial) {
                 plan.passes[0] = b.profile;
                 plan.passes[0].noiseGrid();
                 plan.count = 1;
                 plan.sizes[4] = 64 * 64 * 12;
                 try plan.noiseFloor(4, 64, 64, 1, b.settings);
-            } else if (row.measure or row.key == .output) try b.sweep(row.key);
+            } else if (row.measure or key == .output) try b.sweep(key);
             spatial = true;
         }
     }
@@ -1737,10 +1753,10 @@ const Bands = struct {
         const g = b.geometry_plan;
         const w = if (stage == .output) g.width else b.size[0];
         const h = if (stage == .output) g.height else b.size[1];
-        const s = b.settings;
         const step = if (stage == .glow) glow.dimensions(w, h)[2] else @max(1, (@max(w, h) + 128) / 256);
+        const reduction = @max(1, @as(usize, @intFromFloat(@ceil(@max(g.step[0], g.step[1])))));
         const rows = switch (stage) {
-            .output => @as(usize, if (s.luminance != 0 and s.texture == 0 and s.chroma == 0) 64 else if (s.texture != 0 or s.chroma != 0) 128 else 256),
+            .output => @max(1, @as(usize, if (b.stages.has(.texture) or b.stages.has(.chroma)) 128 else if (b.stages.has(.luminance)) 64 else 256) / reduction),
             .chroma, .luminance, .tone => 256,
             else => @max(1, 256 / step) * step,
         };
@@ -1755,12 +1771,12 @@ const Bands = struct {
             // A rotated row can span most of the sensor. Bound the
             // width too, so its circumscribed rectangle stays small.
             const moved = stage == .output and b.stages.has(.geometry);
-            const columns = if (moved) @min(w, 1024) else w;
+            const columns = if (moved) @min(w, @max(1, 1024 / reduction)) else w;
             var x: usize = 0;
             while (x < w) : (x += columns) {
                 if (b.cancelled) |ask| if (ask()) return error.Cancelled;
                 const r = region.Rect{ .width = @min(w - x, columns), .x = x, .y = y, .height = height };
-                const target = if (stage == .output) r.expanded(.{ g.width, g.height }, b.stages.rows[@backingInt(Measure.grain)].radius) else r;
+                const target = if (stage == .output) r.expanded(.{ g.width, g.height }, b.stages.rows.get(.grain).radius) else r;
                 const projected = if (moved) target.source(g, b.size).expanded(b.size, 1) else target;
                 const source = b.stages.source(b.size, projected, stage);
                 try b.encode(stage, r, target, source, i + 1 == count);
@@ -1839,25 +1855,15 @@ const Bands = struct {
             if (fused) return b.centre(r, source);
             src = Plan.next(src);
         }
-        inline for (.{ Measure.soften, Measure.enhance, Measure.dehaze }) |key| {
-            const amount = switch (key) {
-                .soften => @import("clarity.zig").softening(@min(s.clarity, 0) / 100),
-                .enhance => @max(s.clarity, 0) / 100,
-                .dehaze => s.dehaze / 100,
-                else => unreachable,
-            };
-            if (b.stages.has(key)) {
-                plan.surround(src, w, h, amount, @field(Plan.Surround, @tagName(key)), .{ .size = b.size, .source = source, .measure = if (stage == key) r else null });
-                if (stage == key) return;
-            }
-        }
+        src = plan.surrounds(src, w, h, s, b.stages, .{ .size = b.size, .source = source, .measure = r }, stage);
+        if (stage == .soften or stage == .enhance or stage == .dehaze) return;
         if (stage == .chroma or stage == .luminance) {
             plan.sizes[10] = 64 * 64 * 12;
             plan.add("collectNoise", 0, 64, 64, .{ src, 10, 0, 0 }, [5]u32{ @intCast(w), @intCast(b.size[1]), @intCast(source.y), @intCast(r.y), @intCast(r.y + r.height) });
             if (final) try plan.noiseFloor(10, 64, 64, 1, s);
             return;
         }
-        if (s.chroma != 0) {
+        if (b.stages.has(.chroma)) {
             plan.window(src, w, h, 1, 0, 0, 0, 0);
             src = Plan.next(src);
         }
@@ -1887,11 +1893,10 @@ const Bands = struct {
     }
 };
 
-pub fn exportColour(source: raw.Source, s: d.Settings, output: [*]Pixel) !bool {
+pub fn exportBands(source: raw.Source, s: d.Settings, output: [*]Pixel) !void {
     const frame = source.frame;
     const w = frame.width;
     const h = frame.height;
-    if (s.edge != 0) return false;
     const g = try geometry.Plan.init(w, h, s);
     // Metal can borrow only whole pages. For a caller with an offset
     // destination, copy the completed band before the next submission.
@@ -1923,7 +1928,6 @@ pub fn exportColour(source: raw.Source, s: d.Settings, output: [*]Pixel) !bool {
     };
     plan.count = 0;
     try bands.run();
-    return true;
 }
 
 // The caller owns the upright output pages. A RAW section still reads

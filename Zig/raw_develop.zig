@@ -1115,10 +1115,10 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
         if (stages.sg_develop_size(frame.width, frame.height, d, &width, &height) != 0) return 8;
     }
     if (w != width or h != height) return 2;
-    // Straight Colour can deliver each CPU strip immediately. Native
-    // renders decide after validating the profile and Develop settings.
+    // Reduced frames and the portable renderer use the CPU profile.
+    // A straight CPU profile can deliver each strip immediately.
     const direct = selection == @backingInt(Selection.colour) and edits.develop == null;
-    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .native = !direct and @import("preview.zig").nativeAvailable(frame), .cancelled = edits.cancelled };
+    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .cancelled = edits.cancelled };
     return renderProfile(frame, selection, if (direct) &.{} else null, target, edits.*);
 }
 
@@ -1137,26 +1137,32 @@ fn renderProfile(frame: *const Prepared, selection: c_int, supplied: ?[]Linear, 
     var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
     develop_settings.black_and_white = choice == .monochrome;
     const source = Source{ .frame = frame, .settings = edits };
-    if (target.native) {
-        const original = @import("region.zig").Original{ .camera = source };
-        if (original.directExport(develop_settings, @ptrCast(target.data.?)) catch |err| return Destination.failure(err)) return 0;
-    }
+    if (target.data) |pixels| if (@import("preview.zig").nativeAvailable(frame)) {
+        // An interrupted Metal command may have written part of the
+        // destination. Retry from the immutable sensor, never from it.
+        for (0..2) |_| {
+            @import("preview.zig").exportBands(source, develop_settings, @ptrCast(pixels)) catch |err| {
+                if (err == error.Metal) continue;
+                return Destination.failure(err);
+            };
+            return 0;
+        }
+        return Destination.failure(error.Metal);
+    };
     // The profile writes every pixel before Develop reads it. Avoid filling
     // the whole working plane on allocation and again on release.
     const output = supplied orelse pages.buffer(allocator, Linear, frame.width * frame.height) catch return 5;
     defer if (supplied == null) pages.discard(allocator, output);
-    if (!target.native) {
-        // Keep these tables off the native export worker's stack.
-        const response = allocator.create(ProfileTables) catch return 5;
-        defer allocator.destroy(response);
-        var job = profileJob(frame, edits, response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
-        if (output.len == 0) {
-            job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
-        }
-        const status = render(frame, job, false, job.ramp);
-        if (status != 0) return status;
-        if (output.len == 0) return frame.rotation.finish(job.rgba, frame.sensorWidth());
+    // Keep these tables off the native export worker's stack.
+    const response = allocator.create(ProfileTables) catch return 5;
+    defer allocator.destroy(response);
+    var job = profileJob(frame, edits, response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
+    if (output.len == 0) {
+        job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
     }
+    const status = render(frame, job, false, job.ramp);
+    if (status != 0) return status;
+    if (output.len == 0) return frame.rotation.finish(job.rgba, frame.sensorWidth());
     return target.finish(frame, output, null, .{ .meter = frame.meter, .source = source }, develop_settings, null, .texture);
 }
 
@@ -1613,7 +1619,6 @@ fn orient(frame: *const Prepared, output: []Linear) !void {
 
 const Destination = struct {
     built_in: bool = false,
-    native: bool = false,
     data: ?[*]u16 = null,
     stride: usize = 0,
     width: usize,
@@ -1627,7 +1632,7 @@ const Destination = struct {
     fn finish(self: Destination, frame: *const Prepared, output: []Linear, guide: ?[]Linear, sensor: tone.Camera, remaining: stages.Settings, cache: ?*restart.Cache, save: restart.Stage) c_int {
         const w = frame.width;
         const h = frame.height;
-        if (!self.native and (cache == null or cache.?.stage == null)) orient(frame, output) catch return 5;
+        if (cache == null or cache.?.stage == null) orient(frame, output) catch return 5;
         var picture = stages.Picture{
             .colour_guide = guide,
             .camera = sensor,
@@ -1637,11 +1642,7 @@ const Destination = struct {
             .full_long_edge = @max(frame.full_long_edge, w, h),
             .cancelled = self.cancelled,
         };
-        if (self.native) {
-            const original = @import("region.zig").Original{ .camera = sensor.source.? };
-            const first = original.startScene(&picture, remaining) catch |err| return failure(err);
-            stages.applyFrom(&picture, remaining, allocator, null, first, .calibration) catch |err| return failure(err);
-        } else if (cache) |c| {
+        if (cache) |c| {
             if (c.stage != null) c.restore(&picture);
             stages.applyFrom(&picture, remaining, allocator, c, c.stage orelse .contrast, save) catch |err| {
                 c.stage = null;
@@ -1654,9 +1655,7 @@ const Destination = struct {
         } else if (!std.meta.eql(remaining, stages.Settings{})) stages.apply(&picture, remaining, allocator) catch |err| return failure(err);
         if (picture.width != self.width or picture.height != self.height) return 7;
         if (self.data == null) return 0;
-        if (self.native) {
-            @import("preview.zig").deliverNative(&picture, .{ .width = picture.width, .height = picture.height }, @ptrCast(self.data.?)) catch |err| return failure(err);
-        } else stages.parallel(&picture, self, Destination.encodeRows) catch |err| return failure(err);
+        stages.parallel(&picture, self, Destination.encodeRows) catch |err| return failure(err);
         return 0;
     }
 

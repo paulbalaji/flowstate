@@ -57,33 +57,6 @@ pub const Rect = extern struct {
         return other.x >= r.x and other.y >= r.y and other.x + other.width <= r.x + r.width and other.y + other.height <= r.y + r.height;
     }
 
-    // As source, but quick enough for every step of a drag: 33 points a side
-    // and a margin for what lies between them.
-    pub fn reach(r: Rect, p: geometry.Plan, canvas: Size) Rect {
-        const steps = 32;
-        var low: geometry.Point = .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) };
-        var high: geometry.Point = @splat(0);
-        var empty = false;
-        for (0..steps + 1) |j| {
-            for (0..steps + 1) |i| {
-                const pt = point(p, r.x + (r.width - 1) * i / steps, r.y + (r.height - 1) * j / steps) orelse {
-                    empty = true;
-                    continue;
-                };
-                low = @min(low, pt);
-                high = @max(high, pt);
-            }
-        }
-        if (low[0] > high[0]) return .{ .width = @min(canvas[0], 1), .height = @min(canvas[1], 1) };
-        // Next to an empty corner the photo's own edge can lie a whole step further out.
-        const spare: f64 = if (empty) @floatFromInt(4 * @max(r.width, r.height) / steps + 4) else 4;
-        const a = @max(@as(geometry.Point, @splat(0)), low - @as(geometry.Point, @splat(spare)));
-        const b = @min(@as(geometry.Point, .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) }), high + @as(geometry.Point, @splat(spare)));
-        const x: usize = @intFromFloat(a[0]);
-        const y: usize = @intFromFloat(a[1]);
-        return .{ .x = x, .y = y, .width = @as(usize, @intFromFloat(@ceil(b[0]))) - x, .height = @as(usize, @intFromFloat(@ceil(b[1]))) - y };
-    }
-
     // Plan.init keeps the projective denominator positive. Before lens
     // distortion each coordinate reaches its extremes at the corners.
     // The radial factor is monotone in distance. Bound it on small boxes
@@ -298,18 +271,17 @@ pub const Original = union(enum) {
 
     fn useMetal(self: Original, size: Size, s: d.Settings) bool {
         const area = size[0] * size[1];
-        const wide = s.clarity != 0 or s.dehaze != 0 or s.highlights != 0 or s.shadows != 0;
+        const stages = preview.Stages.init(s, &.{}, false, 0);
         // Stay within the native frame budget and the plan's pass count.
         // Glow needs its own working light.
-        if (!wide and (self != .camera or s.masks != null)) return false;
-        if (s.glow.on() or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
+        if (!stages.wide() and (self != .camera or s.masks != null)) return false;
+        if (stages.has(.glow) or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
         return switch (self) {
             .camera => |src| preview.nativeAvailable(src.frame),
             .picture => preview.nativeMetal(),
         };
     }
 
-    // The first stage still to run, for both native detail and export.
     pub fn startScene(self: Original, pic: *d.Picture, s: d.Settings) !@import("develop_cache.zig").Stage {
         const size = pic.canvas orelse Size{ pic.width, pic.height };
         if (pic.full_long_edge != @max(size[0], size[1]) or !self.useMetal(size, s)) {
@@ -346,12 +318,13 @@ pub const Original = union(enum) {
             if (scene) |slot| slot.save(&whole, Scene.nearby(size, r, false), null);
             return;
         }
-        const denoise = s.chroma != 0 or s.luminance != 0;
+        const stages = preview.Stages.init(s, &.{}, false, 0);
+        const denoise = stages.noise();
         // A pyramid or surround map depends on the whole scene. A pan
         // can reuse that work up to the first finite detail filter.
         // The 64 by 64 noise sample would exceed a tiny original.
-        const whole_noise = denoise and (s.texture != 0 or @max(size[0], size[1]) < 64);
-        if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or s.glow.on() or whole_noise) {
+        const whole_noise = denoise and (stages.has(.texture) or @max(size[0], size[1]) < 64);
+        if (stages.wide() or stages.has(.glow) or whole_noise) {
             const r = Rect{ .x = src.origin[0], .y = src.origin[1], .width = src.width, .height = src.height };
             if (scene == null or !scene.?.restore(self, src, r)) {
                 // An idle slider preparation may already have measured the
@@ -359,11 +332,11 @@ pub const Original = union(enum) {
                 const ready = if (maps) |n| n.ready.load(.acquire) else false;
                 // Without another wide filter or a noise sample, no
                 // pixel after Glow can affect a distant part of the frame.
-                const crop = s.texture != 0 and !denoise and s.clarity == 0 and s.dehaze == 0 and
+                const crop = stages.has(.texture) and !denoise and !stages.surrounds() and
                     r.width * r.height < size[0] * size[1] / 4 and !self.useMetal(size, s);
                 const keep = if (scene != null) Scene.nearby(size, r, ready or crop) else null;
                 const full = Rect{ .width = size[0], .height = size[1] };
-                const area = (keep orelse r).expanded(size, if (s.texture != 0) @import("texture.zig").radius else 0);
+                const area = (keep orelse r).expanded(size, if (stages.has(.texture)) @import("texture.zig").radius else 0);
                 var work = try (if (ready) area else full).picture(size);
                 defer allocator.free(work.pixels);
                 var guides: @import("guides.zig").Guides = undefined;
@@ -416,52 +389,6 @@ pub const Original = union(enum) {
             }
         };
         d.strips(Rows{ .rect = r, .out = output, .camera = self == .camera, .pic = dst }, r.height, @min(32, r.height), Rows.run);
-    }
-
-    pub fn directExport(self: Original, s: d.Settings, output: [*]Pixel) !bool {
-        const frame = self.camera.frame;
-        const size = Size{ frame.width, frame.height };
-        if (s.edge == 0 or s.masks == null) {
-            if (frame.full_long_edge > @max(frame.width, frame.height) or !preview.nativeAvailable(frame)) return false;
-            for (0..2) |_| {
-                if (preview.exportColour(self.camera, s, output)) |done| return done else |err| {
-                    if (err != error.Metal) return err;
-                }
-            }
-            return error.Metal;
-        }
-        const masks = s.masks.?;
-        // Native profile already applies masked Exposure. If no later stage
-        // needs the mask or the surrounding scene, develop just the samples
-        // feeding the crop, in the same coordinates as a native detail tile.
-        if (s.edge == 0 or !preview.sg_preview_local(&s) or support(s) != 0 or s.lens_amount != 0) return false;
-        for (masks.masks) |mask| {
-            var later = mask.edits;
-            later.exposure = 0;
-            if (mask.active() and !std.meta.eql(later, @TypeOf(later){})) return false;
-        }
-        const plan = try geometry.Plan.init(size[0], size[1], s);
-        // An affine crop reaches both extrema at its corners. Include
-        // both bilinear taps even when the output is reduced.
-        if (plan.distortion != 0 or plan.inverse[6] != 0 or plan.inverse[7] != 0) return false;
-        var low: geometry.Point = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) };
-        var high: geometry.Point = @splat(0);
-        for ([_]f64{ 0, plan.size[1] }) |y| for ([_]f64{ 0, plan.size[0] }) |x| {
-            const point = plan.place(x, y) orelse return false;
-            low = @min(low, point);
-            high = @max(high, point);
-        };
-        const source = Rect.bounds(low, high, size);
-        const rect = Rect{ .width = plan.width, .height = plan.height };
-        const view = Section{ .size = size, .plan = plan, .canvas = .{ plan.width, plan.height }, .rect = rect, .target = rect, .source = source, .moved = true };
-        var src = try source.picture(size);
-        defer allocator.free(src.pixels);
-        try self.read(&src, false);
-        var remaining = s;
-        remaining.masks = null;
-        try d.applyRange(&src, remaining, allocator, null, .calibration, .calibration, .distortion);
-        try view.finish(self, &src, remaining, output);
-        return true;
     }
 
     fn draw(self: Original, size: Size, s: d.Settings, r: Rect, output: [*]Pixel, scene: ?*Scene, maps: ?*const Native) !void {
@@ -639,7 +566,8 @@ const Native = struct {
 
     fn matches(n: *Native, edits: raw.Settings, s: d.Settings) bool {
         if (s.masks != null) return false;
-        if (!n.ready.load(.acquire) and (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0)) return false;
+        const stages = preview.Stages.init(s, &.{}, false, 0);
+        if (!n.ready.load(.acquire) and stages.wide()) return false;
         var camera = edits;
         camera.develop = null;
         camera.cancelled = null;
@@ -659,8 +587,8 @@ const Native = struct {
         const texture = lit or s.texture != old.texture;
         const clarity = texture or s.clarity != old.clarity;
         const haze = clarity or s.dehaze != old.dehaze;
-        if ((texture and s.clarity != 0) or (clarity and s.dehaze != 0) or
-            (haze and (s.chroma != 0 or s.luminance != 0))) return false;
+        if ((texture and (stages.has(.soften) or stages.has(.enhance))) or (clarity and stages.has(.dehaze)) or
+            (haze and stages.noise())) return false;
         const colour = s.chroma != old.chroma or (s.chroma != 0 and (s.smoothness != old.smoothness or s.chroma_detail != old.chroma_detail));
         const light = s.luminance != old.luminance or (s.luminance != 0 and (s.luma_detail != old.luma_detail or s.luma_contrast != old.luma_contrast));
         n.guides.reuse = .{

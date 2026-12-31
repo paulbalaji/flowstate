@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export JPEGs faster below 100% quality, especially with a file size limit.
 - Pan faster at **100%** after straightening a photo.
 - Full-size RAW exports start writing sooner and Develop maps colours faster.
-- Full-size RAW exports with colour, exposure, luminance noise reduction and sharpening adjustments use less memory. Exports with luminance noise reduction or sharpening also finish sooner.
+- Full-size RAW exports use less working memory with masks, Texture, Clarity, Dehaze, Glow, Grain and lens corrections. Stopping an export responds sooner. Combining Texture, Clarity and Dehaze with noise reduction can take longer.
 - Exporting two RAWs as JPEGs uses less memory.
 - Edited RAWs appear sooner in **Grid** on Macs with 16 GB of memory.
 - Step through photos faster at **100%** and **200%** in Loupe on Macs with at least 16 GB of memory.

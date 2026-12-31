@@ -588,7 +588,7 @@ float3 nativeColour(float3 codes, device const Tables &t, float gain, uint index
 }
 
 uint2 noiseSample(uint2 pos, uint2 last) {
-    return ((pos | 1u) * last) / 64 + (pos & 1u);
+    return min(last, ((pos | 1u) * last) / 64 + (pos & 1u));
 }
 
 kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
@@ -1316,7 +1316,7 @@ struct Map {
 kernel void collectNoise(device const RGB *src [[buffer(0)]], device RGB *grid [[buffer(1)]],
                          constant uint *p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     uint2 last = uint2(p[0], p[1]) - 1;
-    uint2 q = min(last, noiseSample(pos, last));
+    uint2 q = noiseSample(pos, last);
     if (q.y >= p[3] && q.y < p[4])
         grid[pos.y * 64 + pos.x] = src[(q.y - p[2]) * p[0] + q.x];
 }
