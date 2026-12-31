@@ -656,7 +656,7 @@ package final class Project {
                     if photo.isRaw, let detail = edits?["finishing"] as? [String: Any],
                        ["disableRawSharpening", "disableRawLuminanceNoiseReduction", "disableRawColorNoiseReduction"]
                         .contains(where: { detail[$0] as? Bool == true }), photo.virtualCopy == nil {
-                        formerPairs.insert(PathKey(photo.url.deletingPathExtension().path))
+                        formerPairs.insert(ImportedPhotos.family(photo.url))
                     }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
                 }
@@ -671,7 +671,7 @@ package final class Project {
         if !changes.isEmpty {
             if !formerPairs.isEmpty {
                 for (id, item) in photos where item.virtualCopy == nil && item.isJPEG &&
-                    formerPairs.contains(PathKey(item.url.deletingPathExtension().path)) {
+                    formerPairs.contains(ImportedPhotos.family(item.url)) {
                     affected.insert(id)
                 }
             }

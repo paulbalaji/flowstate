@@ -20,7 +20,7 @@ package struct PhotoCount: Equatable, Sendable {
         self.init(files: items.count, pairs: canPair ? Self.listing(items).jpeg.count : 0)
     }
 
-    static func listing(_ items: some Collection<Photo>) -> ImportedPhotos.Listing {
+    package static func listing(_ items: some Collection<Photo>) -> ImportedPhotos.Listing {
         ImportedPhotos.Listing(review: items.compactMap { $0.virtualCopy == nil ? $0.url : nil })
     }
 
@@ -35,6 +35,17 @@ package enum ImportedPhotos {
     /// Camera files whose size changes with the picture. An edited TIFF or PNG can match another one in size, time and
     /// camera, so Import only leaves it out once it has read both.
     private static let telling = Set(Imaging.raw + ["jpg", "jpeg", "heic"])
+
+    static func foldedStem(_ stem: some StringProtocol) -> String {
+        stem.folding(options: .caseInsensitive, locale: nil).precomposedStringWithCanonicalMapping
+    }
+
+    /// Keep the parent path byte-exact. Only the camera's filename can differ in case.
+    package static func family(_ url: URL) -> PathKey {
+        let path = url.deletingPathExtension().path
+        guard let slash = path.lastIndex(of: "/") else { return PathKey(path) }
+        return PathKey(String(path[...slash]) + foldedStem(path[path.index(after: slash)...]))
+    }
 
     /// Only an unambiguous RAW and JPEG share a tick. Other files with that stem stay independent.
     package static func pair(_ files: [URL]) -> (raw: URL, jpeg: URL)? {
@@ -56,9 +67,15 @@ package enum ImportedPhotos {
             PhotoCount(files: files.count, pairs: jpeg.count { files.contains($0.key) && files.contains($0.value) })
         }
 
+        package func partner(of photo: Photo) -> Photo.ID? {
+            guard photo.virtualCopy == nil else { return nil }
+            let other = photo.isRaw ? jpeg[photo.url] : jpeg.first { $0.value == photo.url }?.key
+            return other.map { PathKey($0.path) }
+        }
+
         /// A tracked review is already a fixed list. Do not read the folders again.
         package init(review files: [URL]) {
-            for group in Dictionary(grouping: files, by: { PathKey($0.deletingPathExtension().path) }).values {
+            for group in Dictionary(grouping: files, by: ImportedPhotos.family).values {
                 if let pair = ImportedPhotos.pair(group) { jpeg[pair.raw] = pair.jpeg }
             }
         }

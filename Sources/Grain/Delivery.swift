@@ -576,6 +576,7 @@ extension ExportOptions {
     package struct Example: Sendable {
         package let format: ExportFormat
         package let count: Int
+        package let selection: ImportedPhotos.Listing
         fileprivate let groups: Int
         fileprivate let files: [(index: Int, name: String)]
 
@@ -597,7 +598,8 @@ extension ExportOptions {
         var totals = sg_delivery_counts()
         let plans = try options.plan(selection, example: &totals)
         let files = plans.enumerated().flatMap { index, plan in plan.filenames.map { (index, $0) } }
-        return Example(format: format, count: totals.files, groups: totals.groups, files: files)
+        return Example(format: format, count: totals.files, selection: PhotoCount.listing(selection),
+                       groups: totals.groups, files: files)
     }
 
     private func validPrefix() throws -> String {
@@ -619,7 +621,7 @@ extension ExportOptions {
             let root = photo.url.deletingPathExtension()
             let stem = root.lastPathComponent
             // Only the camera originals form a pair. Each virtual copy is a separate edit.
-            let family = photo.virtualCopy == nil ? root.path : photo.projectKey
+            let family = photo.virtualCopy == nil ? ImportedPhotos.family(photo.url).value : photo.projectKey
             return sg_delivery_source(id: fields.raw(photo.projectKey), family: fields.raw(family),
                                       camera: fields.put(photo.camera), capture: fields.put(photo.capture),
                                       stem: fields.raw(stem), folded: fields.put(stem.lowercased()),

@@ -35,7 +35,7 @@ struct FolderIndex {
 
     func partner(of photo: Photo) -> Photo.ID? {
         guard !pairs.isEmpty, photo.virtualCopy == nil,
-              let pair = pairs[PathKey(photo.url.deletingPathExtension().path)] else { return nil }
+              let pair = pairs[ImportedPhotos.family(photo.url)] else { return nil }
         return photo.id == pair.raw ? pair.jpeg : pair.raw
     }
 
@@ -74,7 +74,7 @@ struct FolderIndex {
             slotGroups.append(group)
             counts[group].files += 1
             guard photo.virtualCopy == nil else { continue }
-            let stem = PathKey(photo.url.deletingPathExtension().path)
+            let stem = ImportedPhotos.family(photo.url)
             switch stems[stem] {
             case nil: stems[stem] = .single(slot)
             case .single(let other):

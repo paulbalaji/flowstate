@@ -355,7 +355,7 @@ package struct StackPlan {
             let source = [together.contains(i) ? "" : photo.url.deletingLastPathComponent().path, photo.exif?.make ?? "",
                           camera, photo.exif?.serial ?? ""]
             row.source = fields.raw(camera.isEmpty ? "" : source.joined(separator: "\0"))
-            row.stem = fields.raw(photo.url.deletingPathExtension().lastPathComponent)
+            row.stem = fields.raw(ImportedPhotos.foldedStem(photo.url.deletingPathExtension().lastPathComponent))
             row.date = fields.raw(photo.capture)
             row.fraction = fields.raw(photo.exif?.subsecond ?? "")
             row.kind = photo.isRaw ? 1 : (["JPEG", "JPG"].contains(photo.format) ? 2 : 0)

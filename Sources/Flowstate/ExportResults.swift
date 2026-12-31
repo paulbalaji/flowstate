@@ -11,7 +11,7 @@ struct ExportProgress: View {
         let batch = lib.exportSummary?.batch ?? lib.exportBatch
         HStack(spacing: appearance.frame.divider) {
             if let batch {
-                ExportPicture(lib: lib, photos: batch.pictures, current: $current, options: batch.options,
+                ExportPicture(lib: lib, photos: batch.pictures, selection: PhotoCount.listing(batch.pictures), current: $current, options: batch.options,
                               names: batch.preview.names, remove: nil, undo: nil,
                               outcomes: lib.exportSummary?.outcomes ?? lib.exportOutcomes, finished: lib.exportSummary != nil)
                     .modifier(PanelSurface(appearance: appearance, dark: .well, kind: .stage))

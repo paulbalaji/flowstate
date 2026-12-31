@@ -210,6 +210,35 @@ import UniformTypeIdentifiers
                    "missing original: \(missing.failed)")
     }
 
+    // No disk collation required. Keep A.JPG and a.JPG distinct throughout.
+    static func pairChecks(_ folder: URL, engine: Imaging) async throws {
+        func photo(_ name: String) -> Photo {
+            Photo(url: folder.appending(path: name), digest: name, width: 900, height: 600,
+                  camera: "iPhone 18 Pro", lens: "", capture: "2026:01:31 23:58:00", settings: "", correctable: false)
+        }
+        var raw = photo("A.DNG")
+        raw.edits = raw.initialEdits
+        let jpeg = photo("a.JPG"), other = photo("B.JPG")
+        let expected = try ExportOptions().plan([raw, jpeg])
+        try expect(raw.edits.finishing?.chroma == 25 && !raw.developed && expected.first?.photoIDs == [jpeg.id],
+                   "a ProRAW record at its start leaves the JPEG in the pair")
+        let stack = StackPlan([raw, jpeg, other], slots: [0, 1, 2], manualTop: 0)
+        try expect(stack.shots == 2, "a mixed-case pair is one shot in a stack")
+        let ambiguous = [raw, jpeg, photo("A.JPG")]
+        let three = [photo("A.tif"), raw, jpeg]
+        for (items, count) in [(ambiguous, 3), (three, 3), (Array(three.dropFirst()), 1), ([raw, jpeg, jpeg.copyVersion()], 2)] {
+            let plan = try ExportOptions().plan(items)
+            let selection = try await ExportOptions().example(items).selection
+            let names = plan.flatMap(\.filenames).map { $0.lowercased() }
+            try expect(PhotoCount(items).photos == count && plan.count == count && Set(names).count == count &&
+                       (selection.partner(of: raw) == jpeg.id) == (count < 3),
+                       "the remaining files agree on pairs and filenames: \(items.map(\.name))")
+        }
+        let batch = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: [])
+        let copy = try await batch.plan(ambiguous.map(\.url))
+        try expect(Set(copy.items.map(\.name)).count == 3, "case variants get separate copy destinations")
+    }
+
     // Use opaque bytes under RAW extensions to exercise copying without claiming a RAW decode.
     static func checkDelivery(engine: Imaging, jpeg: Photo, plain: Photo, folder: URL, other: URL) async throws {
         func standIn(_ source: Photo, at url: URL, size: (Int, Int)? = nil) throws -> Photo {
@@ -225,6 +254,7 @@ import UniformTypeIdentifiers
         }
 
         let dng = try standIn(jpeg, at: jpeg.url.deletingPathExtension().appendingPathExtension("DNG"))
+        try await pairChecks(folder, engine: engine)
         let cr3 = try standIn(plain, at: other.appending(path: "sample.CR3"))
         try await dngReplacement(dng, engine: engine, folder: folder)
         var large = try standIn(plain, at: plain.url.deletingPathExtension().appendingPathExtension("DNG"), size: (9520, 6336))

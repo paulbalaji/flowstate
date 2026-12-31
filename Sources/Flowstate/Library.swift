@@ -1245,8 +1245,6 @@ final class Library {
         return PhotoCount(files: ids.count, pairs: pairs)
     }
 
-    func partner(of photo: Photo) -> Photo.ID? { folders.partner(of: photo) }
-
     var selectionCount: PhotoCount {
         selected.count == visible.count && comparison == nil ? PhotoCount(files: visible.count, pairs: visiblePairs) : count(selected)
     }

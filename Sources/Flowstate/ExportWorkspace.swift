@@ -90,11 +90,15 @@ struct ExportWorkspace: View {
     private var listing: Listing { Listing(format: options.format, ids: photos.map(\.id)) }
     private var request: Destination { Destination(folder: destination, options: preview.options, ids: photos.map(\.id)) }
 
+    private var selection: ImportedPhotos.Listing {
+        (try? sample?.get().selection) ?? PhotoCount.listing(photos)
+    }
+
     var body: some View {
         GeometryReader { area in
             VStack(spacing: appearance.frame.divider) {
                 HStack(spacing: appearance.frame.divider) {
-                    ExportPicture(lib: lib, photos: photos, current: $lib.current,
+                    ExportPicture(lib: lib, photos: photos, selection: selection, current: $lib.current,
                                   options: preview.options ?? options, paired: proofs?.paired ?? [:], names: proofs?.names ?? [:], remove: { remove() },
                                   undo: lib.canUndoRemoval ? { lib.undoRemoval() } : nil)
                         .background {
@@ -222,12 +226,6 @@ struct ExportWorkspace: View {
         Button("Show in Finder") { Finder.show(folder) }
     }
 
-    private var exampleName: String {
-        guard let example = try? sample?.get(), let options = preview.options,
-              let first = try? example.filenames(options).first else { return "—" }
-        return first
-    }
-
     private var naming: some View {
         section("File naming") {
             row("Prefix") {
@@ -239,10 +237,6 @@ struct ExportWorkspace: View {
                         .font(.figures(Style.body)).accessibilityLabel("Start number")
                     Toggle("Four digits", isOn: $draft.options.padSequence)
                 }
-            }
-            row("Example") {
-                let name = exampleName
-                Text(name).lineLimit(1).truncationMode(.middle).captionInk().help(name)
             }
         }
     }
@@ -333,7 +327,7 @@ struct ExportWorkspace: View {
                 Button("Discard and close") { checking?.cancel(); lib.exportDraft = nil; lib.sheet = nil }
                     .help("Discard these export settings and go back")
             }
-            Button(checking == nil ? "Export " + lib.selectionCount.short : "Checking…", action: submit)
+            Button(checking == nil ? "Export " + PhotoCount(files: photos.count, pairs: selection.jpeg.count).short : "Checking…", action: submit)
                 .buttonStyle(StudioButtonStyle(primary: true, primaryFill: appearance.primaryFill)).fixedSize()
                 .disabled(checking != nil || photos.isEmpty || lib.job != nil || managingPresets
                           || (!restoring && sample != nil && reason != nil))
