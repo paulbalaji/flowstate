@@ -412,6 +412,8 @@ def problems(pages):
                 rows = " ".join(line for line in README.splitlines() if line.startswith(f"| {camera} |"))
                 for number in set(re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3})", "", about))) - set(re.findall(r"\d+", rows)):
                     yield f"{page.path} says {number} for the {camera}, but the README doesn’t"
+        for value in re.findall(r"ISO (?:[\d,]+(?:, | and | or | to ))*(\d{5,}|\d,\d{3})(?![\d,]*\d)", re.sub("<[^>]+>", " ", text)):
+            yield f"{page.path} says ISO {value}. From five digits on it takes a separator, ISO 12,800, below that none, ISO 6400"
         if FEEDBACK.search(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} mentions someone’s feedback. Give the reason itself"
         for heading in re.findall(r'<section[^>]* id="next".*?<h2[^>]*>(.*?)</h2>', page.main, re.S):
