@@ -63,6 +63,32 @@
 <p>We saved a 9° crop, asked the app to quit and read the project back. The angle was 4°. Our fix for losing edits on Quit had worked. It had saved the earlier crop over the one we’d just made.</p>
 <p>We caught this in testing. Both fixes went into 0.9.0, so the version that brought back the old crop never shipped.</p>
 <p>flowstate stores edits in a SQLite database in the project folder. While Crop is open, we keep the angle and frame as a pending edit. Closing the tool or leaving the photo triggers a save.</p>
+<p>Here’s how the old crop came back, in five steps. The queue in the middle is our first fix, and the sections below get to it.</p>
+  <figure class="walk">
+    <ol>
+      <li>
+        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 0°, queue empty, on disk 0°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box" x="1" y="22" width="100" height="60"/><path class="wire" d="M15 52H87" transform="rotate(0 51 52)"/><text x="51" y="102" text-anchor="middle">0°</text><rect class="box" x="120" y="22" width="100" height="60"/><text class="dim" x="170" y="58" text-anchor="middle">empty</text><rect class="box" x="239" y="22" width="100" height="60"/><path class="wire" d="M253 52H325" transform="rotate(0 289 52)"/><text x="289" y="102" text-anchor="middle">0°</text></svg>
+        <p><strong>Turn the photo by 4° in Crop.</strong> While the tool is open the crop is only pending. The photo’s record and the project still say 0°.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 0°, queue holds 4°, on disk 0°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box" x="1" y="22" width="100" height="60"/><path class="wire" d="M15 52H87" transform="rotate(0 51 52)"/><text x="51" y="102" text-anchor="middle">0°</text><rect class="box on" x="120" y="22" width="100" height="60"/><text class="head" x="170" y="58" text-anchor="middle">4°</text><rect class="box" x="239" y="22" width="100" height="60"/><path class="wire" d="M253 52H325" transform="rotate(0 289 52)"/><text x="289" y="102" text-anchor="middle">0°</text></svg>
+        <p><strong>The project folder becomes read-only, and you click another collection.</strong> Leaving the photo queues the crop and tries to save it. The save fails and the 4° stays in the queue.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 0°, queue holds 4°, on disk 0°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box" x="1" y="22" width="100" height="60"/><path class="wire" d="M15 52H87" transform="rotate(0 51 52)"/><text x="51" y="102" text-anchor="middle">0°</text><rect class="box" x="120" y="22" width="100" height="60"/><text class="head" x="170" y="58" text-anchor="middle">4°</text><rect class="box" x="239" y="22" width="100" height="60"/><path class="wire" d="M253 52H325" transform="rotate(0 289 52)"/><text x="289" y="102" text-anchor="middle">0°</text></svg>
+        <p><strong>The folder is writable again. You dismiss the message and go back to the photo.</strong> Returning to the photo doesn’t retry the queued crop.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 9°, queue holds 4°, on disk 9°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box on" x="1" y="22" width="100" height="60"/><path class="wire on" d="M15 52H87" transform="rotate(-9 51 52)"/><text x="51" y="102" text-anchor="middle">9°</text><rect class="box" x="120" y="22" width="100" height="60"/><text class="head" x="170" y="58" text-anchor="middle">4°</text><rect class="box on" x="239" y="22" width="100" height="60"/><path class="wire on" d="M253 52H325" transform="rotate(-9 289 52)"/><text x="289" y="102" text-anchor="middle">9°</text></svg>
+        <p><strong>Set the angle to 9° and close Crop.</strong> This save goes straight to the project and works. It never passes through the queue, so the 4° stays where it is.</p>
+      </li>
+      <li>
+        <svg data-card viewBox="0 0 340 110" role="img" aria-label="In memory 4°, queue empty, on disk 4°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box on" x="1" y="22" width="100" height="60"/><path class="wire on" d="M15 52H87" transform="rotate(-4 51 52)"/><text x="51" y="102" text-anchor="middle">4°</text><rect class="box on" x="120" y="22" width="100" height="60"/><text class="dim" x="170" y="58" text-anchor="middle">empty</text><rect class="box on" x="239" y="22" width="100" height="60"/><path class="wire on" d="M253 52H325" transform="rotate(-4 289 52)"/><text x="289" y="102" text-anchor="middle">4°</text></svg>
+        <p><strong>Quit.</strong> The queue replays. 4° isn’t what the photo has now, so it’s written. The save succeeds, the queue is empty, and Quit goes ahead without a question.</p>
+      </li>
+    </ol>
+    <figcaption>A drawing of the three places a crop angle lives, in the build with only the first fix. The line is the horizon. Red is what the step changed.</figcaption>
+  </figure>
 
   <h2 id="wed-already-agreed-to-quit">We’d already agreed to quit</h2>
   <figure class="code" data-file="Sources/Flowstate/Projects.swift" data-lines="62-65" data-commit="037ce20bb234c1cc337fa7417d8dbdcc886977f5">
@@ -90,21 +116,25 @@
   </figure>
 <p>If <code>keepEverything()</code> fails, flowstate now shows “Couldn’t save the project”. Return chooses Keep Open. The other button is Quit Without Saving.</p>
 <p>For Keep Open to help, we need to hang on to the edit. We already queued pending crops when you left a photo, but <code>leftCrops.removeFirst()</code> took the crop out before we knew whether we’d saved it. A failed save lost the entry.</p>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="311-340" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dde29f7f4af68d251426e4e7e4ea2d052b80f70a/Sources/Flowstate/Library.swift#L311-L340">Sources/Flowstate/Library.swift</a> <span>Lines 311 to 340</span></p><!-- /drawn -->
-<pre><code><span class="l"><b><i>///</i></b><i> Crops of photos that were left a moment ago.</i>
-</span><span class="l"><b><span class="k">@ObservationIgnored</span></b> <span class="k">private</span> <span class="k">var</span> leftCrops = <b class="w">[(edits: <span class="t">Edits</span>, photo: <span class="t">Photo</span>.<span class="t">ID</span>)]()</b>
-</span><span class="l">…
-</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">saveLeftCrops</span>() <b>-&gt;</b> <span class="t">Bool</span> {
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="315-322" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dde29f7f4af68d251426e4e7e4ea2d052b80f70a/Sources/Flowstate/Library.swift#L315-L322">Sources/Flowstate/Library.swift</a> <span>Lines 315 to 322</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">saveLeftCrops</span>() <b>-&gt;</b> <span class="t">Bool</span> {
 </span><span class="l" style="--in:4">    <span class="k">while</span> !leftCrops.isEmpty {
 </span><span class="l" style="--in:8">        <span class="k">let</span> crop = leftCrops[<span class="n">0</span>]
 </span><span class="l" style="--in:8">        <span class="k">guard</span> <b class="w">save(crop.edits, to: crop.photo)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">false</span> }</b>
 </span><span class="l" style="--in:8">        leftCrops.removeFirst()
 </span><span class="l" style="--in:4">    }
 </span><span class="l" style="--in:4">    <span class="k">return</span> <span class="k">true</span>
-</span><span class="l">}
-</span><span class="l">…
-</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">save</span>(_ pending: <span class="t">Edits</span>, to id: <span class="t">Photo</span>.<span class="t">ID</span>) <b>-&gt;</b> <span class="t">Bool</span> {
+</span><span class="l">}</span></code></pre>
+<figcaption>The queue after the first fix. An entry now stays until its save has worked.</figcaption>
+  </figure>
+<p>All 12 tests passed. We also tried switching collections with the project unwritable, then restoring write access and quitting. When we read the project back the crop was there.</p>
+
+  <h2 id="two-successful-saves-in-the-wrong-order">Two successful saves in the wrong order</h2>
+<p>What if you go back to the same photo and crop it again before quitting? Those are the five steps at the top.</p>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="333-340" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dde29f7f4af68d251426e4e7e4ea2d052b80f70a/Sources/Flowstate/Library.swift#L333-L340">Sources/Flowstate/Library.swift</a> <span>Lines 333 to 340</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">save</span>(_ pending: <span class="t">Edits</span>, to id: <span class="t">Photo</span>.<span class="t">ID</span>) <b>-&gt;</b> <span class="t">Bool</span> {
 </span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> photo = <b class="w">photos.first(where: <b>{ $0.id == id })</b></b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">true</span> }</b>
 </span><span class="l" style="--in:4"><mark>    <span class="k">var</span> updated = photo.edits</mark>
 </span><span class="l" style="--in:4"><mark>    updated.apply(pending, groups: [.crop])</mark>
@@ -112,36 +142,7 @@
 </span><span class="l" style="--in:4">    commitGesture(photo, updated)
 </span><span class="l" style="--in:4">    <span class="k">return</span> error == <span class="k">nil</span>
 </span><span class="l">}</span></code></pre>
-<figcaption>The queue after the first fix. An entry now stays until its save has worked.</figcaption>
-  </figure>
-<p>All 12 tests passed. We also tried switching collections with the project unwritable, then restoring write access and quitting. When we read the project back the crop was there.</p>
-
-  <h2 id="two-successful-saves-in-the-wrong-order">Two successful saves in the wrong order</h2>
-<p>What if you go back to the same photo and crop it again before quitting?</p>
-  <figure class="walk">
-    <ol>
-      <li>
-        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 0°, queue empty, on disk 0°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box" x="1" y="22" width="100" height="60"/><path class="wire" d="M15 52H87" transform="rotate(0 51 52)"/><text x="51" y="102" text-anchor="middle">0°</text><rect class="box" x="120" y="22" width="100" height="60"/><text class="dim" x="170" y="58" text-anchor="middle">empty</text><rect class="box" x="239" y="22" width="100" height="60"/><path class="wire" d="M253 52H325" transform="rotate(0 289 52)"/><text x="289" y="102" text-anchor="middle">0°</text></svg>
-        <p><strong>Turn the photo by 4° in Crop.</strong> While the tool is open the crop is only pending. The photo’s record and the project still say 0°.</p>
-      </li>
-      <li>
-        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 0°, queue holds 4°, on disk 0°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box" x="1" y="22" width="100" height="60"/><path class="wire" d="M15 52H87" transform="rotate(0 51 52)"/><text x="51" y="102" text-anchor="middle">0°</text><rect class="box on" x="120" y="22" width="100" height="60"/><text class="head" x="170" y="58" text-anchor="middle">4°</text><rect class="box" x="239" y="22" width="100" height="60"/><path class="wire" d="M253 52H325" transform="rotate(0 289 52)"/><text x="289" y="102" text-anchor="middle">0°</text></svg>
-        <p><strong>The project folder becomes read-only, and you click another collection.</strong> Leaving the photo queues the crop and tries to save it. The save fails and the 4° stays in the queue.</p>
-      </li>
-      <li>
-        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 0°, queue holds 4°, on disk 0°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box" x="1" y="22" width="100" height="60"/><path class="wire" d="M15 52H87" transform="rotate(0 51 52)"/><text x="51" y="102" text-anchor="middle">0°</text><rect class="box" x="120" y="22" width="100" height="60"/><text class="head" x="170" y="58" text-anchor="middle">4°</text><rect class="box" x="239" y="22" width="100" height="60"/><path class="wire" d="M253 52H325" transform="rotate(0 289 52)"/><text x="289" y="102" text-anchor="middle">0°</text></svg>
-        <p><strong>The folder is writable again. You dismiss the message and go back to the photo.</strong> Returning to the photo doesn’t retry the queued crop.</p>
-      </li>
-      <li>
-        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 9°, queue holds 4°, on disk 9°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box on" x="1" y="22" width="100" height="60"/><path class="wire on" d="M15 52H87" transform="rotate(-9 51 52)"/><text x="51" y="102" text-anchor="middle">9°</text><rect class="box" x="120" y="22" width="100" height="60"/><text class="head" x="170" y="58" text-anchor="middle">4°</text><rect class="box on" x="239" y="22" width="100" height="60"/><path class="wire on" d="M253 52H325" transform="rotate(-9 289 52)"/><text x="289" y="102" text-anchor="middle">9°</text></svg>
-        <p><strong>Set the angle to 9° and close Crop.</strong> This save goes straight to the project and works. It never passes through the queue, so the 4° stays where it is.</p>
-      </li>
-      <li>
-        <svg data-card viewBox="0 0 340 110" role="img" aria-label="In memory 4°, queue empty, on disk 4°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box on" x="1" y="22" width="100" height="60"/><path class="wire on" d="M15 52H87" transform="rotate(-4 51 52)"/><text x="51" y="102" text-anchor="middle">4°</text><rect class="box on" x="120" y="22" width="100" height="60"/><text class="dim" x="170" y="58" text-anchor="middle">empty</text><rect class="box on" x="239" y="22" width="100" height="60"/><path class="wire on" d="M253 52H325" transform="rotate(-4 289 52)"/><text x="289" y="102" text-anchor="middle">4°</text></svg>
-        <p><strong>Quit.</strong> The queue replays. 4° isn’t what the photo has now, so it’s written. The save succeeds, the queue is empty, and Quit goes ahead without a question.</p>
-      </li>
-    </ol>
-    <figcaption>A drawing of the three places a crop angle lives, in the build with only the first fix. The line is the horizon. Red is what the step changed.</figcaption>
+<figcaption>What the queue calls for each entry. The marked lines put the queued crop on top of whatever the photo has now.</figcaption>
   </figure>
 <p>We’d asked <code>save</code> the wrong question. It applies the queued crop to the current edits and checks whether that changes anything. Of course 4° differs from 9°. It differs from the original 0° too, and the queue can’t tell which save came last.</p>
 

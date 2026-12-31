@@ -63,6 +63,7 @@
 <p>We’d checked whether flowstate gave back every slot it took to open a photo. We hadn’t asked which locks it took to give one back. In 0.8.0, finishing one photo while cancelling another could freeze the window.</p>
 <p>Thumbnails, exports and previews all ask the same queue for a slot. How many we allow depends on processor cores, memory, heat and Low Power Mode. If we can’t open a photo yet, we park the request as a <code>CheckedContinuation</code>, a handle that lets us resume a suspended <code>async</code> function. One <code>OSAllocatedUnfairLock</code> protects that list. We’ll call it the budget lock.</p>
 <h2 id="wheres-the-second-lock">Where’s the second lock?</h2>
+<p>It isn’t in our code. Swift’s runtime keeps a lock on every task and holds it while it runs that task’s cancellation handler. We’ll call it the task’s lock. Keep it in mind when you read <code>admit()</code> and <code>onCancel</code> below.</p>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="65-109" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Grain/PhotoBudget.swift#L65-L109">Sources/Grain/PhotoBudget.swift</a> <span>Lines 65 to 109</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">mutating</span> <span class="k">func</span> <span class="f">admit</span>() {
@@ -84,20 +85,20 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>0.8.0. <code>admit()</code> is only ever called inside <code>shared.withLock</code>, so the first marked line wakes a task while the budget lock is held. The second marked line takes the budget lock inside a cancellation handler.</figcaption>
 </figure>
-<p>There’s only one lock visible here. The other one showed up in Swift’s runtime. In the cancellation stack below, <code>swift_task_cancel</code> was inside <code>withStatusRecordLock</code> when it called our handler. In Swift 6.2 you can see the <a href="https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/Concurrency/TaskStatus.cpp#L908-L916">loop under the lock</a> and the <a href="https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/Concurrency/TaskStatus.cpp#L846-L851">call to the cancellation handler</a>. So <code>onCancel</code> was asking for the budget lock with the task’s lock already held.</p>
+<p>Only the budget lock is visible here. In the cancellation stack below, <code>swift_task_cancel</code> was inside <code>withStatusRecordLock</code> when it called our handler. In Swift 6.2 you can see the <a href="https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/Concurrency/TaskStatus.cpp#L908-L916">loop under the lock</a> and the <a href="https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/Concurrency/TaskStatus.cpp#L846-L851">call to the cancellation handler</a>. So <code>onCancel</code> was asking for the budget lock with the task’s lock already held.</p>
 <p>Now finish a photo on another thread. With the budget lock held, <code>admit()</code> picks the next request and calls <code>resume</code>. Apple <a href="https://developer.apple.com/documentation/swift/withtaskcancellationhandler%28operation%3Aoncancel%3A%29">warns that resuming a continuation can take the same locks</a>. In the freeze we reproduced, that call went into <code>withStatusRecordLock</code>. If we’re waking the very task we’re cancelling, each thread is waiting for the lock the other holds. Every subsequent request for a slot queues up behind them.</p>
 <figure class="own" id="locks">
   <style>
   #locks [hidden] { display: none !important }
   #locks .lk-pick { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: 0 0 var(--step); padding: 0; border: 0 }
   #locks .lk-pick label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; color: var(--bright); cursor: pointer }
-  #locks .lk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem }
-  #locks .lk-col { margin: 0; padding: .75rem; border: 1px solid var(--line) }
-  #locks .lk-col p { margin: 0 0 var(--half); font-size: .8125rem; min-height: 5.2em }
-  #locks .lk-col p.lk-head { color: var(--bright); font-size: 1rem; font-weight: 600; min-height: 0 }
-  #locks ol { margin: 0; padding: 0; list-style: none; display: grid; gap: .375rem; counter-reset: lk }
+  #locks .lk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .375rem 1rem }
+  #locks .lk-col { display: grid; grid-template-rows: subgrid; grid-row: 1 / span 6; margin: 0; padding: .75rem; border: 1px solid var(--line) }
+  #locks .lk-col p { margin: 0 0 var(--half); font-size: .8125rem }
+  #locks .lk-col p.lk-head { margin: 0; color: var(--bright); font-size: 1rem; font-weight: 600 }
+  #locks ol { margin: 0; padding: 0; list-style: none; display: contents; counter-reset: lk }
   #locks li::before { counter-increment: lk; content: counter(lk) " "; font-weight: 600 }
-  #locks li { padding: .5rem .5rem .5rem .625rem; border-left: 3px solid var(--line); font-size: .875rem; min-height: 3.6em }
+  #locks li { padding: .5rem .5rem .5rem .625rem; border-left: 3px solid var(--line); font-size: .875rem }
   #locks li code { display: block; font-size: .75rem; overflow-wrap: anywhere }
   #locks li.done { color: var(--bright); border-left-color: var(--bright) }
   #locks li.next { outline: 1px solid var(--bright); outline-offset: -1px }
@@ -105,21 +106,20 @@
   #locks .lk-held { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: var(--step) }
   #locks .lk-held p { margin: 0; padding: .5rem .75rem; border: 1px solid var(--line); font-size: .875rem; min-height: 3.4em }
   #locks .lk-held b { display: block; color: var(--bright); font-weight: 600 }
-  #locks .lk-go { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: var(--step) }
+  #locks .lk-go { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 1rem; margin-top: var(--step) }
   #locks .lk-go[hidden] { display: none }
   #locks button { min-height: 2.75rem; padding: .5rem .75rem; font: inherit; font-weight: 600; cursor: pointer }
   #locks button[aria-disabled=true] { opacity: .6; cursor: default }
   #locks .lk-say { margin: var(--step) 0 0; min-height: 5.5em; color: var(--bright) }
   #locks .lk-say.frozen { color: var(--red) }
-  #locks .lk-again { margin-top: .25rem }
   #locks.live .lk-static { display: none }
   #locks .lk-static { margin-top: var(--step) }
   #locks .lk-static th, #locks .lk-static td { text-align: left; vertical-align: top; padding: .375rem .75rem .375rem 0; font-size: .875rem }
   @media (max-width: 40rem) {
-    #locks .lk-grid, #locks .lk-held, #locks .lk-go { gap: .5rem }
+    #locks .lk-grid { gap: .375rem .5rem }
+    #locks .lk-held, #locks .lk-go { gap: .5rem }
     #locks .lk-col { padding: .5rem }
-    #locks .lk-col p { min-height: 7.8em }
-    #locks li { padding: .375rem .25rem .375rem .5rem; min-height: 6.6em }
+    #locks li { padding: .375rem .25rem .375rem .5rem }
     #locks li code { font-size: .6875rem }
     #locks button { min-height: 4rem }
     #locks .lk-held p { padding: .5rem; min-height: 4.8em }
@@ -159,9 +159,9 @@
   <div class="lk-go" hidden>
     <button type="button" data-go="cancel">Cancel goes next</button>
     <button type="button" data-go="release">Release goes next</button>
+    <button type="button" data-go="again">Start again</button>
   </div>
   <p class="lk-say" role="status" hidden></p>
-  <p class="lk-again" hidden><button type="button" data-go="again">Start again</button></p>
   <table class="lk-static">
     <thead><tr><th>Order in 0.8.0</th><th>What happens</th></tr></thead>
     <tbody>
@@ -259,7 +259,7 @@
   </script>
 </figure>
 <h2 id="which-thread-had-the-budget-lock">Which thread had the budget lock?</h2>
-<p>We shipped 0.8.0 at 20:16 UTC on 28 December. At 20:29 the next work was in CI on GitHub’s <code>macos-26-arm64</code> image when an unrelated check stopped. If the main thread hasn’t moved for 60 seconds our checks print its stack and abort.</p>
+<p>We shipped 0.8.0 at 20:16 UTC on 28 December. At 20:29 CI was running the next change on GitHub’s <code>macos-26-arm64</code> image. A check that had nothing to do with that change stopped. If the main thread hasn’t moved for 60 seconds our checks print its stack and abort.</p>
 <figure class="code" data-language="text">
 <pre><code><span class="l">FAIL … The main thread has been stuck for 60 s, here:
 </span><span class="l">3   _os_unfair_lock_lock_slow

@@ -46,7 +46,7 @@
         <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-27T11:40:00Z">27 December 2026</time>, before <a href="/blog/0-4-0/">0.4.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
-            <li><a href="#why-did-we-need-the-date-before-youd-finished-adding-the-photo">Why did we need the date before you’d finished adding the photo?</a></li>
+            <li><a href="#why-did-we-need-the-date-so-early">Why did we need the date so early?</a></li>
             <li><a href="#why-not-read-it-when-you-save-the-rating">Why not read it when you save the rating?</a></li>
             <li><a href="#what-if-we-read-it-as-we-list-the-files">What if we read it as we list the files?</a></li>
             <li><a href="#how-long-before-you-can-see-the-first-row">How long before you can see the first row?</a></li>
@@ -64,7 +64,7 @@
   <p>The commit that made listing a shoot more than 100 times slower deleted a comment that said “Listing a shoot must not open every original.” We’d opened every original.</p>
   <p>For 1,000 generated DNGs the list went from 6 ms to 684 ms. Add a delay of 5 ms per open and it took 7,026 ms. Twenty minutes later the next commit put the comment back. The slow version never shipped.</p>
 
-  <h2 id="why-did-we-need-the-date-before-youd-finished-adding-the-photo">Why did we need the date before you’d finished adding the photo?</h2>
+  <h2 id="why-did-we-need-the-date-so-early">Why did we need the date so early?</h2>
   <p>When you add a folder we list the files first. You can already rate or edit a photo while we’re still working out its fingerprint, a hash of the file’s contents. At that point we’ve got its path, a random string standing in for the fingerprint, a size of one by one pixel and a <code>FileStamp</code>. One <code>stat</code> gives us the device, inode, file size and two change times.</p>
   <p>Give a photo a star, interrupt Add and move the original. How does Locate Original know that the file you’ve just pointed it at is the one you rated?</p>
   <figure class="code" data-file="Sources/Grain/Relink.swift" data-lines="68-74" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd">
@@ -137,27 +137,23 @@
 
   <h2 id="how-long-before-you-can-see-the-first-row">How long before you can see the first row?</h2>
   <p>“Fixed” in these runs was a build from the working tree.</p>
-  <figure class="bars" data-unit="ms" data-card>
-      <!-- drawn --><div class="times" style="--version: 0rem; --label: 4rem" aria-hidden="true">
+  <figure class="bars" data-unit="ms" data-change="no" data-card>
+      <!-- drawn --><div class="times" style="--version: 8.75rem; --label: 4rem" aria-hidden="true">
         <div>
-          <p>Before</p>
-          <div><svg class="old" width="0.877%"><rect width="100%" height="100%"/></svg><span>6 ms</span></div>
-          <p>Date read in the list</p>
-          <div><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>684 ms</span></div>
-          <p>Fixed</p>
-          <div><svg class="old" width="1.023%"><rect width="100%" height="100%"/></svg><span>7 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="29.240%" x2="29.240%" y2="100%"/><text x="29.240%" y="100%" dy="1.4em">200</text><line x1="58.480%" x2="58.480%" y2="100%"/><text x="58.480%" y="100%" dy="1.4em">400</text><line x1="87.719%" x2="87.719%" y2="100%"/><text x="87.719%" y="100%" dy="1.4em">600 ms</text></svg>
+          <p>1,000 DNG files</p>
+          <div><span>Before</span><svg class="old" width="0.877%"><rect width="100%" height="100%"/></svg><span>6 ms</span></div>
+          <div><span>Date in the list</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>684 ms</span></div>
+          <div><span>Fixed</span><svg class="new" width="1.023%"><rect width="100%" height="100%"/></svg><span>7 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="73.099%" x2="73.099%" y2="100%"/><text x="73.099%" y="100%" dy="1.4em">500 ms</text></svg>
         </div>
       </div><!-- /drawn -->
     <table>
-      <thead><tr><td></td><th>1,000 DNG files</th></tr></thead>
+      <thead><tr><td></td><th>Before</th><th>Date in the list</th><th>Fixed</th></tr></thead>
       <tbody>
-        <tr><th>Before</th><td>6</td></tr>
-        <tr class="on"><th>Date read in the list</th><td>684</td></tr>
-        <tr><th>Fixed</th><td>7</td></tr>
+        <tr><th>1,000 DNG files</th><td>6</td><td>684</td><td>7</td></tr>
       </tbody>
     </table>
-    <figcaption>Time from starting Add until all 1,000 rows stand in the list. One run each. The files were generated (768 × 512 pixels) and written just before, so we treated the cache as warm. The logs don’t name the Mac.</figcaption>
+    <figcaption>Time from starting Add until all 1,000 rows are in the list. One run each. The files were generated (768 × 512 pixels) and written just before, so we treated the cache as warm. The logs don’t name the Mac.</figcaption>
   </figure>
   <figure class="table">
     <table>

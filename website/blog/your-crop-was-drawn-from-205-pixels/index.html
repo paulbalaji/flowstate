@@ -7,7 +7,7 @@
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-27T12:20:00Z">
   <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
-  <meta property="article:section" content="Colour and detail">
+  <meta property="article:section" content="Speed">
   <meta property="article:tag" content="0.4.0">
   <meta property="og:url" content="https://flowstate.rocks/blog/your-crop-was-drawn-from-205-pixels/">
   <meta property="og:title" content="Your crop was drawn from 205 pixels · flowstate">
@@ -17,7 +17,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Your crop was drawn from 205 pixels, Colour. Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952. An edge drawn from 205 pixels, in blocks">
+  <meta property="og:image:alt" content="Your crop was drawn from 205 pixels, Speed. Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952. An edge drawn from 205 pixels, in blocks">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952.">
   <meta name="theme-color" content="#0e0e0e">
@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-27T12:20:00Z">27 December 2026</time>, after <a href="/blog/0-4-0/">0.4.0</a></span></p>
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-27T12:20:00Z">27 December 2026</time>, after <a href="/blog/0-4-0/">0.4.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#we-resized-the-whole-photo-first">We resized the whole photo first</a></li>
@@ -71,7 +71,8 @@
 #left input[type=range]:not([hidden]) { display: block; width: 100%; min-height: 2.75rem; margin: 0 }
 #left input:focus-visible { outline-offset: -2px }
 #left table { width: 100%; margin-top: var(--half); font-variant-numeric: tabular-nums }
-#left td, #left th { text-align: left }
+#left th { text-align: left }
+#left td, #left thead th + th { text-align: right }
 #left td:last-child { color: var(--red) }
 </style>
 <label for="left-keep">The crop keeps <output id="left-out" for="left-keep">10%</output> of each side</label>
@@ -205,7 +206,7 @@
 <figcaption>Shorter is better. Opening a photo cropped to 10%, one fresh viewer each, on a quiet Mac after import. The sharp picture includes the first. The waits and the fade described above come on top. The record doesn’t name the Mac.</figcaption>
 </figure>
 <p>The longest extra wait was for the Q3 JPEG. We put all 60 megapixels through the export path and the sharp picture took about another 413 ms. The RAWs took roughly 50 to 120 ms extra. We think that’s because we already need the decoded RAW for the first picture, so we only have to develop it again.</p>
-<p>On that JPEG the app’s memory footprint was 1,156 MiB after ten exposure changes and peaked at 1,965 MiB including import. We don’t have a figure from before the change to say how much of that was new.</p>
+<p>On that JPEG the app’s memory footprint was 1,212 MB after ten exposure changes and peaked at 2,060 MB including import. We don’t have a figure from before the change to say how much of that was new.</p>
 <p>What about the drag we kept the small copy for? We wanted it under 35 ms typically and never over 50 ms. Across 160 frames each, moving the crop took a median of 0.75 ms and at worst 1.8 ms. Exposure took 1.59 ms and at worst 2.86 ms. We didn’t time either before the change.</p>
       <!-- /story -->
       </article>

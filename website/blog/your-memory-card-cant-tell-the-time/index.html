@@ -69,8 +69,8 @@
 <table>
 <thead><tr><td></td><th>FAT32</th><th>exFAT</th></tr></thead>
 <tbody>
-<tr><th>Last written</th><td>date and time, 2 s</td><td>date and time, 2 s, plus one byte of 10 ms steps, 0 to 199</td></tr>
-<tr><th>Created</th><td>2 s, plus one byte of <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times">10 ms steps</a></td><td>the same as last written</td></tr>
+<tr><th>Last&nbsp;written</th><td>date and time, 2 s</td><td>date and time, 2 s, plus one byte of 10 ms steps, 0 to 199</td></tr>
+<tr><th>Created</th><td>2 s, plus one byte of <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times">10&nbsp;ms steps</a></td><td>the same as last written</td></tr>
 <tr><th>Last read</th><td>date only</td><td>date and time, 2 s</td></tr>
 <tr><th>Time zone</th><td>none</td><td>one byte per time, in quarter hours</td></tr>
 </tbody>
@@ -84,7 +84,7 @@
 <p>We compared four file systems on disk images made by macOS 27.3:</p>
 <figure class="table words">
 <table>
-<thead><tr><td></td><th>Write time in steps of</th><th>Number changes on first write</th></tr></thead>
+<thead><tr><td></td><th>Write time in steps of</th><th>File number (inode) changes on first write</th></tr></thead>
 <tbody>
 <tr><th>exFAT</th><td>10 ms</td><td>yes</td></tr>
 <tr><th>FAT32</th><td>2 s</td><td>yes</td></tr>
@@ -221,7 +221,7 @@
       </article>
     </div>
     <nav class="onward" aria-label="More stories">
-      <a class="previous" href="/blog/the-test-for-cancel-missed-the-job/" rel="prev"><span>Previous</span> <strong>Cancel missed 19 jobs and the test passed</strong></a>
+      <a class="previous" href="/blog/the-test-for-cancel-missed-the-job/" rel="prev"><span>Previous</span> <strong>Cancel missed 19 runs of 20 and the test passed</strong></a>
       <a class="next" href="/blog/80000-random-edits/" rel="next"><span>Next</span> <strong>80,000 random edits and 3,616 sudden deaths</strong></a>
     </nav>
   </main>

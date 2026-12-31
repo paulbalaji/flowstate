@@ -69,7 +69,7 @@
 
 <h2 id="when-was-the-right-photo-ready">When was the right photo ready?</h2>
 <p>We used twelve RAWs on the internal drive of an M5 Pro running macOS 27.3.1. Each batch had four runs, the Leica Q3 (60 megapixels) and Nikon ZR (24) each at Fit and 100%. Five steps per run, one every two seconds. In two runs we turned back on the fourth step and went forward again on the fifth.</p>
-<p>We alternated builds with and without the change for five pairs. Each run started in a fresh process. We stopped the clock when the pixels were ready. There was no display.</p>
+<p>We alternated builds with and without the change for five pairs. Each run started in a fresh process. We stopped the clock when the pixels were ready. There was no display. Our notes point to <a href="https://www.photographyblog.com/reviews/leica_q3_review">Photography Blog</a> for four Q3 files and possibly <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> for the other two. They suggest <a href="https://www.dkamera.de/testbericht/nikon-zr/beispielaufnahmen.html">dkamera.de</a> for the ZR. We couldn’t confirm every source.</p>
 <figure class="own" id="guess">
 <style>
 #guess svg { display: block; width: 100%; height: auto }
@@ -158,16 +158,17 @@
 <table>
 <thead><tr><td></td><th>Without</th><th>With the trial</th><th>Limit we’d set</th></tr></thead>
 <tbody>
-<tr><th>Ready in time, of 100 steps</th><td></td><td>26</td><td>at least 60</td></tr>
-<tr><th>Median paired change, sharp picture</th><td></td><td>51 ms slower</td><td>400 ms faster</td></tr>
+<tr><th>Ready in time, of 100 steps</th><td>none</td><td>26</td><td>at least 60</td></tr>
+<tr><th>Median paired change, sharp picture</th><td>the base</td><td>51 ms slower</td><td>400 ms faster</td></tr>
 <tr><th>Median processor time per 20 steps, s</th><td>86.87</td><td>123.66</td><td>+15%</td></tr>
 <tr><th>Peak physical footprint, MB</th><td>2,297</td><td>2,522</td><td>+35%</td></tr>
 </tbody>
 </table>
-<figcaption>Processor time rose 42.3%, peak memory 9.8%. Summed over all 100 steps the trial cost 6.7 s.</figcaption>
+<figcaption>Processor time rose 42.3%, peak memory 9.8%. Summed over all 100 steps the trial cost 6.7 s. Without the trial nothing is opened ahead, and the paired change is measured against it.</figcaption>
 </figure>
+<p>We didn’t check isolated key presses, other cameras, high ISO, a real display or Lightroom.</p>
 <p>Could we keep the preview reads and only start on a RAW if we think it’ll be ready in time, given how fast you’re stepping and how long those files take to open? We left that question open. We kept the preview reads and the trial never shipped.</p>
-<p>Our notes point to <a href="https://www.photographyblog.com/reviews/leica_q3_review">Photography Blog</a> for four Q3 files and possibly <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> for the other two. They suggest <a href="https://www.dkamera.de/testbericht/nikon-zr/beispielaufnahmen.html">dkamera.de</a> for the ZR. We couldn’t confirm every source. We didn’t check isolated key presses, other cameras, high ISO, a real display or Lightroom.</p>
+
       <!-- /story -->
       </article>
     </div>

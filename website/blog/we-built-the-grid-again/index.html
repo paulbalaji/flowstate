@@ -62,7 +62,7 @@
         <p class="line">An AppKit grid was 1.24 ms faster per arrow key. The SwiftUI one varied by 3.72 ms between its own runs.</p>
       </div>
       <!-- story -->
-<p>We took Grid out of flowstate and an arrow key still cost 6.51 of the original 9.59 ms. We went ahead and built an AppKit replacement anyway. In five runs it took the median from 13.62 to 12.38 ms, well inside SwiftUI’s range of 10.41 to 14.13 ms. We kept SwiftUI.</p>
+<p>We took Grid out of flowstate and an arrow key still cost 6.51 of the original 9.59 ms. We went ahead and built an AppKit replacement anyway. In five runs in a later, busier session it took the median from 13.62 to 12.38 ms, well inside SwiftUI’s range of 10.41 to 14.13 ms. We kept SwiftUI.</p>
 <p>We wanted to hold down an arrow key in a project of 50,000 photos and move one photo per frame on a 120 Hz display. That gives us 8.3 ms. On a quiet Mac we were taking about 9.5 ms. How much could we save by replacing SwiftUI’s lazy stack?</p>
 <h2 id="how-grid-draws">How Grid draws</h2>
 <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="884-889" data-commit="f0154b6dfd365863b75f9110586a2d7e2f2bc673">
@@ -72,7 +72,8 @@
 </span><span class="l" style="--in:8">        <span class="k">let</span> start = row * grid.columns
 </span><span class="l" style="--in:8">        <span class="t">HStack</span>(spacing: grid.gap) {
 </span><span class="l" style="--in:12">            <b><i>//</i></b><i> Reuse the cells when filtering. Each thumbnail keys its work by photo.</i>
-</span><span class="l" style="--in:12"><b>            <span class="t">F</span></b><span class="t">orEach</span>(start..&lt;min(start + grid.columns, items.count), id: <b>\.self)</b> { index <span class="k">in</span></span></code></pre>
+</span><span class="l" style="--in:12"><b>            <span class="t">F</span></b><span class="t">orEach</span>(start..&lt;min(start + grid.columns, items.count), id: <b>\.self)</b> { index <span class="k">in</span>
+</span><span class="l" style="--in:16">                …</span></code></pre>
 <figcaption>The grid at the commit we measured. A lazy stack of rows, each row an <code>HStack</code> of tiles, identified by row and column number and not by photo.</figcaption>
 </figure>
 <p>We compute the columns ourselves and give SwiftUI rows. Rows and cells are identified by position, so a filter that changes which photo sits at position 40 reuses the cell, and finding a distant row doesn’t mean asking every photo before it who it is. An arrow key changes the current photo. SwiftUI then updates its view graph, lays out, and a <code>ScrollViewReader</code> scrolls the new row into view.</p>

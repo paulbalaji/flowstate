@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A name field takes the keyboard a moment after Return. On 0.10.0 a key in that moment went to the photo.">
+  <meta name="description" content="A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-30T12:22:00Z">
   <meta property="article:modified_time" content="2026-12-31T14:48:00Z">
@@ -11,15 +11,15 @@
   <meta property="article:tag" content="0.11.0">
   <meta property="og:url" content="https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/">
   <meta property="og:title" content="Return, Backspace, and the mask was gone · flowstate">
-  <meta property="og:description" content="A name field takes the keyboard a moment after Return. On 0.10.0 a key in that moment went to the photo.">
+  <meta property="og:description" content="A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Return, Backspace, and the mask was gone, Interface. A name field takes the keyboard a moment after Return. On 0.10.0 a key in that moment went to the photo. The Return key and, right after it in red, the Backspace key, above a row that is only an outline">
+  <meta property="og:image:alt" content="Return, Backspace, and the mask was gone, Interface. A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo. The Return key and, right after it in red, the Backspace key, above a row that is only an outline">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="A name field takes the keyboard a moment after Return. On 0.10.0 a key in that moment went to the photo.">
+  <meta name="twitter:description" content="A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.">
   <meta name="theme-color" content="#0e0e0e">
   <title>Return, Backspace, and the mask was gone · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/">
@@ -56,7 +56,7 @@
       <article class="story">
       <div class="topic">
         <h1>Return, Backspace, and the mask was gone</h1>
-        <p class="line">A name field takes the keyboard a moment after Return. On 0.10.0 a key in that moment went to the photo.</p>
+        <p class="line">A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.</p>
       </div>
       <!-- story -->
   <p>Press Return to rename a mask, then Backspace to start clearing the name. In 0.10.0 you could delete the mask instead.</p>
@@ -64,34 +64,34 @@
 
   <h2 id="how-close-together-did-the-keys-have-to-be">How close together did the keys have to be?</h2>
   <p>We built 0.10.0 from the tag and drew a linear gradient on a public domain photo. A test sent the window both keys without giving the app a turn between them.</p>
-  <figure class="walk">
+  <figure class="walk" id="keys">
+<style>
+@media (max-width: 40rem) {
+  #keys .shot { overflow: hidden; aspect-ratio: 5 / 4 }
+  #keys .shot img { width: 181.8%; max-width: none; margin-left: -46.1% }
+}
+</style>
     <ol>
       <li>
-        <img src="/blog/return-backspace-and-the-mask-was-gone/one.jpg" width="1400" height="700" alt="The Masks list over a photo of a stream between flowers, with one row, Mask 1, and its sliders in the panel beside it">
+        <div class="shot"><img src="/blog/return-backspace-and-the-mask-was-gone/one.jpg" width="1400" height="700" alt="The Masks list over a photo of a stream between flowers, with one row, Mask 1, and its sliders in the panel beside it"></div>
         <p><strong>One mask, selected.</strong> Return would rename it, Backspace would delete it.</p>
       </li>
       <li>
-        <img src="/blog/return-backspace-and-the-mask-was-gone/gone.jpg" width="1400" height="700" alt="The same window without the Masks list. The panel offers Linear Gradient, Radial Gradient, Brush and Subject again">
+        <div class="shot"><img src="/blog/return-backspace-and-the-mask-was-gone/gone.jpg" width="1400" height="700" alt="The same window without the Masks list. The panel offers Linear Gradient, Radial Gradient, Brush and Subject again"></div>
         <p><strong>Return and Backspace together.</strong> Both went to the photo. The list is empty. The saved photo has lost its mask too.</p>
       </li>
       <li>
-        <img src="/blog/return-backspace-and-the-mask-was-gone/undo.jpg" width="1400" height="700" alt="The Masks list again with Mask 1, its name selected in an open text field" data-card="32% 12% 2.4">
+        <div class="shot"><img src="/blog/return-backspace-and-the-mask-was-gone/undo.jpg" width="1400" height="700" alt="The Masks list again with Mask 1, its name selected in an open text field" data-card="32% 12% 2.4"></div>
         <p><strong>One Undo.</strong> The mask is back in the list, in the photo and on disk, with its name field open.</p>
       </li>
     </ol>
-    <figcaption>flowstate 0.10.0 itself, cropped. Keys and clicks were sent to the window as events by a test, one run. The mask had no slider moved, so this shows that the mask returns, not that its edits do. <cite>Photo: Jacob W. Frank, National Park Service, public domain</cite></figcaption>
+    <figcaption>flowstate 0.10.0 itself, cropped, and on a narrow screen cropped further to the Masks list and the top of the panel. Keys and clicks were sent to the window as events by a test, one run. The mask had no slider moved, so this shows that the mask returns, not that its edits do. <cite>Photo: Jacob W. Frank, National Park Service, public domain</cite></figcaption>
   </figure>
   <p>When we asked the test to wait 600 ms between the two, Backspace went to the name and the mask stayed. We didn’t time the actual gap. The test stopped before it could try 50 ms. We don’t know how fast you’d have to type it by hand.</p>
   <p>Why did the log say “2 named masks” when we’d only drawn one? The test counted every <code>"name"</code> in the saved JSON. The mask has a name field and so does the gradient inside it. That gives us two fields for one mask. After Backspace the count was zero. After Undo it was two again.</p>
 
   <h2 id="who-had-the-keyboard">Who had the keyboard?</h2>
-  <p>While you’re masking, both keys are shortcuts.</p>
-  <figure class="code" data-file="Zig/shortcut.zig" data-lines="167-168" data-commit="d2c6f23538a0fe1849a25e39571b70bf463539ea">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d2c6f23538a0fe1849a25e39571b70bf463539ea/Zig/shortcut.zig#L167-L168">Zig/shortcut.zig</a> <span>Lines 167 to 168</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="n">0x08</span>, <span class="n">0x7f</span>, <span class="n">0xf728</span> <b>=&gt;</b> <span class="k">return</span> .{ .action = <span class="k">if</span> (shift) .none <span class="k">else</span> .delete_mask <b>},</b>
-</span><span class="l"><b><span class="s">'\r'</span>,</b> <span class="n">0x03</span> <b>=&gt;</b> <span class="k">return</span> .{ .action = <span class="k">if</span> (shift) .none <span class="k">else</span> .rename_mask <b>},</b></span></code></pre>
-<figcaption>While masking: Backspace and Delete remove the selected mask, Return and Enter rename it.</figcaption>
-</figure>
+  <p>While you’re masking, both keys are <a href="https://github.com/paulbalaji/flowstate/blob/d2c6f23538a0fe1849a25e39571b70bf463539ea/Zig/shortcut.zig#L167-L168">shortcuts</a>. Backspace and Delete remove the selected mask, Return and Enter rename it.</p>
   <p>Return sets <code>renaming = selected.id</code>. Where’s the name field? It won’t be there until the next time SwiftUI draws that row. And even then it still has to ask for the keyboard.</p>
   <figure class="code" data-file="Sources/Flowstate/OpeningField.swift" data-lines="47-57" data-commit="d2c6f23538a0fe1849a25e39571b70bf463539ea">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d2c6f23538a0fe1849a25e39571b70bf463539ea/Sources/Flowstate/OpeningField.swift#L47-L57">Sources/Flowstate/OpeningField.swift</a> <span>Lines 47 to 57</span></p><!-- /drawn -->
@@ -139,7 +139,7 @@
       <text x="0" y="176">A Backspace before the last mark</text>
       <text x="0" y="196">met the photo. Order only, no times.</text>
     </svg>
-    <figcaption>What one Backspace meant on 0.10.0, by when it arrived.</figcaption>
+    <figcaption>What one Backspace meant in 0.10.0, by when it arrived.</figcaption>
   </figure>
   <p>The window was right. No text view had the keyboard yet. Backspace went to <code>handle</code>, which found <code>delete_mask</code> and removed the mask.</p>
   <p>Look at what was left. The mask was gone and <code>renaming</code> was still set. We think that’s why Undo brought the mask back with its name field open. The request to rename it had outlived the mask.</p>
@@ -173,18 +173,7 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>0.11.0. A <code>Typing</code> stands for “a field is about to open here”. It holds the original key events and plays them into the field’s editor, in order.</figcaption>
 </figure>
-  <p>For a mask it’s the action that starts the rename. The <code>didSet</code> runs in the same turn of the main loop as Return.</p>
-  <figure class="code" data-file="Sources/Flowstate/MaskSession.swift" data-lines="201-207" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/MaskSession.swift#L201-L207">Sources/Flowstate/MaskSession.swift</a> <span>Lines 201 to 207</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">private</span>(<span class="k">set</span>) <span class="k">var</span> nameField: <span class="t">WorkspaceKeys</span>.<span class="t">Typing</span>?
-</span><span class="l"><span class="k">var</span> renaming: <span class="t">String</span>? {
-</span><span class="l" style="--in:4">    <span class="k">didSet</span> {
-</span><span class="l" style="--in:8">        nameField?.cancel()
-</span><span class="l" style="--in:8"><mark>        nameField = renaming <b>==</b> <span class="k">nil</span> ? <span class="k">nil</span> : host.map { <span class="t">WorkspaceKeys</span>.<span class="t">Typing</span>($0.keyboard) }</mark>
-</span><span class="l" style="--in:4">    }
-</span><span class="l">}</span></code></pre>
-<figcaption>0.11.0. By the time the next key is looked at, the request is already there.</figcaption>
-</figure>
+  <p>For a mask it’s the action that starts the rename. Setting <code>renaming</code> makes the request <a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/MaskSession.swift#L201-L207">in its <code>didSet</code></a>, in the same turn of the main loop as Return. By the time the next key is looked at, the request is already there.</p>
   <p>Now the monitor checks for a field on the way before it looks up a shortcut.</p>
   <figure class="code" data-file="Sources/Flowstate/WorkspaceKeys.swift" data-lines="166-170" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/WorkspaceKeys.swift#L166-L170">Sources/Flowstate/WorkspaceKeys.swift</a> <span>Lines 166 to 170</span></p><!-- /drawn -->
@@ -221,7 +210,7 @@
       </article>
     </div>
     <nav class="onward" aria-label="More stories">
-      <a class="previous" href="/blog/three-themes-that-looked-like-one/" rel="prev"><span>Previous</span> <strong>Three themes that looked like one</strong></a>
+      <a class="previous" href="/blog/three-themes-that-looked-like-one/" rel="prev"><span>Previous</span> <strong>Three appearances that looked like one</strong></a>
       <a class="next" href="/blog/eight-unsaved-changes/" rel="next"><span>Next</span> <strong>We allowed eight unsaved changes. One of them was 500 photos</strong></a>
     </nav>
     <script src="/blog/story.js" defer></script>

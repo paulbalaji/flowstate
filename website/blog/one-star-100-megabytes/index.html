@@ -49,7 +49,7 @@
             <li><a href="#the-three-lines-that-copied-everything">The three lines that copied everything</a></li>
             <li><a href="#where-did-the-six-milliseconds-go">Where did the six milliseconds go?</a></li>
             <li><a href="#why-an-array-of-one">Why an array of one?</a></li>
-            <li><a href="#what-got-slower">What got slower?</a></li>
+            <li><a href="#what-got-faster-and-what-got-slower">What got faster, and what got slower?</a></li>
             <li><a href="#what-if-we-only-have-one-list">What if we only have one list?</a></li>
           </ol>
         </nav>
@@ -113,7 +113,7 @@
 #star dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; margin: var(--step) 0 0 }
 #star dt { margin-top: var(--half) }
 #star dd { margin: 0; color: var(--bright); font-variant-numeric: tabular-nums }
-#star .star-bar { display: block; height: .75rem; margin-top: .375rem; background: #5a5a5a; min-width: 1px }
+#star .star-bar { display: block; height: .75rem; margin-top: .375rem; background: #5a5a5a; min-width: 3px }
 #star .star-bar.on { background: var(--red) }
 </style>
 <label for="star-in">Photos in the project: <output id="star-out" for="star-in">50,000</output></label>
@@ -124,7 +124,7 @@
 <dt>After: every reference, 8 bytes each, and one record</dt>
 <dd><span id="star-new">402 KB</span><span class="star-bar on" id="star-new-bar" style="width: .2%"></span></dd>
 </dl>
-<figcaption>Bytes copied to change one rating, from the two measured strides, assuming the new record is still 2,008 bytes. The bars share one scale, 200.8 MB wide. It says nothing about time: we didn’t time the retains and releases separately.</figcaption>
+<figcaption>Bytes copied to change one rating, from the two measured strides, assuming the new record is still 2,008 bytes. The bars share one scale, 200.8 MB wide, and red is what flowstate copies now. That bar is never drawn thinner than 3 px, or you wouldn’t see it. It says nothing about time: we didn’t time the retains and releases separately.</figcaption>
 <script>
 {
   const input = document.getElementById('star-in'), set = (id, text) => { document.getElementById(id).textContent = text }
@@ -142,7 +142,7 @@
 </figure>
 <p>Saving didn't change. <code>Photo</code> encodes straight through its record, so a project written by the new build has the same keys as before and an older one opens as it did.</p>
 
-<h2 id="what-got-slower">What got slower?</h2>
+<h2 id="what-got-faster-and-what-got-slower">What got faster, and what got slower?</h2>
 <figure class="bars" data-unit="ms" data-card>
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>

@@ -65,7 +65,7 @@
 <h2 id="why-read-past-the-edge-of-the-photo">Why read past the edge of the photo?</h2>
 <p>A full-size Q3 DNG stores 9,536 columns by 6,344 rows. Ask the file how much of that is active sensor data and ActiveArea (tag 50829) gives you the lot. Ask how much to show and DefaultCropOrigin and DefaultCropSize (50719 and 50720) give you a rectangle starting at column 4, row 4, measuring 9,520 by 6,336. That leaves four columns on the left and twelve on the right.</p>
 <figure class="diagram">
-  <svg data-card viewBox="0 0 340 172" role="img" aria-label="The stored data of a Leica Q3 file, 9,536 columns wide. The shown picture ends at column 9,523. Twelve columns lie to its right, and the last eight of them are the ones with the zeros.">
+  <svg data-card viewBox="0 0 340 150" role="img" aria-label="The stored data of a Leica Q3 file, 9,536 columns wide. The shown picture ends at column 9,523. Twelve columns lie to its right, and the last eight of them are the ones with the zeros.">
     <text class="head" x="2" y="12">Stored: 9,536 × 6,344</text>
     <rect class="box" x="2" y="20" width="200" height="110"/>
     <rect class="box" x="5" y="23" width="189" height="104"/>
@@ -78,9 +78,8 @@
     <path class="wire" d="M271.3 20 L271.3 130"/>
     <text class="dim" x="238" y="144">9,524</text>
     <text class="dim" x="338" y="144" text-anchor="end">9,535</text>
-    <text class="dim" x="2" y="164">Right: the twelve spare columns, enlarged.</text>
   </svg>
-  <figcaption>Not to scale. Grey: the last eight columns, 9,528 to 9,535, where the zeros are. The numbers are the ones flowstate requires of a full-size Q3 file.</figcaption>
+  <figcaption>Not to scale. On the right, the twelve spare columns enlarged. Grey: the last eight columns, 9,528 to 9,535, where the zeros are. The numbers are the ones flowstate requires of a full-size Q3 file.</figcaption>
 </figure>
 <p>We decode the whole frame from one lossless JPEG stream. Even after that we still use all 9,536 columns to work out the colours. So what should we do with a zero out there?</p>
 <p>The <a href="https://helpx.adobe.com/camera-raw/digital-negative.html">DNG</a> tells us. In OpcodeList1 (tag 51008) the Q3 puts <code>FixBadPixelsConstant</code> with a constant of 0. That tells us to replace samples with that value using their neighbours. Black in these files is 512.</p>
@@ -100,12 +99,12 @@
   #strip .strip-pick label:has(:checked) { border-color: var(--bright); color: var(--bright) }
   #strip .strip-pick label:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 3px }
   #strip .strip-cap { display: flex; justify-content: space-between; max-width: 30rem; font-size: .8125rem }
-  #strip .strip-grid { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px; max-width: 30rem; margin-top: .25rem; font: .75rem/1 ui-monospace, Menlo, monospace }
+  #strip .strip-grid { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px; margin-top: .25rem; font: .75rem/1 ui-monospace, Menlo, monospace }
   #strip .strip-grid i { display: grid; place-items: center; aspect-ratio: 1; border: 1px solid var(--line); font-style: normal }
   #strip .strip-grid i.neighbours, #strip .strip-grid i.row, #strip .strip-grid i.ring { border-color: #6a6a6a; background: #262626; color: var(--bright) }
   #strip .strip-grid i.row { border-style: dashed }
   #strip .strip-grid i.ring { border-style: dotted }
-  #strip .strip-grid i.lost { border-color: var(--red); background: var(--red); color: var(--ground) }
+  #strip .strip-grid i.lost { border-color: var(--red); background: #262626; color: var(--bright); box-shadow: inset 0 0 0 1px var(--red) }
   #strip .strip-say { margin-top: 1rem; min-height: 4.5em; color: var(--bright) }
   #strip .strip-state + .strip-state { margin-top: 2rem }
   #strip figcaption { margin-top: 1rem }

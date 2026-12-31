@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A detail score gave the clean picture 24 of 100 and the noisiest one 100. One control shows why.">
+  <meta name="description" content="A detail score gave the clean picture 26 of 100 and the noisiest one 100. One control shows why.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-31T00:10:00Z">
   <meta property="article:modified_time" content="2026-12-31T14:21:00Z">
@@ -11,15 +11,15 @@
   <meta property="article:tag" content="0.12.0">
   <meta property="og:url" content="https://flowstate.rocks/blog/our-score-was-counting-the-noise/">
   <meta property="og:title" content="Our score loved the trial. It was counting the noise · flowstate">
-  <meta property="og:description" content="A detail score gave the clean picture 24 of 100 and the noisiest one 100. One control shows why.">
+  <meta property="og:description" content="A detail score gave the clean picture 26 of 100 and the noisiest one 100. One control shows why.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/our-score-was-counting-the-noise/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Our score loved the trial. It was counting the noise, Testing. A detail score gave the clean picture 24 of 100 and the noisiest one 100. One control shows why. The score rises from 24 to 100 with the noise">
+  <meta property="og:image:alt" content="Our score loved the trial. It was counting the noise, Testing. A detail score gave the clean picture 26 of 100 and the noisiest one 100. One control shows why. The score rises from 24 to 100 with the noise">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="A detail score gave the clean picture 24 of 100 and the noisiest one 100. One control shows why.">
+  <meta name="twitter:description" content="A detail score gave the clean picture 26 of 100 and the noisiest one 100. One control shows why.">
   <meta name="theme-color" content="#0e0e0e">
   <title>Our score loved the trial. It was counting the noise · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/our-score-was-counting-the-noise/">
@@ -57,11 +57,11 @@
       <article class="story">
       <div class="topic">
         <h1>Our score loved the trial. It was counting the noise</h1>
-        <p class="line">A detail score gave the clean picture 24 of 100 and the noisiest one 100. One control shows why.</p>
+        <p class="line">A detail score gave the clean picture 26 of 100 and the noisiest one 100. One control shows why.</p>
       </div>
       <!-- story -->
 <p>We gave our detail score a patch of flat grey. Leave all the noise in and you get 100. Take it all out and you get 0. There wasn’t any detail to lose.</p>
-<p>We’d used that score to compare two noise filters. It picked the trial every time there was a clear decision in an automated blind comparison. The trial lost 39 of those 67 decisions, won 28 and there were another 65 ties. We didn’t ship it.</p>
+<p>We’d used that score to compare two noise filters: the one in the app and one we were trying out, the trial. An automated blind comparison of the two came to a clear decision 67 times, and the score preferred the trial in every one of them. The comparison went against the trial 39 times and for it 28 times, with another 65 ties. We didn’t ship it.</p>
 
 <h2 id="where-should-we-look-for-detail">Where should we look for detail?</h2>
 <p>We wanted to know how much contrast an edge lost when we took noise out of a photo. We only needed the picture before and after filtering. Here’s the calculation we used on brightness values in 8-bit steps.</p>
@@ -98,7 +98,7 @@
 <label hidden><input type="checkbox" id="noisy-other"> Pick the edges in a second picture with other noise</label>
 <button type="button" id="noisy-new" hidden>New noise</button>
 <p id="noisy-say" role="status">Strands, with 50% of the noise left: score 82 of 100. The clean picture scores 63, the one with all the noise 100. Distance from the clean picture: 8 steps.</p>
-<figcaption>A made-up patch of 96 by 96 pixels with made-up noise of 16 steps, and the score computed in your browser by the four steps above. <span class="play">Take the noise out and watch the score fall. Then pick the edges in a second picture and do it again.</span> On a patch this small the control wanders: over 21 noises it ended between 8 points lower and 8 higher with all the noise left than with none, 0.6 higher on average. With the same noise the climb is about 37.</figcaption>
+<figcaption>A made-up patch of 96 by 96 pixels with made-up noise of 16 steps, and the score computed in your browser by the four steps above. <span class="play">Take the noise out and watch the score fall. Then pick the edges in a second picture and do it again.</span></figcaption>
 <script>
 {
   const size = 96
@@ -169,6 +169,7 @@
 </script>
 </figure>
 <p>Try the flat grey. Every edge we found there came from the noise.</p>
+<p>On a patch this small the control wanders. Over 21 noises it ended between 8 points lower and 8 higher with all the noise left than with none, 0.6 higher on average. With the same noise the climb is about 37.</p>
 
 <h2 id="what-if-we-pick-the-edges-in-a-different-picture">What if we pick the edges in a different picture?</h2>
 <p>Later that day we repeated the experiment for this post on eight CC0 scenes from <a href="https://doi.org/10.14428/DVN/DEQCIM">RawNIND</a>. We took a clean frame of each and made three draws of noise at each of three strengths. We didn’t even need a filter. We could put back 0, 25, 50, 75 or 100% of the noise and leave every detail of the original alone.</p>
