@@ -49,8 +49,8 @@
             <li><a href="#what-did-zig-change">What did Zig change?</a></li>
             <li><a href="#could-we-do-better-writing-sme-by-hand">Could we do better writing SME by hand?</a></li>
             <li><a href="#would-we-take-a-faster-jpeg-without-its-colour-profile">Would we take a faster JPEG without its colour profile?</a></li>
+            <li><a href="#was-the-chip-really-5-db-worse">Was the chip really 5 dB worse?</a></li>
             <li><a href="#what-can-we-decide-at-run-time">What can we decide at run time?</a></li>
-            <li><a href="#since-then-31-december-the-5-db-were-ours">Since then, 31 December: the 5 dB were ours</a></li>
           </ol>
         </nav>
       </div>
@@ -170,18 +170,12 @@
 </table>
 <figcaption>First photo at 6,000 × 4,000, quality 0.92 unless noted, median of five on the M5 Pro. We timed through collecting the bytes, excluding input preparation and session creation. PSNR compares the decoded JPEG with the input, higher is closer. The second photo: 68.65 against 16.72 ms and 43.76 against 39.24 dB.</figcaption>
 </figure>
-<p>The hardware session was 4.9 times as fast. Its file was larger and 5 dB further from the original, though the quality numbers don’t mean the same thing on both encoders. (The 5 dB turned out to be our mistake, see the end.) Even at 1.00 the SOF0 markers, the part of a JPEG’s header that says how colour is stored, showed full colour resolution (4:4:4) from ImageIO and half in each direction (4:2:0) from the hardware session.</p>
+<p>The hardware session was 4.9 times as fast. Its file was larger and 5 dB further from the original, though the quality numbers don’t mean the same thing on both encoders. (The 5 dB turned out to be our mistake, see the next section.) Even at 1.00 the SOF0 markers, the part of a JPEG’s header that says how colour is stored, showed full colour resolution (4:4:4) from ImageIO and half in each direction (4:2:0) from the hardware session.</p>
 <p>What ruled it out for export was a Display P3 picture. ImageIO wrote 536 bytes of ICC profile. The hardware session accepted the property and wrote none. If a viewer assumes sRGB, it’ll show the wrong colours. We kept ImageIO. Disposable previews might be worth trying once we’ve checked the quality at their setting.</p>
 <p>We also tried the decoder on the lossless JPEG streams in these two DNGs. A hardware session was created for both streams, and both then returned −12910, <code>kVTVideoDecoderUnsupportedDataFormatErr</code>, and no pixels. So decoding stays in Zig.</p>
 
-<h2 id="what-can-we-decide-at-run-time">What can we decide at run time?</h2>
-<p>At this point Accelerate makes its own choice of instructions. Our code doesn’t ask for a chip name. We’d rather ask which instructions are available, how much memory we have, how many cores we can use and whether the Mac is hot.</p>
-<p>Would an M1 rank the four loops in the same order? We’d have to run them there. We didn’t run a Neural Engine test for these stages.</p>
-<aside>
-<p><strong>Since then</strong> By 0.12.0 the app decides several things at run time, all from properties: the memory budget in four steps from <code>physicalMemory</code>, the number of parallel jobs from <code>activeProcessorCount</code>, and one queued photo at a time in Low Power Mode, under memory pressure or when the thermal state is serious. The build target is still <code>apple_m1</code>.</p>
-</aside>
-<h2 id="since-then-31-december-the-5-db-were-ours">Since then, 31 December: the 5 dB were ours</h2>
-<p>These JPEGs store brightness and two colour differences. The <a href="https://www.itu.int/rec/T-REC-T.871">JFIF specification</a> uses the BT.601 coefficients to convert between those and RGB. We’d handed VideoToolbox BGRA pixels without naming a matrix, and the brightness we got back was much closer to BT.709. Reading it as BT.601 gave us slightly wrong colours. We measured again outside the app, with the same two photos and two more:</p>
+<h2 id="was-the-chip-really-5-db-worse">Was the chip really 5 dB worse?</h2>
+<p>These JPEGs store brightness and two colour differences. The <a href="https://www.itu.int/rec/T-REC-T.871">JFIF specification</a> uses the BT.601 coefficients to convert between those and RGB. We’d handed VideoToolbox BGRA pixels without naming a matrix, and the brightness we got back was much closer to BT.709. Reading it as BT.601 gave us slightly wrong colours. We measured again on 31 December, outside the app, with the same two photos and two more:</p>
 <figure class="table">
 <table>
 <thead><tr><td></td><th>First</th><th>Second</th><th>Reds</th><th>60 MP</th></tr></thead>
@@ -196,6 +190,14 @@
 </figure>
 <p>The matrix has to be attached to the pixel buffer. Set on the session, <code>kVTCompressionPropertyKey_YCbCrMatrix</code> returned no error and the file was the same to the byte. The last row fixes something else we’d left to VideoToolbox. In 4:2:0 four pixels share a pair of colour differences. On the last two photos they were closest to those of the top left pixel. We averaged all four with Accelerate and gave the chip finished planes. That put it level with ImageIO on three photos and 0.5 dB behind on the fourth, in files 2 to 7% larger. The missing profile was no reason either. It’s a segment in front of the picture data, and we could have written it ourselves.</p>
 <p>We still wouldn’t export with it. The chip wrote 4:2:0 at every quality we tried, even from 4:4:4 planes, and since 0.9.0 our exports keep full colour resolution. On the photo with the reds our own encoder reaches 41.8 dB with 12.7 MB. The chip’s largest file has 22.9 MB and stops at 41.0. With idle cores ours took 7.6 ms for the first photo and the chip 17.5, conversion included (medians of five). But ours needs 82 ms of processor time for that and the chip about 34, so with every core busy it could go the other way. The previews we save for ourselves are 4:2:0 already. If we try the chip anywhere, it’s there.</p>
+
+<h2 id="what-can-we-decide-at-run-time">What can we decide at run time?</h2>
+<p>At this point Accelerate makes its own choice of instructions. Our code doesn’t ask for a chip name. We’d rather ask which instructions are available, how much memory we have, how many cores we can use and whether the Mac is hot.</p>
+<p>Would an M1 rank the four loops in the same order? We’d have to run them there. We didn’t run a Neural Engine test for these stages.</p>
+
+<aside>
+<p><strong>Since then</strong> By 0.12.0 the app decides several things at run time, all from properties: the memory budget in four steps from <code>physicalMemory</code>, the number of parallel jobs from <code>activeProcessorCount</code>, and one queued photo at a time in Low Power Mode, under memory pressure or when the thermal state is serious. The build target is still <code>apple_m1</code>.</p>
+</aside>
       <!-- /story -->
       </article>
     </div>

@@ -185,7 +185,7 @@
 <tr><th>Read picks and dates of all</th><td>3.96</td><td>8.10</td></tr>
 </tbody>
 </table>
-<figcaption>Many photos changed, or all of them read. Shorter is better in both charts. 50,000 generated records with distinct paths and one shared JPEG digest. M5 Pro with 48 GiB, macOS 27.3.1, medians of five alternating pairs after a warm-up, each in its own process. We alternated two ratings 20 times per run. The key row includes laying out a 1,320 × 830 point window kept in the background, not putting it on screen.</figcaption>
+<figcaption>Many photos changed, or all of them read. Shorter is better in both charts. 50,000 generated records with distinct paths and one shared JPEG digest. M5 Pro with 48 GB, macOS 27.3.1, medians of five alternating pairs after a warm-up, each in its own process. We alternated two ratings 20 times per run. The key row includes laying out a 1,320 × 830 point window kept in the background, not putting it on screen.</figcaption>
 </figure>
 <p>A star took 11.36 to 11.95 ms before and 5.55 to 6.02 ms after. We still have to save and lay out the window. Paste now needs 1,000 separate records as well as the new list. The ranges overlap, so we’d call that level.</p>
 <p>The last row of the second chart is the price. Walking all 50,000 photos to count picks and read dates used to run through one block of memory in order. Now every photo is a pointer to a record somewhere on the heap, and the walk takes twice as long, 8.10 ms against 3.96. It happens once when a project opens, and opening as a whole stayed within noise, 344 against 336 ms. A star happens at every keypress of a cull.</p>

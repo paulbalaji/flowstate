@@ -61,7 +61,7 @@
       </div>
       <!-- story -->
 <p>We gave our colour noise test the clean picture it was supposed to reward. It failed. We changed the noise, gave it exactly the same clean picture and it passed.</p>
-<p>At ISO 6400, three stops underexposed, we got 1.86, 1.87, 2.06 and 1.95. The limit is 2. On 31 December we made the chart and ran those numbers for this post because we’d shipped the colour noise filter in 0.6.0 knowing it failed that test. At the time we wrote down that the rule was wrong.</p>
+<p>At ISO 6400, three stops underexposed, we got 1.86, 1.87, 2.06 and 1.95. The limit is 2. We made the chart and ran those numbers for this post on 31 December, because we’d shipped the colour noise filter in 0.6.0 knowing it failed that test. At the time we wrote down that the rule was wrong.</p>
 
 <h2 id="how-much-should-the-colour-of-a-tile-change">How much should the colour of a tile change?</h2>
 <p>Suppose a filter gets rid of colour noise by pulling everything towards grey. You’ve lost some real colour too. As we read it, that’s what one of our 18 rules was meant to catch.</p>
@@ -239,14 +239,15 @@
 <p>Even before we clip anything, a finite set of random samples won’t average to exactly zero. How much of the shift could we get rid of by taking that chance out?</p>
 <p>We took the same noise and centred it on zero in each tile and each raw channel. At ISO 6400, three stops under, the four scores now ranged from 1.39 to 1.56. Before that we’d had 1.86 to 2.06. About three quarters of the shift survived. With tiles 256 pixels across and sixteen times as many samples the perfect filter still scored 1.30 to 1.47.</p>
 <p>We’d put the cut at black first on our list of causes. Even at ISO 25600, three stops under, taking that cut out only moved the range from 7.7 to 9.5 down to 7.3 to 8.6.</p>
-<aside>
-<p><strong>Since then</strong> We wrote the chart out as RAW files and developed them in flowstate 0.15.0 with colour noise reduction on and off, four draws of noise each. At ISO 6400, three stops under, our filter scored 1.77 to 2.01. Against the known colours the error was 0.69 to 0.86 with the filter and 1.59 to 1.65 without it.</p>
-<p>At ISO 25600, again three stops under, the rule gave us 6.5 to 6.6. Against the known colours we got an error of 1.2 to 1.7 with the filter and 5.8 to 6.5 without it.</p>
-</aside>
 
 <h2 id="why-not-raise-the-limit">Why not raise the limit?</h2>
 <p>We’d still be marking the filter down for getting closer to the right colour.</p>
 <p>For a chart we can compare with the colours we put there. For a real photo we proposed comparing with the raw samples. They still include values below black and we haven’t bent them through the tone curve yet.</p>
+
+<aside>
+<p><strong>Since then</strong> We wrote the chart out as RAW files and developed them in flowstate 0.15.0 with colour noise reduction on and off, four draws of noise each. At ISO 6400, three stops under, our filter scored 1.77 to 2.01. Against the known colours the error was 0.69 to 0.86 with the filter and 1.59 to 1.65 without it.</p>
+<p>At ISO 25600, again three stops under, the rule gave us 6.5 to 6.6. Against the known colours we got an error of 1.2 to 1.7 with the filter and 5.8 to 6.5 without it.</p>
+</aside>
       <!-- /story -->
       </article>
     </div>

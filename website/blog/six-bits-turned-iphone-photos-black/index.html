@@ -52,7 +52,6 @@
             <li><a href="#how-dark-does-that-make-the-picture">How dark does that make the picture?</a></li>
             <li><a href="#what-should-the-test-put-in-the-file">What should the test put in the file?</a></li>
             <li><a href="#what-about-the-previews-wed-already-saved">What about the previews we’d already saved?</a></li>
-            <li><a href="#what-remains-unchecked">What remains unchecked</a></li>
           </ol>
         </nav>
       </div>
@@ -222,10 +221,9 @@
 <p>If the drive with the originals isn’t connected, the earlier picture stays until it is.</p>
 <aside>
   <p><strong>Since then</strong> 0.10.0 reads the depth from the tile’s header and refuses a tile that declares anything but 16 bits, instead of linearising numbers that ImageIO has stretched. Its test is the twelve-bit file in the table above.</p>
-  <p>On 31 December we checked a public <a href="https://rawdb.dnglab.org/sets/Apple/iPhone%2015%20Pro">iPhone 15 Pro file from RawDB</a>. There’s the same JPEG XL compression tag. One tile declared 16 bits and we read values up to 28,295. Here BitsPerSample is 16 per channel and the table has zero entries.</p>
+  <p>A public <a href="https://rawdb.dnglab.org/sets/Apple/iPhone%2015%20Pro">iPhone 15 Pro file from RawDB</a> has the same JPEG XL compression tag. We read it on 31 December. One tile declared 16 bits and we read values up to 28,295. Here BitsPerSample is 16 per channel and the table has zero entries.</p>
+  <p>We don’t know whether any iPhone writes tiles declaring ten bits. Since 0.10.0 we’d refuse one. We haven’t compared the results with Lightroom.</p>
 </aside>
-<h2 id="what-remains-unchecked">What remains unchecked</h2>
-<p>We don’t know whether any iPhone writes tiles declaring ten bits. Since 0.10.0 we’d refuse one. We haven’t compared the results with Lightroom.</p>
       <!-- /story -->
       </article>
     </div>
