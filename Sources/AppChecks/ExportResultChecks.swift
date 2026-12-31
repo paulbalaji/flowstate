@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import os
 import SwiftUI
 @testable import Flowstate
 @testable import Grain
@@ -16,7 +17,7 @@ func greyDNG(_ level: UInt16) throws -> Data {
     return file
 }
 
-enum ExportResultRun: String { case formats, conflicts }
+enum ExportResultRun: String { case formats, conflicts, stops }
 
 /// The mark on a photo, the summary and VoiceOver say what a look into the folder shows.
 @MainActor func checkExportResults(_ root: URL, _ run: ExportResultRun) throws -> Bool {
@@ -145,6 +146,50 @@ enum ExportResultRun: String { case formats, conflicts }
         guard written.count == 4, written.contains("stem-2.dng"), summary?.counts == "4 files exported  ·  1 photo without RAW",
               summary?.outcomes[a.id] == .exported, summary?.outcomes[other.id]?.words == "JPEG exported, no RAW" else {
             throw Failure("Separate siblings wrote \(written), reported \(summary?.counts ?? "")")
+        }
+        return try result()
+    }
+
+    if run == .stops {
+        // Stop lands when a file is in its folder and nobody has heard of it yet, once for each file.
+        // Before it can go to the Trash, the previous file has already made way.
+        let photos = [jpeg, raw, solo], out = try folder("Stops")
+        let outputs = [(jpeg, "pair.jpg"), (raw, "pair.dng"), (solo, "solo.jpg"), (solo, "solo.dng")]
+        guard try export([items[1].1, items[2].1], .both, to: out).count == outputs.count else { throw Failure("Expected four files") }
+        lib.cancelPresentation()
+        var options = ExportOptions()
+        (options.format, options.conflict) = (.both, .replace)
+        for stop in 1...outputs.count {
+            let before = try files(out), replaced = OSAllocatedUnfairLock(initialState: 0), settings = options
+            let batch = try finished("No export plan") {
+                try await lib.worker.prepareExport(photos, project: lib.photos, folder: out, options: settings, journal: Project.Journal(lib.project)) { previous in
+                    if replaced.withLock({ $0 += 1; return $0 }) == stop {
+                        for _ in 0..<30_000 where !Task.isCancelled { usleep(1000) }
+                    }
+                    try FileManager.default.removeItem(at: previous)
+                }
+            }
+            lib.export(batch)
+            lib.confirmReplacement()
+            try waitFor("The export did not reach file \(stop)") { replaced.withLock { $0 } == stop }
+            try stage.click("Stop")
+            try waitFor("The export did not stop") { lib.job == nil }
+            try nextTurn("The marks did not finish drawing")
+            let after = try files(out), left = outputs.filter { before[$0.1] == after[$0.1] }
+            let labels = stage.spoken.labels, marked = Set(photos.map(\.name).filter { name in labels.contains { $0.contains(name + " · Not exported") } })
+            let row = "Stop at file \(stop), without a new file \(left.map(\.1))"
+            if left.count != outputs.count - stop { problems.append("\(row): one file at a time") }
+            if marked != Set(left.map(\.0.name)) { problems.append("\(row): Not exported is on \(marked.sorted())") }
+            // After the last file nothing was left to stop.
+            let counts = left.isEmpty ? PhotoCount.fileLabel(stop) + " exported" : "Cancelled  ·  " + PhotoCount.fileLabel(stop) + " exported  ·  \(left.count) unfinished"
+            if lib.status != counts || stage.spoken.contains("Export cancelled") == left.isEmpty {
+                problems.append("\(row): the window says \(lib.status)")
+            }
+            if !left.isEmpty {
+                try stage.click("Export cancelled")
+                try waitFor("The report did not open") { stage.spoken.contains("Done") }
+                try stage.click("Done")
+            }
         }
         return try result()
     }

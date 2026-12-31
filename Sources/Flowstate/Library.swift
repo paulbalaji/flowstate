@@ -2734,7 +2734,7 @@ final class Library {
         }
         let shots = importDraft?.selection.shots ?? ImportedPhotos.Listing(review: files)
         reportImport(.init(added: shots.count(Set(incoming?.added ?? [])), skipped: shots.count(Set(skipped)), failed: shots.count(Set(failed)),
-                           folder: nil, cancelled: Task.isCancelled))
+                           folder: nil, cancelled: queue.progress.completed < files.count))
         if !failures.isEmpty || error != nil {
             error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
         }
@@ -2973,7 +2973,7 @@ final class Library {
                     let imported = progress.imported(excluding: invalid)
                     let skipped = Set(plan.items.prefix(progress.completed).map(\.url)).subtracting(imported).subtracting(failedFiles)
                     reportImport(.init(added: shots.count(imported), skipped: shots.count(skipped), failed: shots.count(failedFiles),
-                                       folder: nil, cancelled: Task.isCancelled))
+                                       folder: nil, cancelled: progress.completed < plan.items.count || !progress.waiting.isEmpty))
                     if !failures.isEmpty { error = ([status] + ImportReceipt.reasons(failures)).joined(separator: "\n") }
                     return
                 }
@@ -2983,7 +2983,7 @@ final class Library {
             let incomplete = transferFailures > 0 || !changed.isEmpty
             let firstCopies = await batch.newPhotos, secondCopies = await backup?.newPhotos ?? []
             let new = firstCopies.union(secondCopies), out = await batch.leftOut
-            let sidecars = await batch.newSidecars.union(await backup?.newSidecars ?? []).count
+            let sidecars = await batch.newSidecars.union(await backup?.newSidecars ?? [])
             guard generation == jobGeneration else { return }
             // Copies from an earlier import can be on a third drive.
             let drives = backup == nil ? "" : (separate ? " on " : " in ") + (out.isEmpty ? "both " : "two ") + (separate ? "drives" : "folders")
@@ -3000,11 +3000,14 @@ final class Library {
             let waiting = progress.waiting
             let imported = shots.count(progress.imported(excluding: invalid)).photos
             let remaining = plan.items.dropFirst(progress.completed)
+            // Stop can come between the two copies of one file.
+            let half = remaining.first { new.contains($0.url) || sidecars.contains($0.url) }?.url, place = separate ? "on one drive" : "in one folder"
             let failed = shots.count(Set(missing.filter { !$0.sidecar }.map(\.url)).subtracting(remaining.map(\.url))).photos
             if failed > 0 { omitted.append("\(failed.formatted()) failed") }
-            if Task.isCancelled || !remaining.isEmpty {
-                let uncopied = shots.count(Set(remaining.filter { !$0.sidecar }.map(\.url)))
+            if !remaining.isEmpty || Task.isCancelled && !waiting.isEmpty {
+                let uncopied = shots.count(Set(remaining.filter { !$0.sidecar && $0.url != half }.map(\.url)))
                 status = uncopied.files == 0 ? "Cancelled." : "Cancelled. \(uncopied.label) not copied yet."
+                if let half { status += " \(half.lastPathComponent) is only \(place)." }
                 if !omitted.isEmpty { status += " \(omitted.joined(separator: ", "))." }
                 if imported > 0 { status += " \(imported.formatted()) imported." }
             } else if incomplete {
@@ -3019,8 +3022,8 @@ final class Library {
                 if !new.isEmpty {
                     status += (omitted.isEmpty && copied.photos > 1 && copied.pairs == 0 ? "All " : "") + copied.label + " copied and checked"
                         + (firstCopies.isEmpty || secondCopies.isEmpty ? "" : drives) + "."
-                } else if sidecars > 0 {
-                    status += (sidecars == 1 ? "1 XMP file" : "\(sidecars.formatted()) XMP files") + " copied and checked."
+                } else if !sidecars.isEmpty {
+                    status += (sidecars.count == 1 ? "1 XMP file" : "\(sidecars.count.formatted()) XMP files") + " copied and checked."
                 } else { status += "Checked again, nothing new to copy." }
                 if failures.isEmpty, let parent {
                     try project.saves.submit("the import destination") { try $0.remember(parent, for: photographer) }
@@ -3040,7 +3043,7 @@ final class Library {
                 // Keep those paths, and name every copy that failed to open.
                 details += changed.isEmpty ? ImportReceipt.reasons(failures, nameAll: !openingFailures.isEmpty) : failures
                 details += waiting.map { "\($0.url.path) · Copied but not added." }
-                details += remaining.map { "\($0.url.path) · Not copied yet." }
+                details += remaining.map { "\($0.url.path) · " + ($0.url == half ? "Only \(place)." : "Not copied yet.") }
                 error = details.joined(separator: "\n")
             }
         }
@@ -3223,9 +3226,7 @@ final class Library {
             guard generation == jobGeneration else { return }
             // Each proof represents one plan, which can have both a JPEG and a RAW.
             if let proof = report.photo { exportOutcomes[proof] = ExportOutcome(report) }
-            if !Task.isCancelled {
-                for id in ids { exporting[id] = report.missing.contains { $0.source.id == id } ? .unfinished : nil }
-            }
+            for id in ids { exporting[id] = report.missing.contains { $0.source.id == id } ? .unfinished : nil }
             status = "Exporting \(finished.formatted()) of \(batch.count.formatted())"
             unfinished?.left = batch.count - finished
         }
@@ -3235,11 +3236,14 @@ final class Library {
         let withoutRaw = results.compactMap(\.withoutRaw)
         let missing = results.flatMap(\.missing)
         // Stop leaves photos that never reported. The results have those, too.
+        exporting = Dictionary(missing.map { ($0.source.id, .unfinished) }) { first, _ in first }
         let outcomes = Dictionary(results.compactMap { report in report.photo.map { ($0, ExportOutcome(report)) } }) { first, _ in first }
-        let cancelled = "Cancelled before export finished."
-        let failures = Dictionary(grouping: missing) { $0.reason ?? cancelled }
-        let stopped = failures[cancelled]?.count ?? 0
-        let groups = failures.map { ($0.key, $0.value) }.sorted { $0.0 != cancelled && ($1.0 == cancelled || $0.0 < $1.0) }
+        let noTurn = "Cancelled before export finished."
+        let failures = Dictionary(grouping: missing) { $0.reason ?? noTurn }
+        let stopped = failures[noTurn]?.count ?? 0
+        let groups = failures.map { ($0.key, $0.value) }.sorted { $0.0 != noTurn && ($1.0 == noTurn || $0.0 < $1.0) }
+        // Stop can come after the last file. Then nothing was left out and the export has finished.
+        var cancelled = stopped > 0
         let warnings = results.flatMap(\.warnings)
         var details = [String]()
         func describe(_ notices: [DeliveryReport.Notice]) {
@@ -3273,27 +3277,26 @@ final class Library {
         let rendered = results.compactMap(\.renderedFile)
         var handoffFailed = false
         let action = batch.options.action
-        if action != .nothing, !rendered.isEmpty, !Task.isCancelled {
+        if action != .nothing, !rendered.isEmpty, !cancelled {
             status = counts
             do {
                 try await action.open(rendered)
-                try Task.checkCancellation()
                 if case .application(let app) = action { counts += "  ·  Sent \(rendered.count.formatted()) to \(app.name)" }
-            } catch is CancellationError { }
+            } catch is CancellationError { cancelled = true }
             catch {
                 handoffFailed = true
                 details.insert("\(action.title) failed after export. \(error.localizedDescription)", at: 0)
             }
         }
         guard generation == jobGeneration else { return }
-        if Task.isCancelled { counts = "Cancelled  ·  " + counts }
+        if cancelled { counts = "Cancelled  ·  " + counts }
         for report in results {
             for url in report.written {
                 if let previous = report.replaced[url] { details.append("Replaced · " + url.lastPathComponent + " · " + previous) }
-                else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
+                else if cancelled { details.append("Exported · " + url.lastPathComponent) }
             }
         }
-        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, skippedRaw.isEmpty, withoutRaw.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
+        if !cancelled, missing.isEmpty, skipped.isEmpty, skippedRaw.isEmpty, withoutRaw.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             status = counts
             exportedFolder = batch.folder
@@ -3303,7 +3306,7 @@ final class Library {
             return
         }
         let title: String
-        if Task.isCancelled { title = "Export cancelled" }
+        if cancelled { title = "Export cancelled" }
         else if !missing.isEmpty || handoffFailed { title = "Export incomplete" }
         else if written == 0 {
             title = "Nothing exported"
@@ -3320,7 +3323,7 @@ final class Library {
         else {
             unreadExports.append(summary)
             // Never close a dialogue or commit an edit to show a background failure.
-            if !Task.isCancelled, !missing.isEmpty || handoffFailed, !presenting, !toolOpen, !masking,
+            if !cancelled, !missing.isEmpty || handoffFailed, !presenting, !toolOpen, !masking,
                !drafting, draft == nil, keyboard.view == nil || keyboard.free {
                 openExportReport()
             }
