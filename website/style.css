@@ -476,6 +476,7 @@ pre { margin: var(--step) 0 0; font: .8125rem/1.7 ui-monospace, Menlo, monospace
 #install pre { padding: 1rem 1.125rem; background: #181818 }
 .release details { margin-top: var(--step) }
 main { flex: 1; padding-bottom: var(--gap) }
+footer a { white-space: nowrap }
 footer a:not(:last-child) { margin-right: 1rem }
 footer p { text-wrap: balance }
 footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .875rem }
