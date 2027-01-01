@@ -128,6 +128,9 @@ pub const Prepared = struct {
     // The decoders finished its photos before they were joined.
     headroom: ?f64 = null,
     noise: ?raw_noise.Model = null,
+    // A decoder can find no usable patches. Don't try again after
+    // losing the positions of the sites it excluded.
+    noise_sampled: bool = false,
     chroma_calibration: ?chroma.Calibration = null,
     spread: ?*preview.Spread = null,
     noise_curve: ?*preview.Curve = null,
@@ -199,9 +202,15 @@ pub const Prepared = struct {
     }
 
     // Where the decoder leaves the noise it finds in the mosaic. A
-    // profile in the file comes first. Below ISO 1600 nothing is measured.
+    // profile in the file comes first. Below ISO 1600 we normally wait
+    // for camera RGB, unless the decoder needs a repair mask.
     fn unmeasured(self: *Prepared) ?*?raw_noise.Model {
         return if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) &self.noise else null;
+    }
+
+    fn cameraNoise(self: *const Prepared) ?raw_noise.Model {
+        if (self.noise_sampled) return null;
+        return raw_noise.estimateCamera(self.pixels(self.colour), self.sensorWidth(), self.colour.scale);
     }
 };
 
@@ -602,6 +611,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             },
             .camera_profile = cal.profile,
             .noise = cal.noise,
+            .noise_sampled = cal.listed != null,
             .rotation = rotation,
             .width = w,
             .height = h,
@@ -610,13 +620,13 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .iso = if (iso == 0) raw_noise.q3Iso(cal.noise) else iso,
         };
         const infer = iso == 0 and cal.noise == null;
-        const model = if (infer) &frame.noise else frame.unmeasured();
+        const model = if (infer or (cal.listed != null and cal.noise == null)) &frame.noise else frame.unmeasured();
         const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else frame.iso, true);
         frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, model, sensor) catch |err| return cameraFailure(err, 5);
         if (infer) {
             frame.iso = raw_noise.q3Iso(frame.noise);
             // Use the same low-gain noise treatment as a tagged picture.
-            if (frame.iso < raw_noise.minimum_measured_iso) frame.noise = null;
+            if (frame.iso < raw_noise.minimum_measured_iso and cal.listed == null) frame.noise = null;
         }
         if (options.imported or options.srgb) return 0;
         if (!(frame.iso >= 100 and frame.iso <= 500) and bayer.isoStrength(frame.iso) == 0) return 0;
@@ -677,7 +687,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
             else => true,
         };
         if (frame.iso == 0 and calibration.noise_curve) {
-            frame.noise = raw_noise.estimateCamera(frame.pixels(frame.colour), frame.sensorWidth(), frame.colour.scale);
+            frame.noise = frame.cameraNoise();
         } else if (calibrated) frame.noise = raw_noise.measured(frame.model, frame.iso);
     }
     if (calibration.matrices) |p| {
@@ -713,7 +723,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
 }
 
 pub fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
-    const model = frame.noise orelse raw_noise.estimateCamera(frame.pixels(frame.colour), frame.sensorWidth(), frame.colour.scale) orelse return null;
+    const model = frame.noise orelse frame.cameraNoise() orelse return null;
     // Filtering comes before profile choice and is shared by virtual copies.
     const t = try cameraTransform(frame, .{});
     var weights: [3]f32 = undefined;

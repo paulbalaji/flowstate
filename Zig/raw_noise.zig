@@ -6,6 +6,7 @@ const RGB = [3]f64;
 const Camera = @import("sample.zig").Camera;
 const Scale = @import("sample.zig").Scale;
 const wrap = @import("sample.zig").wrap;
+const Repairs = @import("mosaic.zig").Repairs;
 const Mosaic = @import("mosaic.zig").Mosaic;
 
 pub const Model = struct {
@@ -366,6 +367,7 @@ const Lift = struct {
             const top = 2 * ((2 * row + 1) * (m.height - side) / (4 * grid));
             for (0..grid) |column| {
                 const start = 2 * ((2 * column + 1) * (w - side) / (4 * grid));
+                if (m.repairs) |r| if (r.overlaps(start, top, side)) continue;
                 var signed: [3]i64 = @splat(0);
                 var stored: [3]i64 = @splat(0);
                 var kept: @Vector(3, u32) = @splat(0);
@@ -460,6 +462,7 @@ const Patches = struct {
                     const top = 2 * ((2 * row + 1) * (h - 34) / (4 * grid)) + y0;
                     next: for (0..grid) |column| {
                         const left = 2 * ((2 * column + 1) * (w - 34) / (4 * grid)) + x0;
+                        if (m.repairs) |r| if (r.overlaps(left, top, 31)) continue;
                         var total: u64 = 0;
                         var squares: u64 = 0;
                         var under: usize = 0;
@@ -509,7 +512,7 @@ pub fn estimate(m: Mosaic) ?Model {
 /// The same RGGB squares as the cropped camera frame, before its measured
 /// greens change. The rectangle starts on red and lies inside the mosaic.
 pub fn estimateCrop(m: Mosaic, x: usize, y: usize, w: usize, h: usize) ?Model {
-    return estimatePatches(u16, m.samples[y * m.width + x ..], m.width, w, h, m.black, m.white, m.scale);
+    return estimatePatches(u16, m.samples, m.width, .{ x, y }, w, h, m.black, m.white, m.scale, m.repairs);
 }
 
 // With no calibrated gain or noise profile, measure the camera RGB that
@@ -517,10 +520,10 @@ pub fn estimateCrop(m: Mosaic, x: usize, y: usize, w: usize, h: usize) ?Model {
 // reduce correlation between interpolated neighbours.
 pub fn estimateCamera(pixels: []const Camera, w: usize, codes: Scale) ?Model {
     if (w == 0) return null;
-    return estimatePatches(Camera, pixels, w, w, pixels.len / w, 0, 65535, codes);
+    return estimatePatches(Camera, pixels, w, .{ 0, 0 }, w, pixels.len / w, 0, 65535, codes, null);
 }
 
-fn estimatePatches(comptime Pixel: type, raw: []const Pixel, stride: usize, w: usize, h: usize, black: u16, white: u16, codes: Scale) ?Model {
+fn estimatePatches(comptime Pixel: type, raw: []const Pixel, stride: usize, origin: [2]usize, w: usize, h: usize, black: u16, white: u16, codes: Scale, repairs: ?*const Repairs) ?Model {
     const side = 32;
     if (w < side or h < side or white <= black) return null;
     const scale = 1 / @as(f64, @floatFromInt(white - black));
@@ -529,9 +532,10 @@ fn estimatePatches(comptime Pixel: type, raw: []const Pixel, stride: usize, w: u
         var samples: [side * side]Patch = undefined;
         var n: usize = 0;
         for (0..side) |row| {
-            const top = 2 * ((2 * row + 1) * (h - side) / (4 * side)) + c / 2;
+            const top = origin[1] + 2 * ((2 * row + 1) * (h - side) / (4 * side)) + c / 2;
             next: for (0..side) |column| {
-                const left = 2 * ((2 * column + 1) * (w - side) / (4 * side)) + @min(1, c);
+                const left = origin[0] + 2 * ((2 * column + 1) * (w - side) / (4 * side)) + @min(1, c);
+                if (repairs) |r| if (r.overlaps(left, top, 31)) continue;
                 var sum: f64 = 0;
                 var ss: f64 = 0;
                 for (0..8) |j| {

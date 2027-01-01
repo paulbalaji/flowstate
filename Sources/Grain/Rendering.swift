@@ -56,6 +56,8 @@ package struct Rendering: Codable, Hashable, Sendable {
         { photo, _ in photo.isRaw && photo.format != "RAF" },
         // 11, in 0.17.0. Warm colours, mosaic Noise and measured greens at high ISO.
         { photo, _ in
+            // A project cannot tell offline which Sony lens tables will change the picture.
+            if photo.format == "ARW" { return true }
             let mosaic = photo.isRaw && photo.format != "RAF"
             if mosaic && (photo.cameraSettings.iso ?? 0) > 3_200 { return true }
             func affected(_ edits: Edits) -> Bool {

@@ -230,7 +230,14 @@ extension Checks {
         for path in ["Q3_DNG", "GR3_DNG", "A7IV_COMPRESSED_ARW", "ZR_NEF", "IPHONE_DNG", "CANON_CR2",
                      "Q3_NOISY_DNG", "R6_CR3", "R6_ORDINARY_CR3"] {
             guard let file = env[path] else { continue }
-            try await checkEngine(URL(fileURLWithPath: file), folder: folder)
+            let url = URL(fileURLWithPath: file)
+            if path == "R6_CR3" {
+                guard case .found(_, let applied) = LensCorrections(url),
+                      applied.contains("chromatic aberration") else {
+                    throw Failure("Lens Corrections must report the R6 fixture’s lateral correction")
+                }
+            }
+            try await checkEngine(url, folder: folder)
         }
     }
 

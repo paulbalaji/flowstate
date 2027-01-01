@@ -4,6 +4,37 @@ const std = @import("std");
 const Scale = @import("sample.zig").Scale;
 const Grid = @import("raw_shadows.zig").Grid;
 
+/// Noise is measured in 32x32 patches. Flag groups of eight sites
+/// along a row, so strips can mark their own repairs independently.
+pub const Repairs = struct {
+    marked: []bool = &.{},
+    stride: usize = 0,
+    red: usize = 0,
+    width: usize = 0,
+
+    pub fn init(a: std.mem.Allocator, w: usize, h: usize, red: usize) !Repairs {
+        const stride = (w + 7) / 8;
+        const marked = try a.alloc(bool, stride * h);
+        @memset(marked, false);
+        return .{ .marked = marked, .stride = stride, .red = red, .width = w };
+    }
+
+    pub fn mark(self: Repairs, x: usize, y: usize) void {
+        // Same reflection as the samples on the way to RGGB.
+        const col = if (self.red & 1 != 0) self.width - 1 - x else x;
+        const row = if (self.red & 2 != 0) self.marked.len / self.stride - 1 - y else y;
+        self.marked[row * self.stride + col / 8] = true;
+    }
+
+    pub fn overlaps(self: Repairs, x: usize, y: usize, side: usize) bool {
+        for (y..y + side) |row| {
+            const base = row * self.stride;
+            for (self.marked[base + x / 8 .. base + (x + side + 7) / 8]) |bad| if (bad) return true;
+        }
+        return false;
+    }
+};
+
 pub const Mosaic = struct {
     /// RGGB with one black level, capped at white.
     samples: []const u16,
@@ -21,12 +52,18 @@ pub const Mosaic = struct {
     /// Only the original gets a measurement. A photo without enough flat
     /// patches has a result too, so later stages needn’t sample it again.
     original: ?struct { noise: ?@import("raw_noise.zig").Model } = null,
+    repairs: ?*const Repairs = null,
 
     /// What every decoder calls on the way to its frame. Rebuilds clipped
     /// colours in place and tells the rest of the app through `found`.
     /// Reference renders pass none.
     pub fn init(allocator: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, neutral: [3]f64, found: ?*Grid) !Mosaic {
+        return prepare(allocator, samples, width, height, black, white, neutral, found, null);
+    }
+
+    pub fn prepare(allocator: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, neutral: [3]f64, found: ?*Grid, repairs: ?*const Repairs) !Mosaic {
         var mosaic = of(samples, width, height, black, white, neutral);
+        mosaic.repairs = repairs;
         const grid = found orelse return mosaic;
         if (grid.stop) |code| mosaic.stop = code;
         // Rebuilt light says nothing about noise any more, so ask before.
