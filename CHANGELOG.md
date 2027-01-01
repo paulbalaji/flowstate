@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-03
+
+[See what changed in 0.17.0](https://flowstate.rocks/blog/0-17-0/)
+
 ### Added
 
 - Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW. It keeps the colours rebuilt in clipped highlights.
@@ -808,7 +812,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.16.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/paulbalaji/flowstate/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/paulbalaji/flowstate/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...v0.14.0

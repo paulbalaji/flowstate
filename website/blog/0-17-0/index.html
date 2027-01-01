@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Finer grain in night photos. Merge a panorama from one row of RAWs or several.">
   <meta property="og:type" content="article">
-  <meta property="article:published_time" content="2027-01-01T08:18:00Z">
+  <meta property="article:published_time" content="2027-01-03T08:18:00Z">
   <meta property="og:url" content="https://flowstate.rocks/blog/0-17-0/">
   <meta property="og:title" content="0.17.0 Release Notes · flowstate">
   <meta property="og:description" content="Finer grain in night photos. Merge a panorama from one row of RAWs or several.">
@@ -40,14 +40,14 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when">1 January 2027</p>
+        <p class="when">3 January 2027</p>
         <h1 id="title">0.17.0 Release Notes</h1>
         <p class="line">Finer grain in night photos. Merge a panorama from one row of RAWs or several.</p>
       </div>
       <div>
         <p>Look at the tomato. At ISO 12,800, the same Noise setting now leaves a finer grain in the red shadow. You can still see the ridges in the little green leaves around the stalk.</p>
         <p>There’s a cost. With Noise at 50, a batch of large RAWs took about twice as long to export. At zero, the time for one JPEG barely changed.</p>
-        <p><strong>Back up your projects first.</strong> Once 0.17.0 updates a project, older versions can’t open it. <a href="#update">How to go back</a></p>
+        <p><strong>Back up your projects first.</strong> <a href="#update">How to go back</a></p>
         <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.17.0/flowstate-0.17.0.zip">Download 0.17.0</a> <span>Free and open source. <a href="#update">Should you update?</a> See <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.17.0">every change in 0.17.0</a></span></p>
       </div>
     </section>
@@ -62,14 +62,9 @@
       <h2 id="update-title">Before you update</h2>
       <div>
         <p>Choose <strong>File → Back Up Project…</strong> and back up your originals separately. Export any photos you want to keep exactly as they look today.</p>
-        <p><span class="backup">Before 0.17.0 updates a project, it saves a dated backup beside it, with <strong>before v11</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
+        <p><span class="backup">Before 0.17.0 updates a project, it saves a dated backup beside it, with <strong>before v11</strong> in its name. 0.16.0 can’t open the updated project. Open a copy of the backup to go back, without your later edits.</span></p>
         <p>Your slider values stay the same. 0.17.0 moves projects to rendering version 11. Click <strong>Show photos</strong> in the notice to check the photos that may look different. They stay in <strong>After update</strong> in Library until you close the project.</p>
-        <p>If you’re updating from 0.16.0, check these photos, including masks and snapshots.</p>
-        <ul role="list">
-          <li>Colour photos with a change to Saturation.</li>
-          <li>RAWs with Noise applied, except RAFs.</li>
-          <li>Leica Q3 RAWs above ISO 8000.</li>
-        </ul>
+        <p>From 0.16.0, the list includes every DNG and Sony ARW, other Bayer RAWs above ISO 400 or with no recorded ISO, and photos with sharpening, Saturation or RAW Noise adjustments. Masks and snapshots count too.</p>
         <p>From earlier versions the list also includes every RAW except RAF for <a href="/blog/0-16-0/#highlights">the change to bright skies</a>.</p>
       </div>
     </section>
