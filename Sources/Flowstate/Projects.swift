@@ -13,8 +13,8 @@ final class Projects {
             ?? URL.applicationSupportDirectory.appending(path: "flowstate")
     }
     private let root = Projects.home
-    /// This Mac has never had a project or an appearance, so the first page also asks for one. Until a project opens.
-    private(set) var firstOpen: Bool
+    /// This Mac has never had a project or an appearance, so the first page also asks for one.
+    let firstOpen: Bool
     private(set) var library: Library?
     private(set) var list: ProjectList
     /// The entry of the open project.
@@ -455,7 +455,6 @@ final class Projects {
                 // Only Library on screen proves that it opens.
                 list.begin(id)
                 list.update(id, summary)
-                firstOpen = false
                 leaveWall()
                 Self.recent?.noteNewRecentDocumentURL(db.file)
             } catch {

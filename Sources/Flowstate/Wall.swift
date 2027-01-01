@@ -102,7 +102,7 @@ struct Wall: View {
 
     private func press(_ event: NSEvent, _ layout: sg_wall) -> Bool {
         guard !projects.opening, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
-        if records.isEmpty, event.keyCode != 53 {
+        if records.isEmpty {
             // From the start, and wherever Tab has put the keyboard: Return goes on, and arrows move as in any row of radio buttons.
             let all = WorkspaceAppearance.allCases, steps: [UInt16: Int32] = [123: -1, 126: -1, 124: 1, 125: 1]
             tabbing = tabbing || event.keyCode == 48
