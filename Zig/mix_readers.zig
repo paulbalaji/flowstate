@@ -16,13 +16,17 @@ const w = Noisy.w;
 const h = Noisy.h;
 
 fn prepare(data: []const u8) !*raw.Prepared {
+    return open(data, false);
+}
+
+fn open(data: []const u8, keeps_sensor: bool) !*raw.Prepared {
     var frame: ?*raw.Prepared = null;
     var size: [2]usize = undefined;
-    try t.expectEqual(0, raw.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &frame, &size[0], &size[1]));
+    try t.expectEqual(0, raw.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true, .keeps_sensor = keeps_sensor }, &frame, &size[0], &size[1]));
     return frame.?;
 }
 
-fn clean(frame: *const raw.Prepared, data: []const u8) !*raw.Prepared {
+fn clean(frame: *raw.Prepared, data: []const u8) !*raw.Prepared {
     var pair: ?*raw.Prepared = null;
     try t.expectEqual(0, raw.sg_raw_clean(frame, data.ptr, data.len, null, &pair));
     return pair.?;
@@ -102,6 +106,31 @@ test "a second decode gives the cleaned frame, in the codes of the first" {
     }
 }
 
+test "a frame that kept its sensor is cleaned without unpacking the file again" {
+    const photo = try Noisy.init(true);
+    defer photo.deinit();
+    const plain = try prepare(&photo.bytes);
+    defer raw.sg_raw_release(plain);
+    const expected = try clean(plain, &photo.bytes);
+    defer raw.sg_raw_release(expected);
+    const frame = try open(&photo.bytes, true);
+    defer raw.sg_raw_release(frame);
+    try t.expectEqualSlices(Camera, plain.colour.storage, frame.colour.storage);
+    var small: ?*raw.Prepared = null;
+    try t.expectEqual(0, raw.sg_raw_reduce(frame, w / 2, h / 2, &small));
+    defer raw.sg_raw_release(small);
+    const wide = try raw.joined(small.?, w / 2, h / 2, w, 1);
+    defer raw.sg_raw_release(wide);
+    // Only the frame itself may free them.
+    for ([_]*raw.Prepared{ small.?, wide }) |copy| try t.expectEqual(0, copy.sensor.len);
+    // Nobody reads the samples in the file any more.
+    @memset(photo.bytes[photo.bytes.len - 2 * w * h ..], 0);
+    const pair = try clean(frame, &photo.bytes);
+    defer raw.sg_raw_release(pair);
+    try t.expectEqualSlices(Camera, expected.colour.storage, pair.colour.storage);
+    try t.expectEqual(0, frame.sensor.len);
+}
+
 test "hot pixels alone give both frames the same plain scale" {
     const photo = try Noisy.init(false);
     defer photo.deinit();
@@ -134,7 +163,7 @@ test "a photo with a guessed white is cleaned too, and its lamp stays white" {
 }
 
 test "a photo without a Bayer mosaic has no second frame" {
-    const frame = raw.Prepared{ .model = .raf, .width = 8, .height = 8, .neutral = @splat(1), .baseline = 0, .input = .{ .built_in = true } };
+    var frame = raw.Prepared{ .model = .raf, .width = 8, .height = 8, .neutral = @splat(1), .baseline = 0, .input = .{ .built_in = true } };
     var pair: ?*raw.Prepared = null;
     try t.expectEqual(0, raw.sg_raw_clean(&frame, "", 0, null, &pair));
     try t.expectEqual(null, pair);

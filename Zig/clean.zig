@@ -90,8 +90,12 @@ const Noise = struct {
         return .{ .a = a, .b = b };
     }
 
+    fn square(self: Noise, light: Block) Block {
+        return self.a * @max(light, @as(Block, @splat(0))) + self.b;
+    }
+
     fn sigma(self: Noise, light: Block) Block {
-        return @sqrt(self.a * @max(light, @as(Block, @splat(0))) + self.b);
+        return @sqrt(self.square(light));
     }
 };
 
@@ -174,7 +178,6 @@ fn reference(gpa: std.mem.Allocator, samples: []u16, width: usize, height: usize
     defer arena.deinit();
     const memory = arena.allocator();
     const light = try size.plane(memory);
-    const strength = try size.plane(memory);
     const out = try size.plane(memory);
     const back = try size.plane(memory);
 
@@ -184,18 +187,8 @@ fn reference(gpa: std.mem.Allocator, samples: []u16, width: usize, height: usize
         light.at(margin + x, margin + y).* = block;
     };
     size.border(light);
-    for (0..size.high) |y| for (0..size.wide) |x| {
-        const u = margin + Size.mirror(x, size.w);
-        const v = margin + Size.mirror(y, size.h);
-        var mean: Block = @splat(0);
-        for (0..3) |j| for (0..3) |i| {
-            const weight = ([3]f32{ 0.25, 0.5, 0.25 })[i] * ([3]f32{ 0.25, 0.5, 0.25 })[j];
-            mean += light.at(u + i - 1, v + j - 1).* * @as(Block, @splat(weight));
-        };
-        strength.at(x, y).* = noise.sigma(mean);
-    };
 
-    const search = Search{ .light = light, .strength = strength, .out = out, .size = size };
+    const search = Search{ .light = light, .out = out, .size = size, .noise = noise };
     strips(&search, (size.h + 1) / 2, @min(48, (size.h + 1) / 2), Search.rows);
     size.border(out);
 
@@ -216,9 +209,9 @@ fn reference(gpa: std.mem.Allocator, samples: []u16, width: usize, height: usize
 
 const Search = struct {
     light: Plane,
-    strength: Plane,
     out: Plane,
     size: Size,
+    noise: Noise,
 
     // Two by two blocks at once, with one estimate of the noise for all.
     fn rows(self: *const Search, first: usize, end: usize) void {
@@ -228,13 +221,19 @@ const Search = struct {
         }
     }
 
-    fn mean(self: *const Search, x: usize, y: usize) Block {
-        const s = self.strength;
-        return (s.at(x, y).* + s.at(x + 1, y).* + s.at(x, y + 1).* + s.at(x + 1, y + 1).*) * @as(Block, @splat(0.25));
+    /// The noise squared, from the mean light of the blocks under all four
+    /// patches. Each weighs as much as the patches it is in.
+    fn strength(self: *const Search, x: usize, y: usize) Block {
+        const patches = [4]f32{ 1, 3, 3, 1 };
+        var sum: Block = @splat(0);
+        for (patches, 0..) |v, j| for (patches, 0..) |u, i| {
+            sum += self.light.at(x + i - 1, y + j - 1).* * @as(Block, @splat(u * v / 64));
+        };
+        return self.noise.square(sum);
     }
 
     fn group(self: *const Search, x0: usize, y0: usize) void {
-        const here = self.mean(x0, y0);
+        const here = self.strength(x0, y0);
         var sum: [4]Block = @splat(@splat(0));
         var weights: [4]f32 = @splat(0);
         var most: [4]f32 = @splat(0);
@@ -242,8 +241,8 @@ const Search = struct {
             if (i == reach and j == reach) continue;
             const x = x0 + i - reach;
             const y = y0 + j - reach;
-            const there = self.mean(x, y);
-            const scale = @as(Block, @splat(1)) / ((here * here + there * there) * @as(Block, @splat(36)));
+            const there = self.strength(x, y);
+            const scale = @as(Block, @splat(1)) / ((here + there) * @as(Block, @splat(36)));
             var apart: [4][4]f32 = undefined;
             for (0..4) |v| for (0..4) |u| {
                 const d = self.light.at(x0 + u - 1, y0 + v - 1).* - self.light.at(x + u - 1, y + v - 1).*;

@@ -80,9 +80,9 @@ fn reconstruct(allocator: std.mem.Allocator, mosaic: Mosaic, pixels: []Camera, d
 }
 
 pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode, noise: ?*?@import("raw_noise.zig").Model, iso: u32, found: ?*@import("raw_shadows.zig").Grid) ![]Camera {
-    const raw = try allocator.alloc(u16, area.w * area.h);
+    const sensor = @import("raw_shadows.zig");
+    const raw = try sensor.unpack(found, sensor.filled, .{ allocator, area.w * area.h, decode, .{ area, payload, compression } });
     defer allocator.free(raw);
-    try decode(area, payload, compression, raw);
     const mosaic = try Mosaic.init(allocator, raw, area.w, area.h, 1008, 16383, neutral, found);
     const pixels = try fromMosaic(allocator, mosaic, directions);
     errdefer allocator.free(pixels);

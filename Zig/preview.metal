@@ -3641,71 +3641,97 @@ inline float uneven(Read t, uint2 p) {
     return ((v.y - blueSide) + (redSide - v.z)) * .25f;
 }
 constant float smooth[4] = {.399050f, .242036f, .054006f, .004433f};
-constexpr sampler pixels(filter::linear, address::clamp_to_edge, coord::pixel);
 constexpr sampler whole(filter::linear, address::clamp_to_edge, coord::normalized);
 }
 
 kernel void cleanRead(device const ushort *raw [[buffer(0)]], device const ushort *kept [[buffer(1)]],
                       constant clean::Strip &s [[buffer(2)]], clean::Write light [[texture(0)]],
-                      clean::Write strength [[texture(1)]], uint2 pos [[thread_position_in_grid]]) {
+                      uint2 pos [[thread_position_in_grid]]) {
     using namespace clean;
-    int2 size = int2(s.width / 2, s.height / 2);
-    float4 mean = 0, centre = 0;
-    for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
-        int2 p = int2(pos) - margin + int2(i, j + int(s.first));
-        float4 v = block(raw, kept, int2(mirror(p.x, size.x), mirror(p.y, size.y)), s);
-        if (!i && !j) centre = v;
-        mean += v * ((2 - abs(i)) * (2 - abs(j)) / 16.f);
-    }
-    light.write(half4(centre * raised), pos);
-    strength.write(half4(sigma(mean, s) * raised), pos);
+    int2 p = int2(pos) - margin + int2(0, s.first);
+    float4 v = block(raw, kept, int2(mirror(p.x, s.width / 2), mirror(p.y, s.height / 2)), s);
+    light.write(half4(v * raised), pos);
 }
 
-// Two by two blocks at once. They share the differences of their patches,
-// and along a row of the search only one new column is read per step.
-kernel void cleanSearch(clean::Read light [[texture(0)]], clean::Read strength [[texture(1)]],
-                        clean::Write out [[texture(2)]], uint2 pos [[thread_position_in_grid]]) {
-    using namespace clean;
-    int2 o = int2(pos) * 2 + margin;
-    half4 here[16], there[16];
-    for (int y = 0; y < 4; ++y) for (int x = 0; x < 4; ++x) here[y * 4 + x] = light.read(uint2(o + int2(x - 1, y - 1)));
-    float4 sum[4] = {0, 0, 0, 0};
-    half weights[4] = {0, 0, 0, 0}, most[4] = {0, 0, 0, 0};
-    const float2 middle = float2(o) + 1;
-    float4 own = float4(strength.sample(pixels, middle));
-    own *= own;
-    for (int j = -reach; j <= reach; ++j) {
-        for (int x = 1; x < 4; ++x) for (int y = 0; y < 4; ++y)
-            there[y * 4 + x] = light.read(uint2(o + int2(x - 2 - reach, y - 1 + j)));
-        for (int i = -reach; i <= reach; ++i) {
-            for (int y = 0; y < 4; ++y) {
-                for (int x = 0; x < 3; ++x) there[y * 4 + x] = there[y * 4 + x + 1];
-                there[y * 4 + 3] = light.read(uint2(o + int2(2 + i, y - 1 + j)));
+// Two by two blocks at once. They share the differences of their patches.
+// Along a row of the search only one new column is read per step. It takes
+// the place of the oldest, so the columns lie in a ring. Their places are
+// fixed when this is compiled, because the GPU is slow to look them up.
+struct Search {
+    clean::Read light;
+    int2 o;
+    half4 here[16], there[16], columns[4], sum[4];
+    half weights[4], most[4];
+    // Thirty-six squares of what noise makes two patches differ by, from
+    // the mean light of their blocks.
+    float4 rate, own;
+
+    // Each block weighs as much as the patches of three it is in.
+    static half4 eased(half4 a, half4 b, half4 c, half4 d) { return a + d + 3 * (b + c); }
+
+    void read(int k, int x, int y) thread {
+        for (int t = 0; t < 4; ++t) there[k * 4 + t] = light.read(uint2(o + int2(x, y + t - 1)));
+        columns[k] = eased(there[k * 4], there[k * 4 + 1], there[k * 4 + 2], there[k * 4 + 3]);
+    }
+
+    template <int k>
+    void step(int i, int j) thread {
+        read(k, i + 2, j);
+        if (!i && !j) return;
+        half4 mean = eased(columns[(k + 1) & 3], columns[(k + 2) & 3], columns[(k + 3) & 3], columns[k]);
+        half4 scale = half4(fast::rsqrt(own + rate * max(float4(mean), 0.f)));
+        half4 apart[16];
+        half rows[8];
+        for (int y = 0; y < 4; ++y) {
+            half d[4];
+            for (int x = 0; x < 4; ++x) {
+                apart[x * 4 + y] = there[((k + 1 + x) & 3) * 4 + y] - here[x * 4 + y];
+                half4 e = apart[x * 4 + y] * scale;
+                d[x] = dot(e, e);
             }
-            if (!i && !j) continue;
-            float4 other = float4(strength.sample(pixels, middle + float2(i, j)));
-            half4 scale = half4(fast::rsqrt((own + other * other) * 36));
-            half rows[8];
-            for (int y = 0; y < 4; ++y) {
-                half d[4];
-                for (int x = 0; x < 4; ++x) {
-                    half4 e = (here[y * 4 + x] - there[y * 4 + x]) * scale;
-                    d[x] = dot(e, e);
-                }
-                for (int x = 0; x < 2; ++x) rows[y * 2 + x] = d[x] + d[x + 1] + d[x + 2];
-            }
-            for (int t = 0; t < 4; ++t) {
+            half both = d[1] + d[2];
+            rows[y * 2] = d[0] + both;
+            rows[y * 2 + 1] = both + d[3];
+        }
+        for (int x = 0; x < 2; ++x) {
+            half both = rows[2 + x] + rows[4 + x];
+            for (int y = 0; y < 2; ++y) {
+                const int t = y * 2 + x;
                 // exp(-4 max(d - 3, 0))
-                half weight = exp2(-max(rows[t] + rows[t + 2] + rows[t + 4] - 3, 0.h) * 5.77078h);
+                half weight = exp2(-max(both + rows[y * 6 + x] - 3, 0.h) * 5.77078h);
                 most[t] = max(most[t], weight);
-                sum[t] += float4(weight * there[(t / 2 + 1) * 4 + t % 2 + 1]);
+                sum[t] += weight * apart[(x + 1) * 4 + y + 1];
                 weights[t] += weight;
             }
         }
     }
+};
+
+kernel void cleanSearch(clean::Read light [[texture(0)]], clean::Write out [[texture(1)]],
+                        constant clean::Strip &s [[buffer(2)]], uint2 pos [[thread_position_in_grid]]) {
+    using namespace clean;
+    Search f = {};
+    f.light = light;
+    f.o = int2(pos) * 2 + margin;
+    for (int x = 0; x < 4; ++x) f.read(x, x - 1, 0);
+    for (int t = 0; t < 16; ++t) f.here[t] = f.there[t];
+    f.rate = s.a * (36 * raised / 64);
+    f.own = f.rate * max(float4(Search::eased(f.columns[0], f.columns[1], f.columns[2], f.columns[3])), 0.f) + s.b * (72 * raised * raised);
+    for (int j = -reach; j <= reach; ++j) {
+        for (int x = 1; x < 4; ++x) f.read(x, x - 2 - reach, j);
+        for (int i = -reach; ; i += 4) {
+            f.step<0>(i, j);
+            f.step<1>(i + 1, j);
+            f.step<2>(i + 2, j);
+            if (i + 3 > reach) break;
+            f.step<3>(i + 3, j);
+        }
+    }
     for (int t = 0; t < 4; ++t) {
-        float mine = max(float(most[t]), 1e-3f);
-        out.write(half4((sum[t] + mine * float4(here[(t / 2 + 1) * 4 + t % 2 + 1])) / (float(weights[t]) + mine)), uint2(o + int2(t % 2, t / 2)));
+        int2 at = int2(t & 1, t >> 1);
+        // The block itself has distance zero and would outweigh the rest.
+        float mine = max(float(f.most[t]), 1e-3f);
+        out.write(half4(float4(f.here[(at.x + 1) * 4 + at.y + 1]) + float4(f.sum[t]) / (float(f.weights[t]) + mine)), uint2(f.o + at));
     }
 }
 

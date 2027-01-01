@@ -218,7 +218,7 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
     const frame = try pages.buffer(allocator, Camera, width * height);
     errdefer pages.discard(allocator, frame);
     {
-        const raw = try mosaic.decode(allocator, data);
+        const raw = try @import("raw_shadows.zig").unpack(shadows, mosaic.decode, .{ allocator, data });
         defer pages.discard(allocator, raw);
         var repaired = Repairs{};
         defer repaired.deinit();

@@ -2,6 +2,7 @@
 //! before black subtraction saturates. Only the colour filter uses these.
 const std = @import("std");
 const strips = @import("develop.zig").strips;
+const pages = @import("pages.zig");
 const Projection = @import("warp_probe.zig").Projection;
 const Calibration = @import("raw_chroma.zig").Calibration;
 const RGB = @Vector(3, f32);
@@ -28,6 +29,28 @@ pub fn smooth(x: f32) f32 {
 const rebuilt = @import("rebuilt_area.zig");
 const Area = rebuilt.Area;
 
+/// The sensor's samples as the file has them, which the caller owns. The first
+/// frame can keep them for the second, whose file then stays packed.
+pub fn unpack(found: ?*Grid, read: anytype, args: anytype) ![]u16 {
+    const grid = found orelse return @call(.auto, read, args);
+    if (grid.cleaning != null and grid.sensor.len > 0) {
+        defer grid.sensor = &.{};
+        return grid.sensor;
+    }
+    const samples = try @call(.auto, read, args);
+    errdefer pages.discard(pages.heap, samples);
+    if (grid.keep) grid.sensor = try pages.duplicate(u16, samples);
+    return samples;
+}
+
+/// For `unpack`, with a reader that takes its buffer last.
+pub fn filled(allocator: std.mem.Allocator, count: usize, read: anytype, args: anytype) ![]u16 {
+    const samples = try allocator.alloc(u16, count);
+    errdefer allocator.free(samples);
+    try @call(.auto, read, args ++ .{samples});
+    return samples;
+}
+
 pub const Grid = struct {
     // The codes of the frame, for everyone who reads it after the decoder.
     scale: @import("sample.zig").Scale = .{},
@@ -40,6 +63,9 @@ pub const Grid = struct {
     // Set for the second frame of a photo. It takes everything else that
     // a decoder finds out from the first.
     cleaning: ?*@import("clean.zig").Request = null,
+    // The sensor as unpacked, for a second frame right after the first.
+    keep: bool = false,
+    sensor: []u16 = &.{},
     // Where this photo's blown samples pile up, if that is below white, and
     // the same as light in the frame.
     stop: ?u16 = null,
@@ -51,6 +77,7 @@ pub const Grid = struct {
     pub fn deinit(self: *Grid, allocator: std.mem.Allocator) void {
         allocator.free(self.cells);
         self.setArea(allocator, &rebuilt.none);
+        pages.discard(pages.heap, self.sensor);
     }
 
     pub fn setArea(self: *Grid, allocator: std.mem.Allocator, area: *const Area) void {
@@ -64,7 +91,9 @@ pub const Grid = struct {
         if (w < side or h < side or self.cleaning != null) return;
         const cols = extent(w);
         const rows = extent(h);
-        self.* = .{ .scale = self.scale, .area = self.area, .guessed_white = self.guessed_white, .cells = try allocator.alloc(Cell, cols * rows), .cols = cols, .rotated = rotate };
+        self.cells = try allocator.alloc(Cell, cols * rows);
+        self.cols = cols;
+        self.rotated = rotate;
         const job = Read{ .grid = self.*, .raw = raw, .w = w, .h = h, .stride = stride, .black = black, .scale = 65535 / float(white - black) };
         strips(&job, rows, @min(48, rows), Read.rows);
         // Most photos lose nothing at black. Without a cell to correct,

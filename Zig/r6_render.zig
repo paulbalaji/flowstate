@@ -292,17 +292,18 @@ test "paper with only green blown stays neutral when it is darkened" {
 
 /// Fill in the noise model of a file that has none.
 pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, shadows: ?*@import("raw_shadows.zig").Grid) !f64 {
-    const allocator = std.heap.page_allocator;
+    const allocator = @import("pages.zig").heap;
     if (file.general) |area| {
         if (lens) return error.UnsupportedLens;
-        const raw = try crx.decodeSensor(allocator, file.planes.?, area.sensor_width, area.sensor_height);
+        const raw = try @import("raw_shadows.zig").unpack(shadows, crx.decodeSensor, .{ allocator, file.planes.?, area.sensor_width, area.sensor_height });
         defer allocator.free(raw);
         try prepareGeneral(allocator, file, area, raw, pixels, shadows);
         if (!try @import("canon_illumination.zig").correct(allocator, file.illumination, pixels, area.width, shadows, .{ .cr3 = file.geometry.corrected })) file.cal.lens_warning = true;
         return 0;
     }
     const correction = if (lens) try correctionLens(try cr3.read(data)) else null;
-    const raw = if (file.planes) |planes| try crx.decode(allocator, planes) else try mosaic.decode(allocator, data);
+    const unpack = @import("raw_shadows.zig").unpack;
+    const raw = if (file.planes) |planes| try unpack(shadows, crx.decode, .{ allocator, planes }) else try unpack(shadows, mosaic.decode, .{ allocator, data });
     const rgb = try reconstruct(allocator, raw, &file.cal, shadows);
     defer allocator.free(rgb);
     const g = file.geometry;

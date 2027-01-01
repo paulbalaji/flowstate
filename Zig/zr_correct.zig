@@ -495,9 +495,9 @@ pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@imp
         try smallFrame(payload, area.w, bare(pixels), input.neutral);
         return pixels;
     }
-    const raw = try allocator.alloc(u16, area.w * area.h);
+    const sensor = @import("raw_shadows.zig");
+    const raw = try sensor.unpack(found, sensor.filled, .{ allocator, area.w * area.h, decodeStrip, .{ input, payload } });
     defer allocator.free(raw);
-    try decodeStrip(input, payload, raw);
     const full = try allocator.alloc(Camera, raw.len);
     defer allocator.free(full);
     const white = input.white;

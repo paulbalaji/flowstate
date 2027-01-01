@@ -359,11 +359,11 @@ bool sg_metal_clean(uint16_t *raw, const Strip *mosaic, uint32_t most) {
             d.storageMode = MTLStorageModePrivate;
             return [device newTextureWithDescriptor:d];
         };
-        id<MTLTexture> light = plane(MTLPixelFormatRGBA16Float, 1), strength = plane(MTLPixelFormatRGBA16Float, 1);
+        id<MTLTexture> light = plane(MTLPixelFormatRGBA16Float, 1);
         id<MTLTexture> out = plane(MTLPixelFormatRGBA16Float, 1), back = plane(MTLPixelFormatRGBA16Float, 1);
         id<MTLTexture> across = plane(MTLPixelFormatR16Float, 1);
         id<MTLTexture> low = plane(MTLPixelFormatRGBA16Float, 4), blurred = plane(MTLPixelFormatRGBA16Float, 4);
-        if (!light || !strength || !out || !back || !across || !low || !blurred) return false;
+        if (!light || !out || !back || !across || !low || !blurred) return false;
         if (!samples || !kept || !nativeQueue) return false;
         for (uint32_t begin = 0; begin < h; begin += core) {
             Strip strip = *mosaic;
@@ -379,7 +379,7 @@ bool sg_metal_clean(uint16_t *raw, const Strip *mosaic, uint32_t most) {
             bool ready = true;
             [encoder setBuffer:samples offset:start atIndex:0];
             [encoder setBuffer:kept offset:0 atIndex:1];
-            ready &= cleanPass(encoder, &strip, "cleanRead", @[light, strength], wide, tall);
+            ready &= cleanPass(encoder, &strip, "cleanRead", @[light], wide, tall);
             if (begin + strip.core < h) {
                 // This strip has read what it needs. Save what it will change.
                 [encoder endEncoding];
@@ -391,7 +391,7 @@ bool sg_metal_clean(uint16_t *raw, const Strip *mosaic, uint32_t most) {
                 if (!encoder) return false;
                 [encoder setBuffer:samples offset:start atIndex:0];
             }
-            ready &= cleanPass(encoder, &strip, "cleanSearch", @[light, strength, out], (w + 1) / 2, (strip.rows + 1) / 2);
+            ready &= cleanPass(encoder, &strip, "cleanSearch", @[light, out], (w + 1) / 2, (strip.rows + 1) / 2);
             ready &= cleanPass(encoder, &strip, "cleanBorder", @[out], wide, tall);
             ready &= cleanPass(encoder, &strip, "cleanClear", @[back], wide, tall);
             for (uint32_t i = 0; i < 16; ++i) {

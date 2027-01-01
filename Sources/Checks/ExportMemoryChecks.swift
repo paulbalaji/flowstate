@@ -21,6 +21,11 @@ extension Checks {
         let copies = Array(repeating: Delivery.Kind.jpeg.reservation(for: noisy), count: 3)
         try expect(PhotoBudget.exportWorkers(copies, memory: 16 << 30) == 3,
                    "three 60 MP copies with Noise still fit together at 16 GB")
+        var smaller = Photo(url: URL(filePath: "/example.dng"), digest: "", width: 6000, height: 4000,
+                            camera: "", lens: "", capture: "", settings: "", correctable: false)
+        smaller.edits = noisy.edits
+        try expect(PhotoBudget.exportWorkers(Array(repeating: Delivery.Kind.jpeg.reservation(for: smaller), count: 3), memory: 8 << 30) == 3,
+                   "three 24 MP DNGs with Noise still fit together at 8 GB")
         brushed.edits.masks = try paintedMask(brushed, follow: true)
         let charge = Delivery.Kind.jpeg.reservation(for: brushed)
         try expect(charge >= 64 * 9520 * 6336 && PhotoBudget.exportWorkers([charge, charge, charge], memory: 48 << 30) == 3,
@@ -37,18 +42,22 @@ extension Checks {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let raw = folder.appending(path: "sample.dng"), picture = folder.appending(path: "finished.jpg")
-        let large = folder.appending(path: "large.jpg")
+        let large = folder.appending(path: "large.jpg"), zoomed = folder.appending(path: "zoomed.dng")
         try syntheticDNG(model: "Test", at: raw, width: 3072, height: 2048)
+        // Digital zoom leaves the whole sensor in the file.
+        try syntheticDNG(model: "Test", at: zoomed, width: 6000, height: 4000, crop: (768, 512))
         // Texture uses a whole guide at 8 × 1024 × 1024 pixels, then switches to bands.
         try fixture(at: picture, stripes: true, width: 4096, height: 2048)
         try fixture(at: large, stripes: true, width: 9520, height: 6336)
         let engine = Imaging(previews: folder)
-        for url in [raw, picture, large] {
+        for url in [raw, zoomed, picture, large] {
             let photo = try await engine.ingest(url)
             let record = folder.appending(path: "photo.json")
             try JSONEncoder().encode(photo).write(to: record)
             var cases: [(ExportFormat, String)] = [(.jpeg, "exposure"), (.tiff, "exposure"), (.tiff, "brush")]
-            if photo.isRaw {
+            if url == zoomed {
+                cases = [(.jpeg, "exposure"), (.jpeg, "noise")]
+            } else if photo.isRaw {
                 cases += [(.raw, "exposure"), (.jpeg, "noise"), (.jpeg, "noise and sharpening")]
             } else if url == large { cases = [(.jpeg, "sharpening")] }
             else { cases.append((.jpeg, "texture")) }
@@ -89,7 +98,7 @@ extension Checks {
         default: throw Failure("Unknown export edit")
         }
         var options = ExportOptions()
-        options.prefix = photo.format + "-" + edit
+        options.prefix = photo.url.deletingPathExtension().lastPathComponent + "-" + edit
         options.format = format
         let engine = Imaging(previews: folder, memory: 16 << 30)
         let batch = try await engine.prepareExport([photo], project: [photo], folder: folder, options: options)

@@ -57,10 +57,10 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: 
         if (measured) |m| m.* = @import("raw_noise.zig").estimateCamera(pixels, width, .{});
         return pixels;
     }
-    const raw = retained orelse try allocator.alloc(u16, stride * rows);
+    const sensor = @import("raw_shadows.zig");
+    const raw = retained orelse try sensor.unpack(shadows, sensor.filled, .{ allocator, stride * rows, decode, .{input} });
     defer if (retained == null) allocator.free(raw);
-    if (raw.len != stride * rows) return error.InvalidDimensions;
-    try decode(input, raw);
+    if (retained != null) try decode(input, raw);
     const visible = raw[0 .. stride * height];
     const noise = @import("cr2_noise.zig");
     if (mode == .signed) {
