@@ -265,6 +265,15 @@ extension Checks {
             let kept = try await closed.canvas(set(noise), revision: 0), stays = try await pixels(kept)
             try expect(kept.source == .earlierNoise && stays == fifty, "nothing in memory without Noise, so the photo stays at 50 and says so")
         }
+        // With only its sibling's reduction available the copy can show earlier Noise
+        // in Develop. Grid must not keep that picture as the copy's finished tile.
+        let copy = set(0).copyVersion()
+        let temporary = try await closed.canvas(copy, revision: 0)
+        guard temporary.source == .earlierNoise, try await pixels(temporary) == fifty,
+              let file = try closed.file(closed.gridKey(copy)) else { throw Failure("Missing offline stand-in for the copy") }
+        let offlineTile = try? await closed.thumbnail(copy)
+        await closed.tilesSaved()
+        try expect(offlineTile?.settled != true && !Imaging.exists(file), "Grid never saves another copy's Noise while the drive is away")
         let missing = try await cold.canvas(set(50), revision: 0), other100 = try await cold.canvas(set(100), revision: 0)
         try expect(missing.source == .approximateNoise && missing.nativeSize != nil, "without its original the photo stays, but never as finished")
         try expect(try await pixels(missing) != pixels(other100), "an approximate Noise still moves with its slider")
