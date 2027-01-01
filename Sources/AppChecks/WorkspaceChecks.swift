@@ -398,14 +398,6 @@ private let longerChecks = [
             print("NOT RUN: pointer hidden by typing")
         }
         check("Export takes the first letters and Escape cancels just the name") { try checkExportName(root) }
-        for appearance in WorkspaceAppearance.allCases {
-            check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
-        }
-        check("Every dialogue with little in it is as large as that") { try checkDialogueSizes(root, much: false) }
-        check("Every dialogue with a lot in it fits the smallest window") { try checkDialogueSizes(root, much: true) }
-        check("Nothing in an open dialogue moves away from the pointer") { try checkDialogueStays(root) }
-        check("A long folder name never cuts off the count beside it") { try checkLongNames(root) }
-        check("Shooting Statistics never shows old rows under a new choice") { try checkStatisticsWait(root) }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
@@ -540,6 +532,14 @@ private let longerChecks = [
     check("another appearance keeps a held slider and half a name") { try checkAppearanceSwitch(root) }
     check("a running export finishes across changes of appearance") { try checkAppearanceExport(root) }
     check("a click on the stack count opens and closes the stack, in Grid and the filmstrip and in the smallest window") { try checkStackCount(root) }
+    for appearance in WorkspaceAppearance.allCases {
+        check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
+    }
+    check("Every dialogue with little in it is as large as that") { try checkDialogueSizes(root, much: false) }
+    check("Every dialogue with a lot in it fits the smallest window") { try checkDialogueSizes(root, much: true) }
+    check("Nothing in an open dialogue moves away from the pointer") { try checkDialogueStays(root) }
+    check("A long folder name never cuts off the count beside it") { try checkLongNames(root) }
+    check("Shooting Statistics never shows old rows under a new choice") { try checkStatisticsWait(root) }
 }
 
 /// Read the pixels a photographer would. An edit shows in brightness and fill, never in another handle.
