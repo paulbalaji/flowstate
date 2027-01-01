@@ -454,6 +454,10 @@ extension Checks {
                            "Preset \(row.sender) on \(columns[i]) matches hover and keeps compatible films")
             }
         }
+        var contrast = Edits()
+        contrast.contrast = 1.3
+        let unchanged = try contrast.applying(to: recipients, fromRaw: true, groups: [.contrast], previous: nil, preset: true)
+        try expect(unchanged.changes.map(\.edits.profile) == columns, "A preset without Profile leaves every film alone")
         for amount in [0.0, 30.0] {
             var panel = Edits()
             panel.finishing = FinishingEdits()
