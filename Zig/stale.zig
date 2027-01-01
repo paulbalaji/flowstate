@@ -804,6 +804,92 @@ fn painted(number: u8, edits: masks.Edits, s: d.Settings) State {
     return state;
 }
 
+// Repaint the same corner without changing coverage. A fresh draw measures
+// the same sharpening threshold, so even a one-step change is stale data.
+test "brush pairs keep the corner identical to a fresh draw" {
+    if (!preview.sg_metal_available()) return error.SkipZigTest;
+    const rgb = @import("rgb_develop.zig");
+    const w = 151;
+    const h = 103;
+    const side = 64;
+    const source = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(source);
+    const whole = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(whole);
+    var corner: [side * side]Pixel = undefined;
+    var random = std.Random.DefaultPrng.init(93478);
+    for (source) |*pixel| {
+        for (pixel[0..3]) |*v| v.* = random.random().int(u16);
+        pixel[3] = 65535;
+    }
+    var input: [*]f32 = undefined;
+    const live = preview.sg_preview_prepare(w, h, w, null, &input) orelse return error.Metal;
+    defer preview.sg_preview_release(live);
+    try std.testing.expect(preview.sg_preview_decode(input, source.ptr, w, h));
+
+    // Paint the first adjustment under the second. Glow is global only,
+    // and the last column adds a separate gradient to the brush.
+    const Effect = enum { shadows, highlights, clarity, dehaze, texture, noise, sharpening, glow, local };
+    const effects = std.enums.values(Effect);
+    var failed = false;
+    for (effects, 0..) |first, i| for (effects[i + 1 ..]) |second| {
+        errdefer std.debug.print("brush {s} + {s}\n", .{ @tagName(first), @tagName(second) });
+        const stroke: masks.Edits = switch (first) {
+            .shadows => .{ .shadows = 95 },
+            .highlights => .{ .highlights = -95 },
+            .clarity => .{ .clarity = -90 },
+            .dehaze => .{ .dehaze = 80 },
+            .texture => .{ .texture = 70 },
+            .noise => .{ .noise = 80 },
+            .sharpening => .{ .sharpness = 90 },
+            .glow => .{ .exposure = 1 },
+            .local => unreachable,
+        };
+        var state = painted(0, stroke, .{ .radius = 3 });
+        switch (second) {
+            .shadows => unreachable,
+            .highlights => state.s.highlights = -95,
+            .clarity => state.s.clarity = -90,
+            .dehaze => state.s.dehaze = 80,
+            .texture => state.s.texture = 70,
+            .noise => state.s.luminance = 80,
+            .sharpening => state.s.sharpen = 100,
+            .glow => state.s.glow = some_glow,
+            .local => state.masks[1] = gradient,
+        }
+        if (first == .glow) state.s.glow = some_glow;
+        var edits = Edits{ .width = w, .height = h };
+        defer edits.deinit();
+        const options = try edits.apply(state);
+        try edits.canvas.?.paint(1, .{ .radius = 0.12, .flow = 1, .feather = 0.2 }, &.{.{ .x = 0.03, .y = 0.01, .pressure = 1 }}, true);
+        try edits.canvas.?.submit();
+        edits.set.?.invalidate();
+        var seconds: f64 = undefined;
+        live.previous = null;
+        try live.render(options, &seconds, null, null);
+        @memcpy(whole, live.output[0 .. w * h]);
+        edits.dirty = .{ .right = side, .bottom = side };
+        edits.set.?.invalidate();
+        var patch: brush.Region = .{};
+        try live.render(options, &seconds, null, &patch);
+        // A full redraw would hide an overwritten guide.
+        if (second == .sharpening) try std.testing.expect(patch.right > 0 and patch.right < w);
+        const worst = furthest(whole, live.output[0 .. w * h]);
+        if (worst != 0) {
+            std.debug.print("brush {s} + {s} patch {any} max16 {d}\n", .{ @tagName(first), @tagName(second), patch, worst });
+            failed = true;
+        }
+
+        // The Zig renderer develops masked detail before extracting a region.
+        const picture_settings = rgb.Settings{ .develop = &edits.s };
+        const rect = region.Rect{ .width = side, .height = side };
+        try std.testing.expectEqual(0, region.sg_native_region(null, null, source.ptr, &picture_settings, w, h, rect, &corner, null, null));
+        try std.testing.expectEqual(0, rgb.sg_rgb_look(source.ptr, w, h, w, &picture_settings, whole.ptr, w, h));
+        for (0..side) |y| try std.testing.expectEqualSlices(Pixel, whole[y * w ..][0..side], corner[y * side ..][0..side]);
+    };
+    try std.testing.expect(!failed);
+}
+
 const fit_rows = [_]Row{
     .{ .name = "a gradient moves", .makes = .fit, .states = &.{ under(gradient, .{ .texture = 40 }), under(elsewhere, .{ .texture = 40 }) } },
     .{ .name = "a mask is removed", .makes = .fit, .states = &.{ under(gradient, .{ .texture = 40 }), .{ .s = .{ .texture = 40 } } } },

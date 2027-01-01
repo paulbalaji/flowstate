@@ -129,7 +129,7 @@ const Plan = struct {
     // 11 is the light lent by the whole photo to a section.
     // 12..14 hold the measured surrounds across export submissions,
     // 15 the tone pyramid and 16 the unmasked scene key.
-    // 17 retains scattered light, 18 the noise floor while Grain reuses 7.
+    // 17 retains scattered light, 18 the measured noise windows.
     sizes: [19]usize = @splat(0),
     overwrites_source: bool = false,
     // Five distinct glows can each add 24 passes.
@@ -437,7 +437,7 @@ const Plan = struct {
             else => 8,
         };
 
-        const noise: u32 = if (kind == 1 or kind == 4) self.noiseSlot() else 0;
+        const noise: u32 = if (kind == 1 or kind == 4) noise_windows else 0;
         // Coarse grain follows framing. Reuse the local maps without
         // overwriting the cached spatial result or geometry.
         const dst: u32 = if (output) 1 else if (kind == 3) (if (src == 7) 8 else 7) else next(src);
@@ -558,18 +558,15 @@ const Plan = struct {
         self.limit();
     }
 
-    // Coarse grain overwrites slot 7 between bands. The scene key is
-    // still in use, so keep the measured windows in their own slot.
-    fn noiseSlot(self: *const Plan) u32 {
-        return if (self.banded) 18 else 7;
-    }
+    // Keep these across strokes. Slot 7 still holds the tone pyramid or
+    // a Clarity or Dehaze guide, and Grain reuses it between export bands.
+    const noise_windows = 18;
 
     fn noiseFloor(self: *Plan, src: u32, w: usize, h: usize, scale: f32, s: d.Settings) !void {
         if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
         const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
-        const slot = self.noiseSlot();
-        self.sizes[slot] = @max(self.sizes[slot], 2 * 9 * 4);
-        self.add("noiseFloor", @intFromBool(self.section != null or self.detail_floor != null), 32, 4, .{ src, slot, 0, 0 }, Noise{
+        self.sizes[noise_windows] = 2 * 9 * 4;
+        self.add("noiseFloor", @intFromBool(self.section != null or self.detail_floor != null), 32, 4, .{ src, noise_windows, 0, 0 }, Noise{
             .width = @intCast(w),
             .height = @intCast(h),
             .scale = scale,
@@ -623,8 +620,7 @@ const Plan = struct {
         src = self.surrounds(src, w, h, s, stages, null, .output);
         if (self.native) return src;
         // A patch must use the same sharpening threshold as its neighbours.
-        // The full draw before the stroke left it in slot 7. A full draw
-        // after the stroke measures again, as does export.
+        // The next full draw and export measure again.
         if (stages.noise() or (stages.has(.sharpen) and self.dirty == null)) try self.noiseFloor(src, w, h, scale, s);
         if (stages.has(.chroma)) {
             self.window(src, w, h, 1, 0, 0, 0, 0);
@@ -648,7 +644,7 @@ const Plan = struct {
             const dst = if (self.native) src else next(src);
             self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
             if (self.section) |tile| if (tile.guides.reuse.sharpen) {
-                self.add("sharpenColumns", 1, w, h, .{ src, 0, dst, self.noiseSlot() }, data);
+                self.add("sharpenColumns", 1, w, h, .{ src, 0, dst, noise_windows }, data);
                 self.bind(tile.guides.sharpen);
                 return dst;
             };
@@ -658,7 +654,7 @@ const Plan = struct {
             self.texture_rows = false;
             self.add("sharpenRows", 0, w, h, .{ src, 6, 0, 0 }, data);
             if (self.dirty) |r| self.passes[self.count - 1].limit(r.grow(radius), 1, 1);
-            self.add("sharpenColumns", 0, w, h, .{ src, 6, dst, self.noiseSlot() }, data);
+            self.add("sharpenColumns", 0, w, h, .{ src, 6, dst, noise_windows }, data);
             self.limit();
             return dst;
         }
