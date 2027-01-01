@@ -717,7 +717,7 @@ package actor Imaging {
     private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue?) async -> CGImage? {
         let edge = max(photo.width, photo.height)
         guard !Task.isCancelled, let stamp = try? await photo.askStamp(), !stamp.placeholder,
-              let data = try? await originalBytes(photo, limit: originalLimit), !Task.isCancelled else { return nil }
+              let data = try? await originalBytes(photo, limit: originalLimit(photo.url)), !Task.isCancelled else { return nil }
         // Decode the same immutable bytes while checking the whole file.
         // Never publish a preview until both the digest and stamp match.
         async let verified: Void = verifyOriginal(photo, data)

@@ -84,7 +84,7 @@ struct CardMonitor: ViewModifier {
             return
         }
         let notice = ImportReceipt.disconnected(volume, lib.incoming?.added)
-        let importing = lib.job != nil && lib.unfinished?.importing == true
+        let importing = lib.job != nil && lib.unfinished?.kind == .importing
         let inUse = importing || lib.sheet == .ingest
         if importing { lib.stopJob() }
         lib.discardImport()

@@ -40,7 +40,7 @@ enum Ordering: String, CaseIterable, Codable {
 
 enum Sheet: String, CaseIterable, Identifiable {
     case ingest, classicImport, export, album, credit, time, rename, statistics, findOriginals
-    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective
+    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective, panorama
     var id: String { rawValue }
 }
 
@@ -898,7 +898,7 @@ final class Library {
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
                 whenOpened = (active.map { [$0] } ?? [], active)
-            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective:
+            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective, .panorama:
                 whenOpened = (selection, active)
             default:
                 whenOpened = ([], nil)
@@ -972,6 +972,7 @@ final class Library {
     var status = "Ready" {
         didSet {
             heavyNumbers = []
+            givenUp = nil
             showingImportReceipt = false
             exportedFolder = nil
             reportedMissing = []
@@ -2348,6 +2349,8 @@ final class Library {
         return job == nil ? nil : jobWait
     }
     private var jobWait: String?
+    /// What Stop says about a finished file.
+    @ObservationIgnored private var leftBehind: String?
 
     // Keep the standard Edit menu and text responder except when a project
     // action is at the top of either stack. The action itself checks again.
@@ -2418,6 +2421,8 @@ final class Library {
     }
 
     @ObservationIgnored private var jobGeneration = 0
+    /// The job that Stop gave up on, until anything newer is said or started.
+    @ObservationIgnored private var givenUp: Int?
     @ObservationIgnored private var journal: Project.Journal?
     @ObservationIgnored var workingFile: String?
     /// Photos an export or a copy has yet to finish, for the question before quitting.
@@ -2456,6 +2461,7 @@ final class Library {
         guard job == nil, !closed, !project.saves.sealed else { return }
         burstOffer = nil
         jobWait = wait
+        (leftBehind, givenUp) = (nil, nil)
         unfinished = work
         let generation = jobGeneration
         driveWait = DriveWait()
@@ -2472,6 +2478,7 @@ final class Library {
                     if wasExporting, sheet == .export, exportSummary == nil {
                         if exportNotice != nil { sheet = .export } else { sheet = nil }
                     }
+                    if let leftBehind { status = "\(Task.isCancelled ? "Cancelled" : "Stopped"). \(leftBehind)" }
                 }
             }
             do {
@@ -2519,6 +2526,7 @@ final class Library {
     func abandonJob() {
         guard let job else { return }
         job.cancel()
+        let generation = jobGeneration
         jobGeneration += 1
         let stoppedExport = exportProgress != nil, known = completed?()
         if stoppedExport {
@@ -2546,7 +2554,11 @@ final class Library {
         workingFile = nil
         // Add never writes the original. Its readers may still be decoding
         // bytes in memory, so a slow cancellation says nothing about the drive.
-        if adding { status = "Cancelled"; return }
+        if adding {
+            status = "Cancelled"
+            givenUp = generation
+            return
+        }
         status = "The drive isn’t responding. " + (names.isEmpty
             ? "Check the files before trying again."
             : "The state of \(names) is unknown. Check before trying again.")
@@ -2840,6 +2852,44 @@ final class Library {
         }
     }
 
+    /// Saves the panorama next to its first photo and adds it to the project.
+    /// Stop puts a finished one in the Trash.
+    func merge(_ panorama: Panorama) {
+        guard job == nil else { return }
+        sheet = nil
+        let work = UnfinishedWork(kind: .merging, left: 1, total: PhotoCount(files: 1, pairs: 0))
+        let generation = jobGeneration
+        var made: PublishedFile?
+        run(wait: "Finish merging first", work: work, finally: { [self] in
+            guard let made, model.find(PathKey(made.url.path)) == nil else { return }
+            let place = await made.takeBack(), name = made.url.lastPathComponent
+            let words: String? = switch place {
+            case .trashed: "\(name) is in the Trash."
+            case .left: "\(name) was left in the folder."
+            case .unknown: "\(name) may still be in the folder."
+            case .gone: nil
+            }
+            // Without an answer from the drive the job has already ended, with one word. Only its own word gets more.
+            if generation == jobGeneration { leftBehind = words }
+            else if let words, givenUp == generation { status = "Cancelled. \(words)" }
+        }) { [self] in
+            let revision = selectionRevision
+            incoming = ([], false)
+            defer { if generation == jobGeneration { incoming = nil } }
+            status = "Merging \(PhotoCount(files: panorama.photos.count, pairs: 0).label)…"
+            let merged = try await viewer.merge(panorama, avoiding: Set(photos.map { PathKey($0.url.path) })), file = merged.url
+            made = merged
+            try Task.checkCancellation()
+            guard generation == jobGeneration else { return }
+            let batch = try await ImportBatch(engine: worker, destination: nil, photographer: panorama.photos[0].photographer, library: photos)
+            try await addReferences([file], batch: batch) { false }
+            guard generation == jobGeneration, let place = model.find(PathKey(file.path)) else { return }
+            let dated = photos[place].capture == panorama.photos[0].displayCapture
+            if error == nil { status = "Saved \(file.lastPathComponent)" + (dated ? "" : ". Couldn’t update the capture time.") }
+            if revision == selectionRevision, model.find(photos[place].id, visible: true) != nil { select(photos[place]) }
+        }
+    }
+
     func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, listed: [URL]? = nil, known: [URL: ImportedPhotos.Copy] = [:], others: String? = nil,
                 photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil,
                 tracking: URL? = nil) {
@@ -2856,7 +2906,7 @@ final class Library {
         final class Folders { var made = [URL]() }
         let folders = Folders()
         let submitted = sheet == .ingest ? importDraft : nil
-        let work = UnfinishedWork(importing: true, left: files.count, total: PhotoCount(urls: files))
+        let work = UnfinishedWork(kind: .importing, left: files.count, total: PhotoCount(urls: files))
         run(wait: "Finish importing first", work: work, finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"

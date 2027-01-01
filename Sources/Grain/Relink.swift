@@ -96,7 +96,7 @@ package struct FileStamp: Hashable, Codable {
     // check before a move still require exact bytes.
     func matchingOriginal(_ url: URL, among photos: [Photo], actual: String? = nil) throws -> Photo? {
         var found = photos.first { $0.digest == actual }
-        guard !placeholder, size <= Imaging.originalLimit,
+        guard !placeholder, size <= Imaging.originalLimit(url),
               photos.contains(where: { $0.digest != actual && $0.canRecogniseRewrite }) else { return found }
         var file = try originalFile(url)
         guard actual == nil || actual == file.hash else { throw Failure.changedOriginal }
@@ -111,7 +111,7 @@ package struct FileStamp: Hashable, Codable {
 
     func identity(_ url: URL, of photo: Photo, digest: String) async throws -> OriginalFile.Match {
         if digest == photo.digest { return .same }
-        guard !placeholder, size <= Imaging.originalLimit, photo.canRecogniseRewrite else { return .different }
+        guard !placeholder, size <= Imaging.originalLimit(url), photo.canRecogniseRewrite else { return .different }
         return try await PhotoBudget.reading(url) {
             var file = try originalFile(url)
             guard file.hash == digest else { throw Failure.changedOriginal }

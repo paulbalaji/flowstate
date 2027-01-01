@@ -1,4 +1,14 @@
 # Changelog
+### Added
+
+- Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
+- Open larger uncompressed, tiled linear DNGs when memory allows.
+
+### Fixed
+
+- **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
+- The info overlay ends without an empty line on photos that have no camera settings.
+
 ### Changed
 
 - **Shooting Statistics** shows its four numbers large, with the word beside each. In every row, the outline stands for all photos and the filled part for the picked ones.

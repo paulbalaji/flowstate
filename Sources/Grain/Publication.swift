@@ -46,7 +46,48 @@ final class DestinationDirectory: Sendable {
     }
 }
 
+/// A file that this app has just put in place. Stop can take it back.
+package struct PublishedFile: Sendable {
+    package let url: URL
+    private let folder: DestinationDirectory
+    private let stamp: FileStamp?
+
+    /// Keep the file open across its rename. FAT only gives it a lasting number then.
+    init(_ url: URL, in folder: DestinationDirectory, descriptor: Int32) {
+        (self.url, self.folder) = (url, folder)
+        stamp = try? FileStamp(descriptor: descriptor)
+    }
+
+    /// Where the file is afterwards. `unknown` if nobody can look, as without its drive, or finds another file under its name.
+    package enum Place { case trashed, left, gone, unknown }
+
+    /// To the Trash and never deleted, as another app may have changed it since in a way
+    /// that only its bytes show. What is clearly another file stays.
+    @concurrent package nonisolated func takeBack() async -> Place {
+        PhotoBudget.asking(url)
+        var info = stat()
+        if lstat(url.path, &info) == 0, let stamp, case let found = FileStamp(info), found.identity == stamp.identity, found.size == stamp.size,
+           abs(found.seconds - stamp.seconds) <= 2, (try? Imaging.moveToTrash(url)) != nil { return .trashed }
+        if fstatat(folder.fileDescriptor, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0 { return FileStamp(info).identity == stamp?.identity ? .left : .unknown }
+        return errno == ENOENT ? .gone : .unknown
+    }
+}
+
 extension Imaging {
+    /// The only way to the Trash. FLOWSTATE_HOME has one of its own, so no check can reach the real one.
+    package static func moveToTrash(_ url: URL) throws {
+        let manager = FileManager.default
+        guard let home = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] else { return try manager.trashItem(at: url, resultingItemURL: nil) }
+        let trash = URL(fileURLWithPath: home).appending(path: "Trash"), stem = url.deletingPathExtension().lastPathComponent
+        try manager.createDirectory(at: trash, withIntermediateDirectories: true)
+        var place = trash.appending(path: url.lastPathComponent), number = 1
+        while manager.fileExists(atPath: place.path) {
+            number += 1
+            place = trash.appending(path: try numbered(stem, number)).appendingPathExtension(url.pathExtension)
+        }
+        try manager.moveItem(at: url, to: place)
+    }
+
     // A card copy can use names relative to its open folder. Projects may
     // instead move from a private staging folder on the same volume.
     static func publishExclusive(_ staged: String, to destination: String, in directory: Int32 = AT_FDCWD) throws {

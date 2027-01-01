@@ -138,6 +138,8 @@ const Codec = struct {
 pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
     // A restored frame must carry every notice shown under Profile.
     if (raw.sg_raw_estimated(f) or f.lens_warning or f.iso_warning != null) return 0;
+    // It has no room for the stops a panorama is held down by either.
+    if (f.headroom != null) return 0;
     // This header cannot represent arbitrary illuminants or camera calibration.
     if (f.model == .dng) return 0;
     if (!f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;
@@ -307,6 +309,9 @@ test "a stored reduction preserves alternating saturated colours and half-turn o
     var conflict = frame;
     conflict.iso_warning = .conflicting;
     try t.expectEqual(0, sg_raw_store(&conflict, 4096, 4, null, 0));
+    var panorama = frame;
+    panorama.headroom = 0;
+    try t.expectEqual(0, sg_raw_store(&panorama, 4096, 4, null, 0));
     const bytes = try t.allocator.alloc(u8, sg_raw_store(&frame, 4096, 4, null, 0));
     defer t.allocator.free(bytes);
     try t.expectEqual(bytes.len, sg_raw_store(&frame, 4096, 4, bytes.ptr, bytes.len));

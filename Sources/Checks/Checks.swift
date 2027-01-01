@@ -46,6 +46,7 @@ import UniformTypeIdentifiers
         let out = root.appending(path: "Output")
         for dir in [card, out] { try manager.createDirectory(at: dir, withIntermediateDirectories: true) }
         defer { try? manager.removeItem(at: root) }
+        setenv("FLOWSTATE_HOME", root.path, 1)
         let library = try Project.fixture(at: root.appending(path: ".library"))
         let engine = Imaging(previews: library.previews)
         let input = card.appending(path: "sample.JPG")
@@ -102,6 +103,7 @@ import UniformTypeIdentifiers
         try await previewIdentityChecks(root: root)
         try await comparisonTIFFChecks(photo, engine: engine, root: root)
         try await exportFailureChecks(engine: engine, root: root)
+        try await panoramaChecks(root)
         try await engineChecks(photo, root: root)
         try await savedTileChecks(root)
         try await canvasChecks(root)

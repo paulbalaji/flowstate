@@ -275,6 +275,9 @@ pub const Render = struct {
     import_iso: u32 = 0,
     scale: f64 = 1,
     canon_bias: f64 = 0,
+    // How much more light the sensor saw than the values say. More than 1
+    // only for a panorama, which holds them down to keep highlights.
+    capture: f64 = 1,
     canon_mono_pass: bool = false,
     canon_projection: ?bool = null,
     // How much of the +1 EV highlight curve a reduced frame needs.
@@ -360,18 +363,20 @@ pub const Render = struct {
             .matrix_only => blk: {
                 var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
                 for (&rgb) |*c| c.* *= self.ramp * gain;
-                if (self.red[0] != 0 or self.red[1] != 0) calibrateRed(&rgb, self.red, if (self.sony_hues) src[0] / self.transform.neutral[0] else 1);
+                var seen = src;
+                for (&seen) |*c| c.* *= self.capture;
+                if (self.red[0] != 0 or self.red[1] != 0) calibrateRed(&rgb, self.red, if (self.sony_hues) seen[0] / self.transform.neutral[0] else 1);
                 // Restore green in bright blues. Weight the matrix correction
                 // by capture samples so Exposure cannot move the transition.
                 const nikon = self.nikon_blue;
                 if ((self.sony_hues or nikon.blue > 0) and rgb[2] > @max(rgb[0], rgb[1])) {
                     const smooth = @import("colour.zig").smooth;
                     const excess = rgb[2] - @max(rgb[0], rgb[1]);
-                    const blue = src[2] * nikon.blue;
+                    const blue = seen[2] * nikon.blue;
                     const strength = if (self.sony_hues)
-                        smooth(2 * src[2] / self.transform.neutral[2])
+                        smooth(2 * seen[2] / self.transform.neutral[2])
                     else
-                        smooth(4 * (blue - nikon.start)) * smooth(8 * (blue - src[1] * nikon.green));
+                        smooth(4 * (blue - nikon.start)) * smooth(8 * (blue - seen[1] * nikon.green));
                     rgb[1] += (3.0 / 16.0) * excess * strength;
                 }
                 if (self.estimated_cr3) {
@@ -379,10 +384,10 @@ pub const Render = struct {
                     // the shift by capture green and stop at the violet side.
                     const r, const g, const b = rgb;
                     const sky = @max(0, @min((b - g) / 8, g - r));
-                    rgb[0] -= sky * @import("colour.zig").smooth(2 * src[1] / self.transform.neutral[1]);
+                    rgb[0] -= sky * @import("colour.zig").smooth(2 * seen[1] / self.transform.neutral[1]);
                     // Ease the opposite ends of the blue axis before the
                     // gamut limit flattens lights or yellow texture.
-                    const blue = @max(0, b - 2 * @max(r, g)) / 8 * @import("colour.zig").smooth(4 * src[2] / self.transform.neutral[2]);
+                    const blue = @max(0, b - 2 * @max(r, g)) / 8 * @import("colour.zig").smooth(4 * seen[2] / self.transform.neutral[2]);
                     rgb[0] += 1.5 * blue;
                     rgb[1] += blue;
                     rgb[2] += @max(0, @min(r, g) - b - @abs(r - g)) / 8;
@@ -391,7 +396,7 @@ pub const Render = struct {
                     // Require a red signal above twice the other channels
                     // at capture, independent of the Exposure edit.
                     const neutral = self.transform.neutral;
-                    const signal = src[0] / neutral[0] - 2 * @max(src[1] / neutral[1], src[2] / neutral[2]);
+                    const signal = seen[0] / neutral[0] - 2 * @max(seen[1] / neutral[1], seen[2] / neutral[2]);
                     const red = @max(0, @min(r - 2.5 * @max(g, b), 1.5 * b)) / 4 * @import("colour.zig").smooth(64 * signal - 2);
                     rgb[1] += red;
                     rgb[2] -= red;

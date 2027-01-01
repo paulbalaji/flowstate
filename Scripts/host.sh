@@ -27,6 +27,12 @@ if [[ $action == library && $3 == FlowstateMac ]]; then
         }
         END { if (bad) exit 1 }
     ' Sources/Flowstate/*.swift >&2
+    # Only Imaging.moveToTrash knows that a check has a Trash of its own.
+    if [[ $(cat Sources/{Flowstate,Grain}/*.swift | grep -c trashItem) != 1 ]]; then
+        grep -n trashItem Sources/{Flowstate,Grain}/*.swift >&2
+        echo "Use Imaging.moveToTrash" >&2
+        exit 1
+    fi
 fi
 build=(swift build -c release)
 unset FLOWSTATE_TIMING
@@ -126,7 +132,7 @@ esac
 
 app=.build/flowstate.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp Resources/wordmark.svg Resources/howe-ridge.jpg LICENSE docs/jpegli-LICENSE.txt docs/rawtoaces-LICENSE.txt "$app/Contents/Resources/"
+cp Resources/wordmark.svg Resources/howe-ridge.jpg LICENSE docs/jpegli-LICENSE.txt docs/opencv-LICENSE.txt docs/rawtoaces-LICENSE.txt "$app/Contents/Resources/"
 cp .build/flowstate.icns "$app/Contents/Resources/flowstate.icns"
 xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libFlowstateMac.a" "$engine" "$preview" \
     -Xlinker -dead_strip -Xlinker -S "${libraries[@]}" -framework AppKit \
