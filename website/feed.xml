@@ -4,8 +4,16 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2027-01-01T15:15:00Z</updated>
+  <updated>2027-01-05T12:00:00Z</updated>
   <author><name>flowstate</name></author>
+  <entry>
+    <title>0.18.0 Release Notes</title>
+    <link href="https://flowstate.rocks/blog/0-18-0/"/>
+    <id>https://flowstate.rocks/blog/0-18-0/</id>
+    <published>2027-01-05T12:00:00Z</published>
+    <updated>2027-01-05T12:00:00Z</updated>
+    <summary>Twelve films. Two photos on one frame. More detail in shadows.</summary>
+  </entry>
   <entry>
     <title>0.17.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-17-0/"/>
