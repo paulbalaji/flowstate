@@ -20,6 +20,8 @@ extension Checks {
         var failures = [String: String]()
         try await checkEstimateReads(root, engine: engine, jpeg: jpeg)
         try await checkEstimateUnknown(root, engine: engine, jpeg: jpeg)
+        try checkSettled()
+        try await checkEstimateAfterListing(root, engine: engine, jpeg: jpeg)
         for trial in 0..<240 {
             let base = root.appending(path: "Copies \(trial)")
             defer { try? manager.removeItem(at: base) }
@@ -153,16 +155,15 @@ extension Checks {
         twin[twin.count - 1] ^= 1
         let note = Data("<x a='1'/>".utf8), other = Data("<x a='2'/>".utf8)
         // Serial number and fraction of the second on the card and in the folder, whether the photo and its XMP are the same.
-        let cases: [(name: String, card: (String?, String?), folder: (String?, String?), photo: Data, note: Data?, upper: Bool, count: Int, listed: Bool)] = [
-            ("everything known", ("7", "100"), ("7", "100"), jpeg, nil, false, 0, false),
-            ("the next photo of a burst", ("7", "500"), ("7", "100"), twin, nil, false, 1, false),
-            ("only the card has the fraction", ("7", "100"), ("7", nil), twin, nil, true, 1, false),
-            ("only the folder has the fraction", ("7", nil), ("7", "100"), twin, nil, true, 1, false),
-            ("no serial number, another photo", (nil, nil), (nil, nil), twin, nil, true, 1, false),
-            ("no serial number, the same photo", (nil, nil), (nil, nil), jpeg, nil, true, 1, false),
-            ("no serial number, but the listing found it", (nil, nil), (nil, nil), jpeg, nil, false, 0, true),
-            ("the same XMP", ("7", nil), ("7", nil), jpeg, note, false, 0, false),
-            ("another XMP of the same size", ("7", nil), ("7", nil), jpeg, other, false, 1, false),
+        let cases: [(name: String, card: (String?, String?), folder: (String?, String?), photo: Data, note: Data?, upper: Bool, count: Int)] = [
+            ("everything known", ("7", "100"), ("7", "100"), jpeg, nil, false, 0),
+            ("the next photo of a burst", ("7", "500"), ("7", "100"), twin, nil, false, 1),
+            ("only the card has the fraction", ("7", "100"), ("7", nil), twin, nil, true, 1),
+            ("only the folder has the fraction", ("7", nil), ("7", "100"), twin, nil, true, 1),
+            ("no serial number, another photo", (nil, nil), (nil, nil), twin, nil, true, 1),
+            ("no serial number, the same photo", (nil, nil), (nil, nil), jpeg, nil, true, 1),
+            ("the same XMP", ("7", nil), ("7", nil), jpeg, note, false, 0),
+            ("another XMP of the same size", ("7", nil), ("7", nil), jpeg, other, false, 1),
         ]
         var failures = [String]()
         for (index, test) in cases.enumerated() {
@@ -183,8 +184,7 @@ extension Checks {
                 photo.exif?.subsecond = fraction
                 return ImportEstimate.Header(photo)
             }
-            let known = test.listed ? [file: ImportedPhotos.Copy(at: shoot.appending(path: "A.jpg"))] : [:]
-            guard let space = await estimate.space([file], selected: [file], first: shoot, second: nil, photographer: nil, known: known, library: [],
+            guard let space = await estimate.space([file], selected: [file], first: shoot, second: nil, photographer: nil, known: [:], library: [],
                                                    engine: engine)[shoot] else { throw Failure("No estimate for \(test.name)") }
             let batch = try await ImportBatch(engine: engine, destination: shoot, photographer: "", library: [])
             let written = try await batch.plan([file]).first.count
@@ -194,6 +194,90 @@ extension Checks {
         }
         guard failures.isEmpty else { throw Failure("Import estimates: \(failures.joined(separator: "; "))") }
         print("PASS the estimate never says less than Copy writes, in \(cases.count) ways to know too little")
+    }
+
+    /// Every answer of the headers with every answer of the listing.
+    private static func checkSettled() throws {
+        typealias Answer = ImportEstimate.Header.Answer
+        let rows: [(headers: Answer, listing: [(Answer?, Answer)])] = [
+            (.same, [(nil, .same), (.same, .same), (.different, .different), (.unknown, .unknown)]),
+            (.different, [(nil, .different), (.same, .different), (.different, .different), (.unknown, .different)]),
+            (.unknown, [(nil, .unknown), (.same, .same), (.different, .different), (.unknown, .unknown)]),
+        ]
+        for row in rows {
+            for (listing, expected) in row.listing {
+                let answer = ImportEstimate.Header.settle(headers: row.headers, listing: listing)
+                guard answer == expected else {
+                    throw Failure("Headers \(row.headers), listing \(listing.map { "\($0)" } ?? "silent"): \(answer), not \(expected)")
+                }
+            }
+        }
+        print("PASS a contradiction wins in the estimate, in 12 combinations")
+    }
+
+    /// Somebody changes a photo in place and with the same size, on the card or in the project, before Import lists the card or after it.
+    private static func checkEstimateAfterListing(_ root: URL, engine: Imaging, jpeg: Data) async throws {
+        enum Change: String, CaseIterable { case nothing, timeOnCard = "the time on the card", timeInProject = "the time in the project", pixels = "pixels on the card",
+                                                touched = "pixels in the project before the listing", checked = "the same, and flowstate has checked the project since",
+                                                other = "pixels on the card before the listing" }
+        let numbered = NSMutableData()
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let target = CGImageDestinationCreateWithData(numbered, "public.jpeg" as CFString, 1, nil) else { throw Failure("No JPEG") }
+        CGImageDestinationAddImageFromSource(target, source, 0, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifBodySerialNumber: "7"]] as CFDictionary)
+        guard CGImageDestinationFinalize(target) else { throw Failure("No JPEG with a serial number") }
+        let time = Data("2026:04:20 05:12:09".utf8), later = Data("2026:04:20 05:12:08".utf8)
+        var failures = [String](), count = 0
+        for (serial, bytes) in [(nil, jpeg), ("7", numbered as Data)] {
+            // With everything known and equal nobody reads the pixels, so a change there goes unnoticed.
+            for what in Change.allCases where serial == nil || what != .pixels && what != .other {
+                count += 1
+                let base = root.appending(path: "Listed \(count)"), card = base.appending(path: "Card"), shoot = base.appending(path: "Shoot")
+                defer { try? FileManager.default.removeItem(at: base) }
+                for folder in [card, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+                let file = card.appending(path: "A.jpg"), original = shoot.appending(path: "A.jpg")
+                for url in [file, original] { try bytes.write(to: url) }
+                var photo = Photo(url: original, digest: try Imaging.digest(original), width: 900, height: 600, camera: "Test Camera", lens: "",
+                                  capture: "2026:04:20 05:12:09", settings: "", correctable: false)
+                photo.exif = CameraSettings(serial: serial, focalLength: nil, aperture: nil, iso: nil, shutter: nil)
+                var receipts = try [original: (stamp: FileStamp(original)!, hash: photo.digest)]
+                let estimate = ImportEstimate()
+                func change(_ url: URL, _ edit: (inout Data) -> Void) throws {
+                    var next = bytes
+                    edit(&next)
+                    let handle = try FileHandle(forWritingTo: url)
+                    try handle.write(contentsOf: next)
+                    try handle.close()
+                }
+                func pixel(_ data: inout Data) { data[data.count - 1] ^= 1 }
+                func clock(_ data: inout Data) { while let place = data.range(of: time) { data.replaceSubrange(place, with: later) } }
+                switch what {
+                case .touched: try change(original, pixel)
+                case .checked:
+                    try change(original, pixel)
+                    receipts = try [original: (stamp: FileStamp(original)!, hash: Imaging.digest(original))]
+                case .other: try change(file, pixel)
+                case .nothing, .timeOnCard, .timeInProject, .pixels: break
+                }
+                let before = [.touched, .checked, .other].contains(what)
+                let known = try await ImportedPhotos.find([file], in: [photo], audit: OriginalAudit(cache: base, receipts: receipts), estimate: estimate,
+                                                          onCard: { _ in false }) { _, _ in }.known
+                guard (known[file] == nil) == before else { throw Failure("The listing: \(what.rawValue), serial number \(serial ?? "none")") }
+                switch what {
+                case .nothing, .touched, .checked, .other: break
+                case .timeOnCard: try change(file, clock)
+                case .timeInProject: try change(original, clock)
+                case .pixels: try change(file, pixel)
+                }
+                guard let space = await estimate.space([file], selected: [file], first: shoot, second: nil, photographer: nil, known: known, library: [photo],
+                                                       engine: engine)[shoot] else { throw Failure("No estimate: \(what.rawValue)") }
+                let written = try await ImportBatch(engine: engine, destination: shoot, photographer: "", library: [photo]).plan([file]).first.count
+                if space.count != written || space.upper != (what == .pixels || what == .touched) || written != (what == .nothing ? 0 : 1) {
+                    failures.append("\(what.rawValue), serial number \(serial ?? "none"): \(space.upper ? "up to " : "")\(space.count), Copy writes \(written)")
+                }
+            }
+        }
+        guard failures.isEmpty else { throw Failure("Import estimates after the listing: \(failures.joined(separator: "; "))") }
+        print("PASS the estimate notices what changed before or after the listing, in \(count) cases")
     }
 
     private static func checkEstimateReads(_ root: URL, engine: Imaging, jpeg: Data) async throws {

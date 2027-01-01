@@ -133,7 +133,7 @@ package enum ImportedPhotos {
     /// camera’s notes and picture, or image data, which differ even within a burst. The others find a file that was cut
     /// off or holds zeros. A smaller damage can go unnoticed, but then the good one is in the project.
     /// Scripts/test_import_places.py checks this on real photos.
-    private static func samePlaces(_ file: URL, _ original: URL) async -> Bool {
+    private static func samePlaces(_ file: URL, _ original: URL) async -> Bool? {
         func places(_ url: URL) async -> [Data]? {
             try? await PhotoBudget.reading(url) {
                 let file = try FileHandle(forReadingFrom: url), start = 1 << 20, piece = 64 << 10
@@ -149,8 +149,8 @@ package enum ImportedPhotos {
         }
         // They are usually on two drives.
         async let card = places(file), project = places(original)
-        guard let a = await card, !a[0].isEmpty else { return false }
-        return await project == a
+        guard let a = await card, let b = await project, !a[0].isEmpty else { return nil }
+        return a == b
     }
 
     /// The photos on a card that the project already has, together with everything that belongs to them, in whichever
@@ -189,8 +189,9 @@ package enum ImportedPhotos {
             return family.photos.allSatisfy { !named($0).isEmpty }
         }
         guard failures.isEmpty, !families.isEmpty else { return listing }
-        let intact = await audit.intact(families.flatMap { $0.photos.flatMap(named) }), absent = CardImport.Absent()
-        let sizes = await audit.sizes()
+        let checked = await audit.checked(families.flatMap { $0.photos.flatMap(named) }), absent = CardImport.Absent()
+        let intact = checked.compactMapValues { $0.intact == true ? $0.stamp : nil }, sizes = await audit.sizes()
+        await estimate.listed(checked)
         var folders = [URL: Bool]()
         func leaves(_ file: URL) -> Bool {
             let folder = file.deletingLastPathComponent()
@@ -221,9 +222,17 @@ package enum ImportedPhotos {
                 rewritten += away.filter { shot?.contradicts(ImportEstimate.Header($0)) != true }
                 // Without a second or a camera, four places can’t tell one photo from the next. Such files are rare.
                 let near = unsure.filter { intact[$0.url] != nil && shot?.identified == true && ImportEstimate.Header($0).identified }
-                for photo in near where await samePlaces(file, photo.url) { return photo }
-                if near.count < unsure.count, let hash = try? await estimate.contents(file, stamp),
-                   let known = unsure.first(where: { $0.digest == hash }) { return known }
+                for photo in near {
+                    guard let same = await samePlaces(file, photo.url) else { continue }
+                    await estimate.compared(file, stamp, with: photo.url, same: same)
+                    if same { return photo }
+                }
+                if near.count < unsure.count, let hash = try? await estimate.contents(file, stamp) {
+                    for photo in unsure {
+                        await estimate.compared(file, stamp, with: photo.url, same: photo.digest == hash)
+                        if photo.digest == hash { return photo }
+                    }
+                }
             }
             return try? stamp.matchingOriginal(file, among: rewritten.filter(\.canRecogniseRewrite))
         }

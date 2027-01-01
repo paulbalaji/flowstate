@@ -33,7 +33,8 @@ extension Checks {
 
         guard let stamp = try FileStamp(source) else { throw Failure("Missing original after Add") }
         let fresh = OriginalAudit(cache: cache, receipts: [source: (stamp, master.digest)])
-        try expect(await fresh.intact(rows) == [source: stamp],
+        let checked = await fresh.checked(rows)
+        try expect(checked[source]?.stamp == stamp && checked[source]?.intact == true && checked[twin]?.intact == nil,
                    "Import recognises a just-added original before the first audit finishes")
 
         try expect(try await OriginalAudit(cache: cache).review(rows).issues.isEmpty,
@@ -44,7 +45,7 @@ extension Checks {
         try expect(!contents.contains(source.lastPathComponent) && !contents.contains(twin.lastPathComponent),
                    "persistent verification cache omits original filenames")
         try changed.write(to: source, options: .atomic)
-        try expect(await fresh.intact([master]).isEmpty, "a receipt cannot hide a replaced original")
+        try expect(await fresh.checked([master])[source]?.intact == nil, "a receipt cannot hide a replaced original")
         let expected: [URL: OriginalIssue] = [source: .changed]
         try expect(try await OriginalAudit(cache: cache).review(rows).issues == expected,
                    "reopened audit detects a same-length replacement once for master and version")
