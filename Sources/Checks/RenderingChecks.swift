@@ -352,6 +352,18 @@ extension Checks {
             $0.finishing = FinishingEdits()
             $0.finishing?.luminance = 50
         }
+        fields["url"] = folder.appending(path: "offline.arw").absoluteString
+        fields["camera"] = "ILCE-7"
+        var sony = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        sony.rendering = Rendering(version: 10)
+        var sharpened = sony.copyVersion()
+        finish([\.luminance: 30, \.sharpen: 25])(&sharpened.edits)
+        let arws = folder.appending(path: "Sony.flowstate")
+        try Project.open(arws, cache: folder, create: true, rendering: 10).save([sony, sharpened])
+        let sonyDB = try Project.open(arws, cache: folder)
+        _ = try sonyDB.loadUpdated()
+        try expect(sonyDB.upgrade?.slots == [0, 1] && sonyDB.upgrade?.count == 2,
+                   "After update lists each offline ARW once, with or without sharpening")
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")

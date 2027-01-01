@@ -88,7 +88,11 @@ iPhone 18 Pro ProRAW photos use the phone’s tone curve and half its local brig
 
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips unreadable lens corrections and keeps the usable ones. Front camera files and colour accuracy on the newer file types remain unverified.
 
-The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
+**Sony ARWs** use the camera’s colour fringing correction when enabled, including the shorter table found in some original α7 files. If the correction would shift a colour too far or sample beyond the sensor, flowstate skips it and keeps any usable distortion correction.
+
+The **R6 Mark III** uses the colour fringing correction in the CR3 when the samples are complete, their distances from the centre increase and any duplicate tables agree. A neutral table leaves the colours in place.
+
+For these files, **Develop** warns when it skips an unusable correction. **Lens Corrections → Profile** shows which corrections were applied.
 
 **Other DNGs (experimental).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The original α7 calibration applies to ARW only. A DNG made from that camera uses the calibration in the file.
 
@@ -322,7 +326,7 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v11 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
-0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists photos with Saturation changes, RAWs other than RAF with Noise Reduction, and Leica Q3 photos above ISO 8,000. Active masks and snapshots count too. Each virtual copy counts separately.
+0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists photos with Saturation changes, RAWs other than RAF with Noise Reduction, all Sony ARWs, and Leica Q3 photos above ISO 8,000. Active masks and snapshots count too. Each virtual copy counts separately.
 
 0.13.0, 0.14.0 and 0.15.0 all use rendering version 9. 0.16.0 uses version 10, because clipped highlights get their colour back. Your saved adjustments stay the same. When updating from before 0.16.0, **After update** also lists every RAW except RAF, including offline photos. Some won’t look different. The project can’t always tell which files have a Bayer pattern without opening the originals. [Changes in earlier versions](https://flowstate.rocks/blog/0-11-0/#different)
 

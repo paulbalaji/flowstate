@@ -156,8 +156,10 @@ fn optics(prime: ?u16, lens: []align(1) const u16, corrections: []align(1) const
         }
     }
     const data = table orelse return geometry.uncorrected;
+    const planes = try fitLateral(data, .rf);
     return .{
-        .planes = try fitLateral(data, .rf),
+        .planes = planes,
+        .corrected = !std.meta.eql(planes, geometry.uncorrected.planes),
         .wide = prime == identity.rf20.id,
         .radius = std.math.hypot(@as(f64, 3492), 2332),
     };

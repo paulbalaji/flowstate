@@ -67,8 +67,8 @@ pub const Input = struct {
     pub fn controlled(self: *const Input) bool {
         const maximum: u16 = if (self.layout == .compressed) 250 else 6400;
         if (!self.reference() or self.iso < 100 or self.iso > maximum) return false;
-        _ = self.lateralCA() catch return false;
-        return true;
+        const ca = self.lateralCA() catch return false;
+        return ca[0].count == 16;
     }
 
     pub fn supportsDetail(self: *const Input) bool {
@@ -95,18 +95,16 @@ pub const Input = struct {
 
     // Only the corrected export requires lens metadata. The standalone
     // probe can still decode frames without a lens correction table.
-    pub fn lateralCA(self: *const Input) ![2][16]i16 {
+    pub fn lateralCA(self: *const Input) ![2]Curve {
         if (!try self.raw.matches(0x7034, &.{1})) return error.UnsupportedArw;
         const words = try self.raw.read(0x7035, 8, 33);
-        if (tiff.short(words, .little) != 32) return error.UnsupportedArw;
-        var tables: [2][16]i16 = undefined;
-        for (&tables, 0..) |*plane, c| {
-            for (plane, 0..) |*knot, i| {
-                const offset = 2 * (1 + c * 16 + i);
-                knot.* = std.mem.readInt(i16, words[offset..][0..2], .little);
-            }
-        }
-        return tables;
+        // The count covers both colours. Padding follows blue, not each grid.
+        const count: u16 = switch (tiff.short(words, .little)) {
+            22 => 11,
+            32 => 16,
+            else => return error.UnsupportedArw,
+        };
+        return .{ Curve.read(words[2..], count), Curve.read(words[2 + 2 * count ..], count) };
     }
 
     pub fn lensSettings(self: *const Input) ![2]f64 {
@@ -132,7 +130,21 @@ pub const Input = struct {
         return table.knots;
     }
 
-    const Curve = struct { count: u16, knots: [16]i16 };
+    pub const Curve = struct {
+        count: u16,
+        knots: [16]i16,
+
+        fn read(bytes: []const u8, count: u16) Curve {
+            var knots: [16]i16 = @splat(0);
+            for (knots[0..count], 0..) |*knot, i| knot.* = std.mem.readInt(i16, bytes[2 * i ..][0..2], .little);
+            return .{ .count = count, .knots = knots };
+        }
+
+        pub fn polynomial(self: Curve, comptime divisor: f64) @import("radial.zig").Polynomial {
+            const radial = @import("radial.zig");
+            return if (self.count == 11) radial.fromKnots(self.knots[0..11].*, divisor) else radial.fromKnots(self.knots, divisor);
+        }
+    };
 
     pub fn distortionTable(self: *const Input) !Curve {
         const setting = tiff.short(try self.raw.read(0x7036, 3, 1), .little);
@@ -146,9 +158,7 @@ pub const Input = struct {
         // the last value instead of being zero.
         const count = tiff.short(words, .little);
         if (count != 11 and count != 16) return error.UnsupportedArw;
-        var knots: [16]i16 = @splat(0);
-        for (knots[0..count], 1..) |*knot, i| knot.* = std.mem.readInt(i16, words[2 * i ..][0..2], .little);
-        return .{ .count = count, .knots = knots };
+        return Curve.read(words[2..], count);
     }
 };
 
@@ -784,10 +794,10 @@ test "Sony lateral CA reads signed red then blue knots inside the metadata prefi
         try std.testing.expect(!other.supportsDetail());
     }
     const ca = try input.lateralCA();
-    try std.testing.expectEqual(-16, ca[0][0]);
-    try std.testing.expectEqual(-1, ca[0][15]);
-    try std.testing.expectEqual(0, ca[1][0]);
-    try std.testing.expectEqual(15, ca[1][15]);
+    try std.testing.expectEqual(-16, ca[0].knots[0]);
+    try std.testing.expectEqual(-1, ca[0].knots[15]);
+    try std.testing.expectEqual(0, ca[1].knots[0]);
+    try std.testing.expectEqual(15, ca[1].knots[15]);
     for ([_]usize{ 18, 38 }) |i| {
         bytes[i] ^= 1;
         try std.testing.expectError(error.UnsupportedArw, input.lateralCA());
@@ -802,6 +812,16 @@ test "Sony lateral CA reads signed red then blue knots inside the metadata prefi
     }
     bytes[30] += 1;
     try std.testing.expectError(error.InvalidOffset, input.lateralCA());
+    bytes[30] -= 1;
+    // The shorter grid packs blue immediately after red, then pads the packet.
+    bytes[38] = 22;
+    @memset(bytes[84..], 0);
+    const short = try input.lateralCA();
+    try std.testing.expect(!input.controlled());
+    try std.testing.expectEqual(11, short[1].count);
+    try std.testing.expectEqual(-6, short[0].knots[10]);
+    try std.testing.expectEqual(-5, short[1].knots[0]);
+    try std.testing.expectEqual(5, short[1].knots[10]);
 }
 
 test "Sony distortion is optional and requires the matching lens, layout and signed packet" {

@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The first window shows the flowstate mark and name above **New Project…**.
 - Under the histogram, focal length, aperture, shutter and ISO are easier to tell from their units.
 - **Saturation** keeps skin closer to its original colour in warm light, across the photo or inside a mask. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same.
-- Projects move to rendering version 11. **After update** lists photos with Saturation changes, RAWs other than RAF with Noise Reduction, and Leica Q3 photos above ISO 8,000. Masks and snapshots count too. Each photo appears once. If you’re updating from before 0.16.0, it also lists every RAW except RAF because a project can’t tell which photos have clipped highlights.
+- Projects move to rendering version 11. **After update** lists photos with Saturation changes, RAWs other than RAF with Noise Reduction, all Sony ARWs, and Leica Q3 photos above ISO 8,000. Masks and snapshots count too. Each photo appears once. If you’re updating from before 0.16.0, it also lists every RAW except RAF because a project can’t tell which photos have clipped highlights.
 - Export can work on several photos at once even when a batch includes a large RAW. It allows extra memory for JPEGs with edits such as Texture and Sharpening.
 - A batch exports faster while you drag sliders. Scrolling through Grid or the filmstrip no longer keeps a waiting export from starting. Thumbnails get priority as soon as you return to Grid.
 - **Noise Reduction** and **Noise** in masks leave finer grain and fewer blotches, and keep more texture in fur, foliage and fabric. They now work on what the sensor recorded, before flowstate works out colour. At the same value they clean more than before. With **Colour** at 0, **Amount** now takes out colour noise too, so those edits change most. RAF, ProRAW, linear DNG, smaller RAWs, JPEG, HEIC, PNG and TIFF photos keep the earlier noise reduction.
@@ -38,6 +38,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - You can close **Shooting Statistics** as soon as it opens, even while it counts photos.
 - A long folder name no longer cuts off the number beside it in **Shooting Statistics** or before you replace existing files.
 - An open menu marks one choice and no longer draws lines around all of them.
+- Some Sony ARWs, including photos from the original α7, show less colour fringing along high-contrast edges. flowstate now uses the shorter correction table recorded by the camera.
+- Sony ARWs open even when the colour fringing correction would read past the edge of the photo. **Develop** skips it and shows a warning.
+- **Lens Corrections** now reports when flowstate corrected colour fringing in a Canon EOS R6 Mark III CR3. A neutral table no longer counts as a correction.
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
 - The info overlay ends without an empty line on photos that have no camera settings.
 - Reopening **Import** straight after **Copy** leaves the photos just verified unticked, even while the project is still being checked.

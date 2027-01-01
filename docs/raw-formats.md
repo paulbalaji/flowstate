@@ -72,7 +72,9 @@ Check bounds, types and counts before every read in all three groups. A bad pixe
 
 Compressed Sony packets take one byte per site at both capture depths. If BitsPerSample is 65535, accept only compression 32767, Sony mode 2, an exact strip length and WhiteLevel 16383. Use the 14-bit range and mark it as estimated. The strip length alone cannot distinguish the two depths.
 
-Sony distortion tables in 0x7037 use 11 or 16 samples. Read the count, since padding can repeat the last value. Check that the mapped radius increases across the grid, including between samples. A strong barrel correction can still be monotonic when its polynomial terms alternate in sign.
+Sony distortion tables in 0x7037 use 11 or 16 samples. Read the count, since padding can repeat the last value. Check that the mapped radius increases throughout the crop, including between samples. A strong barrel correction can still be monotonic when its polynomial terms alternate in sign.
+
+For Sony colour fringing, check the shift from green at the sample radii and the crop corner. Limit it to 0.2544% of the sensor radius so that a higher pixel count alone cannot rule out a lens. Check the filter margins separately in pixels.
 
 For a rectilinear DNG warp, keep the specified crop when its samples fit. Otherwise narrow the field of view just enough to keep the four-tap filter inside the active image, with a single scale for all three colours.
 
