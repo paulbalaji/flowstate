@@ -3173,6 +3173,11 @@ struct Upright {
 };
 struct MixCodes { cameraNoise::Filter filter; Upright upright; };
 
+inline Stored mixed(Stored noisy, Stored quiet, float left, uint knee) {
+    float3 root = left * sqrt(float3(open(noisy, knee))) + (1 - left) * sqrt(float3(open(quiet, knee)));
+    return close(int3(clamp(root * root + .5f, 0.f, brightest(knee))), knee);
+}
+
 kernel void mixCamera(device const Stored *clean [[buffer(0)]], device Stored *out [[buffer(1)]],
                       device const RGB *cells [[buffer(2)]], device const float4 *table [[buffer(4)]],
                       constant MixCodes &m [[buffer(5)]], device const Selection *masks [[buffer(6)]],
@@ -3184,8 +3189,22 @@ kernel void mixCamera(device const Stored *clean [[buffer(0)]], device Stored *o
     uint i = p.y * f.width + p.x;
     Stored quiet = (features & 2) ? restored(clean, cells, f, p, features & 1, table)
                                   : clean[(p.y + f.top) * f.stride + p.x + f.left];
-    float3 root = left * sqrt(float3(open(out[i], f.knee))) + (1 - left) * sqrt(float3(open(quiet, f.knee)));
-    out[i] = close(int3(clamp(root * root + .5f, 0.f, brightest(f.knee))), f.knee);
+    out[i] = mixed(out[i], quiet, left, f.knee);
+}
+
+// Three stages of Noise for one band of Fit, one after the other. The first
+// is there already, unless Colour Noise is off.
+struct MixBand { cameraNoise::Filter filter; float middle; uint count; };
+
+kernel void mixBand(device const Stored *clean [[buffer(0)]], device const RGB *cells [[buffer(1)]], device Stored *band [[buffer(2)]],
+                    device const Stored *src [[buffer(3)]], device const float4 *table [[buffer(4)]], constant MixBand &m [[buffer(5)]],
+                    constant uint2 &origin [[buffer(7)]], uint2 p [[thread_position_in_grid]]) {
+    constant cameraNoise::Filter &f = m.filter;
+    uint i = p.y * f.width + p.x, j = i + origin.y * f.width;
+    if (!(features & 2)) band[i] = src[j];
+    Stored quiet = (features & 2) ? restored(clean, cells, f, p + origin, features & 1, table) : clean[j];
+    band[m.count + i] = mixed(band[i], quiet, m.middle, f.knee);
+    band[2 * m.count + i] = quiet;
 }
 
 struct MixStages { uint width, count; float middle; Upright upright; };
@@ -3205,7 +3224,7 @@ kernel void mixStages(device const RGB *in [[buffer(0)]], device RGB *out [[buff
 struct CameraArea {
     uint width, height, turn;
     RGB shot, read;
-    uint rows, knee;
+    uint rows, knee, band, count;
 };
 struct CameraSpread {
     RGB diagonal, pairs;
@@ -3227,7 +3246,12 @@ kernel void cameraReduce(device const Stored *src [[buffer(0)]],
                          constant CameraArea &a [[buffer(5)]], constant uint2 &origin [[buffer(7)]],
                          uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
     // origin stores the first sensor row and first output row of this band.
-    p.y += origin.y;
+    // The stages of Noise lie below each other, here and in what goes in and out.
+    uint stage = p.y / a.band;
+    src += stage * a.count;
+    out += stage * size.x * a.rows;
+    spread += stage * 13 * 65536;
+    p.y = p.y % a.band + origin.y;
     size.y = a.rows;
     uint2 sensor(a.width, a.height);
     uint2 lo = p * sensor, hi = lo + sensor;

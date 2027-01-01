@@ -175,7 +175,8 @@ extension Checks {
 
     // A small uncompressed Bayer gradient with one matrix.
     static func syntheticDNG(model: String, at url: URL, omitting: UInt16? = nil, orientation: UInt16 = 1,
-                             pattern: [UInt8] = [0, 1, 1, 2], xmp: String? = nil, width: Int = 768, height: Int = 512) throws {
+                             pattern: [UInt8] = [0, 1, 1, 2], xmp: String? = nil, width: Int = 768, height: Int = 512,
+                             crop: (Int, Int)? = nil, noise: (shot: Double, read: Double)? = nil, grain: Int = 0) throws {
         func le<T: FixedWidthInteger>(_ values: [T]) -> Data { values.reduce(into: Data()) { data, value in
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
         } }
@@ -192,6 +193,11 @@ extension Checks {
             (50778, 3, 1, le([UInt16(21)]))
         ]
         if let xmp { fields.insert((700, 1, xmp.utf8.count, Data(xmp.utf8)), at: 13) }
+        if let crop {
+            guard let level = fields.firstIndex(where: { $0.tag == 50721 }) else { throw Failure("Changed synthetic DNG") }
+            fields.insert((50720, 3, 2, le([UInt16(crop.0), UInt16(crop.1)])), at: level)
+        }
+        if let noise { fields.append((51041, 12, 2, le([noise.shot.bitPattern, noise.read.bitPattern]))) }
         if let omitting { fields.removeAll { $0.tag == omitting } }
         let start = 8 + 2 + 12 * fields.count + 4
         let pixels = start + fields.reduce(0) { $0 + ($1.data.count > 4 ? ($1.data.count + 1) & ~1 : 0) }
@@ -208,7 +214,7 @@ extension Checks {
             }
         }
         file += Data(count: 4) + extra
-        file += le((0..<width * height).map { UInt16(512 + ($0 % width % 768) * 12) })
+        file += le((0..<width * height).map { UInt16(512 + ($0 % width % 768) * 12 + ($0 &* 7919 % 104_729) % (grain + 1)) })
         try file.write(to: url)
     }
 }
