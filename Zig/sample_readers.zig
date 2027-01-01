@@ -510,6 +510,72 @@ test "rebuilt highlights keep their colour where cut off ones fade to grey" {
     }
 }
 
+test "a rebuilt lamp keeps its light at Exposure -2 in Fit, a section and export" {
+    if (!metal or !gpu.sg_metal_available()) return error.SkipZigTest;
+    const region = @import("region.zig");
+    const w = 128;
+    const h = 384;
+    const samples = try allocator.alloc(Camera, w * h + 1);
+    defer allocator.free(samples);
+    // The same codes on both sides. Only the map says where light above
+    // white is real. Turn the lamp into the second export band.
+    @memset(samples, Scale.rebuilt.closeRgb(.{ 78642, 131070, 57344 }));
+    var area = rebuilt.Area{};
+    for (&area.cells, 0..) |*cell, i| {
+        if (i % rebuilt.side >= 96 and i / rebuilt.side >= 64) cell.* = 255;
+    }
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = measured.a7iv,
+        .colour = .{ .storage = samples[0 .. w * h], .scale = .rebuilt, .area = &area },
+        .width = w,
+        .height = h,
+        .rotation = .right,
+        .neutral = neutral,
+        .baseline = 0,
+        .input = .{ .built_in = true },
+    };
+    const settings = raw.Settings{ .exposure_ev = -2 };
+    const cpu = try allocator.alloc(sdr.Linear, w * h);
+    defer allocator.free(cpu);
+    try t.expectEqual(0, raw.sg_raw_profile_linear(&frame, 1, cpu.ptr, cpu.len * 3, &settings));
+    var reduced: ?*raw.Prepared = null;
+    try t.expectEqual(0, raw.sg_raw_reduce(&frame, w, h, &reduced));
+    defer raw.sg_raw_release(reduced);
+    var input: [*]f32 = undefined;
+    const fit = gpu.sg_preview_prepare(w, h, h, &.{ .frame = reduced }, &input) orelse return error.Metal;
+    defer gpu.sg_preview_release(fit);
+    var seconds: f64 = undefined;
+    const whole = gpu.sg_preview_render(fit, &settings, &seconds) orelse return error.Metal;
+    const output = try allocator.alloc([4]u16, w * h);
+    defer allocator.free(output);
+    try t.expect(gpu.nativeAvailable(&frame));
+    try t.expectEqual(0, raw.sg_raw_profile(&frame, 1, output.ptr, w, h, &settings));
+    const rect = region.Rect{ .x = 24, .y = 272, .width = 64, .height = 48 };
+    var patch: [rect.width * rect.height][4]u16 = undefined;
+    // Shift by one identical sample to exercise the CPU section on a Mac.
+    var offset = frame;
+    offset.colour.storage = samples[1..];
+    var portable: @TypeOf(patch) = undefined;
+    try t.expect(!gpu.nativeAvailable(&offset));
+    try t.expectEqual(0, region.sg_native_region(&offset, &settings, null, null, w, h, rect, &portable, null, null));
+    try t.expectEqual(0, region.sg_native_region(&frame, &settings, null, null, w, h, rect, &patch, null, null));
+    const live = gpu.sg_preview_region(&frame, rect) orelse return error.Metal;
+    defer gpu.sg_preview_release(live);
+    const drag = gpu.sg_preview_render(live, &settings, &seconds) orelse return error.Metal;
+    const full = region.Rect{ .width = w, .height = h };
+    const views = [_][]const [4]u16{ whole[0 .. w * h], output, &patch, drag[0..patch.len], &portable };
+    var most: [views.len]u16 = @splat(0);
+    for (views, [_]region.Rect{ full, full, rect, rect, rect }, &most) |view, r, *diff| {
+        for (view, 0..) |pixel, i| {
+            const expected = cpu[(r.y + i / r.width) * w + r.x + i % r.width];
+            for (pixel, sdr.deliveryCodes(expected, true)) |a, b| diff.* = @max(diff.*, @max(a, b) - @min(a, b));
+        }
+    }
+    std.debug.print("maximum 16-bit error (Fit, export, section, drag, CPU section) {any} ", .{most});
+    for (most) |diff| try t.expect(diff <= 1);
+}
+
 test "a saved preview keeps light above white and its scale" {
     const file = @import("raw_preview_file.zig");
     const averages = try allocator.alloc(sdr.Linear, 2048 * 2);
