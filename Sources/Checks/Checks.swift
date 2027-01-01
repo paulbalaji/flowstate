@@ -39,10 +39,10 @@ import UniformTypeIdentifiers
         guard CGImageDestinationFinalize(destination) else { throw Failure("Fixture creation failed") }
     }
 
-    static func run(root: URL) async throws {
+    static func run(home: URL) async throws {
         let manager = FileManager.default
-        // Scan the card without picking up earlier exports in this run's Trash.
-        let volume = root.appending(path: "Card"), card = volume.appending(path: "DCIM")
+        // Classic and the recursive scan share the same DCIM folder, separate from this run's Trash.
+        let root = home.appending(path: "Files"), card = root.appending(path: "DCIM")
         let out = root.appending(path: "Output")
         for dir in [card, out] { try manager.createDirectory(at: dir, withIntermediateDirectories: true) }
         let library = try Project.fixture(at: root.appending(path: ".library"))
@@ -73,7 +73,7 @@ import UniformTypeIdentifiers
             print("Sample", sample.format, sample.width, sample.height)
         }
         try Data([0, 1]).write(to: card.appending(path: "file.txt"))
-        let files = try await engine.files(in: [volume, input])
+        let files = try await engine.files(in: [root, input])
         try expect(files.count == 2, "recursive scan ignores unrelated files and overlapping paths")
         var photo = try await engine.ingest(input)
         try await photoBudgetChecks(engine, photo: photo)
@@ -101,7 +101,7 @@ import UniformTypeIdentifiers
         try await previewIdentityChecks(root: root)
         try await comparisonTIFFChecks(photo, engine: engine, root: root)
         try await exportFailureChecks(engine: engine, root: root)
-        try await panoramaChecks(root)
+        try await panoramaChecks(home)
         try await engineChecks(photo, root: root)
         try await savedTileChecks(root)
         try await canvasChecks(root)
@@ -654,7 +654,7 @@ import UniformTypeIdentifiers
         async let settings: Void = apart { root, _ in try await editSettingsChecks(root: root) }
         // Pictures, but the file checks leave a core to spare for them.
         async let tools: Void = apart { try await EditToolChecks.run($0, engine: $1) }
-        try await run(root: root)
+        try await run(home: root)
         _ = try await (settings, tools)
     }
 
