@@ -204,10 +204,14 @@ const Request = struct {
                     // A new film brings its starting values. A slider only changes
                     // that field on the other films, never the choice of film.
                     if (eq(key, "profile") and prior_value == .object and next == .object and
-                        same(get(prior_value, "key"), get(next, "key")) and same(get(prior_value, "suspended"), get(next, "suspended")))
+                        same(get(prior_value, "key"), get(next, "key")))
                     {
-                        if (own != .object or !same(get(own, "suspended"), get(next, "suspended"))) continue;
+                        if (own != .object) continue;
                         var value = try mutable(a, own);
+                        // V suspends or restores each photo's own film.
+                        if (!same(get(prior_value, "suspended"), get(next, "suspended"))) {
+                            try set(a, &value, "suspended", get(next, "suspended"));
+                        } else if (!same(get(own, "suspended"), get(next, "suspended"))) continue;
                         for ([_]Text{ "strength", "push", "grain" }) |field| {
                             if (eq(field, "push") and same(get(own, "key"), .{ .string = "b3" })) continue;
                             if (!same(get(prior_value, field), get(next, field))) try set(a, &value, field, get(next, field));

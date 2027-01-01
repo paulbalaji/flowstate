@@ -405,6 +405,26 @@ extension Checks {
         target.sync(from: Edits(), to: source)
         try expect(target == source, "Auto Sync brings a selected film with its settings")
 
+        var away = source
+        away.profile = source.profile.toggled
+        for own in [Profile.film(frost), .film(Film(.s4)), .colour, .mono] {
+            var recipient = photo
+            recipient.edits = Edits()
+            recipient.edits.profile = own
+            let off = try away.applying(to: [recipient], fromRaw: true, groups: [], previous: source).changes[0].edits
+            var expected = recipient.edits
+            if own.film != nil { expected.profile = own.toggled }
+            try expect(off == expected, "Auto Sync V only suspends the recipient’s film")
+            recipient.edits = off
+            let back = try source.applying(to: [recipient], fromRaw: true, groups: [], previous: away).changes[0].edits
+            try expect(back.profile == own, "Auto Sync V restores the recipient’s own film and sliders")
+            for groups in [Set([EditGroup.profile]), Set(EditGroup.allCases)] {
+                let copied = try away.applying(to: [recipient], fromRaw: true, groups: groups, previous: nil).changes[0].edits
+                try expect(copied.profile == away.profile && copied.profile.toggled == source.profile,
+                           "Copy, Sync and Previous keep a suspended film and its sliders")
+            }
+        }
+
         let profiles: [Profile] = [.colour, .mono, source.profile, .film(Film(.b1))]
         for (index, profile) in profiles.enumerated() {
             var saved = Edits()
