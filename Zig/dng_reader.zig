@@ -915,8 +915,6 @@ pub const Site = enum { original, listed, filled };
 const Defects = struct {
     marker: ?u16 = null,
     sites: []Site = &.{},
-    required_list: bool = false,
-    required_marker: bool = false,
 
     fn add(self: *Defects, op: Opcodes.Op, g: Geometry, red: usize, check: bool) !void {
         if (op.id == 4) {
@@ -926,7 +924,6 @@ const Defects = struct {
             const marker = std.math.cast(u16, dng.word(op.data, .big)) orelse return error.InvalidOpcode;
             if (self.marker != null and self.marker.? != marker) return error.InvalidOpcode;
             self.marker = marker;
-            self.required_marker = self.required_marker or !op.optional;
             return;
         }
         // Validate the entire record before allocating or touching the mask.
@@ -936,64 +933,47 @@ const Defects = struct {
             @memset(self.sites, .original);
         }
         _ = try markListed(op.data, g, red, self.sites);
-        self.required_list = self.required_list or !op.optional;
     }
 
     fn apply(self: Defects, g: Geometry, red: usize, samples: []u16, black: u16) !void {
-        var sites = self.sites;
-        if (sites.len != 0 and !try self.fillListed(g, red, samples)) {
-            if (self.required_list) g.missed(5);
-            sites = &.{};
-        }
-        const marker = self.marker orelse return;
-        if (std.mem.indexOfScalar(u16, samples, marker) == null) return;
         const start = g.top * g.width + g.left;
-        const active = samples[start..];
-        @import("q3_render.zig").repairBayer(allocator, active, g.width, g.w, g.h, red, .{
-            .marker = marker,
+        const repair = Repair{
+            .raw = samples[start..],
+            .stride = g.width,
+            .cols = g.w,
+            .rows = g.h,
+            .red = red,
+            .marker = self.marker,
             .black = black,
-            .listed = if (sites.len == 0) &.{} else sites[start..],
-        }) catch |err| switch (err) {
-            error.InvalidSample => if (self.required_marker) g.missed(4),
-            else => return err,
+            .sites = if (self.sites.len == 0) &.{} else self.sites[start..],
         };
+        if (!repair.hasOriginal()) return;
+        if (self.sites.len != 0) try fillListed(repair, g.repairs);
+        try repair.fillMarkers(allocator);
     }
 
-    fn original(self: Defects, samples: []const u16, i: usize) bool {
-        return self.sites[i] == .original and samples[i] != self.marker;
-    }
+    const Repair = @import("q3_render.zig").Repair;
 
-    fn fillListed(self: Defects, g: Geometry, red: usize, samples: []u16) !bool {
-        // A phase with no source cannot be repaired. Check before writing
-        // anything. At a crossing of entirely missing rows and columns
-        // retain an original of each phase as a last resort.
-        var source: [4]?u16 = @splat(null);
-        for (g.top..g.top + g.h) |y| {
-            for (g.left..g.left + g.w) |x| {
-                const i = y * g.width + x;
-                if (self.original(samples, i)) source[2 * (y & 1) + (x & 1)] = samples[i];
-            }
-            if (std.mem.indexOfScalar(?u16, &source, null) == null) break;
-        }
-        if (std.mem.indexOfScalar(?u16, &source, null) != null) return false;
-
+    fn fillListed(repair: Repair, repairs: ?*Repairs) !void {
+        const samples = repair.raw;
+        const sites = repair.sites;
         // Interpolate between original samples of the same phase. A whole
         // missing row needs the other axis. Keep filled sites excluded.
         for ([_]bool{ false, true }) |vertical| {
-            const outer = if (vertical) g.w else g.h;
-            const inner = if (vertical) g.h else g.w;
-            const stride = if (vertical) g.width else 1;
+            const outer = if (vertical) repair.cols else repair.rows;
+            const inner = if (vertical) repair.rows else repair.cols;
+            const stride = if (vertical) repair.stride else 1;
             for (0..outer) |line| {
-                const base = g.top * g.width + g.left + line * (if (vertical) @as(usize, 1) else g.width);
+                const base = line * (if (vertical) @as(usize, 1) else repair.stride);
                 for (0..2) |parity| {
                     var start = parity;
                     while (start < inner) {
-                        if (self.original(samples, base + start * stride)) {
+                        if (repair.original(base + start * stride) != null) {
                             start += 2;
                             continue;
                         }
                         var end = start + 2;
-                        while (end < inner and !self.original(samples, base + end * stride)) end += 2;
+                        while (end < inner and repair.original(base + end * stride) == null) end += 2;
                         if (start < 2 and end >= inner) break;
                         const a = samples[base + (if (start >= 2) start - 2 else end) * stride];
                         const b = if (end < inner) samples[base + end * stride] else a;
@@ -1001,25 +981,26 @@ const Defects = struct {
                         var pos = start;
                         while (pos < end) : (pos += 2) {
                             const j = base + pos * stride;
-                            if (self.sites[j] != .listed) continue;
+                            if (sites[j] != .listed) continue;
                             samples[j] = @intCast((a * (end - pos) + b * (pos - start + 2) + span / 2) / span);
-                            self.sites[j] = .filled;
+                            sites[j] = .filled;
                         }
                         start = end + 2;
                     }
                 }
             }
         }
-        for (g.top..g.top + g.h) |y| for (g.left..g.left + g.w) |x| {
-            const i = y * g.width + x;
-            if (self.sites[i] == .original) continue;
-            if (self.sites[i] == .listed) samples[i] = source[2 * (y & 1) + (x & 1)].?;
-            if (g.repairs) |r| {
-                if (r.marked.len == 0) r.* = try Repairs.init(g.w, g.h, red);
-                r.mark(x - g.left, y - g.top);
+        for (0..repair.rows) |y| for (0..repair.cols) |x| {
+            const i = y * repair.stride + x;
+            if (sites[i] == .original) continue;
+            // A missing row and column can cross. Look locally, never
+            // borrow an arbitrary distant sample or a previous repair.
+            if (sites[i] == .listed) samples[i] = repair.replacement(x, y) orelse continue;
+            if (repairs) |r| {
+                if (r.marked.len == 0) r.* = try Repairs.init(repair.cols, repair.rows, repair.red);
+                r.mark(x, y);
             }
         };
-        return true;
     }
 };
 
@@ -2421,6 +2402,22 @@ test "DNG vertical interpolation never uses a horizontal replacement" {
     try badPixels(&list, g, 0, &raw);
     try std.testing.expectEqual(9000, raw[2 * w + 4]);
     try std.testing.expectEqual(1000, raw[4 * w + 4]);
+}
+
+test "DNG crossing listed bands use measured neighbours only" {
+    var estimated = false;
+    const w = 16;
+    const g = Geometry{ .estimated = &estimated, .width = w, .height = w, .left = 0, .top = 0, .w = w, .h = w, .x = 0, .y = 0, .cols = w, .rows = w };
+    var raw: [w * w]u16 = @splat(2000);
+    raw[0] = 3000;
+    for (0..w) |y| @memset(raw[y * w + 2 ..][0..9], 16000);
+    @memset(raw[2 * w .. 11 * w], 16000);
+    var list: [44]u8 = undefined;
+    for ([_]u32{ 0, 0, 2, 2, 0, 11, w, 0, 2, w, 11 }, 0..) |v, i| std.mem.writeInt(u32, list[4 * i ..][0..4], v, .big);
+    try badPixels(&list, g, 0, &raw);
+    try std.testing.expectEqual(16000, raw[6 * w + 6]);
+    try std.testing.expectEqual(3000, raw[2 * w + 2]);
+    try std.testing.expectEqual(2000, raw[6 * w + 14]);
 }
 
 test "DNG empty and invalid optional repairs leave pixels and noise alone" {

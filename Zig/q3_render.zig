@@ -54,37 +54,43 @@ pub fn relativeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bo
 // The closest same-colour sites lie diagonally for green and two steps
 // along each axis for red and blue. Skip missing or marked neighbours.
 pub fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void {
-    return repairBayer(allocator, raw, stride, stride, raw.len / stride, 0, .{});
+    const job = Repair{ .raw = raw, .stride = stride, .cols = stride, .rows = raw.len / stride, .red = 0 };
+    try job.fillMarkers(allocator);
 }
 
-const Defects = struct {
-    marker: u16 = 0,
-    black: u16 = 0,
-    listed: []const reader.Site = &.{},
-};
-
-/// At high ISO the Q3 clips noise at zero. Keep these sites at the
-/// lowest usable code. With no black level every marker is a defect.
-pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, cols: usize, rows: usize, red: usize, defects: Defects) !void {
-    const stages = @import("develop.zig");
-    const values = try pages.buffer(allocator, u16, cols * rows);
-    defer pages.discard(allocator, values);
-    var job = Repair{ .raw = raw, .stride = stride, .cols = cols, .rows = rows, .red = red, .defects = defects, .values = values };
-    const n = stages.stripCount(cols, rows);
-    stages.strips(&job, rows, n, Repair.collect);
-    if (job.invalid.load(.monotonic)) return error.InvalidSample;
-    stages.strips(&job, rows, n, Repair.apply);
-}
-
-const Repair = struct {
+pub const Repair = struct {
     raw: []u16,
     stride: usize,
     cols: usize,
     rows: usize,
     red: usize,
-    defects: Defects,
-    values: []u16,
-    invalid: std.atomic.Value(bool) = .init(false),
+    marker: ?u16 = 0,
+    black: u16 = 0,
+    sites: []reader.Site = &.{},
+    values: []u16 = &.{},
+
+    // An entirely marked frame needs one scan, no ring searches or scratch pages.
+    pub fn hasOriginal(self: *const Repair) bool {
+        for (0..self.rows) |y| for (0..self.cols) |x| {
+            if (self.original(y * self.stride + x) != null) return true;
+        };
+        return false;
+    }
+
+    /// At high ISO the Q3 clips noise at zero. Keep these sites at the
+    /// lowest usable code. With no black level every marker is a defect.
+    pub fn fillMarkers(self: Repair, allocator: std.mem.Allocator) !void {
+        const marker = self.marker orelse return;
+        if (std.mem.indexOfScalar(u16, self.raw, marker) == null) return;
+
+        const stages = @import("develop.zig");
+        var job = self;
+        job.values = try pages.buffer(allocator, u16, self.cols * self.rows);
+        defer pages.discard(allocator, job.values);
+        const n = stages.stripCount(self.cols, self.rows);
+        stages.strips(&job, self.rows, n, Repair.collect);
+        stages.strips(&job, self.rows, n, Repair.apply);
+    }
 
     // Pack just the replacements at the start of each strip. Untouched
     // pages cost no physical memory. Both passes visit markers in row order.
@@ -94,19 +100,20 @@ const Repair = struct {
         var noise = false;
         for (first..end) |y| {
             for (self.raw[y * self.stride ..][0..self.cols], 0..) |sample, x| {
-                if (sample != self.defects.marker or self.listed(y * self.stride + x)) continue;
+                if (sample != self.marker or self.listed(y * self.stride + x)) continue;
+                defer p += 1;
                 const value = self.replacement(x, y) orelse {
-                    self.invalid.store(true, .monotonic);
+                    // Keep this marker in sequence so later repairs still line up.
+                    self.values[p] = sample;
                     continue;
                 };
                 const here = y / side * self.stride + x / side;
-                if (self.defects.black != 0 and here != cell) {
+                if (self.black != 0 and here != cell) {
                     cell = here;
                     noise = self.cutOff(x / side * side, y / side * side);
                 }
-                const dark = noise and value < 3 * @as(u32, self.defects.black);
+                const dark = noise and value < 3 * @as(u32, self.black);
                 self.values[p] = if (dark) 1 else value;
-                p += 1;
             }
         }
     }
@@ -115,7 +122,7 @@ const Repair = struct {
         var p = first * self.cols;
         for (first..end) |y| {
             for (self.raw[y * self.stride ..][0..self.cols], 0..) |*sample, x| {
-                if (sample.* != self.defects.marker or self.listed(y * self.stride + x)) continue;
+                if (sample.* != self.marker or self.listed(y * self.stride + x)) continue;
                 sample.* = self.values[p];
                 p += 1;
             }
@@ -123,12 +130,12 @@ const Repair = struct {
     }
 
     fn listed(self: *const Repair, i: usize) bool {
-        return self.defects.listed.len != 0 and self.defects.listed[i] != .original;
+        return self.sites.len != 0 and self.sites[i] != .original;
     }
 
-    fn original(self: *const Repair, i: usize) ?u16 {
+    pub fn original(self: *const Repair, i: usize) ?u16 {
         const value = self.raw[i];
-        return if (value == self.defects.marker or self.listed(i)) null else value;
+        return if (value == self.marker or self.listed(i)) null else value;
     }
 
     const side = 16;
@@ -141,12 +148,12 @@ const Repair = struct {
         var count: usize = 0;
         for (top..end) |y| for (left..left + cols) |x| {
             const v = self.original(y * self.stride + x) orelse continue;
-            count += @intFromBool(v < self.defects.black / 2);
+            count += @intFromBool(v < self.black / 2);
         };
         return 32 * count >= (end - top) * cols;
     }
 
-    fn replacement(self: *const Repair, x: usize, y: usize) ?u16 {
+    pub fn replacement(self: *const Repair, x: usize, y: usize) ?u16 {
         const stride = self.stride;
         const rows = self.rows;
         const red = self.red;
@@ -180,7 +187,7 @@ const Repair = struct {
         if (count == 0) {
             // A cluster can cover all of these. Use the nearest ring with
             // original same-phase samples, on whichever sides are in the
-            // frame. A larger hole means the file is damaged.
+            // frame. Leave the interior of a wider gap alone.
             const rings = [_]usize{ 2, 4, 6, 8 };
             for (rings[0..if (strip) 4 else 2]) |radius| {
                 var row = @max(y, radius + y % 2) - radius;
@@ -365,7 +372,8 @@ test "Q3 keeps noise that is cut off at zero dark, and still repairs dead sites 
         const dead = [_]usize{ 20 * w + 9, 37 * w + 44 };
         for (dead) |i| raw[i] = 0;
         var mended = raw;
-        try repairBayer(std.testing.allocator, &mended, w, w, w, 0, .{ .black = 512 });
+        const job = Repair{ .raw = &mended, .stride = w, .cols = w, .rows = w, .red = 0, .black = 512 };
+        try job.fillMarkers(std.testing.allocator);
         try std.testing.expect(mended[dead[1]] > 5000);
         if (sigma < 100) {
             try std.testing.expect(mended[dead[0]] > 300 and mended[dead[0]] < 750);
@@ -375,9 +383,10 @@ test "Q3 keeps noise that is cut off at zero dark, and still repairs dead sites 
     }
 }
 
-test "Q3 refuses a zero marker with no usable same-colour neighbour" {
+test "Q3 keeps a zero marker with no usable same-colour neighbour" {
     var raw = [_]u16{ 0, 1, 2, 3 };
-    try std.testing.expectError(error.InvalidSample, repairDefects(std.testing.allocator, &raw, 2));
+    try repairDefects(std.testing.allocator, &raw, 2);
+    try std.testing.expectEqual(0, raw[0]);
 }
 
 test "Q3 repairs clustered markers from the nearest usable original Bayer ring" {
@@ -465,26 +474,74 @@ test "Q3 repairs dead rows across the right strip from the rows above or below" 
     for (1..9) |h| for (0..rows) |y| try expectRepaired(raw, width, width - 10, y, 10, h);
 }
 
-test "Q3 refuses a hole too large for dead pixels" {
-    var raw: [32 * 32]u16 = @splat(1000);
-    for (10..21) |y| @memset(raw[y * 32 ..][10..21], 0);
-    const original = raw;
-    try std.testing.expectError(error.InvalidSample, repairDefects(std.testing.allocator, &raw, 32));
-    try std.testing.expectEqualSlices(u16, &original, &raw);
-
-    const strip = try std.testing.allocator.alloc(u16, width * 32);
-    defer std.testing.allocator.free(strip);
-    @memset(strip, 1000);
-    for (0..32) |y| @memset(strip[y * width ..][width - 20 .. width], 0);
-    try std.testing.expectError(error.InvalidSample, repairDefects(std.testing.allocator, strip, width));
+fn expectPartialRepair(left: usize, top: usize, w: usize, h: usize) !void {
+    const file = dng.q3CalibrationFixture();
+    const ifd = try dng.q3Raw(&file);
+    const n = 64;
+    var raw: [n * n]u16 = @splat(2000);
+    for (top..top + h) |y| @memset(raw[y * n + left ..][0..w], 0);
+    raw[32 * n + 32] = 0;
+    const header = try reader.q3Defects(ifd, n, n, null, null);
+    const opened = try reader.q3Defects(ifd, n, n, &raw, null);
+    try std.testing.expectEqual(2000, raw[32 * n + 32]);
+    try std.testing.expectEqual(2000, raw[(top + h - 1) * n + left]);
+    const centre = if (top == 0) 0 else (top + h / 2) * n + left + w / 2;
+    try std.testing.expectEqual(0, raw[centre]);
+    try std.testing.expectEqual(header, opened);
 }
 
-test "Q3 aborts all repairs when the original row source is ten columns away" {
+test "Q3 partial repair with a 5 by 5 dead corner" {
+    try expectPartialRepair(0, 0, 5, 5);
+}
+
+test "Q3 partial repair with eight black rows" {
+    try expectPartialRepair(0, 0, 64, 8);
+}
+
+test "Q3 partial repair with an interior cluster" {
+    try expectPartialRepair(10, 10, 9, 9);
+}
+
+test "Q3 partial repair leaves a frame of zeros alone" {
+    const file = dng.q3CalibrationFixture();
+    const ifd = try dng.q3Raw(&file);
+    var raw: [64 * 64]u16 = @splat(0);
+    try std.testing.expectEqual(try reader.q3Defects(ifd, 64, 64, null, null), try reader.q3Defects(ifd, 64, 64, &raw, null));
+    try std.testing.expect(std.mem.allEqual(u16, &raw, 0));
+}
+
+test "Q3 partial repair of the right strip never borrows a filled site" {
     var raw: [width]u16 = @splat(1);
     for (1..6) |step| raw[width - 2 * step] = 0;
-    const original = raw;
-    try std.testing.expectError(error.InvalidSample, repairDefects(std.testing.allocator, &raw, width));
-    try std.testing.expectEqualSlices(u16, &original, &raw);
+    try repairDefects(std.testing.allocator, &raw, width);
+    try std.testing.expectEqual(1, raw[width - 4]);
+    try std.testing.expectEqual(0, raw[width - 2]);
+}
+
+test "Q3 partial repair of listed points and rectangles with no measured red" {
+    var file: [1172]u8 = undefined;
+    file[0..1092].* = dng.q3CalibrationFixture();
+    dng.field(&file, 850, .little, 51008, 7, 80, 1092);
+    const words = [_]u32{ 2, 4, 0x01030000, 0, 8, 0, 0, 5, 0x01030000, 0, 36, 0, 1, 1, 3, 3, 6, 6, 8, 8 };
+    for (words, 0..) |v, i| std.mem.writeInt(u32, file[1092 + 4 * i ..][0..4], v, .big);
+    const ifd = try dng.q3Raw(&file);
+    const w = 16;
+    var raw: [w * w]u16 = @splat(2000);
+    for (0..w / 2) |y| for (0..w / 2) |x| {
+        raw[2 * y * w + 2 * x] = 0;
+    };
+    raw[3 * w + 3] = 16000;
+    for (6..8) |y| @memset(raw[y * w + 6 ..][0..2], 16000);
+    var repairs = Repairs{};
+    defer repairs.deinit();
+    const header = try reader.q3Defects(ifd, w, w, null, null);
+    const opened = try reader.q3Defects(ifd, w, w, &raw, &repairs);
+    try std.testing.expectEqual(2000, raw[3 * w + 3]);
+    try std.testing.expectEqualSlices(u16, &.{ 16000, 2000 }, raw[6 * w + 6 ..][0..2]);
+    try std.testing.expectEqualSlices(u16, &.{ 2000, 2000 }, raw[7 * w + 6 ..][0..2]);
+    try std.testing.expect(repairs.overlaps(3, 3, 1) and repairs.overlaps(7, 6, 1));
+    try std.testing.expect(!repairs.overlaps(6, 6, 1));
+    try std.testing.expectEqual(header, opened);
 }
 
 test "Q3 listed points and rectangles override zeros clipped by noise" {
