@@ -516,7 +516,8 @@ func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     try shoot.double(["Couple.dng", "Night.heic", "Print.tif"])
     guard try shoot.session.second.name == "Night.heic" else { throw Failure("\(try shoot.session.second.name) comes first") }
     try stage.key(124, "\u{f703}")
-    try waitFor("No picture with the TIFF: \(try shoot.session.failure)") { try shoot.session.second.name == "Print.tif" && shoot.session.ready }
+    let session = try shoot.session
+    try waitFor("No picture with the TIFF: \(session.failure)") { session.second.name == "Print.tif" && session.ready }
     _ = try merge("Couple-Print.dng")
     try shoot.double(["Night.heic", "Couple.dng"])
     _ = try merge("Night-Couple.dng")
