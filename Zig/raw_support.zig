@@ -221,21 +221,24 @@ test "RAW damage distinguishes a broken directory from missing tags" {
     }
 }
 
-test "RAW damage excludes an unsupported 16-bit lossless RAF" {
+test "RAW damage excludes unsupported 16-bit RAFs in all three modes" {
     const tiff = @import("dng_warp.zig");
-    var bytes: [208]u8 = @splat(0);
+    var bytes: [276]u8 = @splat(0);
     @memcpy(bytes[0..16], "FUJIFILMCCD-RAW ");
     bytes[95] = 112;
     bytes[103] = 112;
-    bytes[107] = 96;
-    bytes[111] = 2;
+    bytes[107] = 164;
     const raw = bytes[112..];
     @memcpy(raw[0..10], "II*\x00\x08\x00\x00\x00\x01\x00");
     tiff.field(raw, 10, .little, 0xf000, 13, 1, 26);
     raw[26] = 5;
-    for ([_]u16{ 1, 2, 3, 7, 8 }, [_]u32{ 12, 12, 16, 92, 4 }, 0..) |tag, value, i|
+    for ([_]u16{ 1, 2, 3, 7, 8 }, [_]u32{ 6, 6, 16, 92, 72 }, 0..) |tag, value, i|
         tiff.field(raw, 28 + 12 * i, .little, 0xf000 + tag, 4, 1, value);
-    try @import("std").testing.expect(!sg_raw_damaged(&bytes, bytes.len));
-    raw[72] = 93;
-    try @import("std").testing.expect(sg_raw_damaged(&bytes, bytes.len));
+    for ([_]u8{ 0, 2, 3 }) |mode| {
+        bytes[111] = mode;
+        raw[72] = 92;
+        try @import("std").testing.expect(!sg_raw_damaged(&bytes, bytes.len));
+        raw[72] = 93;
+        try @import("std").testing.expect(sg_raw_damaged(&bytes, bytes.len));
+    }
 }

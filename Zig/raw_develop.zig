@@ -320,6 +320,9 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor
     defer allocator.free(samples);
     camera.decode(allocator, samples) catch |err| return cameraFailure(err, 17);
 
+    if (@TypeOf(camera.*) == @import("orf.zig").Input and camera.layout == .fields)
+        frame.partial_damage = @import("orf.zig").erasedField(camera.stream, camera.width, camera.height);
+
     // Detect clipping in the original codes. Only rebuilding uses this
     // threshold. Keep the file's scale and all unclipped detail intact.
     const minimum_black = std.mem.min(u16, &camera.black);

@@ -41,7 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - **Profile** says when only the first exposure in a multi-shot DNG is used.
-- Import no longer reports unsupported 16-bit lossless Fujifilm RAF files as damaged.
+- Import no longer reports unsupported 16-bit Fujifilm RAF files as damaged.
 - You can close **Shooting Statistics** as soon as it opens, even while it counts photos.
 - A long folder name no longer cuts off the number beside it in **Shooting Statistics** or before you replace existing files.
 - An open menu marks one choice and no longer draws lines around all of them.

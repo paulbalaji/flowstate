@@ -208,6 +208,14 @@ fn read(data: []const u8) !Input {
     };
 }
 
+// Clipped light can fill both fields. Ignore the alignment gap between them.
+pub fn erasedField(bytes: []const u8, w: usize, h: usize) bool {
+    const pitch = w * 3 / 2;
+    const first = bytes[0 .. ((h + 1) / 2) * pitch];
+    const second = bytes[bytes.len - (h / 2) * pitch ..];
+    return std.mem.allEqual(u8, first, 0xff) != std.mem.allEqual(u8, second, 0xff);
+}
+
 fn unpackFields(bytes: []const u8, w: usize, h: usize, pixels: []u16) void {
     const pitch = w * 3 / 2;
     const second = std.mem.alignForward(usize, ((h + 1) / 2) * pitch, 2048);
@@ -299,4 +307,11 @@ test "ORF interleaved fields keep the final even row before the gap" {
     var pixels: [6]u16 = undefined;
     unpackFields(&bytes, 2, 3, &pixels);
     try std.testing.expectEqualSlices(u16, &.{ 0x123, 0x456, 0x234, 0x567, 0x456, 0x789 }, &pixels);
+    try std.testing.expect(!erasedField(&bytes, 2, 3));
+    @memset(bytes[2048..], 0xff);
+    try std.testing.expect(erasedField(&bytes, 2, 3));
+    @memset(bytes[0..6], 0xff);
+    try std.testing.expect(!erasedField(&bytes, 2, 3));
+    bytes[2048] = 0;
+    try std.testing.expect(erasedField(&bytes, 2, 3));
 }
