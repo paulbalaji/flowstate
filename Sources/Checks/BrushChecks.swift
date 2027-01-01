@@ -101,6 +101,8 @@ extension Checks {
         let reports = try await viewer.export(batch)
         let released = await viewer.paintedMaskOwner == nil
         try expect(reports.first?.written.count == 1 && released, "TIFF export drops the Fit working picture")
+        _ = try await draw(expose(-1.7))
+        try expect(await viewer.paintedMaskOwner != nil, "painting can prepare coverage again after export")
     }
 
     @MainActor private static func paintedRAWSlider(_ folder: URL) async throws {

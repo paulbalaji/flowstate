@@ -110,7 +110,54 @@ package actor Imaging {
     private var canvasRenderer: CanvasFrame.Renderer?
     private var lastCanvas: (source: Photo.RenderID, revision: Int, edits: Edits, scrubbing: Bool, frame: CanvasFrame)?
     private var paintedRAW: (source: Photo.RenderID, url: URL, stamp: FileStamp)?
-    var paintedMaskOwner: ObjectIdentifier? { livePicture?.paintedMaskOwner }
+    private var paintedFit: PaintedFit?
+    var paintedMaskOwner: ObjectIdentifier? { paintedFit.map { ObjectIdentifier($0.owner) } }
+
+    // The brush heads can survive the end of the drag without keeping the
+    // Metal working buffers alive during a full-size redraw.
+    private final class PaintedFit {
+        let source: Photo.RenderID
+        let turns: Int
+        let width, height: UInt32
+        let owner: MaskSet
+        let bytes: UInt64
+
+        init(photo: Photo, width: UInt32, height: UInt32, owner: MaskSet, bytes: UInt64) {
+            source = photo.renderID
+            turns = photo.edits.turns
+            (self.width, self.height) = (width, height)
+            self.owner = owner
+            self.bytes = bytes
+            PhotoBudget.detail(from: 0, to: bytes)
+        }
+
+        deinit { PhotoBudget.detail(from: bytes, to: 0) }
+
+        func matches(_ photo: Photo) -> Bool {
+            guard source == photo.renderID, turns == photo.edits.turns, !photo.edits.cropped,
+                  let record = photo.edits.masks, !record.limited, !record.incomplete, let book = record.book else { return false }
+            return sg_brush_fit_matches(owner.handle, book.handle)
+        }
+    }
+
+    private func paintedMask(_ record: MaskRecord, photo: Photo, picture: PicturePreview,
+                             guide: () throws -> BrushGuide?) throws -> MaskSet? {
+        guard !record.incomplete, !record.limited, let book = record.book else { return nil }
+        let set = try MaskSet(record)
+        let w = UInt32(picture.width), h = UInt32(picture.height)
+        if let paintedFit, paintedFit.matches(photo), paintedFit.width == w, paintedFit.height == h {
+            guard sg_brush_borrow_fit(set.handle, paintedFit.owner.handle) else { return nil }
+            return set
+        }
+        paintedFit = nil
+        let bytes = sg_brush_fit_bytes(book.handle, w, h)
+        guard bytes <= 64 << 20, let source = try guide() else { return nil }
+        guard source.withPixels({ sg_brush_bind_fit(set.handle, book.handle, w, h, UInt32(source.width), UInt32(source.height), $0) }) else {
+            throw Failure("Could not draw the saved masks.")
+        }
+        paintedFit = PaintedFit(photo: photo, width: w, height: h, owner: set, bytes: bytes)
+        return set
+    }
 
     // A visible surface checks the stamp and withdraws the frame if it
     // changed. Other callers check the drive before using the cached input.
@@ -135,6 +182,7 @@ package actor Imaging {
         guard !Task.isCancelled else { return }
         discardFocus()
         livePicture = nil
+        paintedFit = nil
         paintedRAW = nil
         activePicture = nil
         previousPicture = nil
@@ -146,7 +194,7 @@ package actor Imaging {
     // can read the native samples again after a large export.
     func releaseNativeSamples() async {
         stopBrushDrag()
-        livePicture?.discardPaintedMask()
+        paintedFit = nil
         paintedRAW = nil
         activePicture?.original = nil
         await engine.releaseNativeSamples()
@@ -154,13 +202,18 @@ package actor Imaging {
     }
 
     func releasePaintedFit() {
-        if livePicture?.paintedMaskOwner != nil { livePicture = nil }
+        if let paintedFit {
+            if activePicture?.digest == paintedFit.source.digest { activePicture?.original = nil }
+            self.paintedFit = nil
+            livePicture = nil
+            context.clearCaches()
+        }
         paintedRAW = nil
     }
 
     package func trimCaches(keeping photo: Photo?) async {
         stopBrushDrag()
-        livePicture?.discardPaintedMask()
+        paintedFit = nil
         paintedRAW = nil
         frames.withLock { cache in
             cache = cache.mapValues { frames in
@@ -193,7 +246,7 @@ package actor Imaging {
 
     private func drawCanvas(_ photo: Photo, revision: Int, scrubbing: Bool, onScreen: Bool) async throws -> (CanvasFrame, FileStamp?) {
         let masks = photo.edits.masks
-        livePicture?.matchPaintedMask(to: photo)
+        if paintedFit?.matches(photo) == false { paintedFit = nil }
         if paintedRAW?.source != photo.renderID { paintedRAW = nil }
         // While dragging, read native coverage over the Fit picture.
         // The settled photo and export apply the limit before reduction.
@@ -233,9 +286,9 @@ package actor Imaging {
         if let frame = current() { return (frame, rawStamp ?? held?.stamp) }
         let painted = native && photo.isRaw ? try await engine.paintedSource(photo, imaging: self) : nil
         let source: CIImage?
-        if let held, !quickPaint || masks?.needsGuide != true || held.original != nil { source = held.frame }
+        if let held, !quickPaint || held.original != nil { source = held.frame }
         else {
-            source = (native && !quickPaint) || photo.isRaw ? nil : try await picturePreview(photo)
+            source = (native && !quickPaint) || photo.isRaw ? nil : try await picturePreview(photo, retainingOriginal: quickPaint)
             if quickPaint && !photo.isRaw { held = heldPicture(photo) }
         }
         // Fit and Navigator can both be waiting for the same original.
@@ -249,7 +302,7 @@ package actor Imaging {
             var limits: MaskSet?
             var shown = Preview.Source.rendered
             if native && !quickPaint {
-                if livePicture?.paintedMaskOwner == nil || livePicture?.source !== held?.frame { livePicture = nil }
+                livePicture = nil
                 return nil
             } else if photo.isRaw {
                 if let guide, let masks { limits = try guide.prepared(masks) }
@@ -278,7 +331,7 @@ package actor Imaging {
                 let prepared = try masks.flatMap { record -> MaskSet? in
                     if let guide { return try limits ?? guide.prepared(record) }
                     if quickPaint {
-                        return try livePicture.paintedMask(record, photo: photo) {
+                        return try paintedMask(record, photo: photo, picture: livePicture) {
                             if !record.needsGuide { return BrushGuide(width: livePicture.width, height: livePicture.height, rgba: nil) }
                             if let activeGuide, activeGuide.matches(photo) { return activeGuide }
                             if photo.isRaw {
@@ -1139,10 +1192,12 @@ package actor Imaging {
         // Re-enter the ordinary checked path, including offline previews and metadata-only changes.
         if paintedRAW?.source == photo.renderID, paintedRAW?.stamp == stamp {
             livePicture = nil
+            paintedFit = nil
             paintedRAW = nil
         }
         if activePicture?.url == photo.url, activePicture?.stamp == stamp {
             if livePicture?.source === activePicture?.frame { livePicture = nil }
+            if paintedFit?.source == photo.renderID { paintedFit = nil }
             activePicture = nil
         }
         if previousPicture?.url == photo.url, previousPicture?.stamp == stamp { previousPicture = nil }
@@ -1150,11 +1205,10 @@ package actor Imaging {
         return false
     }
 
-    func picturePreview(_ photo: Photo) async throws -> CIImage? {
+    func picturePreview(_ photo: Photo, retainingOriginal: Bool = false) async throws -> CIImage? {
         guard let stamp = try await photo.askStamp() else { return nil }
-        if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
-            return activePicture.frame
-        }
+        let ready = activePicture.flatMap { $0.digest == photo.digest && $0.stamp == stamp && $0.url == photo.url ? $0 : nil }
+        if let ready, !retainingOriginal || ready.original != nil { return ready.frame }
         if let activePicture, activePicture.url != photo.url {
             previousPicture = activePicture
             previousPicture?.original = nil
@@ -1162,7 +1216,7 @@ package actor Imaging {
         activePicture = nil
         let data = try await engine.read(photo, limit: Int(memory / 4))
         let (original, orientation) = try decodedPicture(photo.url, data: data, readOrientation: photo.exifOrientation == nil)
-        let frame = try reducedPicture(original, edge: 2048)
+        let frame = try ready?.frame ?? reducedPicture(original, edge: 2048)
         // The file can be swapped after it was hashed.
         guard let current = try await stamp.recheckOriginal(photo.url, digest: photo.digest) else { throw Failure.changedOriginal }
         try Task.checkCancellation()
