@@ -326,7 +326,7 @@ extension Imaging {
     }
 
     private func originalGuide(_ photo: Photo) async throws -> BrushGuide {
-        if photo.isRaw { return try await rawGuide(engine.brushSource(photo), for: photo) }
+        if photo.isRaw { return try await rawGuide(engine.brushSource(photo).frame, for: photo) }
         let source = try await decodePicture(photo)
         let w = Int(source.extent.width), h = Int(source.extent.height)
         try checkMemory(w, h)
@@ -340,14 +340,19 @@ extension Imaging {
         let renderer = try CanvasFrame.Renderer()
         let session: BrushSession
         let display = CIContext(mtlDevice: renderer.queue.device, options: [.cacheIntermediates: false])
-        if let camera = raw {
+        if let (camera, data) = raw {
             try checkMemory(camera.width, camera.height)
             let source = guided ? try rawGuide(camera, for: photo, reusing: guide)
                 : BrushGuide(width: camera.width, height: camera.height, rgba: nil)
             session = try BrushSession(photo, guide: source, target: target)
-            let repaired = try camera.applying(photo.edits)
+            // Paint with Noise changes the camera frame with every dab. Nothing
+            // but the paint itself says so, and each dab starts from the original.
+            let local = photo.edits.masksNoise != 0
+            if local { try camera.untouched().clean(for: photo.edits, data: data) }
+            let repaired = try local ? nil : camera.applying(photo.edits, .init(data: data))
             session.draw = { edits, set, edge in
-                let image = try repaired.image(edits, edge: edge, geometryOnly: false, prepared: set)
+                let frame = try repaired ?? camera.untouched().frame.applying(edits, .init(masks: set))
+                let image = try frame.image(edits, edge: edge, geometryOnly: false, prepared: set)
                 return try CanvasFrame(renderer: renderer, context: display, image: CIImage(cgImage: image))
             }
         } else {

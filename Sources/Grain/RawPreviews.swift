@@ -33,9 +33,9 @@ final class RawPreviews: Sendable {
 
     // Bind the checksum to both the verified original and the settings that
     // precede reduction. No paths or photography metadata in the filename.
-    private func checksum(_ photo: Photo, _ stamp: FileStamp, _ bytes: Data) -> SHA256.Digest {
-        let c = photo.edits.rawColour
-        let key = "\(photo.digest) \(photo.renderingVersion) \(c.amount.bitPattern) \(c.detail.bitPattern) \(c.smoothness.bitPattern) " +
+    private func checksum(_ photo: Photo, _ noise: CameraNoise, _ stamp: FileStamp, _ bytes: Data) -> SHA256.Digest {
+        let c = noise.colour, mix = noise.mix.map { "\($0.amount.bitPattern) \($0.masks) " } ?? ""
+        let key = "\(photo.digest) \(photo.renderingVersion) \(c.amount.bitPattern) \(c.detail.bitPattern) \(c.smoothness.bitPattern) " + mix +
             "\(stamp.identity.device) \(stamp.identity.inode) \(stamp.size) \(stamp.seconds) \(stamp.nanos) \(stamp.changeSeconds) \(stamp.changeNanos)"
         var hash = SHA256()
         if photo.rawDecoder == "raw3" { hash.update(data: Data(photo.rawDecoder.utf8)) }
@@ -49,13 +49,17 @@ final class RawPreviews: Sendable {
         return folder.appending(path: photo.digest + ".frame")
     }
 
-    func read(_ photo: Photo, stamp: FileStamp) -> EngineFrame? {
+    /// `quick` also takes one that lacks nothing but Noise.
+    func read(_ photo: Photo, stamp: FileStamp, quick: Bool = false) -> EngineFrame? {
         guard available, !stamp.placeholder, !stamp.coarseTimes, let url = file(photo) else { return nil }
+        let wanted = photo.edits.cameraNoise, plain = CameraNoise(colour: wanted.colour)
+        func fits(_ frame: EngineFrame) -> Bool { frame.holds(photo.edits) || quick && frame.noise == plain }
         if let copy = state.withLock({ $0.copy }), copy.stamp == stamp, copy.key == Imaging.key(photo, "loupe"),
-           copy.frame.colour == photo.edits.rawColour, (try? FileStamp(photo.url)) == stamp { return copy.frame }
+           fits(copy.frame), (try? FileStamp(photo.url)) == stamp { return copy.frame }
         guard let data = try? Imaging.readCameraFile(url, limit: Self.limit), data.count > 36 else { return nil }
         let bytes = data.dropLast(32)
-        guard checksum(photo, stamp, bytes).elementsEqual(data.suffix(32)), available else { return nil }
+        guard let noise = [wanted, plain].first(where: { checksum(photo, $0, stamp, bytes).elementsEqual(data.suffix(32)) }),
+              available else { return nil }
         let count = Int(bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
         guard count > 0, count <= 26_000_000 else { return nil }
         var buffer = Data(count: count + 1)
@@ -66,7 +70,7 @@ final class RawPreviews: Sendable {
                 return compression_decode_buffer(dst, output.count, src + 4, input.count - 4, nil, COMPRESSION_LZFSE)
             }
         }
-        guard decoded == count, available, let frame = EngineFrame(restoring: &buffer, size: count, colour: photo.edits.rawColour),
+        guard decoded == count, available, let frame = EngineFrame(restoring: &buffer, size: count, noise: noise), fits(frame),
               (try? FileStamp(photo.url)) == stamp else { return nil }
         return frame
     }
@@ -85,7 +89,7 @@ final class RawPreviews: Sendable {
         // High ISO Loupe draws from the full frame. Reduce that same
         // decode before releasing it. Other RAWs already fit.
         guard available, !stamp.placeholder, !stamp.coarseTimes, source.repairs == nil,
-              source.colour == photo.edits.rawColour, source.nativeEdge > 2048, let url = file(photo),
+              source.colour == photo.edits.rawColour, !source.staged, source.nativeEdge > 2048, let url = file(photo),
               let frame = try? source.reduced(edge: 2048), max(frame.width, frame.height) == 2048 else { return }
         let w = Int(frame.originalSize.width), h = Int(frame.originalSize.height)
         let size = sg_raw_store(frame.handle, w, h, nil, 0)
@@ -106,7 +110,7 @@ final class RawPreviews: Sendable {
         }
         guard n > 0, available, (try? FileStamp(photo.url)) == stamp else { return }
         data.count = n + 4
-        data.append(contentsOf: checksum(photo, stamp, data))
+        data.append(contentsOf: checksum(photo, source.noise, stamp, data))
         try? SavedPreviews.saveExtra(data, named: url.lastPathComponent, in: folder.deletingLastPathComponent(), raw: true)
     }
 }

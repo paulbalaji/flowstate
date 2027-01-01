@@ -69,11 +69,11 @@ comptime {
     known(raw.Settings, "exposure_ev temperature tint monochrome custom_white develop cancelled");
     known(Preview, "metal input output tables width height edge frame rect source capacity " ++
         "previous rgb_profile grain_key spatial_slot texture_rows lent edits fit noise");
-    known(@typeInfo(@typeInfo(@TypeOf(region.sg_guides_prepare(undefined, undefined, undefined, undefined))).optional.child).pointer.child, "view original saved guides base floor live ready");
+    known(@typeInfo(@typeInfo(@TypeOf(region.sg_guides_prepare(undefined, undefined, undefined, undefined))).optional.child).pointer.child, "view original saved guides base floor live ready mixed");
     // What the photos below are made of.
-    known(Plane, "storage scale area buffer averages floor pooled");
+    known(Plane, "storage scale area part buffer averages floor pooled");
     // The app tries colour noise of a section's own (StaleChecks.swift, "colour noise"). Anything more needs a step here.
-    if (@FieldType(Preview, "noise") != ?[3]f32) @compileError("A section now draws other noise. Give State a field for it, and a step whose section uses it.");
+    if (@FieldType(Preview, "noise") != ?@import("clean_mix.zig").Mix) @compileError("A section now draws other noise. Give State a field for it, and a step whose section uses it.");
 }
 
 fn known(comptime T: type, comptime names: []const u8) void {
@@ -635,7 +635,7 @@ const Whole = struct {
         var expected: [Original.view[0] * Original.view[1]]Pixel = undefined;
         var actual = expected;
         const drawn = region.sg_guides_render(guides, &options, &actual);
-        const picture = if (s.glow.on()) null else guides.drawLive(options, null, null) catch null;
+        const picture = if (s.glow.on()) null else guides.drawLive(options, null, null, null) catch null;
         if (!drawn and picture == null) {
             tally.getPtr(.declined).times += 1;
             return null;

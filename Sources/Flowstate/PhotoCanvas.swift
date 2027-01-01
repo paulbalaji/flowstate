@@ -160,7 +160,7 @@ package final class PhotoSurface: NSView {
         // Match the edits baked into EngineFrame before keeping that work.
         if opening != nil, refresh || !request.developing || request.zoom == 0 && (
             view?.zoom != 0 || request.hidden || view?.picture.renderID != request.picture.renderID ||
-            edits?.rawColour != request.picture.edits.rawColour || edits?.repairs != request.picture.edits.repairs
+            edits?.cameraNoise != request.picture.edits.cameraNoise || edits?.repairs != request.picture.edits.repairs
         ) {
             opening?.cancel()
             opening = nil

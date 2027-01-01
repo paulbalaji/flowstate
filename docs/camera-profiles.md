@@ -148,6 +148,18 @@ Lossy Sony coding and some Canon files leave clipped sites below that threshold.
 - Low light stays warm at As Shot, as in Lightroom.
 - We have no RAW chart from the Leica Q3 or iPhone 18 Pro. The match on those comes from photos.
 
+## RAW noise reduction
+
+[clean.zig](../Zig/clean.zig) cleans a Bayer mosaic before the colours are interpolated. It compares 2 × 2 blocks of sites with the blocks around them, weighs each by how alike they are against the measured noise, then gives back detail and slow changes that stand out from it. The two greens are levelled. Sites that count as [clipped](#clipped-highlights), and the 3 × 3 around them, keep their value so that rebuilt highlights match. Zero counts as a defect only where black is above it.
+
+The photo is then decoded a second time from the cleaned mosaic, with the first frame's black, white, marks, noise model and colour noise calibration. Only the correction for noise cut off at black stays out, because the cleaned mosaic has next to none. With it, blacks of an EOS 6D at ISO 102,400 turned green and strong reds of a Sony A7 at ISO 20,000 turned orange. The shadow cells stay. Without them, blacks of a Q3 at ISO 100,000 turn purple. [clean_mix.zig](../Zig/clean_mix.zig) mixes the two frames per pixel in root light. The untouched share is 100, 51, 35, 18 and 8% at Noise 0, 25, 50, 75 and 100, with straight lines between. Masks add to the amount at each pixel. At 0 every sample stays as decoded. Colour Noise runs on both frames first, Heal and Clone come last.
+
+- **Fit needs it too.** With the filter after the profile, Fit differed from a scaled export by a p99.9 of 1.9 to 16.7 ΔE00 on seven photos from ISO 6400 to 102,400.
+- **At Fit while dragging** three reduced frames stand for every setting. The mean of a mix is a parabola in the share.
+- **Without a noise model** the camera's table is scaled by gain, then the photo's own flat blocks. The slider always does something.
+- **Deep shadows get darker at the top ISOs, and that is right.** Interpolation cuts negative noise at zero, which lifts the untouched mean. The cleaned frame has less to cut. In a 5D Mark IV photo at ISO 102,400 the darkest twentieth averages 175/134/211 on the sensor with negative values kept, 721/699/729 at Noise 0 and 214/210/214 at Noise 100 (balanced red, green and blue of 65,535). Below ISO 10,000 the difference stays under 0.4 L*.
+- Files without a mosaic keep the filter after the profile, with its Detail and Contrast.
+
 ## RAW colour noise reduction
 
 [raw_chroma.zig](../Zig/raw_chroma.zig) estimates colour once on the camera's own samples, in 8 × 8 pixel cells, before the picture is reduced. Each site keeps its own luminance. Below ISO 1600 the default strength follows estimated shot noise.
@@ -157,6 +169,8 @@ From ISO 1600 it uses per-channel noise to correct the bias from clipping at bla
 Where read noise is high, patches of similar colour can span several cells. The filter compares brightness and colour up to 48 sensor pixels away, allowing less difference on the dark side of a bright stroke so that fine lettering keeps its colour. It uses the same fade as the black correction below. Check even skin, fine coloured thread and lettering together at 100%.
 
 On the 5D Mark IV, R6 Mark III, α7 IV, GR III and Q3, [raw_shadows.zig](../Zig/raw_shadows.zig) averages signed 16 × 16 blocks. This prevents clipped negatives turning black purple after white balance. Use signed colour near the noise floor where enough samples fell below black. Fade in between half and one linear 8-bit code of read noise. Preserve brightness. Inspect black hair and dark fabric at 100%.
+
+The Leica Q3 marks dead pixels with zero. At its highest ISOs it also cuts noise off there, which hits 9% of all sites in a photo at ISO 100,000. [q3_render.zig](../Zig/q3_render.zig) only repairs a zero when its neighbours are bright or hardly any site around it lies under half of black, because light can only add to black. Repairing them all lifted black, turned it violet and took a third of the colour out of yellow.
 
 A dead pixel below black must not switch off the black correction, and a channel without measurable shot noise must not pull the others along under violet light.
 

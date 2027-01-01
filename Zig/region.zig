@@ -477,6 +477,8 @@ const Native = struct {
     saved: @import("develop_cache.zig").Cache = .{},
     guides: @import("guides.zig").Guides = .{},
     base: []f32 = &.{},
+    /// The base has another Noise than the frame these guides were made from.
+    mixed: bool = false,
     floor: f32 = 0,
 
     live: ?*preview.Preview = null,
@@ -555,17 +557,37 @@ const Native = struct {
         try n.saved.remember(s);
     }
 
-    pub fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, target: ?*anyopaque) ![*]const Pixel {
+    /// Noise comes before everything these guides hold. The section starts again
+    /// from the camera's samples. The fields of the whole photo behind Highlights,
+    /// Clarity and Dehaze stay as they are until the drag ends.
+    fn rebase(n: *Native, edits: raw.Settings, s: d.Settings, noise_: ?*const @import("clean_mix.zig").Mix) !void {
+        const frame = n.original.camera.frame;
+        var piece = try preview.piece(frame, noise_, n.view.source);
+        defer piece.deinit();
+        const r = n.view.source;
+        var src = d.Picture{ .pixels = n.base, .width = r.width, .height = r.height, .origin = piece.origin, .full_long_edge = @max(n.view.size[0], n.view.size[1]) };
+        n.mixed = true;
+        try preview.profileSection(&piece.frame, edits, &src, false);
+        src.origin = .{ r.x, r.y };
+        src.canvas = n.view.size;
+        src.camera = .{ .meter = frame.meter };
+        try d.applyRange(&src, s, allocator, null, .calibration, .calibration, .contrast);
+        n.mixed = noise_ != null;
+    }
+
+    pub fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, noise_: ?*const @import("clean_mix.zig").Mix, target: ?*anyopaque) ![*]const Pixel {
         const s = (edits.develop orelse return error.Invalidated).*;
         if (s.grain != 0) return error.Invalidated;
-        if (!n.matches(edits, s)) return error.Invalidated;
+        const again = noise_ != null or n.mixed;
+        if (!n.matches(edits, s, again)) return error.Invalidated;
+        if (again) try n.rebase(edits, s, noise_);
         if (n.live == null) n.live = preview.guided(n.original.camera.frame, n.view.source, n.guides.storage.buffer) orelse return error.Metal;
         n.live.?.fit = fit;
         defer n.live.?.fit = null;
         return preview.renderGuides(n.live.?, &n.guides, n.view, n.floor, edits, target);
     }
 
-    fn matches(n: *Native, edits: raw.Settings, s: d.Settings) bool {
+    fn matches(n: *Native, edits: raw.Settings, s: d.Settings, rebased: bool) bool {
         if (s.masks != null) return false;
         const stages = preview.Stages.init(s, &.{}, false, 0);
         if (!n.ready.load(.acquire) and stages.wide()) return false;
@@ -575,7 +597,7 @@ const Native = struct {
         if (!std.meta.eql(n.original.camera.settings, camera)) return false;
         const old = n.saved.settings;
         var fixed = s;
-        inline for (.{ "lens_amount", "lens_midpoint", "highlights", "shadows", "glow", "texture", "clarity", "dehaze", "luminance", "luma_detail", "luma_contrast", "chroma", "chroma_detail", "smoothness", "sharpen", "radius", "detail", "masking" }) |name|
+        inline for (.{ "lens_amount", "lens_midpoint", "highlights", "shadows", "glow", "texture", "clarity", "dehaze", "luminance", "luma_detail", "luma_contrast", "chroma", "chroma_detail", "smoothness", "sharpen", "radius", "detail", "masking", "noise_done" }) |name|
             @field(fixed, name) = @field(old, name);
         if (!n.saved.sameCurves(fixed)) return false;
         fixed.curves = old.curves;
@@ -593,17 +615,17 @@ const Native = struct {
         const colour = s.chroma != old.chroma or (s.chroma != 0 and (s.smoothness != old.smoothness or s.chroma_detail != old.chroma_detail));
         const light = s.luminance != old.luminance or (s.luminance != 0 and (s.luma_detail != old.luma_detail or s.luma_contrast != old.luma_contrast));
         n.guides.reuse = .{
-            .texture = !lit,
-            .colour = old.chroma != 0 and s.smoothness == old.smoothness,
-            .light = !colour,
-            .sharpen = !haze and !colour and !light and @max(1, s.radius) == @max(1, old.radius),
+            .texture = !rebased and !lit,
+            .colour = !rebased and old.chroma != 0 and s.smoothness == old.smoothness,
+            .light = !rebased and !colour,
+            .sharpen = !rebased and !haze and !colour and !light and @max(1, s.radius) == @max(1, old.radius),
         };
         return true;
     }
 
     fn render(n: *Native, edits: raw.Settings, output: [*]Pixel) !void {
         const s = edits.develop.?.*;
-        if (!n.matches(edits, s)) return error.Invalidated;
+        if (n.mixed or !n.matches(edits, s, false)) return error.Invalidated;
         // The glow starts from the light after these two sliders.
         const old = n.saved.settings;
         if (s.glow.on() and (!n.ready.load(.acquire) or s.highlights != old.highlights or s.shadows != old.shadows)) return error.Invalidated;
@@ -673,8 +695,8 @@ pub export fn sg_guides_complete(n: *Native, edits: *const raw.Settings) bool {
 }
 
 // The whole photo at Fit lends its glow while a slider moves.
-pub export fn sg_guides_texture(n: *Native, edits: *const raw.Settings, fit: ?*preview.Preview, target: *anyopaque) bool {
-    _ = n.drawLive(edits.*, fit, target) catch return false;
+pub export fn sg_guides_texture(n: *Native, edits: *const raw.Settings, fit: ?*preview.Preview, noise_: ?*const @import("clean_mix.zig").Mix, target: *anyopaque) bool {
+    _ = n.drawLive(edits.*, fit, noise_, target) catch return false;
     return true;
 }
 
@@ -927,7 +949,7 @@ test "native sections match export across seams, the noise grid and the corners 
     for ([_]f32{ -75, 48 }) |amount| {
         crop.lens_amount = amount;
         crop.sharpen = 40;
-        const live = try prepared.drawLive(camera, null, null);
+        const live = try prepared.drawLive(camera, null, null, null);
         try std.testing.expectEqual(0, sg_native_region(&frame, &camera, null, null, w, h, tile, patch.ptr, null, null));
         for (patch, 0..) |pixel, i| for (pixel, live[i]) |u, v| try std.testing.expect(@max(u, v) - @min(u, v) <= 257);
     }
@@ -961,9 +983,9 @@ test "native sections match export across seams, the noise grid and the corners 
         try std.testing.expect(sg_guides_render(guides, &options, patch.ptr));
         if (change.glow.on()) {
             // Without the whole photo there is no light to show.
-            try std.testing.expectError(error.Invalidated, guides.drawLive(options, null, null));
+            try std.testing.expectError(error.Invalidated, guides.drawLive(options, null, null, null));
         } else {
-            const live = try guides.drawLive(options, null, null);
+            const live = try guides.drawLive(options, null, null, null);
             for (patch, 0..) |pixel, i| for (pixel, live[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
         }
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));

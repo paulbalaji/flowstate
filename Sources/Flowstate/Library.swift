@@ -665,12 +665,16 @@ final class Library {
 
     // Menus care only when a drag starts or ends.
     private(set) var drafting = false
+    // The original is read for Noise as soon as a drag needs it.
+    private(set) var draftMixed = false
     var draft: Photo? {
         didSet {
             if oldValue?.digest != draft?.digest, draft == nil || draft?.edits.masks != nil {
                 viewer.trackBrushDrag(job == nil && !conserveMemory ? draft?.digest : nil)
             }
             if (oldValue == nil) != (draft == nil) { drafting = draft != nil }
+            let mixed = draft?.edits.cameraNoise.mixed == true
+            if mixed != draftMixed { draftMixed = mixed }
             if draft == nil { heal.staged = nil }
         }
     }
@@ -1154,6 +1158,14 @@ final class Library {
         if scope == .unavailable { refresh() }
     }
 
+    /// A drag of Noise that can't change the photo without its drive. Nobody saw its value, so it
+    /// goes back as with Escape. The monitor only looks after a drag.
+    func losesOriginal(_ photo: Photo) {
+        guard let draft, draft.id == photo.id, draft.edits.cameraNoise != active?.edits.cameraNoise, !originalOffline else { return }
+        cancelSlider(holdingKeys: true)
+        showOriginalIssues(originalIssues.merging([photo.url: .offline]) { $1 }, complete: false)
+    }
+
     private func indexAvailability() {
         let issues = originalIssues
         let missing = photos.indices.filter { issues[photos[$0].url] != nil }
@@ -1183,20 +1195,31 @@ final class Library {
         let digest: String
         let issue: OriginalIssue?
         let colour: RawColour
+        /// The first use of Noise needs the original again, the next ones don't.
+        let mixed: Bool
     }
     var engineRequest: EngineRequest? {
         guard comparison == nil, develop || (loupe && !stepping), let photo = active, photo.isRaw, !photo.needsDetails else { return nil }
-        return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo), colour: photo.edits.rawColour)
+        return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo), colour: photo.edits.rawColour,
+                             mixed: draftMixed || photo.edits.cameraNoise.mixed)
     }
     // Nil while preparing.
-    private(set) var engineState: (request: EngineRequest, state: EngineState?, savedProfile: Bool)?
+    // With a camera frame on show, only its noise is still being worked on.
+    private(set) var engineState: (request: EngineRequest, state: EngineState?, savedProfile: Bool, cleaning: Bool)?
 
     func prepareEngine() async {
-        guard let request = engineRequest, let photo = active else {
+        guard let request = engineRequest, let photo = draftMixed ? draft : active else {
             engineState = nil
             return
         }
-        engineState = (request, nil, false)
+        let cleaning = viewer.engine.frame(photo.digest) != nil
+        // The photo stays as it is meanwhile. Say so only if that takes a moment.
+        if !cleaning { engineState = (request, nil, false, false) }
+        let sign = cleaning ? Task {
+            try await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled, engineRequest == request { engineState = (request, nil, false, true) }
+        } : nil
+        defer { sign?.cancel() }
         do {
             if viewer.hasEngineFrame(photo) {
                 try resolveBalances(for: photo.digest)
@@ -1210,7 +1233,8 @@ final class Library {
             try Task.checkCancellation()
             guard engineRequest == request else { return }
             if state == .ready { try resolveBalances(for: photo.digest) }
-            engineState = (request, state, saved)
+            sign?.cancel()
+            engineState = (request, state, saved, cleaning)
             originalRevision &+= 1
         } catch is CancellationError { return }
         catch { self.error = error.localizedDescription }

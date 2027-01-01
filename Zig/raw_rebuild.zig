@@ -27,18 +27,42 @@ const clip = 0.987;
 const nearly = 0.96;
 const scale = Scale.rebuilt;
 
-fn share(m: Mosaic, part: f32) u16 {
-    return m.black + @as(u16, @intFromFloat(@ceil(part * @as(f32, @floatFromInt(m.stop - m.black)))));
-}
+/// Samples from `cut` on are clipped. Those from `near` on have an entry in
+/// the list of new light. One below `cut` gains light only beside a clipped
+/// one of its colour. Cleaning asks here which samples it leaves alone.
+pub const Marks = struct {
+    cut: u16,
+    near: u16,
+
+    pub fn of(black: u16, stop: u16) Marks {
+        return .{ .cut = share(black, stop, clip), .near = share(black, stop, nearly) };
+    }
+
+    fn share(black: u16, stop: u16, part: f32) u16 {
+        return black + @as(u16, @intFromFloat(@ceil(part * @as(f32, @floatFromInt(stop - black)))));
+    }
+
+    /// Whether a site gives no more than a lower limit of its light.
+    pub fn full(self: Marks, samples: []const u16, width: usize, height: usize, x: usize, y: usize) bool {
+        const v = samples[y * width + x];
+        if (v >= self.cut or v < self.near) return v >= self.cut;
+        // The four nearest of the same colour. Green has them on the diagonals.
+        const green = (x + y) % 2 == 1;
+        const steps: [4][2]i8 = if (green) .{ .{ -1, -1 }, .{ 1, -1 }, .{ -1, 1 }, .{ 1, 1 } } else .{ .{ 0, -2 }, .{ -2, 0 }, .{ 2, 0 }, .{ 0, 2 } };
+        for (steps) |step| {
+            const u = @as(isize, @intCast(x)) + step[0];
+            const w = @as(isize, @intCast(y)) + step[1];
+            if (u < 0 or w < 0 or u >= width or w >= height) continue;
+            if (samples[@as(usize, @intCast(w)) * width + @as(usize, @intCast(u))] >= self.cut) return true;
+        }
+        return false;
+    }
+};
 
 /// What the untouched samples say.
 const Plan = struct {
     mosaic: Mosaic,
-    /// Samples from here on are clipped.
-    cut: u16,
-    /// Samples from here on have an entry in the list of new light. One below
-    /// `cut` gains light only beside a clipped one of its colour.
-    near: u16,
+    marks: Marks,
     cols: usize,
     rows: usize,
     marked: []bool,
@@ -54,8 +78,7 @@ const Plan = struct {
         const rows = (m.height + side - 1) / side;
         var plan = Plan{
             .mosaic = m,
-            .cut = share(m, clip),
-            .near = share(m, nearly),
+            .marks = .of(m.black, m.stop),
             .cols = cols,
             .rows = rows,
             .marked = try allocator.alloc(bool, cols * rows),
@@ -115,31 +138,18 @@ const Plan = struct {
     pub fn store(self: *const Plan, light: []const Sample, samples: []u16) void {
         strips(&Store{ .plan = self, .light = light, .samples = samples }, self.rows, self.rows, Store.run);
     }
-
-    /// Whether a site gives no more than a lower limit of its light.
-    fn full(self: *const Plan, x: usize, y: usize) bool {
-        const m = self.mosaic;
-        const v = m.samples[y * m.width + x];
-        if (v >= self.cut or v < self.near) return v >= self.cut;
-        // The four nearest of the same colour. Green has them on the diagonals.
-        const green = (x + y) % 2 == 1;
-        const steps: [4][2]i8 = if (green) .{ .{ -1, -1 }, .{ 1, -1 }, .{ -1, 1 }, .{ 1, 1 } } else .{ .{ 0, -2 }, .{ -2, 0 }, .{ 2, 0 }, .{ 0, 2 } };
-        for (steps) |step| {
-            const u = @as(isize, @intCast(x)) + step[0];
-            const w = @as(isize, @intCast(y)) + step[1];
-            if (u < 0 or w < 0 or u >= m.width or w >= m.height) continue;
-            if (m.samples[@as(usize, @intCast(w)) * m.width + @as(usize, @intCast(u))] >= self.cut) return true;
-        }
-        return false;
-    }
 };
 
 /// Rebuild the samples in place. Returns the scale they have now. A photo
 /// where no site gained light keeps its samples and its plain scale. `area`
-/// says where in the photo the others are.
-pub fn rebuild(allocator: std.mem.Allocator, m: Mosaic, samples: []u16, area: *rebuilt.Area) !Scale {
-    const plan = try Plan.find(allocator, m) orelse return .{};
-    defer plan.deinit(allocator);
+/// says where in the photo the others are. Cleaning comes after the search
+/// and leaves alone whatever decides on new light, so both frames of a photo
+/// get the same.
+pub fn rebuild(allocator: std.mem.Allocator, m: Mosaic, samples: []u16, area: *rebuilt.Area, cleaning: ?*@import("clean.zig").Request) !Scale {
+    const found = try Plan.find(allocator, m);
+    defer if (found) |plan| plan.deinit(allocator);
+    if (cleaning) |request| try request.run(allocator, m, samples);
+    const plan = found orelse return .{};
     const sites = try allocator.create(rebuilt.Sites);
     defer allocator.destroy(sites);
     @memset(sites, false);
@@ -224,13 +234,13 @@ const Search = struct {
                 var brightest: u16 = 0;
                 for (t.y0..t.y1) |y| brightest = @max(brightest, std.mem.max(u16, m.samples[y * m.width ..][t.x0..t.x1]));
                 const i = row * p.cols + col;
-                p.marked[i] = brightest >= p.cut;
+                p.marked[i] = brightest >= p.marks.cut;
                 p.first[i] = 0;
-                if (brightest < p.near) continue;
+                if (brightest < p.marks.near) continue;
                 for (t.y0..t.y1) |y| for (m.samples[y * m.width ..][t.x0..t.x1], t.x0..) |v, x| {
-                    if (v < p.near) continue;
+                    if (v < p.marks.near) continue;
                     p.first[i] += 1;
-                    if (v < p.cut) continue;
+                    if (v < p.marks.cut) continue;
                     if (y / block < rows and x / block < cols)
                         self.blocks[y / block * cols + x / block] |= @as(u8, 1) << @intCast(x % 2 + y % 2);
                 };
@@ -274,7 +284,7 @@ const Search = struct {
                         for (by * block..@min(t.y1, (by + 1) * block)) |y| for (bx * block..@min(t.x1, (bx + 1) * block)) |x| {
                             const c = x % 2 + y % 2;
                             const v = m.samples[y * m.width + x];
-                            if (found >> @intCast(c) & 1 == 0 or v <= least or v >= p.cut) continue;
+                            if (found >> @intCast(c) & 1 == 0 or v <= least or v >= p.marks.cut) continue;
                             sum.miss[c] += @as(f32, @floatFromInt(v - m.black)) * light.gain[c] - opposed(light.means(x, y), c);
                             sum.sites[c] += 1;
                         };
@@ -318,9 +328,9 @@ const Estimate = struct {
             var next = p.first[i];
             const t = Tile.init(m, col, row);
             for (t.y0..t.y1) |y| for (m.samples[y * m.width ..][t.x0..t.x1], t.x0..) |sample, x| {
-                if (sample < p.near) continue;
+                if (sample < p.marks.near) continue;
                 defer next += 1;
-                if (!p.full(x, y)) {
+                if (!p.marks.full(m.samples, m.width, m.height, x, y)) {
                     self.light[next] = scale.close(sample);
                     continue;
                 }
@@ -340,8 +350,8 @@ const Estimate = struct {
                 // Tiles in two rows can share a cell.
                 @atomicStore(bool, &self.sites[y * rebuilt.side / m.height * rebuilt.side + x * rebuilt.side / m.width], true, .monotonic);
             };
-            // Whoever changes samples after the search leaves these alone.
-            std.debug.assert(next == p.first[i + 1]);
+            // Cleaning may have taken some below `near`, but none above it.
+            @memset(self.light[next..p.first[i + 1]], .{ .stored = 0 });
         };
     }
 };
@@ -361,7 +371,7 @@ const Store = struct {
             for (t.y0..t.y1) |y| {
                 const samples = self.samples[y * m.width ..][t.x0..t.x1];
                 if (p.marked[i]) {
-                    for (samples) |*v| if (v.* >= p.near) {
+                    for (samples) |*v| if (v.* >= p.marks.near) {
                         v.* = self.light[next].stored;
                         next += 1;
                     } else {
@@ -403,7 +413,7 @@ test "clipped colours come back from the two beside them" {
     const truth = lamp(neutral, 1.8, false);
     const capped = lamp(neutral, 1.8, true);
     var raw = capped;
-    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, &lamp_area));
+    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, &lamp_area, null));
     var before: f64 = 0;
     var after: f64 = 0;
     var clipped: f64 = 0;
@@ -427,7 +437,7 @@ test "clipped colours come back from the two beside them" {
 test "where every colour clips they meet at one level, also with a neutral no frame could hold" {
     for ([_][3]f64{ .{ 0.5, 1, 0.65 }, .{ 0.7, 1, 0.2 } }) |neutral| {
         var raw = lamp(neutral, 9, true);
-        try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, &lamp_area));
+        try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, &lamp_area, null));
         var level: [3]f64 = undefined;
         for ([_]usize{ 90 * test_width + 100, 90 * test_width + 101, 91 * test_width + 101 }, 0..) |i, c|
             level[c] = @as(f64, @floatFromInt(scale.open(.{ .stored = raw[i] }) - 512)) / 15000 / neutral[c];
@@ -446,7 +456,7 @@ test "the way into a core without colour has no step" {
         const light = (0.8 + 0.0065 * @as(f64, @floatFromInt(x))) * neutral[x % 2 + i / test_width % 2];
         v.* = 512 + @as(u16, @intFromFloat(@round(15000 * @min(1, light))));
     }
-    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, &lamp_area));
+    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, &lamp_area, null));
     const row = raw[90 * test_width ..][0..test_width];
     var step: f64 = 0;
     for (row[0 .. test_width - 2], row[2..], 0..) |near, next, x| {
@@ -462,11 +472,11 @@ test "a photo without rebuilt light keeps its samples and its plain scale" {
     // A hot pixel in every colour, far from any light.
     for ([_]usize{ 20 * test_width + 20, 20 * test_width + 51, 51 * test_width + 31 }) |i| raw[i] = 15512;
     const same = raw;
-    try testing.expectEqual(Scale{}, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, &lamp_area));
+    try testing.expectEqual(Scale{}, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, &lamp_area, null));
     try testing.expectEqualSlices(u16, &same, &raw);
     // Too small for a tile, and nothing but white.
     var tiny: [36]u16 = @splat(15512);
-    try testing.expectEqual(Scale{}, try rebuild(testing.allocator, .of(&tiny, 6, 6, 512, 15512, neutral), &tiny, &lamp_area));
+    try testing.expectEqual(Scale{}, try rebuild(testing.allocator, .of(&tiny, 6, 6, 512, 15512, neutral), &tiny, &lamp_area, null));
 }
 
 test "samples stretched to the whole range make room above white" {
@@ -474,8 +484,8 @@ test "samples stretched to the whole range make room above white" {
     var narrow = lamp(neutral, 1.8, true);
     var wide: Scene = undefined;
     for (&wide, narrow) |*w, n| w.* = @intCast((@as(u32, n) - 512) * 65535 / 15000);
-    const a = try rebuild(testing.allocator, .of(&narrow, test_width, test_height, 512, 15512, neutral), &narrow, &lamp_area);
-    const b = try rebuild(testing.allocator, .of(&wide, test_width, test_height, 0, 65535, neutral), &wide, &lamp_area);
+    const a = try rebuild(testing.allocator, .of(&narrow, test_width, test_height, 512, 15512, neutral), &narrow, &lamp_area, null);
+    const b = try rebuild(testing.allocator, .of(&wide, test_width, test_height, 0, 65535, neutral), &wide, &lamp_area, null);
     for (narrow, wide) |n, w| {
         const light = @as(f64, @floatFromInt(a.open(.{ .stored = n }) - 512)) / 15000;
         try testing.expectApproxEqAbs(light, @as(f64, @floatFromInt(b.open(.{ .stored = w }))) / 65535, 1e-3);
@@ -494,7 +504,7 @@ test "tiles find the same offsets as a search of the whole photo" {
         const x = i % test_width;
         const y = i / test_width;
         const c = x % 2 + y % 2;
-        if (v >= plan.cut or v <= 512 + @as(u16, @intFromFloat(0.2 * 0.987 * 15000.0))) continue;
+        if (v >= plan.marks.cut or v <= 512 + @as(u16, @intFromFloat(0.2 * 0.987 * 15000.0))) continue;
         // The scene keeps its lamp away from the edges.
         const beside = for (0..49) |k| {
             const dx = @as(i32, @intCast(k % 7)) - 3;
@@ -506,7 +516,7 @@ test "tiles find the same offsets as a search of the whole photo" {
             const hit = for (0..9) |j| {
                 const u = @as(usize, @intCast(3 * bx)) + j % 3;
                 const w = @as(usize, @intCast(3 * by)) + j / 3;
-                if (u % 2 + w % 2 == c and raw[w * test_width + u] >= plan.cut) break true;
+                if (u % 2 + w % 2 == c and raw[w * test_width + u] >= plan.marks.cut) break true;
             } else false;
             if (hit) break true;
         } else false;
@@ -520,6 +530,55 @@ test "tiles find the same offsets as a search of the whole photo" {
     }
 }
 
+test "cleaning changes nothing about rebuilt light, nor where it is" {
+    const neutral = [3]f64{ 0.5, 1, 0.65 };
+    var truth = lamp(neutral, 1.8, true);
+    // A bright area that isn't clipped. Noise takes single samples above the mark.
+    for (160..test_height) |y| @memset(truth[y * test_width ..][0..60], 14700);
+    var raw = truth;
+    var random = std.Random.DefaultPrng.init(8);
+    // Noise, and a sensor that clips softly.
+    for (&raw) |*v| {
+        const code = @as(f64, @floatFromInt(v.*)) + 200 * random.random().floatNorm(f64);
+        const short: f64 = if (code >= 15512 and random.random().boolean()) 400 * random.random().float(f64) else 0;
+        v.* = @intFromFloat(std.math.clamp(@round(code), 1, 15512) - short);
+    }
+    var clean = raw;
+    const m = Mosaic.of(&raw, test_width, test_height, 512, 15512, neutral);
+    const marks = Marks.of(512, 15512);
+    var full: [raw.len]bool = undefined;
+    var soft: usize = 0;
+    for (&full, raw, 0..) |*f, v, i| {
+        f.* = marks.full(&raw, test_width, test_height, i % test_width, i / test_width);
+        soft += @intFromBool(f.* and v < marks.cut);
+    }
+    try testing.expect(soft > 100);
+    const before = raw;
+    var areas = [2]rebuilt.Area{ .{}, .{} };
+    try testing.expectEqual(scale, try rebuild(testing.allocator, m, &raw, &areas[0], null));
+    var request = @import("clean.zig").Request{ .body = .dng, .iso = 0, .noise = null };
+    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&clean, test_width, test_height, 512, 15512, neutral), &clean, &areas[1], &request));
+    try testing.expect(request.done);
+    try testing.expectEqualSlices(u8, &areas[0].cells, &areas[1].cells);
+    var noise = [2]f64{ 0, 0 };
+    var lowered: usize = 0;
+    for (full, raw, clean, before, truth) |f, a, b, v, t| {
+        if (f) {
+            try testing.expectEqual(a, b);
+            continue;
+        }
+        // No light beyond white anywhere else. A bright one alone may fall.
+        try testing.expect(b <= scale.close(marks.cut).stored);
+        lowered += @intFromBool(v >= marks.near and b < scale.close(marks.near).stored);
+        if (t < 3000) for (&noise, [2]u32{ v, scale.open(.{ .stored = b }) }) |*n, code| {
+            n.* += std.math.pow(f64, @as(f64, @floatFromInt(code)) - @as(f64, @floatFromInt(t)), 2);
+        };
+    }
+    try testing.expect(lowered > 10);
+    // And it did clean.
+    try testing.expect(noise[1] < 0.1 * noise[0]);
+}
+
 test "a site that misses the mark beside clipped ones of its colour gains light with them" {
     const neutral = [3]f64{ 0.5, 1, 0.65 };
     const whole = lamp(neutral, 9, true);
@@ -530,8 +589,8 @@ test "a site that misses the mark beside clipped ones of its colour gains light 
     raw[101 * test_width + 100] = 15512 - 250;
     const gaps = raw;
     var full = whole;
-    _ = try rebuild(testing.allocator, .of(&full, test_width, test_height, 512, 15512, neutral), &full, &lamp_area);
-    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, &lamp_area));
+    _ = try rebuild(testing.allocator, .of(&full, test_width, test_height, 512, 15512, neutral), &full, &lamp_area, null);
+    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, &lamp_area, null));
     for (raw, full, gaps, whole) |r, f, g, w| if (g != w)
         try testing.expectApproxEqRel(@as(f64, @floatFromInt(scale.open(.{ .stored = f }))), @as(f64, @floatFromInt(scale.open(.{ .stored = r }))), 0.03);
 
@@ -541,7 +600,7 @@ test "a site that misses the mark beside clipped ones of its colour gains light 
         edge[y * test_width + x] = if (x < 48) 15512 else if (x == 48) 15200 else 14800;
     };
     edge[150 * test_width + 150] = 15200;
-    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&edge, test_width, test_height, 512, 15512, neutral), &edge, &lamp_area));
+    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&edge, test_width, test_height, 512, 15512, neutral), &edge, &lamp_area, null));
     // Green there. Red stops last in this light and keeps its measured value.
     for (1..23) |y| try testing.expect(scale.open(.{ .stored = edge[(2 * y + 1) * test_width + 48] }) > 15512);
     // Alone it is a measurement like any other.
@@ -556,7 +615,7 @@ test "where blown samples stop below white, everything that isn't blown stays as
     const before = raw;
     var m = Mosaic.of(&raw, test_width, test_height, 512, 15512, neutral);
     m.stop = stop;
-    try testing.expectEqual(scale, try rebuild(testing.allocator, m, &raw, &lamp_area));
+    try testing.expectEqual(scale, try rebuild(testing.allocator, m, &raw, &lamp_area, null));
     var blown: usize = 0;
     for (raw, before, 0..) |r, b, i| {
         const now = scale.open(.{ .stored = r });

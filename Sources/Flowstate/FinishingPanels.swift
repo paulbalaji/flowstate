@@ -43,10 +43,12 @@ struct DetailPanel: View {
             group("Noise Reduction", open: $noise) {
                 amount("Amount", \.luminance)
             } more: {
-                DevelopSlider("Detail", value: $value.lumaDetail, range: 0...100, neutral: 50)
-                    .available(when: value.luminance > 0)
-                DevelopSlider("Contrast", value: $value.lumaContrast, range: 0...100)
-                    .available(when: value.luminance > 0)
+                if filtered {
+                    DevelopSlider("Detail", value: $value.lumaDetail, range: 0...100, neutral: 50)
+                        .available(when: value.luminance > 0)
+                    DevelopSlider("Contrast", value: $value.lumaContrast, range: 0...100)
+                        .available(when: value.luminance > 0)
+                }
             }.adjustmentGroup("Luminance Noise Reduction")
             // On a RAW, zero is itself an edit. Keep the slider available to undo it.
             if noise || photo.isRaw || (lib.active?.edits.finishing?.chroma ?? 0) != 0 {
@@ -61,6 +63,14 @@ struct DetailPanel: View {
                 }.padding(.top, noise ? 6 : 0).adjustmentGroup("Colour Noise Reduction")
             }
         }
+    }
+
+    /// Noise that is cleaned on the sensor's samples has one amount and nothing to tune.
+    /// A photo that is still opening shows only what every photo has. Without its original
+    /// nobody knows, and a RAF or ProRAW would lose two values it uses.
+    private var filtered: Bool {
+        guard photo.isRaw, photo.format != "RAF" else { return true }
+        return lib.engineFrame(photo).map { !$0.cleans } ?? lib.originalOffline
     }
 
     /// One amount in sight. The fine points open below it.

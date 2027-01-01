@@ -642,6 +642,7 @@ import UniformTypeIdentifiers
         async let stale: Void = staleChecks()
         try await subjectChecks()
         try await brushChecks()
+        try await apart { root, _ in try await cameraNoiseChecks(root) }
         try await maskPlaceCheck()
         try await maskTurnCheck()
         try await maskGuardOnPicture()
@@ -669,6 +670,7 @@ import UniformTypeIdentifiers
                 try await subjectChecks()
                 return try await subjectFiles()
             }
+            if CommandLine.arguments.dropFirst().first == "--noise-only" { return try await apart { root, _ in try await cameraNoiseChecks(root) } }
             if CommandLine.arguments.dropFirst().first == "--brush-only" {
                 try await subjectChecks()
                 return try await brushChecks()
