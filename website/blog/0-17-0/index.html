@@ -109,7 +109,7 @@
       <h2 id="panorama-title">One photo from several rows</h2>
       <div>
         <p>Select 2 to 32 overlapping RAWs from one camera, in any order. Choose <strong>Photo → Merge to Panorama…</strong> and check the preview, especially where nearby branches or railings cross a join. Click <strong>Merge</strong>.</p>
-        <p>You’ll find one DNG beside the first photo and in the same project. It starts without the edits from the separate photos. You can still adjust white balance and highlights. Undo leaves the DNG on disk.</p>
+        <p>You’ll find one DNG beside the first photo and in the same project. It starts without the edits from the separate photos. You can still adjust white balance and highlights. Undo leaves the DNG on disk. We used the three photos below to find out <a href="/blog/right-alone-green-together/">why part of the sky turned green</a> in an early build.</p>
         <p>To remove dots, dark specks or a strip along the edge of an earlier panorama, merge the originals again. Opening the existing DNG keeps those pixels.</p>
         <p>Turn the camera in place and keep it level. If you step sideways, nearby objects can break at a join. Leave some detail in each overlap. Clear sky alone gives us nothing to match. <a href="/features/raw/#panorama">Which files can I use?</a></p>
         <!-- times: solve -->
@@ -159,7 +159,7 @@
           <figcaption>Where we reduce noise on the way to the cleaned picture. We keep the original readings too.</figcaption>
         </figure>
         <p>We now compare blocks of four readings with nearby blocks. We measure the noise in the photo to estimate how much two blocks can differ even if they’re looking at the same flat wall.</p>
-        <p>Amount mixes the two pictures. At 50 we still keep 35% of the original in the mix.</p>
+        <p>Amount mixes the two pictures. At 50 we still keep 35% of the original in the mix. Here’s <a href="/blog/noise-out-before-colours/">how we measured what the filter took out</a>.</p>
         <p>We got one thing wrong in an early test. To protect highlights, we left any sensor reading at its maximum alone, along with its neighbours. At high ISO, noise alone can push a reading that far. That left islands of noise around a lamp. We now <a href="/blog/0-16-0/#highlights">rebuild the light</a> first, then clean the whole area.</p>
       </div>
     </section>
@@ -174,7 +174,7 @@
       <h2 id="export-title">Export while you edit</h2>
       <div>
         <p>One large RAW used to make a whole batch run one photo at a time on a Mac with 16&nbsp;GB. We now check which photos fit together. Every time we start one we set aside its share of memory before we check the next.</p>
-        <p>A picture you’re editing goes first. Between draws, thumbnails and exports take turns. Return to Grid and the thumbnails get a longer turn, so you see the next row sooner without making the export wait for you to stop scrolling.</p>
+        <p>A picture you’re editing goes first. Between draws, thumbnails and exports take turns. Return to Grid and the thumbnails get a longer turn, so you see the next row sooner without making the export wait for you to stop scrolling. See <a href="/blog/the-export-stood-still/">why scrolling used to hold up the whole export</a>.</p>
         <figure class="drag-map">
           <img src="/blog/0-17-0/turns.svg" width="696" height="250" loading="lazy" alt="With both waiting, one thumbnail takes a turn before an export while editing. Back in Grid, up to 16 thumbnails can start first.">
           <figcaption>Each mark shows which photo starts next when both jobs are waiting and memory allows. Grid gets up to 16 turns when you return to it. The gaps don’t represent time.</figcaption>
