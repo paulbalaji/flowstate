@@ -81,6 +81,8 @@ const Header = extern struct {
 };
 
 const edge = 2048;
+/// Of root light, up to sensor white.
+const levels = 8191;
 
 fn valid(h: *const Header) bool {
     if (h.width == 0 or h.height == 0 or @max(h.width, h.height) != edge or
@@ -100,10 +102,10 @@ const Codec = struct {
     const Triple = @Vector(3, f32);
     // Rebuilt highlights reach twice the code of sensor white.
     fn codes(pixel: Linear) @Vector(3, i16) {
-        return @intFromFloat(@sqrt(@as(Triple, pixel) / @as(Triple, @splat(65535))) * @as(Triple, @splat(8191)) + @as(Triple, @splat(0.5)));
+        return @intFromFloat(@sqrt(@as(Triple, pixel) / @as(Triple, @splat(65535))) * @as(Triple, @splat(levels)) + @as(Triple, @splat(0.5)));
     }
     fn light(code: @Vector(3, i16)) Linear {
-        const t = @as(Triple, @floatFromInt(@min(@max(code, @as(@Vector(3, i16), @splat(0))), @as(@Vector(3, i16), @splat(2 * 8191))))) / @as(Triple, @splat(8191));
+        const t = @as(Triple, @floatFromInt(@min(@max(code, @as(@Vector(3, i16), @splat(0))), @as(@Vector(3, i16), @splat(2 * levels))))) / @as(Triple, @splat(levels));
         return t * t * @as(Triple, @splat(65535));
     }
     fn round(s: *const Codec, start: usize, end: usize) void {
@@ -154,9 +156,14 @@ fn storable(f: *const raw.Prepared) bool {
     return f.reduced and f.input.built_in and f.source == null;
 }
 
-/// Gives a new reduction the steps of its file, so that Fit looks the same after the next launch.
+/// A new reduction takes the steps of its file, so that Fit looks the same after the next launch.
+/// None if it never gets a file.
+pub fn steps(f: *const raw.Prepared) u32 {
+    return if (storable(f) and @max(f.width, f.height) == edge and f.full_long_edge > edge) levels else 0;
+}
+
 pub fn round(f: *raw.Prepared) void {
-    if (!storable(f) or @max(f.width, f.height) != edge) return;
+    if (steps(f) == 0) return;
     const job = Codec{ .width = f.width, .plane = f.colour.averages };
     @import("develop.zig").strips(&job, f.height, @min(32, f.height), Codec.round);
 }
@@ -349,20 +356,38 @@ test "a stored reduction preserves alternating saturated colours and half-turn o
 
 test "Fit has the same light before its file is written and after it's read" {
     const t = std.testing;
-    var samples: [4096 * 4]@import("sample.zig").Camera = undefined;
-    for (&samples, 0..) |*p, i| p.* = @bitCast([3]u16{ @intCast(i * 4 % 65536), @intCast(i * 7 % 65536), @intCast(i % 997) });
-    const original = raw.Prepared{ .model = .zr, .input = .{ .built_in = true }, .width = 4096, .height = 4, .neutral = .{ 0.52, 1, 0.61 }, .baseline = 0, .colour = .{ .storage = &samples } };
-    var slot: ?*raw.Prepared = null;
-    try t.expectEqual(0, raw.sg_raw_reduce(&original, 2048, 2, &slot));
-    const fresh = slot.?;
-    defer raw.sg_raw_release(fresh);
-    const bytes = try t.allocator.alloc(u8, sg_raw_store(fresh, 4096, 4, null, 0));
-    defer t.allocator.free(bytes);
-    try t.expectEqual(bytes.len, sg_raw_store(fresh, 4096, 4, bytes.ptr, bytes.len));
-    var dims: [4]usize = undefined;
-    const stored = sg_raw_restore(bytes.ptr, bytes.len, &dims) orelse return error.InvalidFrame;
-    defer raw.sg_raw_release(stored);
-    try t.expectEqualSlices(Linear, fresh.colour.averages, stored.colour.averages);
+    const gpu = @import("preview.zig");
+    const samples = try t.allocator.alignedAlloc(@import("sample.zig").Camera, .fromByteUnits(std.heap.page_size_max), 4096 * 8);
+    defer t.allocator.free(samples);
+    for (samples, 0..) |*p, i| p.* = @bitCast([3]u16{ @intCast(i * 4 % 65536), @intCast(i * 7 % 65536), @intCast(i % 997) });
+    for ([_]Scale{ .{}, .rebuilt }) |scale| for ([_]bool{ false, true }) |metal| {
+        if (metal and @import("builtin").os.tag != .macos) continue;
+        var original = raw.Prepared{ .model = .zr, .input = .{ .built_in = true }, .width = 4096, .height = 8, .neutral = .{ 0.52, 1, 0.61 }, .baseline = 0, .colour = .{ .storage = samples, .scale = scale } };
+        if (metal) _ = try gpu.meterCamera(&original.colour.buffer, samples, scale, 4096, 65535);
+        defer if (original.colour.buffer) |buffer| buffer.release();
+        var slot: ?*raw.Prepared = null;
+        try t.expectEqual(0, raw.sg_raw_reduce(&original, 2048, 4, &slot));
+        const fresh = slot.?;
+        defer raw.sg_raw_release(fresh);
+        const bytes = try t.allocator.alloc(u8, sg_raw_store(fresh, 4096, 8, null, 0));
+        defer t.allocator.free(bytes);
+        try t.expectEqual(bytes.len, sg_raw_store(fresh, 4096, 8, bytes.ptr, bytes.len));
+        var dims: [4]usize = undefined;
+        const stored = sg_raw_restore(bytes.ptr, bytes.len, &dims) orelse return error.InvalidFrame;
+        defer raw.sg_raw_release(stored);
+        try t.expectEqualSlices(Linear, fresh.colour.averages, stored.colour.averages);
+
+        // A photo of this size never gets a file, so it keeps its light.
+        original.width = 2048;
+        original.height = 16;
+        var whole: ?*raw.Prepared = null;
+        try t.expectEqual(0, raw.sg_raw_reduce(&original, 2048, 16, &whole));
+        defer raw.sg_raw_release(whole);
+        for (samples, whole.?.colour.averages) |sample, pixel| {
+            const light = scale.openRgb(sample);
+            inline for (0..3) |c| try t.expectEqual(@as(f32, @floatFromInt(light[c])), pixel[c]);
+        }
+    };
 }
 
 test "stored ProRAW reductions retain the map, curve and baked quarter turn" {

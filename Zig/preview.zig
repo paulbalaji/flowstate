@@ -893,7 +893,7 @@ fn colourCells(plan: *Plan, metered: bool, settings: chroma.Filter, high: bool, 
 }
 
 const Curve = @import("raw_preview.zig").Curve;
-const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32, rows: u32, knee: u32, band: u32, count: u32 };
+const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32, rows: u32, knee: u32, band: u32, count: u32, steps: u32 };
 const CameraSpread = extern struct { cov: [6]f32, count: f32 };
 
 /// Averages of this frame, or with `clean` those of three stages of Noise.
@@ -914,6 +914,7 @@ pub fn reduceCamera(src: *const raw.Prepared, clean: ?*const raw.Prepared, dst: 
         .read = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.b))) else @splat(0),
         .band = undefined,
         .count = undefined,
+        .steps = @import("raw_preview_file.zig").steps(dst),
     };
     var plan = Plan{};
     var tables: [2]chroma.Calibration.Table = undefined;

@@ -3261,7 +3261,7 @@ kernel void mixStages(device const RGB *in [[buffer(0)]], device RGB *out [[buff
 struct CameraArea {
     uint width, height, turn;
     RGB shot, read;
-    uint rows, knee, band, count;
+    uint rows, knee, band, count, steps;
 };
 struct CameraSpread {
     RGB diagonal, pairs;
@@ -3332,7 +3332,10 @@ kernel void cameraReduce(device const Stored *src [[buffer(0)]],
     uint stride = (a.turn & 1) ? size.y : size.x;
     if (a.turn & 4) q.x = stride - 1 - q.x;
     uint index = q.y * stride + q.x;
-    out[index] = mean;
+    // The same light as after reading the saved file, see raw_preview_file.zig.
+    // The stages that only serve to mix stay as they are.
+    float3 code = min(floor(sqrt(mean / 65535) * a.steps + .5f), 2.f * a.steps) / max(a.steps, 1u);
+    out[index] = a.steps && !stage ? code * code * 65535 : mean;
     if (features & 1) {
         float3 diagonal = float3(as_type<long3>(squares)) / area - offset * offset;
         float3 cross = float3(as_type<long3>(pairs)) / area - offset.xxy * offset.yzz;

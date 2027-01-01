@@ -1155,6 +1155,8 @@ fn Reduction(comptime Element: type) type {
             defer allocator.free(covariance);
             const reduction = Self{ .covariance = covariance, .model = native, .src = src, .dst = dst, .input = input, .output = output };
             stages.strips(&reduction, dst.height, @min(64, dst.height), Self.rows);
+            // Metal does this as it writes.
+            defer if (dst.cube == null) @import("raw_preview_file.zig").round(dst);
             if (covariance.len == 0) return;
             if (calibration.sample_noise and dst.cube != null) dst.spread = try preview.Spread.create(output, covariance);
             if (adjust) {
@@ -1315,7 +1317,6 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         sg_raw_release(dst);
         return cameraFailure(err, 5);
     };
-    if (!reference) @import("raw_preview_file.zig").round(dst);
     out.?.* = dst;
     return 0;
 }
