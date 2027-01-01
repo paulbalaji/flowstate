@@ -62,7 +62,10 @@ pub const Input = struct {
 };
 
 fn scalar(root: Ifd, tag: u16) !u16 {
-    return tiff.short(try root.read(tag, 3, 1), .little);
+    const field = root.find(tag) orelse return error.MissingTag;
+    if (tiff.short(field[2..], .little) != 3) return error.UnsupportedType;
+    if (tiff.word(field[4..], .little) != 1) return error.InvalidDirectory;
+    return tiff.short(field[8..], .little);
 }
 
 fn bounds(root: Ifd, first: u16, width: usize, height: usize) ![4]usize {
