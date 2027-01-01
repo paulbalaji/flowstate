@@ -260,8 +260,14 @@ const Patch = struct {
         return .{ .signal = middle, .variance = group[3 * group.len / 10].variance / 0.901 };
     }
 
+    /// The quieter patches of a band say how noisy it is, this many percent
+    /// from the bottom. Chi-squared(64) / 64 has `least` there.
+    const Part = struct { percent: usize, least: f64 };
+    const plain = Part{ .percent = 30, .least = 0.901 };
+    const quietest = Part{ .percent = 1, .least = 0.635 };
+
     // Shot and read coefficients. Neither can be negative.
-    fn line(patches: []Patch, clipped: bool) ?[2]f64 {
+    fn line(patches: []Patch, clipped: bool, part: Part) ?[2]f64 {
         const bands = 12;
         if (patches.len < 8 * bands) return null;
         std.debug.assert(patches.len <= Patches.most);
@@ -294,8 +300,7 @@ const Patch = struct {
                 const stored = band[band.len / 2].signal;
                 const dark = if (clip) |*c| c.at(stored) else null;
                 const x = if (dark) |d| @max(0, d.mean) else stored;
-                // The 30th percentile of chi-squared(64) / 64.
-                const y = ratios[3 * band.len / 10] / 0.901 * (a * x + b);
+                const y = ratios[part.percent * band.len / 100] / part.least * (a * x + b);
                 if (y <= 0) continue;
                 // Bands carry equal relative errors.
                 const weight = 1 / (y * y);
@@ -410,10 +415,16 @@ pub fn estimateMosaic(m: Mosaic) !?Model {
 pub fn forCleaning(m: Mosaic, body: Body, iso: u32, known: ?Model) !Model {
     const found = try Patches.of(m);
     defer found.deinit();
-    if (found.model() orelse known) |model| return model;
     const gains = @import("camera_profiles.zig").cameras.get(body).gains;
-    if (iso > 0 and gains.len > 0) return measured(body, iso) orelse atGain(gains[0].model(), iso);
-    if (Patch.line(found.all[0..found.ends[3]], found.clipped)) |line|
+    const table = if (iso > 0 and gains.len > 0) measured(body, iso) orelse atGain(gains[0].model(), iso) else null;
+    if (found.model()) |own| {
+        // Below ISO 100 and above the last measurement a camera may write
+        // an ISO its sensor doesn't have.
+        if (iso < 100 or gains.len == 0 or iso > gains[gains.len - 1].iso) return own;
+        return found.limited(own, table.?);
+    }
+    if (known orelse table) |model| return model;
+    if (Patch.line(found.all[0..found.ends[3]], found.clipped, Patch.plain)) |line|
         return .{ .a = @splat(line[0]), .b = @splat(line[1]) };
     return atGain(.{ .a = @splat(5e-4), .b = @splat(8e-7) }, @max(100, iso));
 }
@@ -436,9 +447,38 @@ const Patches = struct {
     fn model(self: Patches) ?Model {
         var result = Model{ .a = undefined, .b = undefined };
         for (0..3) |c| {
-            const line = Patch.line(self.all[self.ends[c]..self.ends[c + 1]], self.clipped) orelse return null;
+            const line = Patch.line(self.all[self.ends[c]..self.ends[c + 1]], self.clipped, Patch.plain) orelse return null;
             result.a[c] = line[0];
             result.b[c] = line[1];
+        }
+        return result;
+    }
+
+    /// Sand or leaves all over a photo leave no plain patch, and the line
+    /// takes their texture for noise. Green is then held at 1.5 times what
+    /// the table says, and red and blue by the same factor. Even the
+    /// quietest patches hold all of the noise, so that a photo noisier than
+    /// its ISO keeps what it has.
+    fn limited(self: Patches, own: Model, table: Model) Model {
+        const green = self.all[self.ends[1]..self.ends[2]];
+        // Sorted by now.
+        const middle = green[green.len / 2].signal;
+        const quiet = Patch.line(green, self.clipped, Patch.quietest) orelse return own;
+        var share: f64 = 0;
+        // A dark photo says little about a tenth of white, and a table
+        // little about deep shadows, so that both places have to agree.
+        for ([_]f64{ 0.1, @min(0.1, middle) }) |signal| {
+            const found = own.variance(@splat(signal))[1];
+            const limit = 1.5 * 1.5 * table.variance(@splat(signal))[1];
+            const least = quiet[0] * signal + quiet[1];
+            // Real noise is much the same in all patches.
+            share = @max(share, if (least > 0.8 * found) 1 else @max(limit, least) / found);
+        }
+        if (share >= 1) return own;
+        var result = own;
+        for (&result.a, &result.b) |*one, *other| {
+            one.* *= share;
+            other.* *= share;
         }
         return result;
     }
@@ -646,6 +686,41 @@ test "cleaning always finds a noise model, from the mosaic first and then from t
         const rest = try forCleaning(plain, .raf, 200, null);
         try std.testing.expectApproxEqRel(truth.variance(@splat(0.3))[0], rest.variance(@splat(0.3))[0], 0.05);
     };
+}
+
+test "texture all over a photo counts for noise up to the camera's table, and real noise always" {
+    const w = 1024;
+    const raw = try std.testing.allocator.alloc(u16, w * w);
+    defer std.testing.allocator.free(raw);
+    const plain = Mosaic.of(raw, w, w, 512, 15000, @splat(1));
+    const table = atGain(measured(.r6, 3200).?, 200);
+    const signal: RGB = @splat(0.1);
+    // Noise of the table times this, without and with sand of changing
+    // strength on top. One tile in sixteen has none.
+    for ([_]f64{ 1, 1, 2.5, 2.5 }, [_]bool{ false, true, false, true }) |noise, sand| {
+        var gen = std.Random.DefaultPrng.init(74);
+        for (raw, 0..) |*v, i| {
+            const x = i % w;
+            const y = i / w;
+            const light = 0.02 + 0.3 * @as(f64, @floatFromInt(x)) / w;
+            const sigma = @sqrt(table.variance(@splat(light))[0]);
+            const strength: f64 = @floatFromInt((x / 64 * 7 + y / 64 * 5) % 16);
+            const grain = if (sand and strength > 0) (1 + strength / 5) * gen.random().floatNorm(f64) else 0;
+            v.* = @intFromFloat(@round(512 + 14488 * (light + sigma * (grain + noise * gen.random().floatNorm(f64)))));
+        }
+        const own = (try estimateMosaic(plain)).?;
+        const used = try forCleaning(plain, .r6, 200, null);
+        const times = @sqrt(used.variance(signal)[1] / table.variance(signal)[1]);
+        if (!sand) try std.testing.expectEqual(own, used) else if (noise == 1) {
+            try std.testing.expect(own.variance(signal)[1] > 4 * table.variance(signal)[1]);
+            try std.testing.expectApproxEqRel(1.5, times, 1e-3);
+            // The colours keep their proportions.
+            for (0..3) |c| try std.testing.expectApproxEqRel(used.a[1] / own.a[1], used.a[c] / own.a[c], 1e-9);
+        } else try std.testing.expect(times > 0.95 * noise and used.a[1] < own.a[1]);
+        // Settings the sensor doesn't have, and a camera without a table.
+        for ([_]u32{ 0, 50, 6400 }) |iso| try std.testing.expectEqual(own, try forCleaning(plain, .r6, iso, null));
+        try std.testing.expectEqual(own, try forCleaning(plain, .raf, 200, null));
+    }
 }
 
 test "a mosaic gives back its shot and read noise across eight stops, beside texture and clipped lamps" {
