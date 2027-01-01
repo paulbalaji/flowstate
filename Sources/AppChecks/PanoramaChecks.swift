@@ -473,6 +473,35 @@ enum PanoramaRun: String {
         if turn > 1 { try manager.removeItem(at: file) }
         menuStep("Stop with \(what) in place")
     }
+
+    // Stop gives up on a silent drive. Its late answer says nothing about the next merge, which was cancelled too.
+    let drive = DispatchGroup(), silent = OSAllocatedUnfairLock(initialState: Set([name])), asked = OSAllocatedUnfairLock(initialState: [String]())
+    drive.enter()
+    PhotoBudget.asking = { url in
+        guard silent.withLock({ $0.contains(url.lastPathComponent) }) else { return }
+        asked.withLock { $0.append(url.lastPathComponent) }
+        drive.wait()
+    }
+    var answered = false
+    func answer() { if !answered { drive.leave() }; answered = true }
+    defer { answer(); PhotoBudget.asking = { _ in } }
+    try shoot.preview(raws)
+    try stage.click("Merge")
+    try waitFor("Nobody waits for the drive: \(lib.status)") { asked.withLock { $0 } == [name] }
+    lib.abandonJob()
+    try waitFor("Nobody looks for the panorama again") { asked.withLock { $0 } == [name, name] }
+    guard lib.status == "Cancelled" else { throw Failure("Giving up on the drive says \(lib.error ?? lib.status)") }
+    try shoot.preview(raws)
+    silent.withLock { $0.formUnion(raws) }
+    try stage.click("Merge")
+    try waitFor("The next merge does not read: \(lib.status)") { asked.withLock { $0.count } > 2 }
+    try stage.click("Stop")
+    try waitFor("Stop did not end the next merge") { lib.job == nil }
+    answer()
+    try waitFor("The drive answers, and the panorama isn’t in the Trash") { try manager.contentsOfDirectory(atPath: shoot.trash.path).count == 3 }
+    try shoot.finished("No time has passed") { try await Task.sleep(for: .milliseconds(200)) }
+    guard lib.status == "Cancelled", lib.error == nil, try shoot.extra() == ["turn-0-Panorama.dng"] else { throw Failure("After the next merge was cancelled: \(lib.error ?? lib.status), \(try shoot.extra())") }
+    menuStep("A late answer")
 }
 
 @MainActor private func meetLimits(_ shoot: PanoramaShoot) throws {
