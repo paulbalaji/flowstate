@@ -1026,6 +1026,12 @@ pub const Preview = struct {
         var response: raw.ProfileTables = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{}, &t.camera_matrix);
         t.setFilm(job.film);
+        // RAW has no finished-picture profile. Reuse that space for the
+        // first quarter of the exposure curve when Strength needs both.
+        if (job.film.table != null and job.film.strength < 1) {
+            const exposure = job.film_response orelse job.response;
+            for (0..1026) |i| t.profile_tone[i] = @floatCast(exposure[i]);
+        }
         const first, const dx, const dy = sensorSteps(frame);
         t.map.rows = 0;
         t.map.stride = @intCast(job.width);

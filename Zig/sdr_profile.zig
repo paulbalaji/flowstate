@@ -265,6 +265,7 @@ pub const Render = struct {
     estimated_cr3: bool = false,
     response: *const profile.Response,
     film: @import("film_profile.zig").Profile = .{},
+    film_response: ?*const profile.Response = null,
 
     treatment: Treatment = .srgb,
     look: ?enhanced.Look = null,
@@ -375,8 +376,11 @@ pub const Render = struct {
     }
 
     fn lightAt(self: *const Render, i: usize, gain: f64) !RGB {
-        var src = self.cameraSample(i);
-        if (self.film.table != null and self.codes.headroom() == 1) src = self.filmLight(src);
+        return self.fromSample(i, gain, self.cameraSample(i));
+    }
+
+    fn fromSample(self: *const Render, i: usize, gain: f64, sample: RGB) !RGB {
+        var src = sample;
         if (self.pooled_black > 0) src = recoverShadows(self.camera, self.codes, self.width, i, src, self.pooled_black / self.ramp);
         if (self.canon_bias > 0) src = canon_shadow.adjust(src, self.transform.neutral, self.canon_bias);
         var linear = switch (self.sensor) {
@@ -484,17 +488,35 @@ pub const Render = struct {
     }
 
     pub fn develop(self: *const Render, i: usize) !RGB {
+        const gain = self.localGain(i);
+        var base: RGB = @splat(0);
         if (self.start) |start| {
             var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, self.cameraSample(i));
             for (&rgb) |*c| c.* *= start.baseline;
-            return start.apply(i, rgb, self.ramp / start.baseline * self.localGain(i));
+            base = start.apply(i, rgb, self.ramp / start.baseline * gain);
+            if (self.film.table == null) return base;
         }
         if (self.sensor == .iphone) {
             if (self.sensor.iphone) |curve| {
                 return curve.develop(self.transform, headroom.unpack(bare(self.camera[i])), self.ramp, self.black, self.response, self.look);
             }
         }
-        const gain = self.localGain(i);
+        if (self.film.table != null) {
+            const sample = self.cameraSample(i);
+            const recovered = if (self.codes.headroom() == 1) self.filmLight(sample) else sample;
+            const light = try self.fromSample(i, gain, recovered);
+            if (self.film_response != null) {
+                const original = if (std.meta.eql(sample, recovered)) light else try self.fromSample(i, gain, sample);
+                base = self.colour(original, gain);
+                if (self.averages.len == 0) base = balanceRounding(self.codes.openRgb(self.camera[i]), self.transform.neutral, base);
+            }
+            const linear = self.held(light);
+            // Undo the shoulder in the exposure table, retaining its shadow lift.
+            const x = std.math.clamp(@max(linear[0], linear[1], linear[2]), 1.0 / 4096.0, 0.25);
+            const y = profile.lookup(self.film_response orelse self.response, x);
+            const exposed = @as(@Vector(3, f64), light) * @as(@Vector(3, f64), @splat(y * (1 - x) / (x * (1 - y))));
+            return @as(@Vector(3, f64), @floatCast(@as(@Vector(3, f32), self.film.apply(narrow(exposed), narrow(base)))));
+        }
         const light = try self.lightAt(i, gain);
         if (self.sensor != .matrix_only) {
             if (self.look) |look| {
@@ -502,14 +524,6 @@ pub const Render = struct {
                 return profile.applyLook(look, self.response, light);
             }
             return self.tone(light, gain);
-        }
-        if (self.film.table != null) {
-            const linear = self.held(light);
-            // Undo the shoulder in the exposure table, retaining its shadow lift.
-            const x = std.math.clamp(@max(linear[0], linear[1], linear[2]), 1.0 / 4096.0, 0.25);
-            const y = profile.lookup(self.response, x);
-            const exposed = @as(@Vector(3, f64), light) * @as(@Vector(3, f64), @splat(y * (1 - x) / (x * (1 - y))));
-            return @as(@Vector(3, f64), @floatCast(@as(@Vector(3, f32), self.film.apply(narrow(exposed)))));
         }
         if (self.look) |look| return profile.applyLook(look, self.response, self.held(light));
         const balanced = self.colour(light, gain);

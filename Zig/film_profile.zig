@@ -28,12 +28,12 @@ pub const Profile = extern struct {
         for (pic.rows(first, end)) |*rgb| rgb.* = self.paperColour(rgb.*);
     }
 
-    pub fn apply(self: Profile, light: [3]f32) [3]f32 {
-        return self.table.?.blend(light, self.strength, self.paper != null, false);
+    pub fn apply(self: Profile, light: [3]f32, base: [3]f32) [3]f32 {
+        return self.table.?.blend(light, base, self.strength, self.paper != null, false);
     }
 
     pub fn picture(self: Profile, value: [3]f32) [3]f32 {
-        return self.table.?.blend(value, self.strength, self.paper != null, true);
+        return self.table.?.blend(value, value, self.strength, self.paper != null, true);
     }
 };
 
@@ -109,14 +109,14 @@ test "film Strength mixes in lightness and Frost retains its tint with a mix" {
     for ([_]f32{ 1, 2 }) |white| {
         for (edited.paperColour(@splat(white))) |channel| try std.testing.expectApproxEqAbs(white, channel, 0.0001);
     }
-    const full = edited.apply(light);
-    try std.testing.expect(@abs(full[1] - plain.apply(light)[1]) > 0.01);
+    const full = edited.apply(light, light);
+    try std.testing.expect(@abs(full[1] - plain.apply(light, light)[1]) > 0.01);
     try std.testing.expect(full[2] > full[0]);
     edited.strength = 0;
-    const grey = edited.apply(light);
+    const grey = edited.apply(light, light);
     try std.testing.expectEqual(grey[0], grey[2]);
     edited.strength = 0.5;
-    for (grey, full, edited.apply(light)) |a, b, mid| {
+    for (grey, full, edited.apply(light, light)) |a, b, mid| {
         const pow = std.math.pow;
         const expected = pow(f32, (pow(f32, a, 1.0 / 2.2) + pow(f32, b, 1.0 / 2.2)) / 2, 2.2);
         try std.testing.expectApproxEqAbs(expected, mid, 1e-6);
@@ -165,7 +165,7 @@ test "film colour controls leave only the paper tint at the edited lightness" {
             }
             var pixels: [8 * 8 * 3]f32 = undefined;
             var pic = d.Picture{ .pixels = &pixels, .width = 8, .height = 8, .full_long_edge = 8 };
-            @memset(pic.rows(0, 8), profile.apply(@splat(0.09)));
+            @memset(pic.rows(0, 8), profile.apply(@splat(0.09), @splat(0.09)));
             try d.apply(&pic, settings, std.testing.allocator);
             const v = pic.rows(4, 5)[4];
             const actual = scene.toLab(.{ v[0], v[1], v[2] });
@@ -176,7 +176,7 @@ test "film colour controls leave only the paper tint at the edited lightness" {
             var plain: [3]f64 = undefined;
             for (0..26) |_| {
                 const mid = (low + high) / 2;
-                const rgb = profile.apply(@splat(mid));
+                const rgb = profile.apply(@splat(mid), @splat(mid));
                 plain = scene.toLab(.{ rgb[0], rgb[1], rgb[2] });
                 if (plain[0] < actual[0]) low = mid else high = mid;
             }

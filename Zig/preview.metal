@@ -446,7 +446,7 @@ float3 filmLight(float3 codes, float3 white) {
 }
 
 // Walk the same four grid points as film.Table.blend.
-float3 filmPrint(float3 light, device const Tables &t, device const RGB *film, bool finished) {
+float3 filmPrint(float3 light, float3 plain, device const Tables &t, device const RGB *film, bool finished) {
     float3 u = finished ? 48 * pow(saturate(light), 256.f / 461.f) : log2(1 + 512 * clamp(light, 0.f, 8.f)) * (48.f / log2(4097.f));
     uint3 cell = min(uint3(u), 47u);
     float3 f = u - float3(cell);
@@ -458,29 +458,14 @@ float3 filmPrint(float3 light, device const Tables &t, device const RGB *film, b
     float3 v = float3(film[index]) * (1 - f.x) + float3(film[index + step.x]) * (f.x - f.y)
              + float3(film[index + 2451 - step.z]) * (f.y - f.z) + float3(film[index + 2451]) * f.z;
     if (t.filmStrength < 1) {
-        float3 x = t.filmMono ? float3(grey(max(light, 0.f))) : light;
-        float3 y = pow(saturate(x), 1.75f);
-        float3 plain = finished ? saturate(x) : 1.074f * y / (.074f + y);
-        if (t.filmMono) plain = monochrome(plain, light, t.grey);
-        v = mix(pow(plain, 1.f / 2.2f), max(v, 0.f), t.filmStrength);
+        if (t.filmMono) plain = monochrome(float3(grey(plain)), plain, t.grey);
+        v = mix(pow(max(plain, 0.f), 1.f / 2.2f), v, t.filmStrength);
     }
     return sign(v) * pow(abs(v), 2.2f);
 }
 
-float3 camera(float3 codes, device const Tables &t, float gain, uint index, device const RGB *film) {
-    // Elsewhere light ends at white, as in a photo without rebuilt light.
-    if (t.knee != 65535 && high(codes) > 65535) codes = min(codes, 65535 * (1 + 3 * rebuiltNear(t, index)));
-    if (t.filmStrength > 0 && t.knee == 65535) codes = filmLight(codes, t.neutral);
-    float3 capture = transform(t.cameraMatrix, codes);
-    float3 scene = capture * gain;
-    if (t.map.rows) {
-        float3 value = mappedColour(capture,t,gain,index);
-        if (low(value)<1 && high(value)>0) return value;
-        scene *= t.map.exposure;
-        if (low(value)==1 && low(scene)>1) return low(scene);
-        if (high(value)==0 && high(scene)<0) return high(scene);
-        return value;
-    }
+float3 sensorLight(float3 codes, device const Tables &t, float gain, uint index) {
+    float3 scene = transform(t.cameraMatrix, codes) * gain;
     if ((t.red[0] != 0 || t.red[1] != 0) && scene.r > max(scene.g, scene.b)) {
         float angle = (scene.g - scene.b) / (scene.r - min(scene.g, scene.b));
         float w = saturate(min(1 + 3 * angle, 2 - 5 * angle));
@@ -517,17 +502,10 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index, devi
         if (t.knee != 65535) weight *= 1 - rebuiltNear(t, index);
         scene += weight * (grey(scene) - scene);
     }
-    scene = sceneColour(scene);
-    if (t.filmStrength > 0) {
-        float peak = max(0.f, high(scene));
-        if (t.dngShoulder > 0) {
-            float root = 1 + sqrt(t.dngShoulder * peak);
-            peak /= root * root;
-        }
-        float x = clamp(peak, 1.f / 4096, .25f);
-        float y = linear(t.sourceTone, x * 4096);
-        return filmPrint(scene * (y * (1 - x) / (x * (1 - y))), t, film, false);
-    }
+    return sceneColour(scene);
+}
+
+float3 cameraResponse(float3 scene, device const Tables &t, float gain) {
     float3 v = saturate(scene);
     float a = low(v), b = high(v);
     float l = cameraTone(t, a * 4096, gain), h = cameraTone(t, b * 4096, gain);
@@ -552,9 +530,58 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index, devi
         float amount = excess * smoothstep(0.f, colour.g / 8, excess) * smoothstep(0.25f, 0.75f, colour.g);
         colour.rb += float2(0.5f, 0.25f) * amount;
     }
+    if (t.filmStrength > 0) return colour;
     if (low(colour) == 1 && low(scene) > 1) return low(scene);
     if (high(colour) == 0 && high(scene) < 0) return high(scene);
     return colour;
+}
+
+float3 balanceRounding(float3 v, float3 codes, device const Tables &t) {
+    // Integer camera codes can miss the neutral axis by a rounding unit.
+    float3 white = t.neutral;
+    if (high(white) == 1 && low(white) != 1) {
+        float error = high(abs(high(codes) * white - codes));
+        if (error < 2) {
+            float y = grey(v);
+            v = y + max(0.f, error - 1) * (v - y);
+        }
+    }
+    return v;
+}
+
+float3 camera(float3 codes, device const Tables &t, float gain, uint index, device const RGB *film, bool native) {
+    if (t.knee != 65535 && high(codes) > 65535) codes = min(codes, 65535 * (1 + 3 * rebuiltNear(t, index)));
+    float3 plain = 0;
+    if (t.map.rows) {
+        float3 capture = transform(t.cameraMatrix, codes);
+        plain = mappedColour(capture, t, gain, index);
+        if (t.filmStrength == 0) {
+            float3 scene = capture * (gain * t.map.exposure);
+            if (low(plain) == 1 && low(scene) > 1) plain = low(scene);
+            if (high(plain) == 0 && high(scene) < 0) plain = high(scene);
+            return native ? balanceRounding(plain, codes, t) : plain;
+        }
+        gain *= t.map.exposure;
+    }
+    if (t.filmStrength == 0) {
+        plain = cameraResponse(sensorLight(codes, t, gain, index), t, gain);
+        return native ? balanceRounding(plain, codes, t) : plain;
+    }
+    float3 recovered = t.knee == 65535 ? filmLight(codes, t.neutral) : codes;
+    float3 scene = sensorLight(recovered, t, gain, index);
+    if (!t.map.rows && t.filmStrength < 1) {
+        float3 original = all(recovered == codes) ? scene : sensorLight(codes, t, gain, index);
+        plain = cameraResponse(original, t, gain);
+        if (native) plain = balanceRounding(plain, codes, t);
+    }
+    float peak = max(0.f, high(scene));
+    if (t.dngShoulder > 0) {
+        float root = 1 + sqrt(t.dngShoulder * peak);
+        peak /= root * root;
+    }
+    float x = clamp(peak, 1.f / 4096, .25f);
+    float y = linear(t.filmStrength < 1 ? t.profileTone : t.sourceTone, x * 4096);
+    return filmPrint(scene * (y * (1 - x) / (x * (1 - y))), plain, t, film, false);
 }
 
 // See mask_preview.zig. The first packet carries orientation, input
@@ -659,21 +686,6 @@ struct NativeProfile {
     int first, dx, dy, start;
     uint gridWidth, gridHeight;
 };
-float3 nativeColour(float3 codes, device const Tables &t, float gain, uint index, device const RGB *film) {
-    float3 v = camera(codes, t, gain, index, film);
-    if (t.filmStrength > 0) return v;
-    // Integer camera codes can miss the neutral axis by a rounding unit.
-    float3 white = t.neutral;
-    if (high(white) == 1 && low(white) != 1) {
-        float error = high(abs(high(codes) * white - codes));
-        if (error < 2) {
-            float y = grey(v);
-            v = y + max(0.f, error - 1) * (v - y);
-        }
-    }
-    return v;
-}
-
 uint2 noiseSample(uint2 pos, uint2 last) {
     return min(last, ((pos | 1u) * last) / 64 + (pos & 1u));
 }
@@ -689,7 +701,7 @@ kernel void nativeProfile(device const RGB *film [[buffer(8)]],
     float3 codes = float3(open(src[index], t.knee));
     float gain = 1;
     if (features & 1) gain = localGain(localChanges(masks, pos + uint2(0, uint(p.start) / size.x), 1u << Exposure));
-    dst[p.start + pos.x + pos.y * size.x] = nativeColour(codes, t, gain, index, film);
+    dst[p.start + pos.x + pos.y * size.x] = camera(codes, t, gain, index, film, true);
 }
 
 float localLimit(float delta, float space) {
@@ -777,13 +789,13 @@ kernel void colour(device const RGB *film [[buffer(8)]],
     if (sliders) edits = localChanges(masks, pos, sliders);
     if (features & 2) {
         if (!(features & (1u << 25))) index = t.map.first + int(pos.x) * t.map.dx + int(pos.y) * t.map.dy;
-        v = (features & (1u << 25)) ? nativeColour(v,t,localGain(edits),index,film) : camera(v,t,localGain(edits),index,film);
+        v = camera(v, t, localGain(edits), index, film, features & (1u << 25));
     }
     else {
         if (features & (1u << 29)) v = transform(t.cameraMatrix, v);
         if (p.exposure < 1) v = darken(v, p.exposure);
         if (p.exposure > 1) v = composite(t.sourceTone, v, false);
-        if (features & (1u << 21)) v = filmPrint(v, t, film, true);
+        if (features & (1u << 21)) v = filmPrint(v, saturate(v), t, film, true);
     }
     if (features & (1u << 30)) {
         for (uint c = 0; c < 3; ++c) v[c] = lookup(t.profileTone, v[c], false);

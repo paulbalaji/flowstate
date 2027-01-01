@@ -1257,6 +1257,7 @@ pub const Source = struct {
 
 pub const ProfileTables = struct {
     tone: profile.Response,
+    exposure: profile.Response,
     noise: preview.Curve.Projection,
 };
 
@@ -1352,16 +1353,21 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         for (&job.red, frame.model.arw.red) |*v, c| v.* = strength * c;
     }
     if (frame.model == .dng and frame.model.dng == .bayer) bayerColour(&job.transform.forward);
-    // Both profiles start from sensor light. The embedded ProRAW curve
-    // would print the picture a second time before it reached the film.
-    if (settings.film.table != null) {
-        job.film = settings.film;
-    } else if (frame.linearPhone()) {
+    job.film = settings.film;
+    const blend = job.film.table != null and job.film.strength < 1;
+    // The embedded map is spatial. Only the plain side of Strength uses it.
+    if ((job.film.table == null or blend) and frame.linearPhone()) {
         const phone = frame.model.iphone;
         if (phone.embedded) |field| {
             job.start = .{ .field = field, .baseline = @exp2(baseline), .width = job.width, .height = frame.width * frame.height / job.width, .placement = phone.placement };
             job.start.?.field.grid = field.colour_grid;
         }
+    }
+    if (blend and job.start == null) {
+        // Keep the negative's exposure separate from the ordinary tone curve.
+        tables.exposure = response.*;
+        job.film_response = &tables.exposure;
+        profileTone(calibration.exposure_ev + offset, lift_shadows, false, response);
     }
     if (matrix == null) {
         if (settings.masks) |set| {
@@ -1387,6 +1393,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         if (frame.noise_curve) |curve| {
             if (!(settings.luminance >= 0 and settings.luminance <= 100 and settings.chroma >= 0 and settings.chroma <= 100))
                 return error.InvalidAmount;
+            if (job.film_response != null) curve.apply(&tables.exposure, columns, job.transform.neutral, job.ramp, settings, &tables.noise);
             curve.apply(response, columns, job.transform.neutral, job.ramp, settings, &tables.noise);
             if (settings.masks != null) job.noise = &tables.noise;
         }
@@ -3722,7 +3729,7 @@ test "repairs, reductions, colour and readings give back all memory in every ord
     }
 }
 
-test "film bypasses the embedded ProRAW curve on the sensor and on a rotated reduction" {
+test "film Strength blends from the embedded ProRAW curve on the sensor and on a rotated reduction" {
     const t = std.testing;
     const field = try @import("iphone_profile.zig").testProfile(true);
     defer field.deinit(t.allocator);
@@ -3765,6 +3772,18 @@ test "film bypasses the embedded ProRAW curve on the sensor and on a rotated red
     try t.expectEqual(0, sg_raw_profile_linear(&full, 1, &pixels, pixels.len * 3, &options));
     try t.expectEqual(pixels[0], small[0]);
     try t.expect(!std.meta.eql(original, pixels[0]));
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
+    const print = pixels[0];
+    dev.film.strength = 0.5;
+    try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &options));
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
+    for (original, print, small[0], rgba[0][0..3]) |base, ink, mid, code| {
+        const pow = std.math.pow;
+        const expected = pow(f32, (pow(f32, base, 1.0 / 2.2) + pow(f32, ink, 1.0 / 2.2)) / 2, 2.2);
+        try t.expectApproxEqAbs(expected, mid, 1e-6);
+        try t.expectApproxEqAbs(expected, @as(f32, @floatCast(sdr.tables().decode[code])), 0.0001);
+    }
+    dev.film.strength = 1;
     try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
     full.model.iphone.embedded = null;
     var plain: [64]Pixel = undefined;
