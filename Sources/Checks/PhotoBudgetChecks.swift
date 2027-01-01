@@ -32,6 +32,66 @@ extension Checks {
         try expect(!started && returned, "a queued export waits for the screen and leaves promptly on cancellation")
     }
 
+    @MainActor static func concurrentTiles(_ photo: Photo, in folder: URL) async throws {
+        // Both views miss before either has a turn. A second Fit used to
+        // open the original again even if the first finished in the queue.
+        let app = Imaging(previews: folder)
+        let quick = try await app.thumbnail(photo)
+        func pair(_ next: Photo, cancel: Bool) async throws -> (Imaging.Preview?, Imaging.Preview) {
+            let screen = await app.startPhoto(photo, .screen)
+            let first = Task { try await app.settledThumbnail(photo, after: quick) }
+            let second = Task { try await app.settledThumbnail(next, after: quick) }
+            for _ in 0..<500 where PhotoBudget.counts.waiting < 2 { try await Task.sleep(for: .milliseconds(2)) }
+            let blocked = PhotoBudget.counts.waiting == 2 && PhotoBudget.counts.running == 0
+            if cancel { first.cancel() }
+            screen()
+            try expect(blocked, "both tiles give the screen priority")
+            let a: Imaging.Preview?
+            do { a = try await first.value }
+            catch is CancellationError where cancel { a = nil }
+            guard let b = try await second.value, b.settled else { throw Failure("The second view lost its tile") }
+            return (a,b)
+        }
+        let (a,b) = try await pair(photo, cancel: false)
+        try expect(a?.image === b.image, "the Grid and filmstrip receive one finished RAW picture")
+        var changed = photo
+        changed.edits.exposure += 1
+        let (_, later) = try await pair(changed, cancel: false)
+        try expect(later.image !== b.image, "a later edit cannot receive the previous picture")
+        let (cancelled,remaining) = try await pair(photo, cancel: true)
+        try expect(cancelled == nil && remaining.settled, "cancelling a queued tile keeps its other view")
+        await app.tilesSaved()
+
+        // Pause the first real read, then cancel its owner while another
+        // view still needs the same edit. No waiting task owns a buffer.
+        let fresh = Imaging(previews: folder)
+        let gate = DispatchSemaphore(value: 0)
+        PhotoBudget.asking = { url in if url == photo.url { gate.wait() } }
+        defer { PhotoBudget.asking = { _ in }; gate.signal() }
+        let producer = Task { try await fresh.settledThumbnail(photo, after: quick) }
+        for _ in 0..<500 {
+            if await PhotoBudget.subscribers(photo.url) == 1 { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        let active = await PhotoBudget.subscribers(photo.url) == 1
+        let second = Task { try await fresh.settledThumbnail(photo, after: quick) }
+        try await Task.sleep(for: .milliseconds(25))
+        let budget = PhotoBudget.counts
+        let front = await fresh.startPhoto(photo, .screen)
+        let priority = PhotoBudget.counts.screens == 1
+        front()
+        producer.cancel()
+        PhotoBudget.asking = { _ in }
+        gate.signal()
+        do { _ = try await producer.value; throw Failure("Cancelled tile was delivered") }
+        catch is CancellationError {}
+        let saved = try await second.value
+        await fresh.tilesSaved()
+        try expect(active && saved?.settled == true, "the remaining view finishes after its reader is cancelled")
+        try expect(priority && budget.running == 1 && budget.reserved > 0 && PhotoBudget.counts == (0, 0, 0, 0),
+                   "a waiting view costs no second slot and gives the screen priority")
+    }
+
     /// Stop the file call itself. Keep every blocked thread until the healthy project has finished.
     @MainActor static func silentReadChecks() async throws {
         let fm = FileManager.default, folder = fm.temporaryDirectory.appending(path: UUID().uuidString)
@@ -46,6 +106,12 @@ extension Checks {
         let jpg = drive.appending(path: "slow.jpg"), dng = drive.appending(path: "slow.dng")
         try fixture(at: jpg, stripes: true)
         try noisyDNG.write(to: dng)
+        do {
+            let tiles = try viewer()
+            var edit = try await tiles.ingest(dng)
+            edit.edits.exposure = 0.5
+            try await concurrentTiles(edit, in: tiles.previews)
+        }
         let source = try viewer(), photo = try await source.ingest(jpg)
         let dates = try await ImportBatch(engine: source, destination: nil, photographer: "", library: [])
         let pending = try await dates.list([jpg])[0]

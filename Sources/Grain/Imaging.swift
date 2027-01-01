@@ -302,7 +302,60 @@ package actor Imaging {
     // Count requests only to choose a reader. PhotoBudget owns admission.
     private var drawingThumbnails = 0
 
-    package func thumbnail(_ photo: Photo, settle: ContinuousClock.Instant? = nil) async throws -> Preview {
+    // Claim a tile only after admission decides its quality. Never hold a
+    // second reservation while the first reader can be asleep on a drive.
+    private struct Tile: Hashable {
+        let id: Photo.ID
+        let key: PreviewKey
+        let revision: Int
+        let refine: Bool
+        let fit: Bool
+    }
+
+    private var drawing = [Tile: [UUID: CheckedContinuation<Preview?, Never>]]()
+
+    private func cancel(_ waiter: UUID, for tile: Tile) {
+        drawing[tile]?.removeValue(forKey: waiter)?.resume(returning: nil)
+    }
+
+    func drawTile(_ photo: Photo, revision: Int, deadline: ContinuousClock.Instant? = nil, fit: Bool = false,
+                  _ draw: (Bool) async throws -> Preview?) async throws -> Preview? {
+        let key = photo.isRaw && photo.hasEdits && !photo.pendingBalance && !photo.needsDetails ? try gridKey(photo) : nil
+        while true {
+            let release = await startPhoto(photo, .grid, bytesPerPixel: fit ? 48 : 32)
+            let refine = deadline.map { $0 <= .now } ?? false
+            guard let key else {
+                defer { release() }
+                try Task.checkCancellation()
+                return try await release.hold { try await draw(refine) }
+            }
+            let tile = Tile(id: photo.id, key: key, revision: revision, refine: refine, fit: fit)
+            if drawing[tile] != nil {
+                release()
+                let id = UUID()
+                let result: Preview? = await withTaskCancellationHandler {
+                    await withCheckedContinuation { drawing[tile]?[id] = $0 }
+                } onCancel: {
+                    Task { await self.cancel(id, for: tile) }
+                }
+                try Task.checkCancellation()
+                if let result { return result }
+                // A cancelled producer owns no work on behalf of its peers.
+                continue
+            }
+            defer { release() }
+            try Task.checkCancellation()
+            if let cached = cachedThumbnail(photo), cached.settled { return cached }
+            drawing[tile] = [:]
+            var result: Preview?
+            defer { drawing.removeValue(forKey: tile)?.values.forEach { $0.resume(returning: result) } }
+            let preview = try await release.hold { try await draw(refine) }
+            if preview?.source == .rendered { result = preview }
+            return preview
+        }
+    }
+
+    package func thumbnail(_ photo: Photo, revision: Int = 0, settle: ContinuousClock.Instant? = nil) async throws -> Preview {
         let photo = photo.needsDetails ? try await admitReference(photo, priority: .grid).restoringChanges(from: photo) : photo
         if let preview = try await readyThumbnail(photo) {
             keepTile(preview, for: photo, drawn: false)
@@ -319,10 +372,14 @@ package actor Imaging {
         }
         // Give the first visible tiles a quick picture. Count only time
         // spent waiting for a place, never time spent decoding the photo.
-        let release = await startPhoto(photo, .grid)
-        defer { release() }
-        try Task.checkCancellation()
-        let refine = settle.map { $0 <= .now } ?? false
+        guard let preview = try await drawTile(photo, revision: revision, deadline: settle, { refine in
+            try await self.drawThumbnail(photo, queued: queued, refine: refine)
+        }) else { throw Failure("Could not draw the preview.") }
+        keepTile(preview, for: photo)
+        return preview
+    }
+
+    private func drawThumbnail(_ photo: Photo, queued: Bool, refine: Bool) async throws -> Preview {
         let reader: Imaging
         // Once the first tiles have had their turn, overlap RAW proxy
         // encoding and resizing using the same readers as JPEGs.
@@ -335,9 +392,7 @@ package actor Imaging {
         } else {
             reader = thumbnails
         }
-        let preview = try await release.hold { try await reader.loadThumbnail(photo, refine: refine) }
-        keepTile(preview, for: photo)
-        return preview
+        return try await reader.loadThumbnail(photo, refine: refine)
     }
 
     // Grid's finished picture of an edited photo, so that the next start doesn't draw it again.
