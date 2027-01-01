@@ -37,7 +37,7 @@ pub const Tiles = struct {
         const h: usize = try raw.scalar(257);
         const tw: usize = try raw.scalar(322);
         const th: usize = try raw.scalar(323);
-        if (w < 8 or h < 8 or w > 65535 or h > 65535 or w * h > 100_000_000 or
+        if (w < 8 or h < 8 or w > 65535 or h > 65535 or w * h > @import("raw_support.zig").maximum_sites or
             tw == 0 or th == 0 or w % tw != 0 or h % th != 0) return error.InvalidDimensions;
         const count: u32 = @intCast(w / tw * (h / th));
         const tiles = Tiles{ .width = w, .height = h, .tw = tw, .th = th, .count = count, .bytes = raw.data, .order = raw.order, .offsets = try raw.read(324, 4, count), .sizes = try raw.read(325, 4, count) };

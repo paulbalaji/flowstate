@@ -48,6 +48,17 @@ const Tally = struct {
 /// it, and next to nothing lies above it in any colour. Too high a code leaves a
 /// cast in blown areas, too low a code would rebuild over detail.
 pub fn level(allocator: std.mem.Allocator, area: Area, black: u16, white: u16) !u16 {
+    return detect(allocator, area, black, white, false);
+}
+
+/// A small clipped patch can leave fewer than a hundred sites in each
+/// plane. Require independent peaks near the same code in at least three
+/// planes before using these as evidence of a lower sensor limit.
+pub fn sharedLevel(allocator: std.mem.Allocator, area: Area, black: u16, white: u16) !u16 {
+    return detect(allocator, area, black, white, true);
+}
+
+fn detect(allocator: std.mem.Allocator, area: Area, black: u16, white: u16, shared: bool) !u16 {
     if (white >= 16384 or black >= white or area.width == 0 or area.height == 0) return white;
     const span: f64 = @floatFromInt(white - black);
     const start = black + @as(u16, @intFromFloat(span * lowest));
@@ -62,17 +73,27 @@ pub fn level(allocator: std.mem.Allocator, area: Area, black: u16, white: u16) !
 
     var top: usize = 0;
     var piled: u64 = 0;
-    for (counts) |*plane| {
+    var peaks: [4]usize = @splat(0);
+    const minimum: u32 = if (shared) 32 else 100;
+    for (counts, &peaks) |*plane, *peak| {
         var best: u32 = 0;
         for (plane[window..], window..) |n, i| {
-            if (n < 100 or n <= best) continue;
-            if (n < 16 * std.mem.max(u32, plane[i - window ..][0 .. window - spread])) continue;
+            if (n < minimum or n <= best) continue;
+            if (n / 16 < std.mem.max(u32, plane[i - window ..][0 .. window - spread])) continue;
             best = n;
+            peak.* = i;
             top = @max(top, i);
         }
         piled += best;
     }
     if (piled == 0) return white;
+    if (shared) {
+        var close: usize = 0;
+        for (peaks) |peak| {
+            if (peak > 0 and top - peak <= (white - black) / 100) close += 1;
+        }
+        if (close < 3) return white;
+    }
     // A few defective or scaled sites may lie higher.
     var above: u64 = 0;
     for (counts) |*plane| {
@@ -143,4 +164,16 @@ test "a pile with detail above it isn't the white, nor is a small, low or nearly
         @memset(raw[0 .. side * side / 2], stop);
         try std.testing.expectEqual(16383, find(&raw));
     }
+}
+
+test "several small piles below white identify a shared stop without sacrificing brighter detail" {
+    var raw = scene(12000);
+    const area = Area{ .raw = &raw, .stride = side, .width = side, .height = side };
+    for (0..4) |phase| {
+        for (0..48) |i| raw[(phase / 2) * side + i * 2 + phase % 2] = @intCast(15860 - phase * 20);
+        if (phase == 0) try std.testing.expectEqual(16383, try sharedLevel(std.testing.allocator, area, 2048, 16383));
+    }
+    try std.testing.expectEqual(15860, try sharedLevel(std.testing.allocator, area, 2048, 16383));
+    @memset(raw[side * 2 .. side * 3], 16383);
+    try std.testing.expectEqual(16383, try sharedLevel(std.testing.allocator, area, 2048, 16383));
 }

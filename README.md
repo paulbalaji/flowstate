@@ -57,7 +57,12 @@ Opening a file doesn’t mean we’ve checked every setting on that camera. Colo
 
 - **Nikon NEF.** More 12-bit and 14-bit files open, including lossless, uncompressed and some older compressed files. Bright blue skies look less violet, including on the ZR. For High Efficiency or High Efficiency★, choose lossless compression on the camera for future photos.
 - **Canon CR2 and CR3.** More full-size RAW and C-RAW photos open, including stills from the R5, R5 C, R5 Mark II, R6 and R6 Mark II, and some reduced mRAW and sRAW CR2s. For Dual Pixel RAW, flowstate uses the main image. For a RAW burst, extract a single photo on the camera first. Check wide-angle framing and dark corners. [How Canon corrections work](docs/raw-formats.md).
+- **Panasonic RW2.** Open V4 (12-bit), V6 (14-bit) and V8 (12, 14 or 16-bit) files, including high resolution shots. V5 files don’t open. Colour is estimated. Check the crop and lens distortion before export.
+- **Olympus and OM System ORF.** Open packed, uncompressed and compressed 12-bit photos, including interleaved rows, and compressed 14-bit photos. Colour is estimated. Check lens distortion before export.
+- **Pentax PEF.** Open uncompressed 12-bit photos and compressed 14-bit photos with a compression table in the file. Compressed 12-bit files don’t open. For multi-shot files, Develop and rendered exports use the first exposure. Export Original RAW to keep all exposures. Colour is estimated. Check the crop and lens distortion before export.
 - **Fujifilm X-Trans RAF.** Check fine lines and high ISO shadows at 100%. Bayer RAF files don’t open. [RAF formats and limits](docs/raf.md).
+
+For large RAW files, flowstate checks the sensor size against the memory available for one photo. If the photo is too large, try a Mac with more memory or import a smaller TIFF.
 
 On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This step skips X-Trans, linear and reduced files. When you open an older project, flowstate saves one **before v11** backup. **After update** includes RAWs that could have changed, even when the original is offline.
 
@@ -474,6 +479,7 @@ Versions up to 0.12.0 came out under the MIT licence and keep it.
 
 flowstate includes work by others:
 
+- The RW2, ORF and PEF readers use work from [RawSpeed](https://github.com/darktable-org/rawspeed) under the GNU Lesser General Public License, version 2 or later for some files and 2.1 or later for others. The RW2 highlight reserve comes from [LibRaw](https://www.libraw.org/) under version 2.1. [Source and changes](docs/ported.md)
 - Colour in clipped highlights is rebuilt with a method adapted from [darktable](https://www.darktable.org/), under the GNU General Public License, version 3 or later. [Source and changes](docs/ported.md)
 - Quantisation tables for JPEG export from [jpegli](https://github.com/google/jpegli), under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
 - Matching, camera fit and seams for panoramas from [OpenCV](https://github.com/opencv/opencv), under the [Apache License 2.0](docs/opencv-LICENSE.txt). [What was adapted](docs/ported.md)

@@ -95,6 +95,16 @@ pub fn relativeWithDirections(m: Mosaic, output: []Camera, directions: Direction
     return interpolate(.{ .black = m.black, .white = m.white, .light = m.scale, .relative = true }, m, output, .{ .directions = directions });
 }
 
+// Reflect even dimensions to put red at the origin for the shared RGGB
+// interpolator. Undo the reflection before lens corrections and cropping.
+pub fn reflect(comptime T: type, pixels: []T, w: usize, red: usize) void {
+    const h = pixels.len / w;
+    if (red & 2 != 0) for (0..h / 2) |y| {
+        for (0..w) |x| std.mem.swap(T, &pixels[y * w + x], &pixels[(h - 1 - y) * w + x]);
+    };
+    if (red & 1 != 0) for (0..h) |y| std.mem.reverse(T, pixels[y * w ..][0..w]);
+}
+
 pub fn rggb(m: Mosaic, output: []Camera) !void {
     // These uncorrected strips have no bad-pixel opcode. Preserve zero as
     // a below-black code in the same way as other shadow samples.

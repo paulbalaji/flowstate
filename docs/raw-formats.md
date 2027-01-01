@@ -1,9 +1,12 @@
 # RAW facts by format
 
-[Issue #127](https://github.com/paulbalaji/flowstate/issues/127). These are the layouts checked at 27a4724e. A tag on one body says nothing about another body or compression. “File” includes private records. “Table” includes constants and allowed layouts. “Measured” distinguishes fitted data and estimates from the current picture.
+[Issue #127](https://github.com/paulbalaji/flowstate/issues/127). These are the checked layouts. A tag on one body says nothing about another body or compression. “File” includes private records. “Table” includes constants and allowed layouts. “Measured” distinguishes fitted data and estimates from the current picture.
 
 | Format and checked body | Black and white | As Shot and camera matrix | Colour filter array | Crop and orientation | Noise | Lens |
 |---|---|---|---|---|---|---|
+| RW2, V4, 14-bit V6 and V8 | File levels with the packing’s pedestal and highlight reserve | File gains and estimated colour | File Bayer | File crop inside active area, TIFF rotation | Picture | No automatic correction |
+| ORF, little-endian packed, uncompressed and compressed | Processing record and valid bits | File gains and estimated colour | EXIF Bayer | Processing crop and TIFF rotation | Picture | No automatic correction |
+| PEF, 12-bit uncompressed and 14-bit compressed | File black by Bayer site and bit depth | File gains and estimated colour | EXIF Bayer | File crop and TIFF rotation | Picture | No automatic correction |
 | DNG, Leica Q3 | File levels checked against layout | File neutral and dual matrices | File Bayer, checked phase | File active area, default and centred user crop, TIFF rotation | Measured ISO curve and picture | File warp opcodes |
 | DNG, Ricoh GR III | File, common black and checked white span | File neutral and matrices | File Bayer, checked phase | File crop matched to three table entries, TIFF rotation | Optional file profile and measured ISO curve | No general lens solver |
 | DNG, iPhone 18 Pro | File linearisation and range checks by mode | File calibration, measured telephoto adjustment | Linear RGB has none, mosaic checks Bayer | File dimensions and rotation checked per layout | Optional file profile | File gain maps and warp where supported |
@@ -13,6 +16,14 @@
 | NEF, ZR | File black checked at 1008, table white scaling | File balance, measured Z f donor table | File RGGB | Nikon crop record checked against four grids, TIFF rotation | Measured patches | Nikon lens and vignette records plus fitted mapping |
 | ARW, original α7 | SR2 levels | File gains, measured α7 III donor with red correction | File Bayer | EXIF dimensions, TIFF rotation | Estimated from the image | File correction packets where present |
 | ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against sensor bounds, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
+
+RW2, ORF and PEF keep the file’s white for scaling. For 12-bit and 14-bit photos, highlight rebuilding can use a lower clipping point when at least three Bayer positions show a sharp peak at nearly the same level, with almost no brighter samples. V8 tiles may include four extra encoded rows. Check those against the bit count without adding them to the picture.
+
+For RW2, ORF and PEF, Develop warns under **Profile** if 64 consecutive sites in a cropped row fall below half their black level, or a V4 sample exceeds 4098. With a black level of zero, genuine shadows can reach zero, so the warning needs 256 consecutive zeros. In interleaved ORF files, Develop also warns if exactly one field is filled with 0xFF. The photo still opens. A flipped bit or a run of 0xFF can still read as valid pixels, as can 64 KB blocks swapped within a file or pixels from another photo under the original header.
+
+When a DNG links several exposures, Develop shows the first and says so under **Profile**. A linked preview alone does not trigger the notice.
+
+DNG, RAF, RW2, ORF and PEF share a ceiling of 320 million sites. Before copying or decoding, Import checks the larger of the sensor and a padded DNG tile. Three RGBA16 planes must fit in the photo budget after reserving 400 MB. At 64 bytes per pixel, the working image must also fit in 75% of physical memory. Develop uses the same limit.
 
 For other Canon stills, [canon_illumination.zig](../Zig/canon_illumination.zig) reads [PeripheralLighting](https://exiftool.org/TagNames/Canon.html#VignettingCorr) and the radial light samples in MakerNote 0x4015. It scales the radii by recorded pixel pitch and frame size and lifts all three channels together before colour rendering. An off switch, unknown layout or incomplete radial coverage disables the light correction. The measured R6 Mark III and 5D Mark IV paths keep their own calibration.
 
@@ -106,7 +117,7 @@ For a Q3 without a reliable ISO, invert the measured shot-noise curve before int
 
 The existing checked readers take precedence. If none recognises a layout, `sg_raw_prepare` can use `Zig/dng_reader.zig` for a DNG with one full-size image. The seven earlier camera models cannot retry through this reader. The original α7 calibration applies only to ARW, so a DNG naming the ILCE-7 uses the general reader. The saved preview header lacks the full calibration, so generic DNGs bypass that cache. The returned handle owns its samples and calibration. Develop and export share the built-in profile stages. No external camera profile, sensitivity-based exposure correction or substitute preview is used.
 
-- Above 100 MP, accept up to 320 MP only for uncompressed tiled linear RGB16 with at least six file bytes per pixel. A full-frame image with no level, table or opcode corrections reuses its unpacked plane. The DNG read limit is one sixth of the photo memory budget, also for metadata rewrite checks.
+- A full-frame image with no level, table or opcode corrections reuses its unpacked plane. The DNG read limit is one sixth of the photo memory budget, also for metadata rewrite checks.
 - Read unsigned, scene-referred samples in row order. Refuse extra channels, non-unit row or column interleaving, sub-tile blocks and output-referred colour. See [DNG 1.7.1](https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf), pp. 20–23, 47, 56 and 97. Check new pixel layout tags together before decoding.
 - Try the full calibration, then a single valid matrix. Keep the recorded white where possible. Otherwise use daylight. With no usable matrix, use the measured sensor mean for Bayer or linear sRGB primaries for RGB. An estimated start never changes the file or the Exposure slider.
 - Missing WhiteLevel means 2 raised to BitsPerSample minus one, per plane. Black, black deltas and exposure offsets default to zero. The default CFA planes are red, green and blue. Analog balance defaults to one and camera calibration to identity. None of these defaults needs an estimate.
@@ -118,7 +129,7 @@ The existing checked readers take precedence. If none recognises a layout, `sg_r
 - Add the profile offset to the file exposure (DNG 1.7.1 pp. 36–37 and 63). For a positive sum, roll off the brightest channel before the tone curve. Apply the resulting gain to all three channels so bright colours keep their proportions. Fade in that gain and white recovery together over the first third of a stop so a small positive offset cannot switch the colour of a sky. Above white, use relative channel spread as well as the absolute difference so exposure does not turn small casts into coloured flecks. Zero and negative sums keep the usual Colour response.
 - Compare the file’s read noise with the measured image. If the read variance alone exceeds the estimated total variance at white on every channel, use the estimate to avoid filtering away real colour.
 - Use the declared strip offset. For ambiguous uncompressed data, compare same-colour neighbours with more distant samples of that colour. Require a clear winner across the possible readings. Never extend a short strip.
-- Limits include 100 million pixels, unsigned samples, Bayer or interleaved linear RGB and supported compression. Monochrome and X-Trans need their own reconstruction. A camera name is never evidence of colour accuracy.
+- Limits include unsigned samples, Bayer or interleaved linear RGB and supported compression. Monochrome and X-Trans need their own reconstruction. A camera name is never evidence of colour accuracy.
 
 ### Sample checks
 

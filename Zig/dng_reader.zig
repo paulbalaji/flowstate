@@ -28,7 +28,7 @@ const allocator = std.heap.page_allocator;
 // Only the file-driven DNG frame keeps the original rotation here.
 // Some checked readers turn the sensor samples during preparation.
 pub export fn sg_dng_orientation(frame: *const develop.Prepared) u16 {
-    return if (frame.model == .dng) frame.rotation.tag() else 0;
+    return if (frame.model == .dng or frame.model == .bayer) frame.rotation.tag() else 0;
 }
 
 fn integers(ifd: Ifd, tag: u16, comptime n: usize) ![n]usize {
@@ -127,6 +127,22 @@ pub fn rawDirectory(root: Ifd) !Ifd {
     return raw orelse missing;
 }
 
+// A linked image can have its own preview and RAW SubIFD. A broken
+// sibling must never prevent the first exposure from opening.
+fn hasLinkedExposure(root: Ifd, first: Ifd) bool {
+    var next = root.next();
+    for (0..64) |_| {
+        if (next == 0) break;
+        const linked = subImage(root, next) catch break;
+        next = linked.next();
+        const image = if (linked.find(50706) != null) rawDirectory(linked) catch continue else linked;
+        if (image.offset == first.offset or (value(image, 254, 0) catch continue) != 0) continue;
+        const kind = value(image, 262, null) catch continue;
+        if ((kind == 32803 or kind == 34892) and image.find(256) != null and image.find(257) != null) return true;
+    }
+    return false;
+}
+
 fn phase(pattern: []const u8) !usize {
     const patterns = [_][]const u8{ "\x00\x01\x01\x02", "\x01\x00\x02\x01", "\x01\x02\x00\x01", "\x02\x01\x01\x00" };
     for (patterns, 0..) |expected, i| if (std.mem.eql(u8, pattern, expected)) return i;
@@ -177,14 +193,7 @@ const Geometry = struct {
     fn read(raw: Ifd, estimated: *bool) !Geometry {
         const width = try value(raw, 256, null);
         const height = try value(raw, 257, null);
-        if (width < 2 or height < 2 or width > 65535 or height > 65535 or width * height > 320_000_000) return error.InvalidDimensions;
-        // Permit larger linear tiles only if the file itself accounts for
-        // every RGB16 sample. Never raise the expansion limit on compressed data.
-        if (width * height > 100_000_000 and
-            (raw.data.len / 6 < width * height or raw.find(324) == null or
-                try value(raw, 259, 1) != 1 or try value(raw, 262, null) != 34892 or
-                try value(raw, 277, 1) != 3 or !try raw.matches(258, &.{ 16, 16, 16 })))
-            return error.InvalidDimensions;
+        if (width < 2 or height < 2 or width > 65535 or height > 65535 or width * height > @import("raw_support.zig").maximum_sites) return error.InvalidDimensions;
         var area = [4]usize{ 0, 0, height, width };
         if (raw.find(50829) != null) {
             const rect = integers(raw, 50829, 4) catch [4]usize{ 0, 0, 0, 0 };
@@ -521,7 +530,7 @@ fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !
     if (tiled and (raw.find(273) != null or raw.find(279) != null)) return error.ConflictingStorage;
     const w = if (tiled) try value(raw, 322, null) else g.width;
     const h = if (tiled) try value(raw, 323, null) else @min(g.height, try value(raw, 278, g.height));
-    if (w == 0 or h == 0 or w > 65535 or h > 65535 or w * h > 100_000_000) return error.InvalidBlockSize;
+    if (w == 0 or h == 0 or w > 65535 or h > 65535 or w * h > @import("raw_support.zig").maximum_sites) return error.InvalidBlockSize;
     const cols = (g.width + w - 1) / w;
     const count: u32 = @intCast(cols * ((g.height + h - 1) / h));
     if (count > 1_000_000) return error.TooManyBlocks;
@@ -1203,16 +1212,6 @@ fn crop(raw: Ifd, g: Geometry, camera: []Camera, scale: Scale) ![]Camera {
     return out;
 }
 
-// Reflect even dimensions to put red at the origin for the shared RGGB
-// interpolator. Undo the reflection before lens corrections and cropping.
-fn reflect(comptime T: type, pixels: []T, w: usize, red: usize) void {
-    const h = pixels.len / w;
-    if (red & 2 != 0) for (0..h / 2) |y| {
-        for (0..w) |x| std.mem.swap(T, &pixels[y * w + x], &pixels[(h - 1 - y) * w + x]);
-    };
-    if (red & 1 != 0) for (0..h) |y| std.mem.reverse(T, pixels[y * w ..][0..w]);
-}
-
 fn cameraFrame(raw: Ifd, geometry: Geometry, red: usize, neutral: [3]f64, found: ?*Grid) !struct { []Camera, ?noise.Model } {
     var g = geometry;
     var repaired = Repairs{};
@@ -1248,8 +1247,8 @@ fn cameraFrame(raw: Ifd, geometry: Geometry, red: usize, neutral: [3]f64, found:
             }
         }
         try mosaicCorrections(raw, 51009, g, red, active);
-        reflect(u16, active, g.w, red);
         const bayer = @import("bayer.zig");
+        bayer.reflect(u16, active, g.w, red);
         const repairs = if (repaired.marked.len != 0) &repaired else null;
         var mosaic = try Mosaic.prepare(allocator, active, g.w, g.h, 0, 65535, neutral, found, repairs);
         if (repairs != null) {
@@ -1271,7 +1270,7 @@ fn cameraFrame(raw: Ifd, geometry: Geometry, red: usize, neutral: [3]f64, found:
         }
         try bayer.rggb(mosaic, camera);
     }
-    reflect(Camera, camera, g.w, red);
+    @import("bayer.zig").reflect(Camera, camera, g.w, red);
     if (found) |grid| {
         const turned = try grid.area.turned(allocator, ([_]Rotation{ .none, .mirror, .flip, .half })[red]);
         defer turned.free(allocator);
@@ -1397,6 +1396,7 @@ pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
     return .{
         .model = .{ .dng = if (linear) .linear else .bayer },
         .estimated_start = estimated,
+        .primary_only = hasLinkedExposure(root, raw),
         .lens_warning = warning,
         .camera_profile = p,
         .neutral = neutral,
@@ -1419,9 +1419,9 @@ test "Bayer phase preserves each measured colour through reflection" {
         var samples: [8 * 6]u16 = undefined;
         for (&samples, 0..) |*v, i| v.* = rgb[pattern[(i / 8 % 2) * 2 + i % 2]];
         var pixels: [48][3]u16 = undefined;
-        reflect(u16, &samples, 8, red);
+        @import("bayer.zig").reflect(u16, &samples, 8, red);
         try @import("bayer.zig").rggb(.of(&samples, 8, 6, 0, 65535, .{ 0.5, 1, 0.7 }), wrap(&pixels));
-        reflect([3]u16, &pixels, 8, red);
+        @import("bayer.zig").reflect([3]u16, &pixels, 8, red);
         for (pixels, 0..) |pixel, i| {
             const c = pattern[(i / 8 % 2) * 2 + i % 2];
             try expect(rgb[c], pixel[c]);
@@ -2460,4 +2460,19 @@ test "DNG empty and invalid optional repairs leave pixels and noise alone" {
         try std.testing.expectEqualSlices(u16, &original, &raw);
         try std.testing.expectEqual(0, repairs.marked.len);
     }
+}
+
+test "linked DNG exposures leave the first image intact and warn independently of estimates" {
+    var bytes = linearFixture() ++ @as([180]u8, @splat(0));
+    const link = 10 + 12 * @as(usize, bytes[8]);
+    std.mem.writeInt(u32, bytes[link..][0..4], 640, .little);
+    @memcpy(bytes[640..][0 .. link - 8], bytes[8..link]);
+    const frame = try prepare(try Ifd.root(&bytes), null);
+    defer allocator.free(frame.colour.storage);
+    try std.testing.expect(frame.primary_only and !frame.estimated_start);
+    dng.field(&bytes, 642, .little, 254, 4, 1, 1);
+    const preview = try prepare(try Ifd.root(&bytes), null);
+    defer allocator.free(preview.colour.storage);
+    try std.testing.expect(!preview.primary_only);
+    try std.testing.expectEqualSlices(Camera, frame.colour.storage, preview.colour.storage);
 }

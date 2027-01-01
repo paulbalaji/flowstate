@@ -3,6 +3,78 @@ const r6 = @import("r6_render.zig");
 const gr3 = @import("gr3_dng.zig");
 const iphone = @import("iphone_dng.zig");
 
+// Structural bound for even the largest supported panorama. The app
+// budgets the original sensor area before allocating the working planes.
+pub const maximum_sites: usize = 320_000_000;
+
+pub export fn sg_raw_maximum_sites() usize {
+    return maximum_sites;
+}
+
+fn sites(data: []const u8) !usize {
+    const std = @import("std");
+    const tiff = @import("dng_warp.zig");
+    if (data.len < 8) return 0;
+    if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
+        return @import("raf.zig").Container.sensorSites(data);
+    }
+    const rw2 = @import("rw2.zig").recognises(data);
+    const root = if (rw2 or std.mem.startsWith(u8, data, "IIRO") or std.mem.startsWith(u8, data, "IIRS"))
+        try tiff.Ifd.init(data, .little, tiff.word(data[4..], .little))
+    else
+        try tiff.Ifd.root(data);
+    const dng = @import("dng_reader.zig");
+    if (root.find(50706) != null) {
+        const raw = try dng.rawDirectory(root);
+        const w = try dng.value(raw, 256, null);
+        const h = try dng.value(raw, 257, null);
+        // A partial tile is unpacked at its full dimensions, including
+        // padding outside the image, even for lossless JPEG.
+        const tw = try dng.value(raw, 322, 0);
+        const th = try dng.value(raw, 323, 0);
+        return @max(w * h, tw * th);
+    }
+    const w: usize = try root.scalar(if (rw2) 2 else 256);
+    const h: usize = try root.scalar(if (rw2) 3 else 257);
+    return w * h;
+}
+
+// Zero means no dimensions in this buffer. Leave damage and unsupported
+// layout reporting to the reader, just as for an incomplete header.
+pub export fn sg_raw_sites(bytes: ?[*]const u8, len: usize) usize {
+    const std = @import("std");
+    const n = sites((bytes orelse return 0)[0..len]) catch return 0;
+    return @min(n, std.math.maxInt(isize));
+}
+
+test "a compressed DNG budgets its sensor and any larger padded tile before unpacking" {
+    const tiff = @import("dng_warp.zig");
+    var header: [86]u8 = @splat(0);
+    @memcpy(header[0..8], "II*\x00\x08\x00\x00\x00");
+    header[8] = 6;
+    tiff.field(&header, 10, .little, 256, 4, 1, 20000);
+    tiff.field(&header, 22, .little, 257, 4, 1, 15500);
+    tiff.field(&header, 34, .little, 259, 3, 1, 7);
+    tiff.field(&header, 46, .little, 322, 4, 1, 512);
+    tiff.field(&header, 58, .little, 323, 4, 1, 512);
+    tiff.field(&header, 70, .little, 50706, 1, 4, 1);
+    try @import("std").testing.expectEqual(310_000_000, sg_raw_sites(&header, header.len));
+    tiff.field(&header, 46, .little, 322, 4, 1, 20000);
+    tiff.field(&header, 58, .little, 323, 4, 1, 16000);
+    try @import("std").testing.expectEqual(320_000_000, sg_raw_sites(&header, header.len));
+}
+
+test "RW2 budgets the whole mosaic before the sensor bytes arrive" {
+    const tiff = @import("dng_warp.zig");
+    var header: [54]u8 = @splat(0);
+    @memcpy(header[0..8], "IIU\x00\x18\x00\x00\x00");
+    header[24] = 2;
+    tiff.field(&header, 26, .little, 2, 3, 1, 16296);
+    tiff.field(&header, 38, .little, 3, 3, 1, 10856);
+    try @import("std").testing.expectEqual(176_909_376, sg_raw_sites(&header, header.len));
+    try @import("std").testing.expectEqual(0, sg_raw_sites(&header, 37));
+}
+
 /// A recognised container can fail before its reader even reaches the
 /// camera calibration. Diagnose broken storage separately from support.
 pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
@@ -11,6 +83,21 @@ pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
         const raf = @import("raf.zig");
         const file = raf.Container.read(data) catch |err| return err != error.UnsupportedRaf;
         _ = raf.Sensor.read(file) catch |err| return err != error.UnsupportedRaf;
+        return false;
+    }
+    const orf = @import("orf.zig");
+    if (orf.recognises(data)) {
+        _ = orf.parse(data) catch |err| return err == error.DamagedFile;
+        return false;
+    }
+    const pef = @import("pef.zig");
+    if (pef.recognises(data)) {
+        _ = pef.parse(data) catch |err| return err == error.DamagedFile;
+        return false;
+    }
+    const rw2 = @import("rw2.zig");
+    if (rw2.recognises(data)) {
+        _ = rw2.parse(data) catch |err| return err == error.DamagedFile;
         return false;
     }
     const zr = @import("zr_correct.zig");
@@ -22,7 +109,7 @@ pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
         if (parse(data)) |_| return false else |err| if (err == error.DamagedFile) return true;
     }
     return @import("dng_reader.zig").damagedStorage(data) catch |err| switch (err) {
-        error.InvalidOffset, error.TruncatedBlock => true,
+        error.InvalidOffset, error.TruncatedBlock, error.InvalidDirectory => true,
         else => false,
     };
 }
@@ -111,8 +198,47 @@ pub fn dngStatus(reason: anyerror) c_int {
     return dng_start + dng_problems.len;
 }
 
+pub const orf_layout = 102;
+pub const pef_layout = 103;
+pub const rw2_layout = 100;
+
 pub export fn sg_raw_problem(status: c_int) ?[*:0]const u8 {
+    if (status == orf_layout) return "This type of ORF file isn’t supported yet.";
+    if (status == pef_layout) return "This type of PEF file isn’t supported yet.";
+    if (status == rw2_layout) return "This type of RW2 file isn’t supported yet.";
     if (status == dng_start + dng_problems.len) return "flowstate can’t read the image data in this DNG.";
     if (status < dng_start or status >= dng_start + dng_problems.len) return null;
     return dng_problems[@intCast(status - dng_start)].message.ptr;
+}
+
+test "RAW damage distinguishes a broken directory from missing tags" {
+    const expect = @import("std").testing.expect;
+    inline for (.{ "IIU\x00", "IIRO", "II*\x00" }) |signature| {
+        const broken = signature ++ "\x08\x00\x00\x00\xd0\x07";
+        try expect(sg_raw_damaged(broken[0..].ptr, broken.len));
+        const empty = signature ++ "\x08\x00\x00\x00" ++ @as([6]u8, @splat(0));
+        try expect(!sg_raw_damaged(empty[0..].ptr, empty.len));
+    }
+}
+
+test "RAW damage excludes unsupported 16-bit RAFs in all three modes" {
+    const tiff = @import("dng_warp.zig");
+    var bytes: [276]u8 = @splat(0);
+    @memcpy(bytes[0..16], "FUJIFILMCCD-RAW ");
+    bytes[95] = 112;
+    bytes[103] = 112;
+    bytes[107] = 164;
+    const raw = bytes[112..];
+    @memcpy(raw[0..10], "II*\x00\x08\x00\x00\x00\x01\x00");
+    tiff.field(raw, 10, .little, 0xf000, 13, 1, 26);
+    raw[26] = 5;
+    for ([_]u16{ 1, 2, 3, 7, 8 }, [_]u32{ 6, 6, 16, 92, 72 }, 0..) |tag, value, i|
+        tiff.field(raw, 28 + 12 * i, .little, 0xf000 + tag, 4, 1, value);
+    for ([_]u8{ 0, 2, 3 }) |mode| {
+        bytes[111] = mode;
+        raw[72] = 92;
+        try @import("std").testing.expect(!sg_raw_damaged(&bytes, bytes.len));
+        raw[72] = 93;
+        try @import("std").testing.expect(sg_raw_damaged(&bytes, bytes.len));
+    }
 }

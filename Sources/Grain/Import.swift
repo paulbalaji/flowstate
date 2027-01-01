@@ -271,6 +271,7 @@ extension Imaging {
     }
 
     private func readReference(_ url: URL, stamp: FileStamp, credit: String) async throws -> Photo {
+        try await checkImportSize(url)
         guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
         try Task.checkCancellation()
         let bytes = try await PhotoBudget.reading(url) {
@@ -297,6 +298,7 @@ extension Imaging {
     package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") async throws -> Photo {
         let url = folder?.appending(path: input.lastPathComponent) ?? input
         if folder != nil {
+            try await checkImportSize(input)
             let hash = try await PhotoBudget.reading(input) { try Self.digest(input) }
             try await Self.copyVerified(input, to: url, expected: hash)
             return try await read(url, digest: hash, photographer: photographer).photo
@@ -308,6 +310,7 @@ extension Imaging {
 
     func read(_ input: URL, digest: String?, photographer: String, camera: Bool = false) async throws -> Opened {
         let raw = Self.raw.contains(input.pathExtension.lowercased())
+        try await checkImportSize(input)
         let limit = raw ? Self.originalLimit(input) : Int(memory / 4)
         let bytes = try await PhotoBudget.reading(input, .bytes(limit)) {
             try Self.readCameraFile(raw ? input : input.resolvingSymlinksInPath(), limit: limit)
@@ -332,8 +335,13 @@ extension Imaging {
         return data.range(of: Data([0xff, 0xd9]), in: scan.upperBound..<data.endIndex) != nil
     }
 
+    static func usesSensorSize(_ ext: String) -> Bool {
+        ext == "rw2" || ext == "orf" || ext == "pef"
+    }
+
     // ImageIO can report just a thumbnail for an unfamiliar DNG.
     static func needsDevelopedSize(_ ext: String, _ metadata: [CFString: Any]?) -> Bool {
+        if usesSensorSize(ext) { return true }
         guard let metadata else { return true }
         // A readable RAF need not have a usable camera JPEG.
         if ext == "raf" {
@@ -347,16 +355,24 @@ extension Imaging {
 
     private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Opened {
         try PhotoBudget.checkReader()
+        if Self.raw.contains(input.pathExtension.lowercased()) { try PhotoBudget.checkRaw(bytes, memory: memory) }
         let digest = PreviewKey.hex(SHA256.hash(data: bytes))
         if let expected, digest != expected { throw Failure("Original changed during import.") }
         let source = CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input))
         let metadata = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
         let ext = input.pathExtension.lowercased()
-        guard metadata != nil || ext == "dng" || ext == "arw" || ext == "raf" else {
+        guard metadata != nil || ext == "dng" || ext == "arw" || ext == "raf" || Self.usesSensorSize(ext) else {
             if Self.raw.contains(ext) { try EngineFrame.checkDamage(bytes) }
             throw Failure("Invalid or unsupported image.")
         }
         var properties = metadata ?? [:]
+        if Self.usesSensorSize(ext) {
+            var exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+            if exif[kCGImagePropertyExifDateTimeOriginal] == nil {
+                for (key, value) in Photo.rawTime(bytes) { exif[key] = value }
+                properties[kCGImagePropertyExifDictionary] = exif
+            }
+        }
         let developedSize = Self.needsDevelopedSize(ext, metadata)
         var useEmbedded = embedded && !developedSize && source != nil
         var corrections: sg_lens_corrections?
@@ -1100,6 +1116,7 @@ package actor ImportBatch {
     // the other one. Only the planned copy can enter the project.
     package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String], known: Photo?) {
         guard let stamp = try await FileStamp.read(file.url) else { throw Failure("The original is unavailable.") }
+        if !file.sidecar { try await engine.checkImportSize(file.url) }
         // Planning may have read this XMP before another editor saved it.
         // A card can give a same-size rewrite the same timestamps.
         let digest = try await file.sidecar ? stamp.originalDigest(file.url) : self.digest(file.url, stamp: stamp)
@@ -1329,8 +1346,8 @@ package actor ImportBatch {
 
     private nonisolated func prepare(_ item: Original, using reader: Imaging) async -> Original {
         // A JPEG beside a RAW can be larger than the 64 MP RAW allowance.
-        let raw = Imaging.raw.contains(item.url.pathExtension.lowercased())
-        let pixels = raw ? 64e6 : max(64e6, await Imaging.headerPixels(item.url) ?? 0)
+        let ext = item.url.pathExtension.lowercased()
+        let pixels = Imaging.raw.contains(ext) && !Imaging.checksSensor(ext) ? 64e6 : max(64e6, await Imaging.headerPixels(item.url) ?? 0)
         let bytes = UInt64(min(12e9, pixels * 32 + Double(item.stamp.size)))
         let release = await PhotoBudget.start(.importing, bytes: bytes, memory: engine.memory)
         defer { release() }

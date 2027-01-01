@@ -32,26 +32,39 @@ pub const Container = struct {
     height: usize,
     mode: Mode,
 
+    fn directory(root: tiff.Ifd) !tiff.Ifd {
+        const sub = root.find(0xf000) orelse return invalid;
+        if (root.order != .little or tiff.short(sub[2..], .little) != 13 or tiff.word(sub[4..], .little) != 1) return invalid;
+        return tiff.Ifd.init(root.data, .little, tiff.word(sub[8..], .little));
+    }
+
+    pub fn sensorSites(data: []const u8) !usize {
+        if (data.len < 112) return invalid;
+        const offset = tiff.word(data[100..], .big);
+        if (offset < 112 or offset >= data.len) return invalid;
+        const raw = try directory(try tiff.Ifd.root(data[offset..]));
+        return @as(usize, try raw.long(0xf001)) * try raw.long(0xf002);
+    }
+
     pub fn read(data: []const u8) !Container {
         if (data.len < 112 or !std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) return invalid;
         const jpeg = try preview(data);
         const meta = try block(data, 92);
         const section = try block(data, 100);
         const root = try tiff.Ifd.root(section);
-        const sub = root.find(0xf000) orelse return invalid;
-        if (root.order != .little or tiff.short(sub[2..], .little) != 13 or tiff.word(sub[4..], .little) != 1) return invalid;
-        const raw = try tiff.Ifd.init(section, .little, tiff.word(sub[8..], .little));
+        const raw = try directory(root);
         const offset = try raw.long(0xf007);
         const bytes = try tiff.region(section, offset, try raw.long(0xf008));
         if (raw.overlaps(offset, bytes.len) or root.overlaps(offset, bytes.len)) return error.DamagedFile;
         const w: usize = try raw.long(0xf001);
         const h: usize = try raw.long(0xf002);
         const bits = try raw.long(0xf003);
-        if (w < 6 or h < 6 or w > 20000 or h > 20000 or w * h > 100_000_000) return invalid;
+        if (w < 6 or h < 6 or w > 20000 or h > 20000 or w * h > @import("raw_support.zig").maximum_sites) return invalid;
+        if (bits == 16) return error.UnsupportedRaf;
         const mode: Mode = switch (tiff.word(data[108..], .big)) {
             0 => if (bits == 14 and bytes.len >= w * h * 2) .words else if (bits == 12 and w % 2 == 0 and bytes.len >= w * h / 2 * 3) .packed12 else return invalid,
-            2 => if (bits == 14) .lossless else return invalid,
-            3 => if (bits == 14) .lossy else return invalid,
+            2 => if (bits == 14) .lossless else return error.UnsupportedRaf,
+            3 => if (bits == 14) .lossy else return error.UnsupportedRaf,
             else => return error.UnsupportedRaf,
         };
         return .{ .metadata = meta, .jpeg = jpeg, .raw = raw, .bytes = bytes, .width = w, .height = h, .mode = mode };
@@ -162,7 +175,7 @@ pub const Sensor = struct {
         for (&frame.cfa, 0..) |*v, i| {
             v.* = sensor.cfa[(sensor.top + i / 6) % 6 * 6 + (sensor.left + i % 6) % 6];
         }
-        if (frame.lateral) |*correction| lens.refine(frame, correction);
+        if (frame.lateral) |*correction| try lens.refine(alloc, frame, correction);
         const pixels = try pages.buffer(alloc, xtrans.Pixel, n);
         errdefer pages.discard(alloc, pixels);
         try frame.reconstruct(alloc, pixels);

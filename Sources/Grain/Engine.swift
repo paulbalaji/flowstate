@@ -147,8 +147,9 @@ package final class EngineFrame: @unchecked Sendable {
         }
     }
 
-    init(_ raw: Data) throws {
+    init(_ raw: Data, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) throws {
         try Task.checkCancellation()
+        try PhotoBudget.checkRaw(raw, memory: memory)
         var frame: OpaquePointer?, w = 0, h = 0
         var input = sg_raw_input()
         input.built_in = true
@@ -176,7 +177,7 @@ package final class EngineFrame: @unchecked Sendable {
     // Bind the strokes while this private decode still has its original samples.
     // Export can then replace those samples in place without keeping a second RAW.
     static func forExport(_ raw: Data, edits: Edits, imaging: Imaging, prepared: MaskSet? = nil) throws -> (EngineFrame, MaskSet?) {
-        let frame = try EngineFrame(raw), decoded = try frame.untouched()
+        let frame = try EngineFrame(raw, memory: imaging.memory), decoded = try frame.untouched()
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
         let masks = try prepared ?? imaging.brushMasks(edits, on: frame)
         try frame.filterInPlace(edits.rawColour)
@@ -433,6 +434,8 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     package var isoWarning: String? { sg_raw_iso_warning(handle).map { String(cString: $0) } }
+    package var partialDamage: Bool { sg_raw_partial_damage(handle) }
+    package var primaryOnly: Bool { sg_raw_primary_only(handle) }
     package var lensWarning: Bool { sg_raw_lens_warning(handle) }
     package var estimatedColour: Bool { sg_raw_estimated(handle) }
     package var estimatedWhiteBalance: Bool { sg_raw_estimated_white(handle) }
@@ -1323,8 +1326,9 @@ extension Imaging {
     func checkMemory(_ width: Int, _ height: Int) throws { try Self.checkMemory(width, height, memory: memory) }
 
     static func checkMemory(_ width: Int, _ height: Int, memory: UInt64) throws {
-        let needed = Double(width) * Double(height) * Self.bytesPerPixel
-        guard needed <= Double(memory) * 0.75 else {
+        let pixels = Double(width) * Double(height)
+        guard pixels <= Double(PhotoBudget.maximumPixels(memory)) else {
+            let needed = pixels * Self.bytesPerPixel
             throw Failure("This photo is too large to edit on this Mac. It needs about \(Int((needed / 1e9).rounded(.up))) GB of memory.")
         }
     }

@@ -307,7 +307,7 @@ package actor Imaging {
     }
     private enum Size: Hashable { case display(Int), fit, native }
     private nonisolated let frames: OSAllocatedUnfairLock<[Size: [Frame]]>
-    package static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
+    package static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2", "pef"]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
     // Tests stand in for another running flowstate through alone.

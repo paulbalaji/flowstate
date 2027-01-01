@@ -91,6 +91,7 @@ const Model = union(measured.Body) {
     cr2,
     cr3: struct { headroom_ev: f64 },
     raf,
+    bayer,
 };
 
 pub const Prepared = struct {
@@ -102,6 +103,8 @@ pub const Prepared = struct {
     estimated_start: bool = false,
     estimated_white: bool = false,
     estimated_profile: bool = false,
+    primary_only: bool = false,
+    partial_damage: bool = false,
     input: Input = .{},
     colour: Plane = .{},
     // Only on a reduced frame that can follow the Noise slider.
@@ -169,7 +172,7 @@ pub const Prepared = struct {
             .iphone => |phone| phone.bayer,
             .dng => |layout| layout == .bayer,
             .arw, .a7iv, .canon5d4, .cr2, .nef => !self.reduced_raw,
-            .zr, .r6, .cr3, .gr3, .q3 => true,
+            .zr, .r6, .cr3, .gr3, .q3, .bayer => true,
         };
     }
 
@@ -293,15 +296,111 @@ test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
     try std.testing.expectEqual(5, sg_raw_check(&file, file.len));
 }
 
+// Keep the reader's prefix table off the paths for unrelated cameras.
+// The frame preparation borrows it for the duration of the decode.
+noinline fn decodeBayer(comptime reader: type, comptime layout: c_int, data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
+    const camera = reader.parse(data) catch |err| return if (err == error.DamagedFile) 17 else layout;
+    return prepareBayer(&camera, destination, options, sensor);
+}
+
+fn normalise(value: u16, black: u16, white: u16) u16 {
+    const span: u32 = white - black;
+    return @intCast((@as(u32, @min(value, white) -| black) * 65535 + span / 2) / span);
+}
+
+fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
+    if (!options.built_in or options.imported or options.detail) return 8;
+    const frame = destination orelse return 0;
+    const left, const top, const w, const h = camera.crop;
+    const width, const height = camera.rotation.size(w, h);
+    frame.* = .{
+        .model = .bayer,
+        .primary_only = if (@hasField(@TypeOf(camera.*), "primary_only")) camera.primary_only else false,
+        .estimated_profile = true,
+        .lens_warning = true,
+        .iso = camera.iso,
+        .rotation = camera.rotation,
+        .width = width,
+        .height = height,
+        .neutral = camera.neutral,
+        .baseline = 0,
+    };
+    const samples = allocator.alloc(u16, camera.width * camera.height) catch return 5;
+    defer allocator.free(samples);
+    camera.decode(allocator, samples) catch |err| return cameraFailure(err, 17);
+
+    if (@TypeOf(camera.*) == @import("orf.zig").Input and camera.layout == .fields)
+        frame.partial_damage = @import("orf.zig").erasedField(camera.stream, camera.width, camera.height);
+
+    // Detect clipping in the original codes. Only rebuilding uses this
+    // threshold. Keep the file's scale and all unclipped detail intact.
+    const minimum_black = std.mem.min(u16, &camera.black);
+    if (sensor) |grid| {
+        const stop = @import("raw_clip.zig").sharedLevel(allocator, .{
+            .raw = samples[top * camera.width + left ..],
+            .stride = camera.width,
+            .width = w,
+            .height = h,
+        }, minimum_black, camera.white) catch return 5;
+        if (stop < camera.white) grid.stop = normalise(stop, minimum_black, camera.white);
+    }
+
+    // Keep the original Bayer phase through the crop. Normalise each site
+    // before reflection so unequal black levels follow the right colour.
+    // With no pedestal, genuine shadows can reach zero. Require a longer gap.
+    const gap: usize = if (minimum_black == 0) 256 else 64;
+    // Healthy V4 predictions can reach 4097. V6 has a wider range.
+    const ceiling: u16 = if (@TypeOf(camera.*) == @import("rw2.zig").Input and camera.layout == .packets) 4098 else 65535;
+    const active = samples[0 .. w * h];
+    for (0..h) |y| {
+        var low: usize = 0;
+        const start = (top + y) * camera.width + left;
+        for (samples[start..][0..w], 0..) |value, x| {
+            const black = camera.black[2 * ((y + top) & 1) + ((x + left) & 1)];
+            const missing = if (minimum_black == 0) value == 0 else 2 * @as(u32, value) < black;
+            low = if (missing) low + 1 else 0;
+            if (low == gap or value > ceiling) frame.partial_damage = true;
+            active[y * w + x] = normalise(value, black, camera.white);
+        }
+    }
+    const red = (std.mem.indexOfScalar(u8, &camera.cfa, 0) orelse return 17) ^ (left & 1) ^ ((top & 1) << 1);
+    bayer.reflect(u16, active, w, red);
+    const pixels = allocator.alloc(Camera, active.len) catch return 5;
+    frame.colour.storage = pixels;
+    // The interpolator uses bounded red and blue weights. Keep the
+    // original gains for As Shot, including under tungsten light.
+    const weights = [3]f64{ @min(1, camera.neutral[0]), 1, @min(1, camera.neutral[2]) };
+    const mosaic = @import("mosaic.zig").Mosaic.init(allocator, active, w, h, 0, 65535, weights, sensor) catch |err| return cameraFailure(err, 5);
+    bayer.rggb(mosaic, pixels) catch |err| return cameraFailure(err, 5);
+    frame.noise = if (camera.iso >= raw_noise.minimum_measured_iso) raw_noise.measure(mosaic, pixels) catch return 5 else raw_noise.estimate(mosaic);
+    bayer.reflect(Camera, pixels, w, red);
+    if (sensor) |grid| {
+        const turned = grid.area.turned(allocator, ([_]Rotation{ .none, .mirror, .flip, .half })[red]) catch return 5;
+        grid.setArea(allocator, turned);
+    }
+    return 0;
+}
+
+// The temporary panorama frame belongs only to this reader.
+noinline fn decodePanorama(data: []const u8, record: []const u8, destination: ?*Prepared, options: Input) c_int {
+    if (!options.built_in or options.imported or options.detail) return 8;
+    const frame = destination orelse return 0;
+    @import("panorama_file.zig").read(data, record, frame) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+    return 0;
+}
+
 fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     // Before the cameras, whose name a panorama keeps.
-    const panorama = @import("panorama_file.zig");
-    if (panorama.record(data)) |record| {
-        if (!options.built_in or options.imported or options.detail) return 8;
-        const frame = destination orelse return 0;
-        panorama.read(data, record, frame) catch |reason| return @import("raw_support.zig").dngStatus(reason);
-        return 0;
+    if (@import("panorama_file.zig").record(data)) |record| return decodePanorama(data, record, destination, options);
+    const support = @import("raw_support.zig");
+    inline for (.{ @import("orf.zig"), @import("pef.zig"), @import("rw2.zig") }, .{ support.orf_layout, support.pef_layout, support.rw2_layout }) |reader, layout| {
+        if (reader.recognises(data)) return decodeBayer(reader, layout, data, destination, options, sensor);
     }
+    return decodeCamera(data, destination, options, sensor);
+}
+
+// Keep these readers' working space off the stack while parsing Bayer tables.
+noinline fn decodeCamera(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
         if (!options.built_in or options.imported or options.detail) return 8;
         const raf = @import("raf.zig");
@@ -786,6 +885,14 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: *sign
     h.* = frame.height;
     out.* = frame;
     return 0;
+}
+
+pub export fn sg_raw_partial_damage(frame: *const Prepared) bool {
+    return frame.partial_damage;
+}
+
+pub export fn sg_raw_primary_only(frame: *const Prepared) bool {
+    return frame.primary_only;
 }
 
 /// Decodes the file again and cleans its mosaic before the colours are
@@ -1620,7 +1727,7 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const p = try @import("dcp.zig").parse(data);
     const model = measured.cameras.get(frame.model).model;
     const supported = switch (frame.model) {
-        .cr2, .cr3, .dng, .raf => false,
+        .cr2, .cr3, .dng, .raf, .bayer => false,
         .r6 => |meta| std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name) and std.mem.eql(u8, p.calibration_signature, meta.cal.signature),
         .nef => false,
         .canon5d4, .zr => std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name),
@@ -1743,7 +1850,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         return sdr.finishHe(job.rgba, job.width, frame.he_iso, frame.input.imported);
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
-        .raf => {},
+        .raf, .bayer => {},
         .r6, .canon5d4, .cr2, .cr3, .dng, .arw => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .nef => unreachable,
@@ -2031,7 +2138,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
             } else if (ricoh_mono and !plus) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
             .nef => unreachable,
             .zr => .{ .zr = patch },
-            .arw, .raf => return 4,
+            .arw, .raf, .bayer => return 4,
             .a7iv => .{ .a7iv = patch },
             .iphone => .{ .iphone = if (!phone or edits.monochrome) null else profile.Phone.init(capture, @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)), p.look, treatment, &storage) },
         },
@@ -2413,7 +2520,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
     const profiles = [_]Treatment{ .standard, .colour, .monochrome, .embedded };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const name: []const u8 = switch (model) {
-            .cr2, .cr3, .dng, .raf => unreachable,
+            .cr2, .cr3, .dng, .raf, .bayer => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2498,7 +2605,7 @@ test "Monochrome gives an even patch the same grey in the preview and at full si
     defer allocator.free(out);
     for ([_]Model{ canon_5d, .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const p = testProfile(switch (model) {
-            .cr2, .cr3, .dng, .raf => unreachable,
+            .cr2, .cr3, .dng, .raf, .bayer => unreachable,
             .r6 => unreachable, // The next test, because its full size is fixed.
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2985,7 +3092,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
     const size = @sizeOf(@TypeOf(out));
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, phone }, 0..) |model, i| {
         const name: []const u8 = switch (model) {
-            .cr2, .cr3, .dng, .raf => unreachable,
+            .cr2, .cr3, .dng, .raf, .bayer => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -3463,7 +3570,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
     const settings = Settings{ .exposure_ev = 1, .develop = &.{ .contrast = 20 } };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, five, six }) |model| {
         const p = testProfile(switch (model) {
-            .cr2, .cr3, .dng, .raf => unreachable,
+            .cr2, .cr3, .dng, .raf, .bayer => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -4069,5 +4176,35 @@ test "CR3 estimated colour protects saturated colours without shifting skin at c
     darker.ramp *= 0.5;
     for (0..samples.len) |i| {
         for (try job.linearPixel(i), try darker.linearPixel(i)) |a, b| try std.testing.expectApproxEqAbs(a, 2 * b, 1e-10);
+    }
+}
+
+test "RAW damage warns only for a gap within one row and keeps the photo" {
+    const width = 512;
+    for ([_]u16{ 256, 0 }, [_]usize{ 64, 256 }) |black, gap| {
+        var data: [width * 16 * 2]u8 = @splat(0);
+        const camera = @import("orf.zig").Input{
+            .width = width,
+            .height = 16,
+            .crop = .{ 0, 0, width, 16 },
+            .rotation = .none,
+            .cfa = .{ 0, 1, 1, 2 },
+            .black = @splat(black),
+            .white = 4095,
+            .neutral = @splat(1),
+            .iso = 0,
+            .stream = &data,
+            .layout = .words,
+        };
+        for (0..data.len / 2) |i| data[2 * i + 1] = 8; // 128, exactly half the positive pedestal.
+        // One short on each side of the row boundary.
+        @memset(data[2 * (width - gap + 1) .. 2 * (width + gap - 1)], 0);
+        for ([_]bool{ false, true }) |warn| {
+            if (warn) data[2 * (width - gap) + 1] = 0;
+            var frame: Prepared = undefined;
+            try std.testing.expectEqual(0, prepareBayer(&camera, &frame, .{ .built_in = true }, null));
+            defer allocator.free(frame.colour.storage);
+            try std.testing.expectEqual(warn, frame.partial_damage);
+        }
     }
 }

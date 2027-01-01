@@ -21,6 +21,20 @@ extension Checks {
     }
 
     @MainActor static func photoBudgetChecks(_ viewer: Imaging, photo: Photo) async throws {
+        let large = 16_296 * 10_856
+        try PhotoBudget.checkSensor(large, memory: 48 << 30)
+        try PhotoBudget.checkSensor(large, memory: 16 << 30)
+        let accepted: Void? = try? PhotoBudget.checkSensor(large, memory: 8 << 30)
+        try expect(accepted == nil, "reject a large mosaic before allocating the sensor planes")
+        let sites = 20_000 * 15_500
+        for gib: UInt64 in [24, 32] {
+            let memory = gib << 30
+            let before: Void? = try? PhotoBudget.checkSensor(sites, memory: memory)
+            let after: Void? = try? Imaging.checkMemory(20_000, 15_500, memory: memory)
+            try expect((before == nil) == (after == nil) && (before == nil) == (gib == 24),
+                       "Import must agree with Develop on a 310 MP DNG at \(gib) GiB")
+        }
+        try await largeImportCheck()
         // Pressure leaves exactly one slot. Hold it until the visible
         // request has started, then hold the visible request alone.
         PhotoBudget.memoryPressure(true)
@@ -76,7 +90,7 @@ extension Checks {
             }
             func ask(_ work: PhotoBudget.Work) {
                 let id = UUID()
-                queue.waiting.append(.init(id: id, ticket: id, work: work, bytes: limit, limit: limit, turn: { _ in }))
+                queue.waiting.append(.init(id: id, ticket: id, work: work, bytes: limit, memory: 8 << 30, turn: { _ in }))
             }
             draw(0)
             if age >= 200 { _ = queue.admit(at: at(200)) }
@@ -236,6 +250,34 @@ extension Checks {
         try expect(priority && budget.running == 1 && budget.reserved > 0 &&
                    parked.running == 0 && parked.reserved == 0 && PhotoBudget.counts == (0, 0, 0, 0),
                    "a waiting view costs no second slot and gives the screen priority")
+    }
+
+    // A compressed DNG with its directory after the initial header read.
+    // No sensor data is needed to decide whether to copy the file.
+    @MainActor private static func largeImportCheck() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        let target = root.appending(path: "Copy")
+        try files.createDirectory(at: target, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let input = root.appending(path: "large.dng")
+        var bytes = Data([73, 73, 42, 0, 0, 0, 1, 0])
+        bytes.append(Data(count: 65536 - bytes.count))
+        let fields: [UInt16] = [
+            4, 256, 4, 1, 0, 20000, 0, 257, 4, 1, 0, 15500, 0,
+            259, 3, 1, 0, 7, 0, 50706, 1, 4, 0, 1, 0, 0, 0
+        ]
+        fields.withUnsafeBytes { bytes.append(contentsOf: $0) }
+        try bytes.write(to: input)
+        let small = Imaging(previews: root, memory: 24 << 30)
+        do {
+            _ = try await small.ingest(input, copyTo: target)
+            throw Failure("A 310 MP DNG was copied on a 24 GiB Mac")
+        } catch {
+            try expect(error.localizedDescription.contains("too large to edit") && !files.fileExists(atPath: target.appending(path: input.lastPathComponent).path),
+                       "refuse a large RAW before copying, even with a late directory")
+        }
+        try await Imaging(previews: root, memory: 32 << 30).checkImportSize(input)
     }
 
     /// Stop the file call itself. Keep every blocked thread until the healthy project has finished.

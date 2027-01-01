@@ -129,6 +129,8 @@ int32_t sg_raw_reference_reduce(const sg_raw_frame *source, size_t width, size_t
 // Transform and distortion of settings count. 3 if the area is not in the photo.
 int32_t sg_raw_meter_area(const sg_raw_frame *source, const sg_develop_settings *settings,
                           const double sides[4], sg_raw_frame **out, size_t size[2]);
+bool sg_raw_partial_damage(const sg_raw_frame *frame);
+bool sg_raw_primary_only(const sg_raw_frame *frame);
 bool sg_raw_lens_warning(const sg_raw_frame *frame);
 const char *sg_raw_iso_warning(const sg_raw_frame *frame);
 bool sg_raw_estimated(const sg_raw_frame *frame);
@@ -341,6 +343,9 @@ int32_t sg_rgb_reduce(const void *context,
                       bool (*read)(const void *context, size_t first, size_t rows, uint16_t *pixels),
                       size_t width, size_t height, uint16_t *out, size_t out_width, size_t out_height);
 
+size_t sg_raw_maximum_sites(void);
+// Sensor sites before crop, or zero if the header is incomplete or unknown.
+size_t sg_raw_sites(const uint8_t *bytes, size_t len);
 // Check the camera layout behind an embedded preview without decoding pixels.
 int32_t sg_raw_check(const uint8_t *bytes, size_t len);
 // A recognised RAW with invalid storage or an incomplete picture.

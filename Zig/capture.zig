@@ -114,7 +114,9 @@ pub const Camera = struct {
             const boxes = try @import("r6_container.zig").parse(file);
             return .{ .root = boxes.cmt1, .exif = boxes.cmt2 };
         }
-        const root = if (std.mem.startsWith(u8, file, "FUJIFILMCCD-RAW "))
+        const root = if (file.len >= 8 and (@import("rw2.zig").recognises(file) or std.mem.startsWith(u8, file, "IIRO") or std.mem.startsWith(u8, file, "IIRS")))
+            try tiff.Ifd.init(file, .little, tiff.word(file[4..], .little))
+        else if (std.mem.startsWith(u8, file, "FUJIFILMCCD-RAW "))
             try tiff.jpegExif(try @import("raf.zig").preview(file)) orelse return error.MissingTag
         else
             try tiff.Ifd.root(file);
@@ -233,7 +235,18 @@ const ClockFields = struct {
                 if ((tag == 306 or tag == 0x9003 or tag == 0x9004) and std.mem.eql(u8, span[0..19], self.original)) continue;
                 try self.check(span);
             }
+            // Panasonic uses 280 for the first sensor byte and can report
+            // an unpacked length in 279. Protect the entire tail, including
+            // every tile and any later preview, before offering a clock edit.
+            const rw2 = dir.offset == root.offset and @import("rw2.zig").recognises(data);
+            if (rw2) {
+                _ = try @import("rw2.zig").parse(data);
+                const start = try dir.long(280);
+                try self.check(data[start..]);
+                self.picture = true;
+            }
             for ([_][2]u16{ .{ 273, 279 }, .{ 324, 325 }, .{ 513, 514 } }) |tags| {
+                if (rw2 and tags[0] == 273 and dir.find(273) == null) continue;
                 if (dir.find(tags[0]) == null and dir.find(tags[1]) == null) continue;
                 const starts = try Numbers.read(dir, tags[0]);
                 const lengths = try Numbers.read(dir, tags[1]);
@@ -477,6 +490,11 @@ test "RAW copy changes matching clocks only, preserving the modification date an
         "\x00\x00\x00\x00" ++
         "2024:03:02 04:05:06\x00" ++ camera ++ "\x00" ++ camera ++ "\x00" ++ camera ++ "\x00";
     var offsets: [8]Field = undefined;
+    // A readable EXIF clock alone does not prove the sensor area is safe to edit.
+    var incomplete = source.*;
+    incomplete[2] = 'U';
+    try std.testing.expectEqualStrings(camera, std.mem.span(sg_capture_raw_time(&incomplete, incomplete.len).original.?));
+    try std.testing.expectEqual(0, sg_capture_ranges(&incomplete, incomplete.len, &offsets));
     const count = sg_capture_ranges(source, source.len, &offsets);
     try std.testing.expectEqual(2, count);
     try std.testing.expectEqual(112, offsets[0].offset);

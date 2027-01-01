@@ -348,7 +348,7 @@ pub fn measureLift(model: *Model, m: Mosaic, frame: []const Camera) !void {
     var cut: RGB = @splat(0);
     var left: RGB = @splat(0);
     // In a fixed order, so the number of cores never shows.
-    for (lift.cut, lift.left) |cuts, lefts| for (cuts, lefts) |patch, rest| for (&cut, &left, patch, rest) |*c, *l, a, b| {
+    for (&lift.cut, &lift.left) |*cuts, *lefts| for (cuts, lefts) |*patch, *rest| for (&cut, &left, patch, rest) |*c, *l, a, b| {
         c.* += a;
         l.* += b;
     };

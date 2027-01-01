@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Import, edit and export Panasonic RW2 photos with V4, 14-bit V6 or V8 compression.
+- Import, edit and export Olympus and OM System ORF photos, including high resolution shots.
+- Import, edit and export uncompressed 12-bit and compressed 14-bit Pentax PEF photos.
+- **Profile** warns about damaged rows in RW2, ORF and PEF photos that still open.
+- Open RAW files over 100 megapixels when memory allows. Import explains when a photo is too large to edit on this Mac.
 - Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW. It keeps the colours rebuilt in clipped highlights.
 - Open larger uncompressed, tiled linear DNGs when memory allows.
 
@@ -37,6 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Profile** says when only the first exposure in a multi-shot DNG is used.
+- Import no longer reports unsupported 16-bit Fujifilm RAF files as damaged.
 - VoiceOver no longer repeats “folder” in **Find Originals**.
 - **Undo** and **Redo** put the white balance eyedropper away before your next click.
 - With Auto Sync off, you can finish typing a number if another selected photo moves out of the folder during **Locate Original**.
