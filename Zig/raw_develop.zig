@@ -245,6 +245,11 @@ test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
     try std.testing.expectEqual(5, sg_raw_check(&file, file.len));
 }
 
+fn normalise(value: u16, black: u16, white: u16) u16 {
+    const span: u32 = white - black;
+    return @intCast((@as(u32, @min(value, white) -| black) * 65535 + span / 2) / span);
+}
+
 fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     if (!options.built_in or options.imported or options.detail) return 8;
     const frame = destination orelse return 0;
@@ -266,6 +271,19 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor
     defer allocator.free(samples);
     camera.decode(allocator, samples) catch |err| return cameraFailure(err, 17);
 
+    // Detect clipping in the original codes. Only rebuilding uses this
+    // threshold. Keep the file's scale and all unclipped detail intact.
+    if (sensor) |grid| {
+        const black = std.mem.min(u16, &camera.black);
+        const stop = @import("raw_clip.zig").sharedLevel(allocator, .{
+            .raw = samples[top * camera.width + left ..],
+            .stride = camera.width,
+            .width = w,
+            .height = h,
+        }, black, camera.white) catch return 5;
+        if (stop < camera.white) grid.stop = normalise(stop, black, camera.white);
+    }
+
     // Keep the original Bayer phase through the crop. Normalise each site
     // before reflection so unequal black levels follow the right colour.
     const active = samples[0 .. w * h];
@@ -273,8 +291,7 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor
         const start = (top + y) * camera.width + left;
         for (samples[start..][0..w], 0..) |value, x| {
             const black = camera.black[2 * ((y + top) & 1) + ((x + left) & 1)];
-            const span: u32 = camera.white - black;
-            active[y * w + x] = @intCast((@as(u32, @min(value, camera.white) -| black) * 65535 + span / 2) / span);
+            active[y * w + x] = normalise(value, black, camera.white);
         }
     }
     const red = (std.mem.indexOfScalar(u8, &camera.cfa, 0) orelse return 17) ^ (left & 1) ^ ((top & 1) << 1);
