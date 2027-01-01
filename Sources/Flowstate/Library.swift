@@ -2924,7 +2924,7 @@ final class Library {
     }
 
     func merge(_ panorama: Panorama) {
-        merge(panorama.photos) { [viewer] taken in try await viewer.merge(panorama, avoiding: taken) }
+        merge(panorama.photos, unusedPhotos: { panorama.unusedPhotos }) { [viewer] taken in try await viewer.merge(panorama, avoiding: taken) }
     }
 
     func merge(_ double: DoubleExposure) {
@@ -2941,7 +2941,8 @@ final class Library {
 
     /// Saves one new photo next to the first of these and adds it to the project, or moves `old` there.
     /// Stop puts a finished one in the Trash.
-    private func merge(_ parts: [Photo], over old: Photo? = nil, write: @escaping (_ taken: Set<PathKey>) async throws -> PublishedFile) {
+    private func merge(_ parts: [Photo], over old: Photo? = nil, unusedPhotos: @escaping () -> [String] = { [] },
+                       write: @escaping (_ taken: Set<PathKey>) async throws -> PublishedFile) {
         guard job == nil else { return }
         sheet = nil
         let work = UnfinishedWork(kind: .merging, left: 1, total: PhotoCount(files: 1, pairs: 0))
@@ -2974,7 +2975,11 @@ final class Library {
             try await addReferences([file], batch: batch, written: merged.written) { false }
             guard generation == jobGeneration, let place = model.find(PathKey(file.path)) else { return }
             let dated = photos[place].capture == parts[0].displayCapture
-            if error == nil { status = "Saved \(file.lastPathComponent)" + (dated ? "" : ". Couldn’t update the capture time.") }
+            if error == nil {
+                let unused = unusedPhotos()
+                let notice = unused.isEmpty ? "" : ". \(skippedPhotoNames(unused)) added nothing"
+                status = "Saved \(file.lastPathComponent)" + notice + (dated ? "" : ". Couldn’t update the capture time.")
+            }
             if revision == selectionRevision, model.find(photos[place].id, visible: true) != nil { select(photos[place]) }
         }
     }

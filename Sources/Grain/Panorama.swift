@@ -86,6 +86,11 @@ package final class Panorama: @unchecked Sendable {
         size = CGSize(width: pixels[0], height: pixels[1])
     }
 
+    package var unusedPhotos: [String] {
+        let mask = sg_panorama_left_out(handle)
+        return photos.indices.filter { mask >> $0 & 1 == 1 }.map { photos[$0].name }
+    }
+
     /// `apart` has a bit for each photo that doesn't join the others. Several of
     /// them belong together.
     static func gap(_ names: [String], apart: UInt32) -> String {

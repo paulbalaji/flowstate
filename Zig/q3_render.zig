@@ -582,7 +582,8 @@ test "Q3 partial repair of listed points and rectangles with no measured red" {
     try std.testing.expectEqualSlices(u16, &.{ 16000, 2000 }, raw[6 * w + 6 ..][0..2]);
     try std.testing.expectEqualSlices(u16, &.{ 2000, 2000 }, raw[7 * w + 6 ..][0..2]);
     try std.testing.expect(repairs.overlaps(3, 3, 1) and repairs.overlaps(7, 6, 1));
-    try std.testing.expect(!repairs.overlaps(6, 6, 1));
+    try std.testing.expect(repairs.overlaps(6, 6, 1));
+    try std.testing.expect(!repairs.overlaps(4, 4, 1));
     try std.testing.expectEqual(header, opened);
 }
 

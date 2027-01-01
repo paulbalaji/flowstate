@@ -26,6 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Merge to Panorama…** names up to three photos that added nothing and counts any others.
+- DNGs with many overlapping areas of faulty pixels open faster. Listed pixels stay out of noise measurements even when no neighbour can replace them.
+- Very noisy RAW photos can keep an editable preview too, so returning to Fit can skip reading the original again.
 - **Check Originals** no longer takes up several gigabytes of memory with a folder of large RAWs.
 - Black and white films no longer jump in brightness when you move **Strength** up from zero after adjusting B&W Mix and tone.
 - **Profile** says when only the first exposure in a multi-shot DNG is used.

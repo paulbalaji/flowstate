@@ -925,6 +925,45 @@ pub const Site = enum { original, listed, filled };
 const Defects = struct {
     marker: ?u16 = null,
     sites: []Site = &.{},
+    edges: std.ArrayList(Edge) = .empty,
+
+    const Edge = struct {
+        row: u16,
+        left: u16,
+        right: u16,
+        delta: i16,
+
+        fn before(_: void, a: Edge, b: Edge) bool {
+            return a.row < b.row;
+        }
+    };
+
+    fn deinit(self: *Defects) void {
+        allocator.free(self.sites);
+        self.edges.deinit(allocator);
+    }
+
+    // Sweep the union once, however many rectangles cover a pixel. Each
+    // record takes 16 bytes in a tag of at most 2^32 bytes, so i32 suffices.
+    fn markRectangles(self: Defects, g: Geometry) !void {
+        var edges = self.edges.items;
+        if (edges.len == 0) return;
+        std.sort.heap(Edge, edges, {}, Edge.before);
+        const changes = try allocator.alloc(i32, g.width + 1);
+        defer allocator.free(changes);
+        @memset(changes, 0);
+        for (edges[0].row..edges[edges.len - 1].row) |row| {
+            while (edges[0].row == row) : (edges = edges[1..]) {
+                changes[edges[0].left] += edges[0].delta;
+                changes[edges[0].right] -= edges[0].delta;
+            }
+            var depth: i32 = 0;
+            for (self.sites[row * g.width ..][0..g.width], changes[0..g.width]) |*site, change| {
+                depth += change;
+                if (depth != 0) site.* = .listed;
+            }
+        }
+    }
 
     fn add(self: *Defects, op: Opcodes.Op, g: Geometry, red: usize, check: bool) !void {
         if (op.id == 4) {
@@ -944,10 +983,11 @@ const Defects = struct {
             self.sites = try allocator.alloc(Site, g.width * g.height);
             @memset(self.sites, .original);
         }
-        _ = try markListed(op.data, g, red, self.sites);
+        _ = try markListed(op.data, g, red, self);
     }
 
     fn apply(self: Defects, g: Geometry, red: usize, samples: []u16, black: u16) !void {
+        try self.markRectangles(g);
         const start = g.top * g.width + g.left;
         const repair = Repair{
             .raw = samples[start..],
@@ -959,14 +999,23 @@ const Defects = struct {
             .black = black,
             .sites = if (self.sites.len == 0) &.{} else self.sites[start..],
         };
+        // Only the list rules out a noise sample, even where no neighbour
+        // can fill it. A constant marker alone can be clipped sensor noise.
+        if (g.repairs) |r| if (repair.sites.len != 0) {
+            for (0..repair.rows) |y| for (0..repair.cols) |x| {
+                if (repair.sites[y * repair.stride + x] != .listed) continue;
+                if (r.marked.len == 0) r.* = try Repairs.init(repair.cols, repair.rows, repair.red);
+                r.mark(x, y);
+            };
+        };
         if (!repair.hasOriginal()) return;
-        if (self.sites.len != 0) try fillListed(repair, g.repairs);
+        if (self.sites.len != 0) fillListed(repair);
         try repair.fillMarkers(allocator);
     }
 
     const Repair = @import("q3_render.zig").Repair;
 
-    fn fillListed(repair: Repair, repairs: ?*Repairs) !void {
+    fn fillListed(repair: Repair) void {
         const samples = repair.raw;
         const sites = repair.sites;
         // Interpolate between original samples of the same phase. A whole
@@ -1004,19 +1053,14 @@ const Defects = struct {
         }
         for (0..repair.rows) |y| for (0..repair.cols) |x| {
             const i = y * repair.stride + x;
-            if (sites[i] == .original) continue;
             // A missing row and column can cross. Look locally, never
             // borrow an arbitrary distant sample or a previous repair.
             if (sites[i] == .listed) samples[i] = repair.replacement(x, y) orelse continue;
-            if (repairs) |r| {
-                if (r.marked.len == 0) r.* = try Repairs.init(repair.cols, repair.rows, repair.red);
-                r.mark(x, y);
-            }
         };
     }
 };
 
-fn markListed(data: []const u8, g: Geometry, red: usize, sites: ?[]Site) !bool {
+fn markListed(data: []const u8, g: Geometry, red: usize, defects: ?*Defects) !bool {
     const stored = red ^ ((g.top & 1) * 2 + (g.left & 1));
     if (data.len < 12) return error.InvalidOpcode;
     if (dng.word(data, .big) != stored) return error.UnsupportedDefectPattern;
@@ -1031,9 +1075,15 @@ fn markListed(data: []const u8, g: Geometry, red: usize, sites: ?[]Site) !bool {
         const right: usize = if (i < points) x + 1 else dng.word(rest[12..], .big);
         rest = rest[if (i < points) @as(usize, 8) else 16..];
         if (y >= bottom or x >= right or bottom > g.height or right > g.width) return error.InvalidOpcode;
-        if (sites) |mask| for (y..bottom) |row| {
-            @memset(mask[row * g.width + x .. row * g.width + right], .listed);
-        };
+        const d = defects orelse continue;
+        if (i < points) {
+            d.sites[y * g.width + x] = .listed;
+        } else {
+            try d.edges.appendSlice(allocator, &.{
+                .{ .row = @intCast(y), .left = @intCast(x), .right = @intCast(right), .delta = 1 },
+                .{ .row = @intCast(bottom), .left = @intCast(x), .right = @intCast(right), .delta = -1 },
+            });
+        }
     }
     return points + rectangles != 0;
 }
@@ -1113,7 +1163,7 @@ pub fn q3Defects(raw: Ifd, w: usize, h: usize, samples: ?[]u16, repairs: ?*Repai
 fn correctMosaic(raw: Ifd, tag: u16, g: Geometry, red: usize, samples: ?[]u16, comptime q3: bool) !void {
     var list = Opcodes.open(raw, tag, g);
     var defects = Defects{};
-    defer allocator.free(defects.sites);
+    defer defects.deinit();
     var scan = list;
     while (try scan.next(g, tag)) |op| {
         if (op.id != 4 and op.id != 5) {
@@ -1621,7 +1671,7 @@ test "DNG constant defects use the active CFA even when the optional opcode disa
 
 fn badPixels(data: []const u8, g: Geometry, red: usize, samples: []u16) !void {
     var defects = Defects{};
-    defer allocator.free(defects.sites);
+    defer defects.deinit();
     try defects.add(.{ .id = 5, .data = data, .optional = false }, g, red, false);
     try defects.apply(g, red, samples, 0);
 }
@@ -2438,7 +2488,9 @@ test "DNG vertical interpolation never uses a horizontal replacement" {
 test "DNG crossing listed bands use measured neighbours only" {
     var estimated = false;
     const w = 16;
-    const g = Geometry{ .estimated = &estimated, .width = w, .height = w, .left = 0, .top = 0, .w = w, .h = w, .x = 0, .y = 0, .cols = w, .rows = w };
+    var repairs = Repairs{};
+    defer repairs.deinit();
+    const g = Geometry{ .repairs = &repairs, .estimated = &estimated, .width = w, .height = w, .left = 0, .top = 0, .w = w, .h = w, .x = 0, .y = 0, .cols = w, .rows = w };
     var raw: [w * w]u16 = @splat(2000);
     raw[0] = 3000;
     for (0..w) |y| @memset(raw[y * w + 2 ..][0..9], 16000);
@@ -2447,6 +2499,8 @@ test "DNG crossing listed bands use measured neighbours only" {
     for ([_]u32{ 0, 0, 2, 2, 0, 11, w, 0, 2, w, 11 }, 0..) |v, i| std.mem.writeInt(u32, list[4 * i ..][0..4], v, .big);
     try badPixels(&list, g, 0, &raw);
     try std.testing.expectEqual(16000, raw[6 * w + 6]);
+    try std.testing.expect(repairs.overlaps(6, 6, 1));
+    try std.testing.expect(!repairs.overlaps(0, 0, 1));
     try std.testing.expectEqual(3000, raw[2 * w + 2]);
     try std.testing.expectEqual(2000, raw[6 * w + 14]);
 }
