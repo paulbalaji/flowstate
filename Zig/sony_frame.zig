@@ -10,11 +10,8 @@ const lens = @import("sony_ca.zig");
 pub const width = arw.crop[2];
 pub const height = arw.crop[3];
 
-// At r = i/(count - 1) the signed lateral displacement is r * knot[i] /
-// 2,048,000. The first knot contributes no displacement at the centre.
-fn lateral(table: arw.Input.Curve) radial.Polynomial {
-    return table.polynomial(2_048_000);
-}
+const Set = @import("lens_corrections.zig").Set;
+const identity = radial.Polynomial{ 1, 0, 0, 0 };
 
 /// Sample the visible camera margins before cropping. The optical centre
 /// uses the full converted sensor, including the columns outside the
@@ -48,31 +45,68 @@ fn enabled(raw: @import("dng_warp.zig").Ifd, tag: u16) bool {
     };
 }
 
-fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, border: usize, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid, warning: *bool) ![][3]u16 {
-    const area = input.defaultCrop();
-    const w = area[2] + 2 * border;
-    const h = area[3] + 2 * border;
-    const Set = @import("lens_corrections.zig").Set;
-    const requested = Set{
-        .vignetting = enabled(input.raw, 0x7031),
-        .chromatic = enabled(input.raw, 0x7034),
-        .distortion = enabled(input.raw, 0x7036),
+// A monotone radial warp reaches its outermost source coordinates on
+// the crop boundary. Bound the scale there, including peaks between
+// corners. A cubic sample needs one pixel before it and two after it.
+fn fits(map: warp.Projection, w: usize, h: usize, plane: radial.Polynomial) bool {
+    if (std.meta.eql(plane, identity)) return true;
+    const left = map.cx - @as(f64, @floatFromInt(map.left));
+    const top = map.cy - @as(f64, @floatFromInt(map.top));
+    const right = @as(f64, @floatFromInt(w - 1)) - left;
+    const bottom = @as(f64, @floatFromInt(h - 1)) - top;
+    const dx = @max(left, right);
+    const dy = @max(top, bottom);
+    const corner = std.math.hypot(dx, dy);
+    if (@min(left, right, top, bottom) < 0 or corner > map.radius or !radial.increasing(plane)) return false;
+    const limits = [4]f64{
+        map.cx - 1, @as(f64, @floatFromInt(map.width)) - 2 - map.cx,
+        map.cy - 1, @as(f64, @floatFromInt(map.height)) - 2 - map.cy,
     };
-    const light = input.curve(0x7032);
-    const ca = input.lateralCA();
-    const tables = ca catch @as([2]arw.Input.Curve, @splat(.{ .count = 16, .knots = @splat(0) }));
-    var planes = [3]radial.Polynomial{ lateral(tables[0]), .{ 1, 0, 0, 0 }, lateral(tables[1]) };
-    const shape = distortion.embedded(input);
-    const curve = shape catch null;
-    if (curve) |common| {
-        planes = .{ distortion.compose(common, planes[0]), common, distortion.compose(common, planes[2]) };
+    const r2 = map.radius * map.radius;
+    for ([_]f64{ left, right, top, bottom }, [_]f64{ dy, dy, dx, dx }, limits) |side, span, limit| {
+        const scale = radial.maximum(plane, side * side / r2, (side * side + span * span) / r2);
+        // Leave one interpolation phase for rounding on the GPU.
+        if (side * scale > limit - 1.0 / 32.0) return false;
     }
-    const frame = try render.cameraFrame(allocator, input, mode, retained, noise, shadows);
-    defer allocator.free(frame);
-    const camera = try allocator.alloc([3]u16, w * h);
-    errdefer allocator.free(camera);
+
+    // Bound colour displacement relative to green, in either direction.
+    // The largest shift in 129 ARWs was 3.08 px. Allow 8 px so the
+    // conservative bound leaves room for stronger lenses.
+    var delta: radial.Polynomial = undefined;
+    for (&delta, plane, map.planes[1]) |*d, colour, green| d.* = colour - green;
+    const hi = corner * corner / r2;
+    const outward = radial.maximum(delta, 0, hi);
+    for (&delta) |*d| d.* = -d.*;
+    return corner * @max(outward, radial.maximum(delta, 0, hi)) <= 8;
+}
+
+// Commit both colours together. If either fails, the common distortion
+// map still applies to all three planes.
+fn colourPlanes(input: *const arw.Input, map: warp.Projection, w: usize, h: usize) ![3]radial.Polynomial {
+    var planes = map.planes;
+    const common = planes[1];
+    for (try input.lateralCA(), [_]usize{ 0, 2 }) |table, c| {
+        // At r = i/(count - 1) the signed displacement is r * knot[i] / 2,048,000.
+        const p = table.polynomial(2_048_000);
+        if (std.meta.eql(p, identity)) continue;
+        planes[c] = if (std.meta.eql(common, identity)) p else distortion.compose(common, p);
+        if (!fits(map, w, h, planes[c])) return error.InvalidLensCorrection;
+    }
+    return planes;
+}
+
+const Plan = struct {
+    map: warp.Projection,
+    applied: Set,
+    warning: bool,
+};
+
+pub fn plan(input: *const arw.Input, border: usize) Plan {
+    const area = input.defaultCrop();
     const g = input.optics();
-    const projection = warp.Projection{
+    const shape = distortion.embedded(input);
+    const common = (shape catch null) orelse identity;
+    var map = warp.Projection{
         .width = input.visible[0],
         .height = @intFromFloat(2 * g.cy),
         .stride = input.visible[0],
@@ -81,27 +115,57 @@ fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: rend
         .cx = g.cx,
         .cy = g.cy,
         .radius = g.radius,
-        .planes = planes,
+        .planes = @splat(common),
     };
-    try warp.cameraCrop(allocator, frame, camera, w, projection);
-    if (shadows) |grid| grid.map = projection;
-    warning.* = requested.missingFrom(.{
-        .vignetting = !std.meta.isError(light),
-        .distortion = !std.meta.isError(shape),
-        .chromatic = !std.meta.isError(ca),
-    });
+    const w = area[2] + 2 * border;
+    const h = area[3] + 2 * border;
+    const shape_ok = !std.meta.isError(shape) and fits(map, w, h, common);
+    if (!shape_ok) map.planes = @splat(identity);
+    const distorted = !std.meta.eql(map.planes[1], identity);
+    const colour = colourPlanes(input, map, w, h);
+    const planes = colour catch map.planes;
+    const shifted = !std.meta.eql(planes, map.planes);
+    map.planes = planes;
+    const requested = Set{
+        .vignetting = enabled(input.raw, 0x7031),
+        .chromatic = enabled(input.raw, 0x7034),
+        .distortion = enabled(input.raw, 0x7036),
+    };
+    return .{
+        .map = map,
+        .applied = .{ .distortion = distorted, .chromatic = shifted },
+        .warning = requested.missingFrom(.{
+            .vignetting = !std.meta.isError(input.curve(0x7032)),
+            .distortion = shape_ok,
+            .chromatic = !std.meta.isError(colour),
+        }),
+    };
+}
+
+fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, border: usize, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid, warning: *bool) ![][3]u16 {
+    const area = input.defaultCrop();
+    const w = area[2] + 2 * border;
+    const h = area[3] + 2 * border;
+    const corrections = plan(input, border);
+    const frame = try render.cameraFrame(allocator, input, mode, retained, noise, shadows);
+    defer allocator.free(frame);
+    const camera = try allocator.alloc([3]u16, w * h);
+    errdefer allocator.free(camera);
+    try warp.cameraCrop(allocator, frame, camera, w, corrections.map);
+    if (shadows) |grid| grid.map = corrections.map;
+    warning.* = corrections.warning;
     return camera;
 }
 
 test "Sony projection preserves identity and recovers a signed quadratic" {
     var table = arw.Input.Curve{ .count = 16, .knots = @splat(0) };
     table.knots[0] = 123;
-    try std.testing.expectEqual(radial.Polynomial{ 1, 0, 0, 0 }, lateral(table));
+    try std.testing.expectEqual(radial.Polynomial{ 1, 0, 0, 0 }, table.polynomial(2_048_000));
     for (1..16) |i| table.knots[i] = -@as(i16, @intCast(64 * i * i));
-    for (lateral(table), radial.Polynomial{ 1, -0.00703125, 0, 0 }) |actual, expected|
+    for (table.polynomial(2_048_000), radial.Polynomial{ 1, -0.00703125, 0, 0 }) |actual, expected|
         try std.testing.expectApproxEqAbs(expected, actual, 1e-13);
     table.count = 11;
-    for (lateral(table), radial.Polynomial{ 1, -0.003125, 0, 0 }) |actual, expected|
+    for (table.polynomial(2_048_000), radial.Polynomial{ 1, -0.003125, 0, 0 }) |actual, expected|
         try std.testing.expectApproxEqAbs(expected, actual, 1e-13);
 }
 
@@ -149,4 +213,30 @@ test "Sony correction tables require a switch and available parameters" {
             try std.testing.expectEqual(setting == 1, enabled(try tiff.Ifd.init(&data, .little, 8), tag));
         }
     }
+}
+
+test "Sony fringe correction at the RX100 crop origin opens with a warning" {
+    const tiff = @import("dng_warp.zig");
+    var bytes: [104]u8 = @splat(0);
+    bytes[8] = 2;
+    tiff.field(&bytes, 10, .little, 0x7034, 3, 1, 1);
+    tiff.field(&bytes, 22, .little, 0x7035, 8, 33, 38);
+    bytes[38] = 22;
+    bytes[83] = 4;
+    const strip: [64 * 48]u16 = @splat(2048);
+    const input = arw.Input{
+        .root = tiff.Ifd.empty,
+        .raw = try tiff.Ifd.init(&bytes, .little, 8),
+        .payload = std.mem.asBytes(&strip),
+        .layout = .uncompressed,
+        .neutral = @splat(1),
+        .iso = 100,
+        .size = .{ 64, 48 },
+        .visible = .{ 64, 48 },
+        .area = .{ 0, 0, 64, 48 },
+    };
+    var warning = false;
+    const pixels = try corrected(std.testing.allocator, &input, .directional, null, null, null, null, &warning);
+    defer std.testing.allocator.free(pixels);
+    try std.testing.expect(warning);
 }

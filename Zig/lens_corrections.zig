@@ -128,23 +128,27 @@ fn canon(table: []const u8, set: *Set) !void {
     };
 }
 
+fn readCr3(file: @import("r6_container.zig").Container) !Corrections {
+    var out = Corrections{};
+    if (file.lens.len != 0) try canon(file.lens, &out.carried);
+    out.adjustable = out.carried.distortion;
+    // The renderer checks both copies of the lateral map. A conflicting
+    // pair still carries a correction, but leaves the planes alone.
+    if (out.carried.chromatic or file.corrections.len != 0) {
+        const frame = try @import("r6_cr3.zig").fromContainer(file);
+        if (frame.geometry.corrected) {
+            out.carried.chromatic = true;
+            out.applied.chromatic = true;
+        }
+    }
+    return out;
+}
+
 fn read(data: []const u8) !Corrections {
     var out = Corrections{};
     if (data.len < 16) return error.UnsupportedFile;
     if (std.mem.eql(u8, data[4..12], "ftypcrx ")) {
-        const file = try @import("r6_container.zig").parse(data);
-        if (file.lens.len != 0) try canon(file.lens, &out.carried);
-        out.adjustable = out.carried.distortion;
-        // The renderer checks both copies of the lateral map. A conflicting
-        // pair still carries a correction, but leaves the planes alone.
-        if (out.carried.chromatic or file.corrections.len != 0) {
-            const frame = try @import("r6_cr3.zig").fromContainer(file);
-            if (frame.geometry.corrected) {
-                out.carried.chromatic = true;
-                out.applied.chromatic = true;
-            }
-        }
-        return out;
+        return readCr3(try @import("r6_container.zig").parse(data));
     } else {
         const root = try tiff.Ifd.root(data);
         const make = root.get(271) orelse "";
@@ -177,10 +181,7 @@ fn applies(data: []const u8) Set {
         return .{ .distortion = !input.skipped_lens, .chromatic = !input.skipped_lens, .vignetting = input.vignette != null };
     } else |_| {}
     if (@import("arw2_input.zig").parse(data)) |input| {
-        var set = Set{ .distortion = (@import("sony_distortion.zig").embedded(&input) catch null) != null };
-        _ = input.lateralCA() catch return set;
-        set.chromatic = true;
-        return set;
+        return @import("sony_frame.zig").plan(&input, 0).applied;
     } else |_| {}
     const root = tiff.Ifd.root(data) catch return .{};
     const reader = @import("dng_reader.zig");
@@ -251,4 +252,77 @@ test "each file states its own corrections and damaged files never read past the
     try std.testing.expectEqual(Set{ .vignetting = true }, set);
     table[2 * 243] = 24;
     try std.testing.expectError(error.UnsupportedTable, canon(&table, &set));
+}
+
+test "R6 fringe correction requires matching non-neutral colour grids" {
+    var maker: [26]u8 = @splat(0);
+    maker[8] = 1;
+    tiff.field(&maker, 10, .little, 0x10, 4, 1, @import("r6_identity.zig").model_id);
+    var colour: [662]u16 = @splat(0);
+    colour[0] = 66;
+    colour[105..109].* = .{ 2048, 1024, 1024, 2048 };
+    colour[110..114].* = colour[105..109].*;
+    colour[656..662].* = .{ 512, 512, 512, 512, 13200, 13995 };
+    var lens: [750]u16 = @splat(0);
+    lens[0..3].* = .{ 0x5004, 1500, 352 };
+    lens[195..197].* = .{ 6960, 4640 };
+    lens[243] = 12;
+    for (0..12) |i| {
+        lens[522 + i] = @intCast(370 * i);
+        lens[476 + i] = @intCast(16384 + 30 * i);
+        lens[499 + i] = 16384;
+    }
+    var copy: [164]u16 = @splat(0);
+    copy[0] = lens[243];
+    copy[49..118].* = lens[476..545].*;
+    const tile = @import("r6_crx.zig").tileFixture();
+    const file = @import("r6_container.zig").Container{
+        .layout = .{ .masked = 160, .sensor_width = 7144, .sensor_height = 4760, .top = 108, .left = 172, .width = 6960, .height = 4640 },
+        .compressed = false,
+        .tiles = 1,
+        .grid = false,
+        .cmt3 = try tiff.Ifd.init(&maker, .little, 8),
+        .color = std.mem.asBytes(&colour),
+        .lens = std.mem.asBytes(&lens),
+        .corrections = std.mem.asBytes(&copy),
+        .raw = &tile,
+    };
+    try std.testing.expect((try readCr3(file)).applied.chromatic);
+    @memset(copy[49..61], 16384);
+    try std.testing.expect(!(try readCr3(file)).applied.chromatic);
+    @memset(lens[476..488], 16384);
+    try std.testing.expect(!(try readCr3(file)).applied.chromatic);
+}
+
+fn sonyFringeFixture() ![]u8 {
+    const arw = @import("arw2_input.zig");
+    const data = try std.testing.allocator.alloc(u8, 482 + 3968 * 2648);
+    data[0..416].* = arw.fixture();
+    tiff.field(data, 142, .little, 256, 3, 1, 3968);
+    tiff.field(data, 154, .little, 257, 3, 1, 2648);
+    tiff.field(data, 262, .little, 273, 4, 1, 482);
+    tiff.field(data, 286, .little, 279, 4, 1, 3968 * 2648);
+    tiff.field(data, 298, .little, 0x7034, 3, 1, 1);
+    tiff.field(data, 346, .little, 0x7035, 8, 33, 416);
+    for ([_]u32{ 12, 12, 3936, 2624 }, 0..) |v, i|
+        std.mem.writeInt(u32, data[400 + 4 * i ..][0..4], v, .little);
+    @memset(data[416..482], 0);
+    data[416] = 22;
+    std.mem.writeInt(i16, data[460..462], 1408, .little);
+    return data;
+}
+
+test "Sony fringe correction skips a flipped bit in the last blue knot" {
+    const data = try sonyFringeFixture();
+    defer std.testing.allocator.free(data);
+    try std.testing.expect((try read(data)).applied.chromatic);
+    data[461] ^= 0x40; // 1408 to 17792
+    try std.testing.expect(!(try read(data)).applied.chromatic);
+}
+
+test "Sony fringe correction skips an extreme inward map" {
+    const data = try sonyFringeFixture();
+    defer std.testing.allocator.free(data);
+    for (0..11) |i| std.mem.writeInt(i16, data[440 + i * 2 ..][0..2], -32768, .little);
+    try std.testing.expect(!(try read(data)).applied.chromatic);
 }
