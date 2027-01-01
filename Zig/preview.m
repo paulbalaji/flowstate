@@ -145,9 +145,10 @@ bool sg_metal_warm(void) {
             // First drag on a RAW gradient, before any other adjustments.
             {"colour", canvas | 3 | (1u << 17)}, {"colour", canvas | 3 | (1u << 18) | 8192},
         };
+        bool complete = true;
         for (size_t i = 0; i < sizeof(passes) / sizeof(*passes); ++i)
-            if (!pipeline(&passes[i])) return false;
-        return true;
+            if (!pipeline(&passes[i])) complete = false;
+        return complete;
     }
 }
 
