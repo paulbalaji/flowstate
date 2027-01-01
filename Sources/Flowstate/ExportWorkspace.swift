@@ -103,9 +103,9 @@ struct ExportWorkspace: View {
                                   skippedRaw: proofs?.skippedRaw ?? [], remove: { remove() },
                                   undo: lib.canUndoRemoval ? { lib.undoRemoval() } : nil)
                         .background {
-                            // Focusing the whole view gives every button inside it a focus ring.
+                            // Return in a field can send focus here. On opening, arrows already
+                            // browse the photos. A queued focus change can steal the first click.
                             Color.clear.focusable().focusEffectDisabled().focused($onPhoto)
-                                .takesKeys(lib.keyboard) { if lib.sheet == .export { onPhoto = true } }
                         }
                         .modifier(PanelSurface(appearance: appearance, dark: .well, kind: .stage))
                     settings.frame(width: min(340, max(282, area.size.width * 0.24)))

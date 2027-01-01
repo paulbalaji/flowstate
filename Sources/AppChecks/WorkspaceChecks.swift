@@ -405,6 +405,7 @@ private let longerChecks = [
             print("NOT RUN: pointer hidden by typing")
         }
         check("Export takes the first letters and Escape cancels just the name") { try checkExportName(root) }
+        check("Export keeps the cursor in the prefix from the first letter") { try checkExportPrefix(root) }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
@@ -2678,8 +2679,14 @@ func menuStep(_ name: String) {
         guard moved.isEmpty || moved.contains(point) else { throw Failure("\(name) moved from \(place) to \(moved) under the mouse") }
     }
 
-    /// Before macOS 26 a text field follows the mouse in a loop of its own, which ends only with a release that is already waiting.
     func clickField(_ name: String, typing keys: [NSEvent] = []) throws {
+        try aimField(name)
+        try clickAimedField()
+        try queued(keys)
+        try waitFor("A click on \(name) does not let you type") { self.window.firstResponder is NSTextView }
+    }
+
+    func aimField(_ name: String) throws {
         // On macOS 15 the scroll view can still take the click after the field has its final frame.
         try waitFor("The mouse cannot reach \(name)") {
             let frame = window.convertFromScreen(spoken.frame(name))
@@ -2689,6 +2696,10 @@ func menuStep(_ name: String) {
             let field = hit as? NSTextField ?? (hit as? NSTextView)?.delegate as? NSTextField
             return field?.accessibilityLabel() == name && field?.isEnabled == true && field?.isEditable == true
         }
+    }
+
+    /// Before macOS 26 a text field follows the mouse in a loop of its own, which ends only with a release that is already waiting.
+    func clickAimedField() throws {
         let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap {
             NSEvent.mouseEvent(with: $0, location: window.mouse, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: $0 == .leftMouseUp ? 0 : 1)
@@ -2697,8 +2708,6 @@ func menuStep(_ name: String) {
         NSApp.postEvent(events[1], atStart: false)
         window.sendEvent(events[0])
         if NSApp.nextEvent(matching: .leftMouseUp, until: nil, inMode: .default, dequeue: true) != nil { window.sendEvent(events[1]) }
-        try queued(keys)
-        try waitFor("A click on \(name) does not let you type") { self.window.firstResponder is NSTextView }
     }
 
     func keyEvent(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {

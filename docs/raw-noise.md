@@ -27,7 +27,7 @@ Where read noise is high, patches of similar colour can span several cells. The 
 
 On the 5D Mark IV, R6 Mark III, α7 IV, GR III and Q3, [raw_shadows.zig](../Zig/raw_shadows.zig) averages signed 16 × 16 blocks. This prevents clipped negatives turning black purple after white balance. Use signed colour near the noise floor where enough samples fell below black. Fade in between half and one linear 8-bit code of read noise. Preserve brightness. Inspect black hair and dark fabric at 100%.
 
-The Leica Q3 marks dead pixels with zero. At its highest ISOs it also cuts noise off there, which hits 9% of all sites in a photo at ISO 100,000. [q3_render.zig](../Zig/q3_render.zig) only repairs a zero when its neighbours are bright or hardly any site around it lies under half of black, because light can only add to black. Repairing them all lifted black, turned it violet and took a third of the colour out of yellow.
+The Leica Q3 marks dead pixels with zero. At its highest ISOs it also cuts noise off there, which hits 9% of all sites in a photo at ISO 100,000. [q3_render.zig](../Zig/q3_render.zig) only repairs a zero when its neighbours are bright or hardly any site around it lies under half of black, because light can only add to black. Repairing them all lifted black, turned it violet and took a third of the colour out of yellow. Each 16 × 16 cell needs one count, even if every row has zeros. Stop once one site in 32 is below half black, excluding markers and sites listed for repair.
 
 A dead pixel below black must not switch off the black correction, and a channel without measurable shot noise must not pull the others along under violet light.
 
