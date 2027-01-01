@@ -1,6 +1,6 @@
 # Camera colour, Colour and Monochrome
 
-flowstate has two profiles, Colour and Monochrome. Both start from camera data in the photo or from published sensor measurements. The cameras in the table below have their own calibrations. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
+flowstate has two profiles, Colour and Monochrome. Both start from camera data in the photo or from published sensor measurements. The cameras in the table below have their own calibrations. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md). [raw-noise.md](raw-noise.md) covers noise.
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
 
@@ -147,36 +147,6 @@ Lossy Sony coding and some Canon files leave clipped sites below that threshold.
 - At high exposure, single noisy pixels near black can turn blue when Colour noise reduction is off.
 - Low light stays warm at As Shot, as in Lightroom.
 - We have no RAW chart from the Leica Q3 or iPhone 18 Pro. The match on those comes from photos.
-
-## RAW noise reduction
-
-[clean.zig](../Zig/clean.zig) cleans a Bayer mosaic before the colours are interpolated. It compares 2 × 2 blocks of sites with the blocks around them, weighs each by how alike they are against the measured noise, then gives back detail and slow changes that stand out from it. The two greens are levelled. [Clipped highlights](#clipped-highlights) are rebuilt first, from the sites as the sensor counted them, and the light above white is then cleaned like any other. Cleaning used to spare clipped sites and those around them. At high ISO single noisy sites are full all over the glow of a lamp, so its rim stayed rough at every setting. Zero counts as a defect only where black is above it.
-
-The photo is then decoded a second time from the cleaned mosaic, with the first frame's black, white, noise model and colour noise calibration. Only the correction for noise cut off at black stays out, because the cleaned mosaic has next to none. With it, blacks of an EOS 6D at ISO 102,400 turned green and strong reds of a Sony A7 at ISO 20,000 turned orange. The shadow cells stay. Without them, blacks of a Q3 at ISO 100,000 turn purple. [clean_mix.zig](../Zig/clean_mix.zig) mixes the two frames per pixel in root light. The untouched share is 100, 51, 35, 18 and 8% at Noise 0, 25, 50, 75 and 100, with straight lines between. Masks add to the amount at each pixel. At 0 every sample stays as decoded. Colour Noise runs on both frames first, Heal and Clone come last.
-
-At ISO 1600 and above, with Noise and Colour Noise both on, the mix uses the cleaned frame to keep red inside an edge. The centre and eight neighbours predict colour from light before the 8 × 8 cells can blur the boundary. The correction fades in as red overtakes both green and blue in their white-balanced mean. This keeps it away from blue lights, where predicting colour from brightness can leave a dotted grey line. The mix keeps its brightness. On the darker side a colour can fade to grey without crossing into its opposite.
-
-- **Fit needs it too.** With the filter after the profile, Fit differed from a scaled export by a p99.9 of 1.9 to 16.7 ΔE00 on seven photos from ISO 6400 to 102,400.
-- **At Fit while dragging** three reduced frames stand for every setting. The mean of a mix is a parabola in the share before the edge correction. Fit also corrects the middle and clean frames before reducing them. The clean end gets a little less correction to limit overshoot between the two.
-- **Without a noise model** the camera's table is scaled by gain, then the photo's own flat blocks. The slider always does something.
-- **Deep shadows get darker at the top ISOs, and that is right.** Interpolation cuts negative noise at zero, which lifts the untouched mean. The cleaned frame has less to cut. In a 5D Mark IV photo at ISO 102,400 the darkest twentieth averages 175/134/211 on the sensor with negative values kept, 721/699/729 at Noise 0 and 214/210/214 at Noise 100 (balanced red, green and blue of 65,535). Below ISO 10,000 the difference stays under 0.4 L*.
-- Files without a mosaic keep the filter after the profile, with its Detail and Contrast.
-
-## RAW colour noise reduction
-
-[raw_chroma.zig](../Zig/raw_chroma.zig) estimates colour once on the camera's own samples, in 8 × 8 pixel cells, before the picture is reduced. Each site keeps its own luminance. Below ISO 1600 the default strength follows estimated shot noise.
-
-From ISO 1600 it uses per-channel noise to correct the bias from clipping at black. It restores colour above a threshold set by Smoothness and Amount, two standard errors at their defaults. With one standard error, single noisy cells stayed behind as coloured spots in dark skin. With two there can still be faint olive or purple patches in the darkest skin.
-
-Where read noise is high, patches of similar colour can span several cells. The filter compares brightness and colour up to 48 sensor pixels away, allowing less difference on the dark side of a bright stroke so that fine lettering keeps its colour. It uses the same fade as the black correction below. Check even skin, fine coloured thread and lettering together at 100%.
-
-On the 5D Mark IV, R6 Mark III, α7 IV, GR III and Q3, [raw_shadows.zig](../Zig/raw_shadows.zig) averages signed 16 × 16 blocks. This prevents clipped negatives turning black purple after white balance. Use signed colour near the noise floor where enough samples fell below black. Fade in between half and one linear 8-bit code of read noise. Preserve brightness. Inspect black hair and dark fabric at 100%.
-
-The Leica Q3 marks dead pixels with zero. At its highest ISOs it also cuts noise off there, which hits 9% of all sites in a photo at ISO 100,000. [q3_render.zig](../Zig/q3_render.zig) only repairs a zero when its neighbours are bright or hardly any site around it lies under half of black, because light can only add to black. Repairing them all lifted black, turned it violet and took a third of the colour out of yellow.
-
-A dead pixel below black must not switch off the black correction, and a channel without measurable shot noise must not pull the others along under violet light.
-
-Compare a filtered photo with the raw samples, not with the unfiltered picture. The cut at black and the tone curve shift the average colour of a noisy dark area by about 2 units of a\*b\* on their own, so even a perfect filter could fail that test.
 
 ## How to judge Colour
 
