@@ -76,8 +76,14 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try stage.click("Library")
     try shoot.menu("Create Virtual Copy")
     guard let copy = lib.active, copy.virtualCopy != nil, copy.name == name else { throw Failure("No virtual copy") }
-    try nextTurn("The copy is a step of its own")
+    // Nothing closes a step between two events here. The copy's edit has to be one of its own.
+    guard let undo = lib.undo else { throw Failure("No Undo") }
+    undo.groupsByEvent = false
+    while undo.groupingLevel > 0 { undo.endUndoGrouping() }
+    undo.beginUndoGrouping()
     lib.change([copy.id], editsOnly: true) { $0.edits.exposure = -1 }
+    undo.endUndoGrouping()
+    undo.groupsByEvent = true
     func kept(_ step: String) throws {
         let family = try shoot.family(name)
         guard family.count == 2, family.map(\.edits.exposure) == [1, -1], family.map(\.rating) == [3, 3], family.allSatisfy(square), family[0].snapshots?.count == 1,
@@ -127,7 +133,6 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     guard let small = try shoot.finished("No picture in Library", { [viewer = lib.viewer] in await viewer.unedited(now, edge: 300) }), small.height > small.width else { throw Failure("Library shows the old picture") }
 
     // Undo takes back an edit and leaves the file. A crop from before keeps its shape.
-    guard let undo = lib.undo else { throw Failure("No Undo") }
     undo.undo()
     try waitFor("Undo did not reach the copy: \((try? shoot.family(name).map(\.edits.exposure)) ?? [])") { try shoot.family(name).map(\.edits.exposure) == [1, 1] }
     guard try shoot.family(name).allSatisfy(square), try sum(made.url) == second else { throw Failure("Undo changed the crop or the file") }
