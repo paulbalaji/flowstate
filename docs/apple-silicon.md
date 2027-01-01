@@ -54,14 +54,12 @@ In Zig, the warp projects positions in pairs with the cubic sampler inlined and 
 
 Develop starts immediately. Grid and Try take the next places, then Add and export, then background previews.
 
-The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24 GiB and 12 GB from 36 GiB. Cached planes and partial files count towards it.
+The process budget includes caches and partial files. Below 16 GiB of RAM allow 2.5 GB, from 16 GiB allow 5 GB, from 24 GiB 8 GB and from 36 GiB 12 GB.
+Memory pressure, serious heat or Low Power Mode limit work to one photo. An idle queue admits one despite cached data.
 
-Memory pressure, serious heat or Low Power Mode restrict queued work to one photo at a time. When nothing is running or drawing, one photo can always start, because cached data may stay in memory indefinitely.
+Export queues up to three consecutive deliveries by original size. Charge each output separately, including mask planes. Count shared RAWs until the last copy finishes. Unmasked JPEGs reserve 44 bytes/pixel plus 128 MB, or 52 plus 224 MB for neighbouring pixels. Check 3% spare above peak physical footprint over idle per process. Release after verification, before serial replacement.
 
-Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
-
-When the destination can hold the original RGB picture, use the same ProPhoto16 pages for both. The last stage writes only after all source reads, including alpha and any Metal retry.
-
+Reuse ProPhoto16 pages only after all reads, including alpha and Metal retries.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
 
 Each queue groups URLs by their first three path components and runs up to ten reads, one per URL. A rename or a symbolic link can put the same volume in more than one queue. Requests for the same stamp or bytes can share a reply.

@@ -10,6 +10,8 @@ typedef struct {
     bool refresh;
 } sg_progress;
 
+size_t sg_export_workers(const uint64_t *bytes, size_t count, uint64_t room);
+
 // Index into the frozen batch, or -1 if full or exhausted.
 ptrdiff_t sg_queue_next(sg_progress *queue);
 void sg_queue_finish(sg_progress *queue, size_t written, size_t skipped, size_t failed);

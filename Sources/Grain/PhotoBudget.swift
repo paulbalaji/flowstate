@@ -1,4 +1,5 @@
 import Foundation
+import GrainZig
 import ImageIO
 import os
 
@@ -20,9 +21,8 @@ package struct PhotoBudget {
 
     private static let headroom: UInt64 = 400_000_000
 
-    static func exportWorkers(_ largest: Double, memory: UInt64) -> Int {
-        let bytes = max(64e6, largest * Imaging.bytesPerPixel)
-        return min(3, max(1, Int(Double(limit(memory) - headroom) / bytes)))
+    static func exportWorkers(_ charges: [UInt64], memory: UInt64) -> Int {
+        sg_export_workers(charges, charges.count, limit(memory) - headroom)
     }
 
     package static func limit(_ memory: UInt64) -> UInt64 {
@@ -198,13 +198,16 @@ package struct PhotoBudget {
         _ = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
+        // None of the requests woken together are in this footprint yet.
+        var committed = max(reserved + Self.headroom, usage.ri_phys_footprint)
         var count = running.values.reduce(0, +)
         while count < slots, let index = nextRequest() {
             let next = waiting[index]
             // A cache or silent drive can hold bytes indefinitely. Let
             // one photo run alone even when its reservation won't fit.
             let extra = places[next.id].map { $0.cost - $0.charge } ?? next.bytes
-            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit { break }
+            if count > 0 && committed + extra > next.limit { break }
+            committed += extra
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
             count += 1
             // Sibling reads can finish together. Reacquire their one

@@ -273,11 +273,13 @@ import UniformTypeIdentifiers
         large.edits.exposure = 1
         var proofs = ExportOptions()
         proofs.longEdge = 2048
-        let heavy = try await engine.prepareExport([small, large, jpeg], project: [], folder: folder, options: proofs)
+        let another = try standIn(large, at: other.appending(path: "another.DNG"))
+        let heavy = try await engine.prepareExport([small, large, another], project: [], folder: folder, options: proofs)
         small.edits.exposure = 1
         let light = try await engine.prepareExport([large, small, jpeg], project: [], folder: folder, options: proofs)
-        try expect(heavy.count == 2 && heavy.workers(memory: 8 << 30) == 1 && light.workers(memory: 8 << 30) == 2,
-                   "a 60 MP pair limits concurrency only when rendering its edited RAW")
+        try expect(heavy.count == 2 && heavy.workers(memory: 8 << 30) == 1 &&
+                   heavy.workers(memory: 16 << 30) == 2 && light.workers(memory: 8 << 30) == 2,
+                   "two 60 MP RAWs share 16 GB but take turns on 8 GB, even when resized")
         try await checkJPEGSize(engine: engine, jpeg: jpeg, dng: dng, folder: folder)
         try await conflictChecks(jpeg, engine: engine, folder: folder)
         try await volumeChecks(jpeg, engine: engine)
@@ -658,6 +660,7 @@ import UniformTypeIdentifiers
         reportCrashesHere()
         setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time.
         do {
+            if CommandLine.arguments.dropFirst().first == "--export-memory" { return try await exportMemory() }
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
             if CommandLine.arguments.dropFirst().first == "--move-earlier" { return try await moveEarlierProject() }
@@ -675,7 +678,10 @@ import UniformTypeIdentifiers
             let part = ProcessInfo.processInfo.environment["FLOWSTATE_PART"]
             if part != "0/2" { try await silentReadChecks() }
             // Memory counts for the whole process, so nothing else may run yet.
-            if part != "1/2" { try await gridMemoryChecks() }
+            if part != "1/2" {
+                try await gridMemoryChecks()
+                try await exportMemoryChecks()
+            }
             switch part {
             case nil:
                 async let pictures: Void = pictureChecks()
