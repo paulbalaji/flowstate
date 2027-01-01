@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Fine colours in Grid and the filmstrip no longer fade with repeated visits. If an edit replaced a saved preview, Undo can draw it again while the original is available.
+- Fine colours in Grid and the filmstrip no longer fade with repeated visits. Undo can restore a saved preview still in memory even with the drive disconnected.
 
 ## [0.15.0] - 2026-12-31
 

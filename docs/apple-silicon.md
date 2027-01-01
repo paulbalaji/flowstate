@@ -140,7 +140,7 @@ Once the camera frame is ready, Grid finishes the full-size rendering outside th
 
 Grid and the filmstrip can ask for the same edited RAW at once. After admission, they share a draw only for the same photo, original revision, edits and requested quality. The second view gives back its reservation while it waits and tries again if the first view cancels. A reduction that arrives while a reader waits to unpack can supply a quick tile, but cannot replace Fit.
 
-Grid saves newly drawn 640 px tiles as JPEGs with full colour resolution (4:4:4). Undo and virtual copies can restore a missing file from a render in memory. If only a decoded JPEG remains, Grid draws the photo again to avoid compressing that JPEG twice. The last edit requested by the photo owns the save, even if an earlier draw finishes later. A replacement must be on disk before Grid removes the previous edit. The [space limit](zig.md#saved-previews) can still evict older tiles.
+Grid saves newly drawn 640 px tiles as JPEGs with full colour resolution (4:4:4). Each of the 24 tiles in the cache keeps the JPEG it read or saved for an edit. Undo and virtual copies can restore those bytes without the drive. Once the tile leaves memory, a missing file may have to wait for the original. The last edit requested by the photo owns the save, even if an earlier draw finishes later. A replacement must be on disk before Grid removes the previous edit. The [space limit](zig.md#saved-previews) can still evict older tiles.
 
 From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
 

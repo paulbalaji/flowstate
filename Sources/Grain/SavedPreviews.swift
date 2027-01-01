@@ -51,9 +51,10 @@ package final class SavedPreviews: Sendable {
         }
     }
 
-    // Only the view that drew a tile writes it. Undo and virtual copies can
-    // restore a missing file from that render, never from a decoded JPEG.
+    // A new render replaces the file. Undo and virtual copies restore only
+    // missing files, reusing the exact JPEG when the tile already has one.
     func keep(_ tile: Imaging.Preview, at url: URL, for photo: Photo, encode: @escaping @Sendable (CGImage) throws -> Data) {
+        guard let jpeg = tile.jpeg else { return }
         let drawn = tile.finish == .drawn
         let turn = requested.withLock { tiles -> Tile? in
             guard var turn = tiles[photo.id], turn.url == url, !turn.saving else { return nil }
@@ -63,7 +64,8 @@ package final class SavedPreviews: Sendable {
         }
         guard let turn else { return }
         writing.enter()
-        queue.asyncAfter(deadline: .now() + .milliseconds(600)) { [self] in
+        let delay = jpeg.withLock { $0 == nil ? 600 : 0 }
+        queue.asyncAfter(deadline: .now() + .milliseconds(delay)) { [self] in
             defer { writing.leave() }
             func current() -> Bool { requested.withLock { $0[photo.id] == turn } }
             guard current() else { return }
@@ -73,10 +75,12 @@ package final class SavedPreviews: Sendable {
                 }
             }
             autoreleasepool {
-                let new = drawn || !Imaging.exists(url)
+                let bytes = jpeg.withLock { $0 }
+                let new = (drawn && bytes == nil) || !Imaging.exists(url)
                 if new {
-                    guard tile.finish != .saved, let data = try? encode(tile.image), current(),
+                    guard let data = bytes ?? (try? encode(tile.image)), current(),
                           (try? write(data, to: url)) != nil else { return }
+                    jpeg.withLock { $0 = data }
                 }
                 if current() { show(url, for: photo, new: new) }
             }

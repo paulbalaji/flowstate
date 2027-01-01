@@ -274,10 +274,7 @@ package actor Imaging {
     private struct Frame: Sendable {
         let source: PreviewKey
         let edits: Edits
-        let image: CGImage
-        var kind = Preview.Source.rendered
-        var tones: PhotoTones?
-        var finish = Preview.Finish.quick
+        let preview: Preview
     }
     private enum Size: Hashable { case display(Int), fit, native }
     private nonisolated let frames: OSAllocatedUnfairLock<[Size: [Frame]]>
@@ -350,7 +347,7 @@ package actor Imaging {
             }
             defer { release() }
             try Task.checkCancellation()
-            if let cached = try reusableThumbnail(photo), cached.settled { return cached }
+            if let cached = cachedThumbnail(photo), cached.settled { return cached }
             drawing[tile] = [:]
             var result: Preview?
             defer { drawing.removeValue(forKey: tile)?.values.forEach { $0.resume(returning: result) } }
@@ -432,9 +429,10 @@ package actor Imaging {
     // The finished picture takes the place of the quick one in memory.
     nonisolated func settle(_ tile: Preview, for photo: Photo) -> Preview {
         var tile = tile
+        tile.jpeg = OSAllocatedUnfairLock(initialState: nil)
+        tile.finish = .memory
+        remember(Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, preview: tile), at: .display(640), limit: 24)
         tile.finish = .drawn
-        remember(Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: tile.image, tones: tile.tones, finish: .memory),
-                 at: .display(640), limit: 24)
         return tile
     }
 
@@ -546,30 +544,25 @@ package actor Imaging {
         return settle(preview, for: photo)
     }
 
-    // Undo can find a decoded JPEG after the next edit replaced its file.
-    // Draw it again, both on the first request and after waiting for a slot.
-    private nonisolated func reusableThumbnail(_ photo: Photo) throws -> Preview? {
-        guard let preview = cachedThumbnail(photo) else { return nil }
-        if preview.finish == .saved, !Self.exists(try file(gridKey(photo))) { return nil }
-        return preview
-    }
-
     private nonisolated func gridPreview(_ photo: Photo) async throws -> Preview? {
-        if let preview = try reusableThumbnail(photo) {
+        if let preview = cachedThumbnail(photo) {
             // A virtual copy can take the picture from memory. It needs the file too.
             if saved.drew(photo.digest), let file = await availableProxy(photo), Self.exists(file) { show(file, for: photo) }
             return preview
         }
-        guard let url = try await savedFile(gridKey(photo), of: photo), let image = Self.read(url, edge: 640) else { return nil }
+        let key = try gridKey(photo)
+        guard let url = await savedFile(key, of: photo), let data = try? Data(contentsOf: url),
+              let source = Self.previewSource(data), let image = Self.thumbnail(source, edge: 640) else { return nil }
         try Task.checkCancellation()
-        var preview = Preview(image)
         // The earlier picture of an offline RAW is drawn again once its original is back.
-        guard try url == file(gridKey(photo)) else { return Preview(image, source: .outdated) }
+        guard url == file(key) else { return Preview(image, source: .outdated) }
+        var preview = Preview(image)
         // Without edits, a noisy RAW can have a quicker picture here.
-        if photo.hasEdits { preview.finish = .saved }
-        let frame = Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: image, tones: preview.tones,
-                          finish: preview.finish)
-        remember(frame, at: .display(640), limit: 24)
+        if photo.hasEdits {
+            preview.finish = .saved
+            preview.jpeg = OSAllocatedUnfairLock(initialState: data)
+        }
+        remember(Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, preview: preview), at: .display(640), limit: 24)
         return preview
     }
 
@@ -723,7 +716,7 @@ package actor Imaging {
                   let frame = cache[size]?.remove(at: index) else { return nil }
             // A direction change must not evict the next photo on the way back.
             cache[size]?.append(frame)
-            return Preview(frame.image, source: frame.kind)
+            return frame.preview
         }
     }
 
@@ -749,8 +742,9 @@ package actor Imaging {
         if let cached = loupePreview(photo, native: false) { return cached }
         guard let url = try? await loupeFile(photo), let image = autoreleasepool(invoking: { Self.read(url, edge: 2048) }),
               !Task.isCancelled else { return nil }
-        remember(Frame(source: Self.key(photo, "loupe"), edits: photo.edits, image: image), at: .fit, limit: 6)
-        return Preview(image)
+        let preview = Preview(image)
+        remember(Frame(source: Self.key(photo, "loupe"), edits: photo.edits, preview: preview), at: .fit, limit: 6)
+        return preview
     }
 
     package nonisolated var focusAhead: Int { memory >= 16 << 30 ? 2 : 1 }
@@ -769,7 +763,7 @@ package actor Imaging {
             // goes first, and every neighbour holds its own reservation.
             let overlap = native && !visible && focusAhead > 1
             guard let image = await Self.focusImage(photo, native: native, on: overlap ? nil : engine) else { return }
-            let frame = Frame(source: key, edits: photo.edits, image: image, kind: photo.isRaw ? .camera : .rendered)
+            let frame = Frame(source: key, edits: photo.edits, preview: Preview(image, source: photo.isRaw ? .camera : .rendered))
             remember(frame, at: native ? .native : .fit, limit: native ? 1 + focusAhead : 6)
         }
     }
@@ -1159,19 +1153,15 @@ package actor Imaging {
 
     /// With what a flag on it needs to know, so that no view has to read its pixels.
     package nonisolated func cachedThumbnail(_ photo: Photo) -> Preview? {
-        cachedFrame(photo, edge: 640).map { frame in
-            var preview = Preview(frame.image, source: .rendered, tones: frame.tones)
-            preview.finish = frame.finish
-            return preview
-        }
+        cachedFrame(photo, edge: 640)
     }
 
-    private nonisolated func cachedFrame(_ photo: Photo, edge: Int, original: Bool = false) -> Frame? {
+    private nonisolated func cachedFrame(_ photo: Photo, edge: Int, original: Bool = false) -> Preview? {
         var photo = photo
         if original { photo.edits = photo.initialEdits }
         let edits = photo.edits, source = neutralKey(photo, lens: edits.lens)
         return frames.withLock { cache in
-            cache[.display(edge)]?.last { $0.source == source && $0.edits == edits }
+            cache[.display(edge)]?.last { $0.source == source && $0.edits == edits }?.preview
         }
     }
 
@@ -1214,17 +1204,17 @@ package actor Imaging {
         package let source: Source
         enum Finish { case quick, drawn, memory, saved }
         fileprivate(set) var finish = Finish.quick
+        // The drawing view and its copies share one encoding, even before the save runs.
+        fileprivate(set) var jpeg: OSAllocatedUnfairLock<Data?>?
         package var settled: Bool { finish != .quick }
         /// Only for the filmstrip and Grid, where a flag lies on the photo.
         package let tones: PhotoTones?
         package var outdated: Bool { source == .outdated }
 
         package init(_ image: CGImage, source: Source = .rendered) {
-            self.init(image, source: source, tones: max(image.width, image.height) <= 640 ? PhotoTones(image) : nil)
-        }
-
-        fileprivate init(_ image: CGImage, source: Source, tones: PhotoTones?) {
-            (self.image, self.source, self.tones) = (image, source, tones)
+            self.image = image
+            self.source = source
+            tones = max(image.width, image.height) <= 640 ? PhotoTones(image) : nil
         }
     }
 
@@ -1525,7 +1515,7 @@ package actor Imaging {
         try Task.checkCancellation()
         let preview = Preview(image, source: outdated ? .outdated : .rendered)
         if cacheable {
-            let frame = Frame(source: source, edits: photo.edits, image: image, tones: preview.tones)
+            let frame = Frame(source: source, edits: photo.edits, preview: preview)
             remember(frame, at: .display(edge), limit: edge == 640 ? 24 : 2)
         }
         return preview

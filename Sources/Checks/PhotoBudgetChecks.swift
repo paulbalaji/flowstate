@@ -68,19 +68,20 @@ extension Checks {
         try expect(blocked && current.settled && finished?.settled == true && kept == bytes && !FileManager.default.fileExists(atPath: old.path),
                    "an older edit finishing last cannot replace the current tile")
 
-        // The session that saved the first edit now has only its decoded JPEG.
+        // After a trim and another edit, only memory can restore the first JPEG offline.
         await writer.trimCaches(keeping: nil)
         try expect(try await writer.thumbnail(photo).finish == .saved, "Grid reads the saved picture after a trim")
-        func show(_ edit: Photo) async throws {
-            let tile = try await writer.thumbnail(edit)
-            if !tile.settled { _ = try await writer.settledThumbnail(edit, after: tile) }
-            await writer.tilesSaved()
-        }
-        try await show(previous)
-        try expect(Imaging.exists(old), "Grid saved the replacement edit")
-        try await show(photo)
-        try expect((try? Data(contentsOf: file)) == bytes && !Imaging.exists(old),
-                   "Undo restores the finished picture without recompressing its JPEG or leaving the replaced edit")
+        let tile = try await writer.thumbnail(previous)
+        if !tile.settled { _ = try await writer.settledThumbnail(previous, after: tile) }
+        await writer.tilesSaved()
+        try expect(Imaging.exists(old) && !Imaging.exists(file), "Grid saved the replacement edit")
+        let away = photo.url.appendingPathExtension("away")
+        try FileManager.default.moveItem(at: photo.url, to: away)
+        let undo = try await writer.thumbnail(photo)
+        await writer.tilesSaved()
+        try FileManager.default.moveItem(at: away, to: photo.url)
+        try expect(undo.settled && (try? Data(contentsOf: file)) == bytes && !Imaging.exists(old),
+                   "Offline Undo restores the exact JPEG and removes the replaced edit")
     }
 
     @MainActor static func concurrentTiles(_ photo: Photo, in folder: URL) async throws {
