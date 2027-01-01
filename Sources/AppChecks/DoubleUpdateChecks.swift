@@ -459,6 +459,12 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try shoot.menu("Create Virtual Copy")
     guard let copy = lib.active, copy.virtualCopy != nil else { throw Failure("No virtual copy") }
     if pendingBalance {
+        // Exports can leave As Shot cached. Start the copy cold and let the
+        // gated Update, rather than the audit, decide when its read finishes.
+        try stage.key(5, "g")
+        lib.stopMonitoring()
+        try shoot.finished("The RAW frame was not evicted") { await lib.viewer.trimCaches(keeping: nil) }
+        guard lib.engineFrame(copy) == nil else { throw Failure("The RAW frame is still cached") }
         lib.change([copy.id], editsOnly: true) { $0.edits.warmth = 200 }
         guard lib.active?.pendingBalance == true else { throw Failure("The virtual copy did not start with a pending balance") }
     }
@@ -477,6 +483,8 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try shoot.holding(0, of: next) { gate, held in
         try stage.click("Update")
         try waitFor("Update never read its new file: \(lib.status)") { held() }
+        let oldRead = pendingBalance ? HeldOriginalRead(copy.url) : nil
+        defer { oldRead?.resume() }
         _ = lib.select([copy.id])
         try stage.click("Develop")
         try waitFor("No sliders") { stage.spoken.contains("Exposure") }
@@ -489,6 +497,10 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
             }
             early = draft.edits.exposure
             gate.signal()
+            if let oldRead {
+                try waitFor("Update did not publish its new file: \(lib.status)") { lib.active?.name == next }
+                oldRead.resume()
+            }
             try waitFor("Update did not end: \(lib.status)") { lib.job == nil }
         }
     }

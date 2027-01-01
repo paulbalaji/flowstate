@@ -6,7 +6,7 @@ import SwiftUI
 import os
 
 /// Holds the original's next read until the check reaches the state it needs.
-@MainActor private final class HeldOriginalRead {
+@MainActor final class HeldOriginalRead {
     private let gate = DispatchGroup()
     private let requested = OSAllocatedUnfairLock(initialState: false)
     private let previous = PhotoBudget.asking
