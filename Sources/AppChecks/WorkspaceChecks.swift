@@ -388,6 +388,7 @@ private let longerChecks = [
             try checkProjectStart(root)
             return true
         }
+        check("the first page asks for an appearance only on a Mac without a trace of any version") { try checkFirstOpen(root) }
         check("A stalled project keeps queued ratings, held edits and names") { try checkQueuedSaves(root) }
         check("Auto Sync keeps a typed number through a failed save and a change of collection") { try checkRetryNumbers(root) }
         try checkQuitSave(root, check)

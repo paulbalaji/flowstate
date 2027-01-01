@@ -74,9 +74,11 @@ extension AfterExport {
         }
     }
 
+    static let converted = "convertedExportActions"
+
     static func migrate() {
         let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: "convertedExportActions") else { return }
+        guard !defaults.bool(forKey: converted) else { return }
         let app = ExportApp.jpegmini
         let action = Self.application(app.installed.flatMap(ExportApp.init) ?? app)
         if defaults.bool(forKey: "openExportsInJPEGmini"), defaults.data(forKey: "afterExport") == nil {
@@ -102,7 +104,7 @@ extension AfterExport {
             if let data = defaults.data(forKey: "previousExport"), let previous = try? JSONSerialization.jsonObject(with: data) as? Record {
                 defaults.set(try JSONSerialization.data(withJSONObject: convert(previous, "options")), forKey: "previousExport")
             }
-            defaults.set(true, forKey: "convertedExportActions")
+            defaults.set(true, forKey: converted)
         } catch { return }
     }
 

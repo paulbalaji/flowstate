@@ -72,6 +72,12 @@ struct ChosenAppearance: ViewModifier {
     @AppStorage(setting) private var choice = WorkspaceAppearance.dark
 
     func body(content: Content) -> some View { content.environment(\.workspaceAppearance, choice) }
+
+    /// Whoever goes on from the first page without a click has chosen what was on.
+    static func settle() {
+        let settings = UserDefaults.standard
+        if settings.object(forKey: setting) == nil { settings.set(WorkspaceAppearance.dark.rawValue, forKey: setting) }
+    }
 }
 
 /// Quiet words and symbols on a panel, or `other` in its place. The lighter panels of Shell and Glow need a lighter grey than quietInk,

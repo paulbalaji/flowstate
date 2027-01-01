@@ -13,6 +13,8 @@ final class Projects {
             ?? URL.applicationSupportDirectory.appending(path: "flowstate")
     }
     private let root = Projects.home
+    /// This Mac has never had a project or an appearance, so the first page also asks for one. Until a project opens.
+    private(set) var firstOpen: Bool
     private(set) var library: Library?
     private(set) var list: ProjectList
     /// The entry of the open project.
@@ -35,8 +37,25 @@ final class Projects {
     /// The projects macOS remembers. Test runs have a home of their own and neither read nor change them.
     private static var recent: NSDocumentController? { ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] == nil ? .shared : nil }
 
+    /// What every flowstate so far has left behind. Whatever can't be read counts as there.
+    static func isFirstOpen(in home: URL, recents: [URL]) -> Bool {
+        func missing(_ file: URL) -> Bool {
+            var info = stat()
+            return lstat(file.path, &info) != 0 && errno == ENOENT
+        }
+        // 0.1.0 had another name and folder. Up to 0.6.0 each start made a catalogue, and since 0.7.0 there is a list.
+        let files = [home.deletingLastPathComponent().appending(path: "Silvergrain/Catalogue.sqlite"), home.appending(path: "Projects")]
+        // Each start since 0.9.0 that wasn't a first one has set the second.
+        let settings = [ChosenAppearance.setting, AfterExport.converted]
+        return recents.isEmpty && !EarlierProject.exists(in: home) && files.allSatisfy(missing)
+            && settings.allSatisfy { UserDefaults.standard.object(forKey: $0) == nil }
+    }
+
     init(library: Library? = nil) {
-        let recents = library != nil ? [] : (Self.recent?.recentDocumentURLs ?? []).filter { ProjectList.wasProject($0) }
+        let remembered = library != nil ? [] : Self.recent?.recentDocumentURLs ?? []
+        // Before the list, which puts a damaged file aside.
+        firstOpen = library == nil && Self.isFirstOpen(in: root, recents: remembered)
+        let recents = remembered.filter { ProjectList.wasProject($0) }
         list = ProjectList(home: root, recents: recents)
         if let library { self.library = library }
         else if EarlierProject.exists(in: root) {
@@ -436,6 +455,7 @@ final class Projects {
                 // Only Library on screen proves that it opens.
                 list.begin(id)
                 list.update(id, summary)
+                firstOpen = false
                 leaveWall()
                 Self.recent?.noteNewRecentDocumentURL(db.file)
             } catch {
@@ -451,6 +471,7 @@ final class Projects {
     /// `replacing` is the tile whose file is gone.
     func choose(create: Bool, replacing: ProjectRecord? = nil, importing urls: [URL] = []) {
         guard !busy else { return }
+        if firstOpen { ChosenAppearance.settle() }
         let panel: NSSavePanel = create ? NSSavePanel() : NSOpenPanel()
         panel.title = create ? "New Project" : "Open Project"
         panel.allowedContentTypes = [.flowstate]

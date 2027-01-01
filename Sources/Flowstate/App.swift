@@ -119,7 +119,8 @@ struct Flowstate: App {
 
     init() {
         // Not from the window: with some homes it never appears in the background.
-        AfterExport.migrate()
+        // A first open has nothing to convert. Without a mark it stays one until somebody chooses or has a project.
+        if !projects.firstOpen { AfterExport.migrate() }
         Self.started?(projects)
     }
 
