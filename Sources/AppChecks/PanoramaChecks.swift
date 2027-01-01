@@ -430,7 +430,7 @@ enum PanoramaRun: String {
             guard merges < 48 else { throw Failure("Only \(stopped) of \(merges) merges stopped") }
             do {
                 let (file, time) = try await merge.value
-                guard file.remove() else { throw Failure("A panorama that nobody touched stays") }
+                guard file.remove() == .removed else { throw Failure("A panorama that nobody touched stays") }
                 whole = min(whole * 23 / 24, time)
             } catch is CancellationError { stopped += 1 }
             let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !raws.contains($0) }
@@ -478,6 +478,19 @@ enum PanoramaRun: String {
         }
         menuStep("Another \(swapped == file ? "file" : "folder") in place stays")
     }
+    // And when nobody can look into the folder any more, as without its drive.
+    try shoot.preview(raws)
+    try shoot.holding(0, of: name) { gate, held in
+        try stage.click("Merge")
+        try waitFor("Nobody read the finished panorama: \(lib.status)") { held() }
+        chmod(folder.path, 0)
+        defer { chmod(folder.path, 0o755) }
+        try stage.click("Stop")
+        gate.signal()
+        try waitFor("Stop did not end the merge") { lib.job == nil }
+    }
+    guard lib.error == nil, lib.status == "Cancelled. \(name) may still be in the folder.", manager.fileExists(atPath: file.path) else { throw Failure("Without a way into the folder Stop says \(lib.error ?? lib.status)") }
+    try manager.removeItem(at: file)
 }
 
 @MainActor private func meetLimits(_ shoot: Shoot) throws {
