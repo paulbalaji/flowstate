@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The close-up in the Navigator replaces the fixed preview in Detail. Click anywhere on the photo to choose what to inspect. Double-click to return to the focus area or centre. Press **Esc** while dragging to see the original slider value again at once. Restoring a replaced original brings back its focus point. **Z** zooms in on the spot shown.
+- The close-up in the Navigator replaces the fixed preview in Detail and follows the slider as you drag, including on JPEGs. Click anywhere on the photo to choose what to inspect. Double-click to return to the focus area or centre. Press **Esc** while dragging to see the original slider value again at once. Restoring a replaced original brings back its focus point. **Z** zooms in on the spot shown.
 - Raising **Shadows** reveals more of the foreground in dark RAW photos and keeps more contrast in backlit subjects.
 - Projects move to rendering version 12. **After update** lists photos and virtual copies where **Shadows** can rise above zero, including inside masks. flowstate 0.17.0 and earlier can’t open the updated project.
 - At Fit, the photo starts updating as soon as you move a Develop slider.

@@ -39,6 +39,7 @@ struct CloseUp: View {
         }
     }
 
+    @ViewState private var drafts: AsyncStream<(Request, Photo)>.Continuation?
     @ViewState private var held: (key: Request, image: CGImage, final: Bool)?
     @ViewState private var ahead: (Request, CGImage)?
     @ViewState private var settled: (Request, CGImage?)?
@@ -71,6 +72,26 @@ struct CloseUp: View {
         }.padding(.horizontal, Style.edge)
     }
 
+    // Finish one patch even if the slider moves again. Keep only the latest
+    // waiting value, as for a photo still opening at Fit.
+    private func follow(_ first: Request) async {
+        let (changes, input) = AsyncStream.makeStream(of: (Request, Photo).self, bufferingPolicy: .bufferingNewest(1))
+        drafts = input
+        input.yield((first, photo))
+        for await (request, picture) in changes {
+            guard !Task.isCancelled else { return }
+            if let settled, settled.0.matches(request), settled.1 != nil {
+                held = nil
+                continue
+            }
+            if held?.key.matches(request) == true { continue }
+            if let patch = try? await lib.viewer.closeUp(picture, at: request.spot, revision: request.revision, scrubbing: true) {
+                guard !Task.isCancelled else { return }
+                held = (request, patch.image, patch.final)
+            }
+        }
+    }
+
     private func patch(_ request: Request) -> some View {
         // Draw a matching read-ahead immediately. Never show the previous photo
         // while the task for the current selection gets its first turn.
@@ -98,43 +119,32 @@ struct CloseUp: View {
             } else {
                 Text("Loading…")
             }
-        }.task(id: request, priority: request.scrubbing ? .utility : .userInitiated) {
+        }.onChange(of: request) {
+            if request.scrubbing { drafts?.yield((request, photo)) }
+        }.task(id: request.scrubbing ? nil : request, priority: .userInitiated) {
+            guard !Task.isCancelled else { return }
+            if request.scrubbing {
+                await follow(request)
+                return
+            }
+            drafts = nil
             do {
-                try Task.checkCancellation()
                 if let ready {
-                    if request.scrubbing {
-                        if saved != nil { held = nil }
-                        return
-                    }
                     settled = (request, ready)
                 } else {
                     // Mouse-up can overtake the final drag. Draw that step from
                     // the decoded RAW before asking the drive for full quality.
-                    if current == nil, request.scrubbing || previous != nil,
+                    if photo.isRaw, current == nil, previous != nil,
                        let live = try? await lib.viewer.dragDetailImage(photo, rect: request.spot.pixels) {
                         try Task.checkCancellation()
                         held = (request, live, false)
-                        if request.scrubbing { return }
                     }
-                    if request.scrubbing { try await Task.sleep(for: .milliseconds(150)) }
-                    // Reuse decoded dimensions. Only the first Fit or a picture
-                    // rendered from a whole-photo mask may need to supply them.
-                    var size = await lib.viewer.nativeSize(photo)
-                    if size == nil {
-                        size = try await lib.viewer.canvas(photo, revision: request.revision, scrubbing: request.scrubbing).nativeSize
-                    }
-                    guard let size, let image = try await lib.viewer.detailImage(photo, rect: request.spot.pixels(in: size)) else {
-                        throw Failure("Preview only")
-                    }
+                    let image = try await lib.viewer.closeUp(photo, at: request.spot, revision: request.revision, scrubbing: false).image
                     try Task.checkCancellation()
-                    if request.scrubbing {
-                        held = (request, image, true)
-                        return
-                    }
                     settled = (request, image)
                 }
             } catch {
-                guard !Task.isCancelled, !request.scrubbing else { return }
+                guard !Task.isCancelled else { return }
                 held = nil
                 settled = (request, nil)
                 return
@@ -160,5 +170,25 @@ struct CloseUp: View {
                 ahead = (key, patch)
             }
         }.id(retry)
+    }
+}
+
+// Keep the lookup and draw together. Returning to the main thread between
+// them would queue each step behind another layout of the slider.
+private extension Imaging {
+    func closeUp(_ photo: Photo, at spot: CloseUpSpot, revision: Int, scrubbing: Bool) async throws -> (image: CGImage, final: Bool) {
+        if scrubbing, photo.isRaw, let live = try? await dragDetailImage(photo, rect: spot.pixels) {
+            return (live, false)
+        }
+        try Task.checkCancellation()
+        // A limited gradient may need Fit to supply the decoded dimensions.
+        var size = nativeSize(photo)
+        if size == nil {
+            size = try await canvas(photo, revision: revision, scrubbing: scrubbing).nativeSize
+        }
+        guard let size, let image = try await detailImage(photo, rect: spot.pixels(in: size)) else {
+            throw Failure("Preview only")
+        }
+        return (image, true)
     }
 }

@@ -739,6 +739,33 @@ private extension Stage {
     return true
 }
 
+// A new pointer event must not restart a delay before drawing the JPEG.
+@MainActor func checkMovingCloseUp(_ root: URL) throws -> Bool {
+    let lib = try localLibrary(root.appending(path: "Moving Close-up"), count: 1)
+    lib.change { $0.edits.profile = .film(Film(.n1)) }
+    let stage = try Stage(lib), window = stage.window
+    defer { stage.close() }
+    let photo = lib.photos[0]
+    try stage.key(45, "n")
+    try waitFor("No JPEG close-up or Exposure") {
+        !stage.spoken.frame("Close-up, " + photo.name).isEmpty && !stage.spoken.frame("Exposure").isEmpty
+    }
+    let initial = try stage.closeUpSample(photo)
+    let box = window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+    let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+    try window.send(.leftMouseDown, at: from)
+    var to = from
+    for step in 1...3 {
+        if step > 1 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        to.x += 12
+        try window.send(.leftMouseDragged, at: to)
+    }
+    let moving = try stage.closeUpSample(photo)
+    try window.send(.leftMouseUp, at: to)
+    guard moving > initial + 8 else { throw Failure("JPEG close-up stayed still for three Exposure moves") }
+    return true
+}
+
 // Digital zoom can leave the catalogue dimensions larger than the decoded RAW.
 @MainActor func checkCloseUp(_ root: URL) throws -> Bool {
     guard hasSession else { return false }

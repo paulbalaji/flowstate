@@ -510,6 +510,7 @@ private let longerChecks = [
     check("Fit follows release, Undo, Escape, another app and another photo during a draw") { try checkHeldFit(root) }
     check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
     check("Close-up after reopening a limited gradient, reconnecting and reading Fit ahead") { try checkSavedCloseUp(root) }
+    check("Close-up follows Exposure before a JPEG drag stops") { try checkMovingCloseUp(root) }
     check("N keeps the close-up with a film, a held slider and a smaller decoded RAW") { try checkCloseUp(root) }
     check("Exposure after stepping to a RAW appears above its saved preview") { try checkOpeningEdit(root) }
     check("A drive disconnects while DNG metadata is being checked") { try checkDNGDisconnect(root) }
