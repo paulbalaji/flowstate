@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - When yesterday’s photos are still on the card but their drive isn’t connected, **Import** marks them **Offline** and leaves them unticked. Before, copying the card again added them to the project a second time. If the drive is away and the camera leaves out its serial number, Import reads the whole file first, so another photo with the same name and time keeps its tick. So does a photo with an XMP file on the card.
 - Copying a card again no longer adds a second entry for a RAW or JPEG that the project already has on a connected drive, even if the other file of the pair has changed or is missing there.
 - **Import** says **Up to** when it can’t tell how many photos it will copy, for example because the camera leaves out its serial number or an original in the project has changed. Before, it could leave such a photo out of the estimate and copy it anyway. Every number stays an estimate until **Copy** has compared the files.
+- In Develop, editing shortcuts leave all selected photos unchanged when the photo on screen is offline.
+- Grid retries a failed JPEG preview on the next check and again if the file changes.
 
 ## [0.15.0] - 2026-12-31
 

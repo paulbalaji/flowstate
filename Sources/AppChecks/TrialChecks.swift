@@ -936,6 +936,8 @@ enum TransformRun: String {
     for name in ["Basic", "Grain"] { lib.panels.open[name] = false }
     if !lib.develop { try stage.click("Develop") }
     menuStep("Open Presets")
+    // The opening scan replaces this list when it finishes.
+    try waitFor("Presets did not finish loading") { !lib.scanning }
     lib.presets = [full, partial, own, crop]
     try nextTurn("Presets")
     if !stage.spoken.contains(full.name) { try stage.click("Presets") }

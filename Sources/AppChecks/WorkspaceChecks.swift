@@ -341,6 +341,10 @@ private let longerChecks = [
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
+        check("Grid retries a JPEG completed during a read") { try checkGridRetry(root, .late) }
+        check("Grid retries a failed read of an unchanged JPEG before Paste") { try checkGridRetry(root, .interrupted) }
+        check("Grid retries the first interrupted read of a completed JPEG") { try checkGridRetry(root, .both) }
+        check("Grid retries an incomplete JPEG when the original returns") { try checkRestoredTile(root) }
         check("Loupe and Grid draw a photo again when its drive is back, a virtual copy keeps a preview that only its tile shows, and Grid saves the tile an edit stops at") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
@@ -3498,7 +3502,8 @@ private struct LateField: View {
     let lib = stage.lib
     defer { stage.close() }
     lib.ingest([card.appending(path: "DCIM/1.jpg")], destination: start, photographer: "")
-    try waitFor("The first copy did not finish") { lib.job == nil }
+    // The next listing uses the completed audit to recognise the first copy.
+    try waitFor("The first copy did not finish") { lib.job == nil && !lib.checkingOriginals }
 
     // Correcting the name keeps the folder and the subfolder choice.
     try stage.open(card, "Import 2 photos")
@@ -7265,6 +7270,87 @@ private func checkImportSafety() throws -> Bool {
     print("PASS Develop reopens the offline RAW with its saved 0.3.0 preview")
 }
 
+private enum GridRead: String { case late, interrupted, both }
+
+@MainActor private func checkGridRetry(_ root: URL, _ failure: GridRead) throws -> Bool {
+    guard hasSession else { return false }
+    let late = failure != .interrupted
+    let folder = root.appending(path: "Grid read " + failure.rawValue)
+    let lib = try localLibrary(folder), photo = lib.photos[1], url = photo.url
+    lib.change([photo.id]) { $0.edits.exposure = 1 }
+    let bytes = try Data(contentsOf: url), stamp = try FileStamp(url)
+    if late { try bytes.prefix(8).write(to: url) }
+    let previous = PhotoBudget.transferred, first = OSAllocatedUnfairLock(initialState: true)
+    defer { PhotoBudget.transferred = previous }
+    PhotoBudget.transferred = { count in
+        if late && count == 8 { try? bytes.write(to: url, options: .atomic) }
+        guard failure != .late, count == bytes.count, first.withLock({ let was = $0; $0 = false; return was }) else { return }
+        // Lose this read without changing the file or its stamp.
+        let done = DispatchSemaphore(value: 0)
+        Task { await PhotoBudget.unmounted(folder); done.signal() }
+        _ = done.wait(timeout: .now() + 5)
+    }
+    let window = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 200, height: 150), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    func tile(_ revision: Int) -> FrameView { FrameView(engine: lib.viewer, photo: lib.photos[1], edge: 640, originalRevision: revision) }
+    let host = NSHostingView(rootView: tile(1))
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    try waitFor("The first JPEG read did not fail") { !lib.viewer.canEdit(photo, issue: nil) }
+    let spoken = SpokenView(reading: window)
+    try waitFor("Grid did not show the failure") { spoken.contains("Preview unavailable") || spoken.texts.contains("Preview unavailable") }
+    let current = try FileStamp(url)
+    guard try Data(contentsOf: url) == bytes, late || current == stamp else { throw Failure("Wrong file after interruption") }
+    host.rootView = tile(2)
+    host.layoutSubtreeIfNeeded()
+    if failure == .both {
+        try waitFor("The complete JPEG was not read") { !first.withLock { $0 } }
+        let start = ContinuousClock.now
+        try waitFor("The interrupted read did not settle") { start.duration(to: .now) > .milliseconds(200) }
+        guard try FileStamp(url) == current, !lib.viewer.canEdit(photo, issue: nil) else { throw Failure("Expected the full JPEG read to fail") }
+        host.rootView = tile(3)
+        host.layoutSubtreeIfNeeded()
+    }
+    try waitFor("Grid kept a failed read after the next check") {
+        lib.viewer.cachedThumbnail(lib.photos[1]) != nil && lib.viewer.canEdit(photo, issue: nil)
+    }
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    try stage.key(9, "v")
+    try stage.click("Copy…")
+    try stage.click("Modified")
+    try stage.click("Copy")
+    try stage.key(5, "g")
+    lib.select(lib.photos[1])
+    try stage.key(9, "V", [.command, .shift])
+    guard try lib.project.savedPhotos()[1].edits.profile.isMonochrome else { throw Failure("Paste skipped the recovered JPEG") }
+    return true
+}
+
+@MainActor private func checkRestoredTile(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let folder = root.appending(path: "Returned JPEG")
+    let project = try Project.fixture(at: folder)
+    let url = folder.appending(path: "Frame.jpg"), bytes = try workspaceJPEG()
+    var photo = try workspacePhoto(url, bytes: bytes, width: 24, height: 16)
+    photo.edits.exposure = 1
+    try project.save([photo])
+    try bytes.prefix(8).write(to: url)
+    let lib = try Library(project: project)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    try waitFor("Grid missed the incomplete original") {
+        lib.issue(for: photo) != nil && !lib.viewer.canEdit(photo, issue: nil)
+    }
+    try bytes.write(to: url, options: .atomic)
+    lib.monitor?.request()
+    try waitFor("Grid did not recover from one failed JPEG read") {
+        lib.issue(for: photo) == nil && lib.viewer.cachedThumbnail(photo) != nil && lib.viewer.canEdit(photo, issue: nil)
+    }
+    return true
+}
+
 /// Pictures that a RAW has only in memory or shares with a copy. The files here can't be developed.
 @MainActor private func checkSavedPictures(_ root: URL) throws -> Bool {
     let folder = root.appending(path: "Saved pictures"), bytes = Data("no picture".utf8), file = folder.appending(path: "raw.dng")
@@ -7326,10 +7412,21 @@ private func checkImportSafety() throws -> Bool {
     let gone = ContinuousClock.now
     try waitFor("The tile did not settle") { gone.duration(to: .now) > .milliseconds(500) }
     guard engine.cachedPreview(lost, edge: 640) == nil else { throw Failure("The tile drew a photo that is away") }
+    for revision in 1...2 {
+        host.rootView = tile(revision)
+        host.layoutSubtreeIfNeeded()
+        try run("Checking an absent drive") { try await Task.sleep(for: .milliseconds(100)) }
+    }
     try jpeg.write(to: source)
-    host.rootView = tile(1)
+    // Another version can have drawn the same edits while this tile still shows the failure.
+    let returned = lost.copyVersion(), spoken = SpokenView(reading: window)
+    try run("The copy did not draw the reconnected JPEG") { _ = try await engine.thumbnail(returned) }
+    guard engine.cachedThumbnail(lost) != nil, !engine.canEdit(lost, issue: nil) else { throw Failure("Expected a shared tile after a failed read") }
+    host.rootView = tile(3)
     host.layoutSubtreeIfNeeded()
-    try waitFor("The tile of a JPEG stays unavailable after the drive is back") { engine.cachedPreview(lost, edge: 640) != nil }
+    try waitFor("Grid kept the failure after another copy supplied the picture") {
+        engine.canEdit(lost, issue: nil) && !spoken.contains("Preview unavailable") && !spoken.texts.contains("Preview unavailable")
+    }
 
     // The grid saves that tile, one for each edit it stops at, and a copy keeps its own.
     let previews = folder.appending(path: "Shared")
@@ -7363,12 +7460,42 @@ private func checkImportSafety() throws -> Bool {
     try run("The grid is still saving") { await engine.tilesSaved() }
     guard try tiles().isSuperset(of: first) else { throw Failure("An edit deletes the picture that a copy in Grid shows") }
     guard try tiles().count == 2 else { throw Failure("The grid saves \(try tiles().count - 1) pictures for one slider") }
+
+    let reads = OSAllocatedUnfairLock(initialState: 0)
+    // An intact file can still be undecodable. Checking other originals must not keep reading it.
+    do {
+        let url = folder.appending(path: "Broken.jpg"), bad = Data(repeating: 7, count: 731)
+        try bad.write(to: url)
+        let broken = try workspacePhoto(url, bytes: bad, width: 24, height: 16)
+        let previous = PhotoBudget.transferred
+        PhotoBudget.transferred = { count in if count == bad.count { reads.withLock { $0 += 1 } } }
+        defer { PhotoBudget.transferred = previous }
+        for revision in 0...10 {
+            host.rootView = FrameView(engine: engine, photo: broken, edge: 640, originalRevision: revision)
+            host.layoutSubtreeIfNeeded()
+            try run("Grid checking the same broken file") { try await Task.sleep(for: .milliseconds(50)) }
+        }
+    }
+
     try FileManager.default.removeItem(at: source)
+    let asks = OSAllocatedUnfairLock(initialState: 0), previous = PhotoBudget.asking
+    let resume = DispatchSemaphore(value: 0)
+    defer { PhotoBudget.asking = previous; resume.signal() }
+    PhotoBudget.asking = { url in
+        guard url == source else { return }
+        asks.withLock { $0 += 1 }
+        _ = resume.wait(timeout: .now() + 5)
+    }
     let restarted = Imaging(previews: previews, alone: { true })
     let reopened = NSHostingView(rootView: FrameView(engine: restarted, photo: lost, edge: 640))
     window.contentView = reopened
     reopened.layoutSubtreeIfNeeded()
-    try waitFor("The grid lost the edited JPEG after a restart without its drive") { restarted.cachedThumbnail(lost)?.settled == true }
+    try waitFor("The grid lost the edited JPEG after a restart without its drive") {
+        restarted.cachedThumbnail(lost)?.settled == true || asks.withLock { $0 > 0 }
+    }
+    guard asks.withLock({ $0 == 0 }) else { throw Failure("Grid waited for the original instead of drawing its saved preview") }
+    let count = reads.withLock { $0 }
+    guard (1...3).contains(count) else { throw Failure("Grid read the same broken JPEG \(count) times") }
     return true
 }
 

@@ -147,9 +147,10 @@ final class Library {
         if burstOffer != nil { burstOffer = nil }
         if let comparison { return comparison.send(action, in: self) }
         if originalOffline {
-            switch action {
-            case .crop, .heal, .balance, .mask, .gradient: return true
-            default: break
+            switch action.editTarget {
+            case .active: return true
+            case .selection: if develop { return true }
+            case .none: break
             }
         }
         switch action {
