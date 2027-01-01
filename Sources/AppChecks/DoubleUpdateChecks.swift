@@ -19,7 +19,7 @@ private extension Shoot {
 
     func merged(_ names: [String], as name: String) throws -> Photo {
         try double(names)
-        try stage.key(36, "\r")
+        try confirm()
         try ended()
         guard let made = lib.active, made.name == name, lib.error == nil else { throw Failure("\(name) says \(lib.error ?? lib.status)") }
         return made
@@ -78,9 +78,11 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     lib.change([made.id], editsOnly: true) { crop(&$0.edits, $0) }
     lib.change([made.id]) { $0.rating = 3 }
     try shoot.select(made)
+    try stage.click("Develop")
     lib.beginSnapshot()
     try waitFor("No window for the snapshot") { lib.sheet == .snapshot }
     lib.saveSnapshot("Before")
+    try stage.click("Library")
     try shoot.menu("Create Virtual Copy")
     guard let copy = lib.active, copy.virtualCopy != nil, copy.name == name else { throw Failure("No virtual copy") }
     lib.change([copy.id], editsOnly: true) { $0.edits.exposure = -1 }
@@ -119,7 +121,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try shoot.settled()
     guard let shown = session.shown?.image else { throw Failure("No picture: \(session.failure)") }
     let place = session.place
-    try stage.key(36, "\r")
+    try shoot.confirm()
     try shoot.ended()
     let now = try shoot.photo(name), second = try sum(made.url)
     guard lib.error == nil, lib.status == "Saved \(name)", second != first, now.id == made.id, now.height > now.width, try shoot.extra() == [name] else {
@@ -227,7 +229,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try nextTurn("The menu follows the selection")
     try shoot.menu("Merge to Double Exposure…")
     try waitFor("No picture with a virtual copy: \(stage.spoken.texts)") { stage.spoken.contains("Preview of the double exposure") }
-    try stage.key(36, "\r")
+    try shoot.confirm()
     try shoot.ended()
     _ = lib.select([twin.id])
     lib.askToRemove()
@@ -288,21 +290,13 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
 
 // MARK: A crash in the middle
 
-/// The app ends at once right after a step, then opens the same project again.
+/// The app ends at once right after a step, then opens the same project again. Every step starts with Couple as the frame.
 @MainActor func crashWhileUpdating(_ base: URL, home: URL, shoot: URL, output: URL) throws {
-    let manager = FileManager.default, trash = base.appending(path: "Trash"), kept = base.appending(path: "Kept")
     func run(_ step: String) throws {
         try runInApp([DoubleRun.crash.rawValue], home: home, output: output, environment: ["DOUBLE_SHOOT": shoot.path, "DOUBLE_STEP": step])
     }
     try run("prepare")
-    try manager.createDirectory(at: kept, withIntermediateDirectories: true)
-    let folders = [home, shoot, trash]
-    for folder in folders { try manager.copyItem(at: folder, to: kept.appending(path: folder.lastPathComponent)) }
     for step in MergedFile.Step.allCases.map(\.rawValue) + ["swapped and changed"] {
-        for folder in folders {
-            try manager.removeItem(at: folder)
-            try manager.copyItem(at: kept.appending(path: folder.lastPathComponent), to: folder)
-        }
         do {
             try run("stop \(step)")
             if step.hasSuffix("changed") {
@@ -336,7 +330,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         try shoot.settled()
         // The next app only has what this one leaves on the drive.
         MergedFile.reached.withLock { $0 = { if $0.rawValue == at { _exit(0) } } }
-        try stage.key(36, "\r")
+        try shoot.confirm()
         try shoot.ended()
         throw Failure("Update never got to \(at): \(lib.error ?? lib.status)")
     }
@@ -355,8 +349,9 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     let now = try shoot.family(name)
     guard now.map(\.edits.exposure) == [1, -1], now[0].recipe?.photos[0].name == (late ? "Cove.dng" : "Couple.dng") else { throw Failure("It opens with \(now.map(\.edits.exposure)) and \(now[0].recipe?.photos[0].name ?? "no") first") }
     try shoot.reopen(now[0])
+    if late { try stage.key(7, "x") }
     try shoot.settled()
-    try stage.key(36, "\r")
+    try shoot.confirm()
     try shoot.ended()
     _ = try shoot.family(name)
     guard lib.error == nil, try !shoot.extra().contains(where: { $0.hasSuffix(".partial") }) else { throw Failure("The next Update: \(lib.error ?? lib.status), \(try shoot.extra())") }
