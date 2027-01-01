@@ -1,6 +1,8 @@
 import Foundation
 import GrainZig
 
+package enum ProfileAction: String, Encodable { case change, toggle, tile }
+
 package enum EditGroup: String, CaseIterable, Codable, Sendable {
     // Raw values are persisted in named subsets, independent of display labels.
     case profile, whiteBalance, exposure, contrast, highlights, shadows, whites, blacks
@@ -138,6 +140,7 @@ extension Edits {
         let previous: Edits?
         let selected: [String]
         let modified: Bool
+        var profileAction = ProfileAction.change
 
         func run<T: Decodable>() throws -> T {
             let bytes = Array(try JSONEncoder().encode(self))
@@ -152,7 +155,7 @@ extension Edits {
     // RAW temperature and tint are absolute. A finished picture has only
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
-                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false,
+                          profileAction: ProfileAction = .change, preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false,
                           removingLastSample: Bool = false,
                           asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (changes: [Transfer], skipped: PhotoCount, skippedLimits: [Photo]) {
         var targets = photos.map(\.edits), protected = preservingBalance
@@ -165,7 +168,7 @@ extension Edits {
                 else { protected.insert(photos[i].id) }
             }
         }
-        let result = try applying(to: targets, groups: groups, previous: previous, removingLastSample: removingLastSample)
+        let result = try applying(to: targets, groups: groups, previous: previous, profileAction: profileAction, removingLastSample: removingLastSample)
         var values = result.edits
         // Only transfers between photos combine local work. Internal group
         // restoration (including Undo and panel comparisons) still replaces it.
@@ -232,20 +235,20 @@ extension Edits {
     }
 
     private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil,
-                          removingLastSample: Bool = false) throws -> (edits: [Edits], skippedLimits: [Int]) {
+                          profileAction: ProfileAction = .change, removingLastSample: Bool = false) throws -> (edits: [Edits], skippedLimits: [Int]) {
         // Bound the transient JSON arena even for Select All on a large shoot.
         let selected = groups.map(\.rawValue)
         // Apply once to a selection with identical settings. White balance
         // eligibility is still checked per original by the caller.
         if targets.count > 1, let first = targets.first, targets.dropFirst().allSatisfy({ $0 == first }) {
-            let result = try applying(to: [first], groups: groups, previous: previous, removingLastSample: removingLastSample)
+            let result = try applying(to: [first], groups: groups, previous: previous, profileAction: profileAction, removingLastSample: removingLastSample)
             return (Array(repeating: result.edits[0], count: targets.count), result.skippedLimits.isEmpty ? [] : Array(targets.indices))
         }
         var results = [Edits](), skippedLimits = [Int]()
         results.reserveCapacity(targets.count)
         for start in stride(from: 0, to: targets.count, by: 256) {
             let batch = Array(targets[start..<min(start + 256, targets.count)])
-            var values: [Edits] = try Request(targets: batch, source: self, previous: previous, selected: selected, modified: false).run()
+            var values: [Edits] = try Request(targets: batch, source: self, previous: previous, selected: selected, modified: false, profileAction: profileAction).run()
             // The mask engine decides, so Auto Sync carries only what changed and
             // masks from a newer version stay on their photo.
             for i in values.indices {

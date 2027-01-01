@@ -289,7 +289,7 @@ struct Inspector: View {
         let values = staged(\.basic, BasicEdits())
         let rainbow = Color.railRainbow
         return VStack(alignment: .leading, spacing: 0) {
-            FilmPanel(lib: lib, photo: photo, width: width, profile: setting(\.profile), draft: stage(\.profile))
+            FilmPanel(lib: lib, photo: photo, width: width, draft: stage(\.profile))
             if rawPhoto, let loaded, loaded.estimatedColour || loaded.lensWarning || loaded.isoWarning != nil {
                 VStack(alignment: .leading, spacing: 2) {
                     if loaded.lensWarning { Text("Some lens corrections weren't applied.") }

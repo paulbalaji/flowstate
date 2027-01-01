@@ -96,7 +96,7 @@ The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 whe
 
 ## Choose a profile in Develop
 
-New photos start in **Colour**. In **Basic → Profile**, point at a tile to see your photo in Monochrome or on one of twelve films. Click to keep it. V switches to Monochrome and back, keeping your film settings. With Auto Sync, each photo keeps its own film.
+New photos start in **Colour**. In **Basic → Profile**, point at a tile to see your photo in Monochrome or on one of twelve films. Click to keep it. V switches to Monochrome and back, keeping your film settings. With Auto Sync, V hides or restores each photo’s own film and leaves photos without film alone. Clicking a tile sets the whole selection to that profile with its starting values.
 
 **Strength** blends the film with Colour or Monochrome. **Push** increases contrast by up to two stops. Fast is already pushed. **Film Grain** starts at 25 and works alongside the Grain panel. Choosing another film resets its sliders. A preset keeps the film when the treatment matches, unless the preset brings a film of its own.
 

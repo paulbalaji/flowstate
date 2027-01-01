@@ -405,67 +405,53 @@ extension Checks {
         target.sync(from: Edits(), to: source)
         try expect(target == source, "Auto Sync brings a selected film with its settings")
 
-        var away = source
-        away.profile = source.profile.toggled
-        for own in [Profile.film(frost), .film(Film(.s4)), .colour, .mono] {
+        // Each row names the sender, followed by the expected recipients in
+        // column order. V sends a direction, even when the sender has no film.
+        let warm = source.profile, cold = Profile.film(frost)
+        let columns: [Profile] = [.colour, .mono, warm, warm.toggled, cold, cold.toggled]
+        let off: [Profile] = [.colour, .mono, warm.toggled, warm.toggled, cold.toggled, cold.toggled]
+        let back: [Profile] = [.colour, .mono, warm, warm, cold, cold]
+        let rows: [(sender: Profile, toggle: [Profile], preset: [Profile])] = [
+            (.colour, off, [.colour, .colour, warm, warm, .colour, .colour]),
+            (.mono, back, [.mono, .mono, .mono, warm.toggled, cold, cold.toggled]),
+            (warm, off, Array(repeating: warm, count: columns.count)),
+            (warm.toggled, back, Array(repeating: warm.toggled, count: columns.count)),
+            (cold, off, Array(repeating: cold, count: columns.count)),
+            (cold.toggled, back, Array(repeating: cold.toggled, count: columns.count))
+        ]
+        let recipients = columns.map { profile in
             var recipient = photo
             recipient.edits = Edits()
-            recipient.edits.profile = own
-            let off = try away.applying(to: [recipient], fromRaw: true, groups: [], previous: source).changes[0].edits
-            var expected = recipient.edits
-            if own.film != nil { expected.profile = own.toggled }
-            try expect(off == expected, "Auto Sync V only suspends the recipient’s film")
-            recipient.edits = off
-            let back = try source.applying(to: [recipient], fromRaw: true, groups: [], previous: away).changes[0].edits
-            try expect(back.profile == own, "Auto Sync V restores the recipient’s own film and sliders")
+            recipient.edits.profile = profile
+            return recipient
+        }
+        for row in rows {
+            var before = Edits()
+            before.profile = row.sender
+            func check(_ incoming: Profile, _ action: ProfileAction, _ expected: [Profile]) throws {
+                var after = Edits()
+                after.profile = incoming
+                let changes = try after.applying(to: recipients, fromRaw: true, groups: [], previous: before, profileAction: action).changes
+                try expect(changes.map(\.edits.profile) == expected, "Auto Sync \(action) from \(row.sender) to \(incoming)")
+            }
+            try check(row.sender.toggled, .toggle, row.toggle)
+            for tile in [Profile.colour, .mono, .film(Film(.n1)), .film(Film(.b4))] {
+                try check(tile, .tile, Array(repeating: tile, count: columns.count))
+            }
             for groups in [Set([EditGroup.profile]), Set(EditGroup.allCases)] {
-                let copied = try away.applying(to: [recipient], fromRaw: true, groups: groups, previous: nil).changes[0].edits
-                try expect(copied.profile == away.profile && copied.profile.toggled == source.profile,
-                           "Copy, Sync and Previous keep a suspended film and its sliders")
+                let copied = try before.applying(to: recipients, fromRaw: true, groups: groups, previous: nil)
+                try expect(copied.changes.allSatisfy { $0.edits.profile == row.sender }, "Paste, Sync and Previous from \(row.sender)")
             }
-        }
-
-        // A treatment selects what is visible. A film behind Monochrome
-        // still has its own three settings when V brings it back.
-        let colour = source.profile, cold = Profile.film(frost), own = Profile.film(Film(.s4))
-        let cases: [(Profile, [Profile])] = [
-            (colour, [colour, .mono, own, colour]),
-            (colour.toggled, [colour, colour.toggled, own, colour.toggled]),
-            (cold, [.colour, cold, own, cold]),
-            (cold.toggled, [.colour, cold.toggled, own, cold.toggled])
-        ]
-        let treatments: [Profile?] = [.colour, .mono, own, nil]
-        for (i, incoming) in treatments.enumerated() {
-            var saved = Edits()
-            saved.profile = incoming ?? .colour
-            saved.contrast = 1.3
-            let preset = try store.save(name: "Treatment \(i)", folder: "Films", edits: saved, raw: false,
-                                        groups: incoming == nil ? [.contrast] : [.profile])
-            for (start, expected) in cases {
-                var result = Edits()
-                result.profile = start
-                var recipient = photo
-                recipient.edits = result
-                guard let stored = preset.saved else { throw Failure("Missing saved preset") }
-                let applied = try stored.edits.applying(to: [recipient], fromRaw: stored.raw, groups: stored.groups,
-                                                        previous: nil, preset: true).changes[0].edits
-                preset.apply(to: &result)
-                try expect(applied.profile == result.profile, "Applying preset \(i) matches hover on \(start)")
-                try expect(result.profile == expected[i] && result.profile.toggled == expected[i].toggled,
-                           "Preset \(i) on \(start.rawValue) showing \(start.title) preserves the right film")
-            }
-        }
-
-        let profiles: [Profile] = [.colour, .mono, source.profile, .film(Film(.b1))]
-        for (index, profile) in profiles.enumerated() {
-            var saved = Edits()
-            saved.profile = profile
-            let preset = try store.save(name: "Profile \(index)", folder: "Films", edits: saved, raw: false, groups: [.profile])
-            for existing in profiles {
-                target.profile = existing
-                preset.apply(to: &target)
-                let expected = profile.film == nil && existing.isMonochrome == profile.isMonochrome ? existing : profile
-                try expect(target.profile == expected, "Saved \(profile.title) on \(existing.title)")
+            let snapshot = Photo.Snapshot(name: "Film", edits: before)
+            try expect(recipients.allSatisfy { $0.receiving(snapshot).edits.profile == row.sender }, "Snapshot of \(row.sender)")
+            let preset = try store.save(name: "Profile \(row.sender.rawValue) \(row.sender.title)", folder: "Films", edits: before, raw: false, groups: [.profile])
+            guard let saved = preset.saved else { throw Failure("Missing saved preset") }
+            let applied = try saved.edits.applying(to: recipients, fromRaw: saved.raw, groups: saved.groups, previous: nil, preset: true)
+            for (i, recipient) in recipients.enumerated() {
+                var hover = recipient.edits
+                preset.apply(to: &hover)
+                try expect(applied.changes[i].edits.profile == row.preset[i] && hover.profile == row.preset[i],
+                           "Preset \(row.sender) on \(columns[i]) matches hover and keeps compatible films")
             }
         }
         for amount in [0.0, 30.0] {

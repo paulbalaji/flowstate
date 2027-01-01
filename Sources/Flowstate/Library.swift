@@ -1666,7 +1666,8 @@ final class Library {
         commit(photo, edits)
     }
 
-    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false, gesture: Bool = false, removingLastSample: Bool = false) {
+    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false, gesture: Bool = false, removingLastSample: Bool = false,
+                profileAction: ProfileAction = .change) {
         guard !reset || keepTool() else { return }
         endPreview()
         // A held pin still owns its staged position while an unrelated
@@ -1679,7 +1680,7 @@ final class Library {
             // the values it displayed, but keep As Shot on the active photo.
             let resolve = gesture && photo.edits.white != edits.white && (photo.edits.white == nil || edits.white == nil)
             apply(edits, raw: photo.isRaw, to: selected, from: photo, asShot: resolve ? engineFrame(photo)?.asShotWhite : nil,
-                  removingLastSample: removingLastSample)
+                  removingLastSample: removingLastSample, profileAction: profileAction)
         } else {
             guard !sync || canEdit(photo) else { reportSkipped(PhotoCount(files: 1, pairs: 0)); return }
             updateEdits(sync ? selected : [photo.id]) { item in
@@ -1692,10 +1693,14 @@ final class Library {
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
                from source: Photo? = nil, asShot: WhiteBalance? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "",
-               queue: Bool = false, removingLastSample: Bool = false) {
+               queue: Bool = false, removingLastSample: Bool = false, profileAction: ProfileAction = .change) {
         if let source, !canEdit(source) { reportSkipped(PhotoCount(files: 1, pairs: 0)); return }
         guard queue || canChangeSelection else { return }
         let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
+        if profileAction == .tile, online.count != all.count {
+            reportSkipped(PhotoCount(all.compactMap { canEdit(photos[$0]) ? nil : photos[$0] }))
+            return
+        }
         // A crop has to fit each photo, so both have to be known the right way up.
         let origin = source ?? copying, made = cropSize ?? origin?.cropSize
         let fits = edits.framing != nil && made != nil && (source.map { $0.edits.framing != edits.framing } ?? groups.contains(.crop))
@@ -1719,7 +1724,7 @@ final class Library {
             }
             let (changes, skipped, skippedLimits) = try change.applying(
                 to: recipients.map { photos[$0] }, fromRaw: raw, groups: groups, previous: previous,
-                preservingBalance: pending, cropOf: made, preset: preset, removingLastSample: removingLastSample,
+                profileAction: profileAction, preservingBalance: pending, cropOf: made, preset: preset, removingLastSample: removingLastSample,
                 asShot: { engineFrame($0)?.asShotWhite })
             let notice = Preset.transformNotice(zip(recipients, changes).map { (photos[$0].name, $1.omitted) })
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, changes).map { (photos[$0].id, $1.edits) })
@@ -1808,10 +1813,8 @@ final class Library {
         // Switching treatment would remove the active mixer during a drag or preview.
         guard draft == nil, let active else { return }
         var edits = active.edits
-        var basic = edits.basic ?? BasicEdits()
-        basic.profile = basic.profile.toggled
-        edits.basic = basic == BasicEdits() ? nil : basic
-        commit(active, edits)
+        edits.profile = edits.profile.toggled
+        commit(active, edits, profileAction: .toggle)
     }
 
     func setBalance(_ photo: Photo, warmth: Double, tint: Double) {

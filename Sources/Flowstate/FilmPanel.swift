@@ -30,7 +30,6 @@ struct FilmPanel: View {
     let lib: Library
     let photo: Photo
     let width: CGFloat
-    @Binding var profile: Profile
     @Binding var draft: Profile
     @ViewState private var showing = false
     @ViewState private var cursor = 0
@@ -50,16 +49,16 @@ struct FilmPanel: View {
                     .foregroundStyle(selected == .colour ? Color.restInk : .active)
                     .frame(width: Style.axis - 7, alignment: .trailing)
                 if expanded {
-                    Text(profile.title).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(draft.title).frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Button { open() } label: {
                         HStack {
-                            Text(profile.title)
+                            Text(draft.title)
                             Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                     .buttonStyle(BareButtonStyle())
-                    .accessibilityLabel("Profile").accessibilityValue(profile.title)
+                    .accessibilityLabel("Profile").accessibilityValue(draft.title)
                     .onKeyPress(keys: [.upArrow, .downArrow]) { _ in open(); return .handled }
                     .popover(isPresented: $showing, arrowEdge: .bottom) {
                         StudioPresentation { _ in
@@ -70,7 +69,7 @@ struct FilmPanel: View {
                         }
                     }
                     Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
-                        .buttonStyle(ToolButtonStyle(active: profile.isMonochrome, word: true, width: nil, height: 20))
+                        .buttonStyle(ToolButtonStyle(active: draft.isMonochrome, word: true, width: nil, height: 20))
                         .help("Black and white (V)").accessibilityLabel("Black and white")
                 }
                 Button { lib.panels.open["Profiles"] = !expanded } label: {
@@ -122,12 +121,15 @@ struct FilmPanel: View {
 
     private func choose(_ option: Profile) {
         endPreview()
-        if option != selected { profile = option }
+        guard let current = lib.active, current.id == photo.id else { return }
+        var edits = current.edits
+        edits.profile = option
+        lib.commit(current, edits, profileAction: .tile)
         showing = false
     }
 
     private func preview(_ option: Profile) {
-        lib.preview(.profile(option == selected ? photo.edits.profile : option))
+        lib.preview(.profile(option))
         previewing = true
     }
 

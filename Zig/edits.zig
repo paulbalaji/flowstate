@@ -148,6 +148,7 @@ fn glows(a: Allocator, previous: Json, source: Json, target: Json) !Json {
 }
 
 const Request = struct {
+    profileAction: enum { change, toggle, tile } = .change,
     defaults: Json,
     channel: Json,
     targets: []Json,
@@ -174,6 +175,31 @@ const Request = struct {
         return false;
     }
 
+    // Identical before/after pairs can come from V or a tile. Only V
+    // changes visibility without choosing a new film for each recipient.
+    fn profile(r: Request, a: Allocator, old: Json, next: Json, own: Json) !Json {
+        switch (r.profileAction) {
+            .tile => return next,
+            .toggle => {
+                if (own != .object) return own;
+                const off = if (next == .object) get(next, "suspended") else Json{ .bool = same(next, .{ .string = "Monochrome" }) };
+                var value = try mutable(a, own);
+                try set(a, &value, "suspended", off);
+                return value;
+            },
+            .change => {},
+        }
+        if (old != .object or next != .object or !same(get(old, "key"), get(next, "key")) or
+            !same(get(old, "suspended"), get(next, "suspended"))) return next;
+        if (own != .object or !same(get(own, "suspended"), get(next, "suspended"))) return own;
+        var value = try mutable(a, own);
+        for ([_]Text{ "strength", "push", "grain" }) |field| {
+            if (eq(field, "push") and same(get(own, "key"), .{ .string = "b3" })) continue;
+            if (!same(get(old, field), get(next, field))) try set(a, &value, field, get(next, field));
+        }
+        return value;
+    }
+
     fn apply(r: Request, a: Allocator, target: *Json) !void {
         if (r.previous == null and r.selected.len == groups.len) {
             // Keep explicit neutral sections and the recipient’s lens correction.
@@ -198,25 +224,11 @@ const Request = struct {
                     }
                     const paired = (eq(key, "crop") or eq(key, "framing")) and
                         (!same(get(old, "crop"), get(source, "crop")) or !same(get(old, "framing"), get(source, "framing")));
-                    if (!paired and same(get(old, key), next)) continue;
                     const prior_value = get(old, key);
+                    if (!paired and same(prior_value, next) and !(r.profileAction == .tile and eq(key, "profile"))) continue;
                     const own = get(result, key);
-                    // A new film brings its starting values. A slider only changes
-                    // that field on the other films, never the choice of film.
-                    if (eq(key, "profile") and prior_value == .object and next == .object and
-                        same(get(prior_value, "key"), get(next, "key")))
-                    {
-                        if (own != .object) continue;
-                        var value = try mutable(a, own);
-                        // V suspends or restores each photo's own film.
-                        if (!same(get(prior_value, "suspended"), get(next, "suspended"))) {
-                            try set(a, &value, "suspended", get(next, "suspended"));
-                        } else if (!same(get(own, "suspended"), get(next, "suspended"))) continue;
-                        for ([_]Text{ "strength", "push", "grain" }) |field| {
-                            if (eq(field, "push") and same(get(own, "key"), .{ .string = "b3" })) continue;
-                            if (!same(get(prior_value, field), get(next, field))) try set(a, &value, field, get(next, field));
-                        }
-                        try set(a, &result, key, value);
+                    if (eq(key, "profile")) {
+                        try set(a, &result, key, try r.profile(a, prior_value, next, own));
                         continue;
                     }
                     // A quarter turn is relative to each photo. An explicit
