@@ -23,7 +23,7 @@
       ],
       "unit": "s",
       "step": 5000,
-      "how": "Seconds to write 20 full-size JPEGs. Each RAW is 60 MP."
+      "how": "Seconds to write 20 full-size JPEGs. Each RAW is 60 MP. For the final check we’ll use 17 photos, three of them twice."
     }
   },
   "work": {
