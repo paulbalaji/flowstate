@@ -360,7 +360,7 @@ pub const Ifd = struct {
     }
 };
 
-const Q3 = struct { root: Ifd, raw: Ifd, orientation: u16, crop: [4]usize };
+const Q3 = struct { root: Ifd, raw: Ifd, orientation: u16, crop: [4]usize, constant: ?[]const u8, listed: ?[]const u8 };
 
 // DefaultUserCrop is a rectangle of fractions inside DefaultCrop, before
 // orientation. Accept centred crops on pixel boundaries. Never round a
@@ -402,14 +402,27 @@ fn q3Layout(data: []const u8) !Q3 {
         !try raw.matches(50720, &.{ 9520, 6336 }) or !try raw.unit(50718, &.{ 1, 1 }) or
         !try raw.unit(50780, &.{1}) or
         raw.find(50710) != null or raw.find(51009) != null) return error.UnsupportedDng;
-    if (raw.find(51008) != null) {
-        const first = try raw.read(51008, 7, 28);
-        // The only companion opcode observed is FixBadPixelsConstant.
-        if (word(first, .big) != 1 or word(first[4..], .big) != 4 or word(first[8..], .big) != 0x01030000 or
-            word(first[12..], .big) != 0 or word(first[16..], .big) != 8)
-            return error.UnsupportedDng;
+    var list = @import("dng_reader.zig").Opcodes.init(raw, 51008) catch |err| switch (err) {
+        error.InvalidOpcode => return error.UnsupportedDng,
+        else => |e| return e,
+    };
+    var constant: ?[]const u8 = null;
+    var listed: ?[]const u8 = null;
+    while (list.take() catch return error.UnsupportedDng) |op| {
+        if (word(op[4..], .big) != 0x01030000) return error.UnsupportedDng;
+        const flags = word(op[8..], .big);
+        switch (word(op, .big)) {
+            4 => if (constant == null and flags == 0 and op.len == 24) {
+                constant = op[16..];
+            } else return error.UnsupportedDng,
+            5 => if (listed == null and flags <= 1 and op.len >= 28) {
+                listed = op[16..];
+            } else return error.UnsupportedDng,
+            else => return error.UnsupportedDng,
+        }
     }
-    return .{ .root = main, .raw = raw, .orientation = (Rotation.fromImage(main, raw) catch return error.UnsupportedDng).tag(), .crop = try q3Crop(raw) };
+    if (raw.find(51008) != null and constant == null) return error.UnsupportedDng;
+    return .{ .root = main, .raw = raw, .constant = constant, .listed = listed, .orientation = (Rotation.fromImage(main, raw) catch return error.UnsupportedDng).tag(), .crop = try q3Crop(raw) };
 }
 
 // A full Q3 JPEG can go straight to ImageIO without a thumbnail buffer.
@@ -503,6 +516,7 @@ pub fn exifSensitivity(exif: Ifd) !u32 {
 }
 
 pub const Q3Calibration = struct {
+    listed: ?[]const u8,
     noise: ?@import("raw_noise.zig").Model = null,
     profile: dcp.Profile,
     neutral: [3]f64,
@@ -532,8 +546,8 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
         !try raw.matches(50714, &.{ 512, 512, 512, 512 }) or
         word(try raw.read(50717, 4, 1), order) != 16383 or
         (raw.find(50733) != null and word(try raw.read(50733, 4, 1), order) != 0)) return error.UnsupportedDng;
-    const op = try raw.read(51008, 7, 28);
-    if (word(op[20..], .big) != 0 or word(op[24..], .big) != 0) return error.UnsupportedDng;
+    const op = layout.constant orelse return error.MissingTag;
+    if (word(op, .big) != 0 or word(op[4..], .big) != 0) return error.UnsupportedDng;
 
     try root.reject(&.{50727}); // AnalogBalance
     const light1 = short(try root.read(50778, 3, 1), order);
@@ -561,6 +575,7 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
             .illuminant1 = light1,
             .illuminant2 = light2,
         },
+        .listed = layout.listed,
         .neutral = neutral,
     };
 }

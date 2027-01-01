@@ -6,6 +6,7 @@ const RGB = [3]f64;
 const Camera = @import("sample.zig").Camera;
 const Scale = @import("sample.zig").Scale;
 const wrap = @import("sample.zig").wrap;
+const Repairs = @import("mosaic.zig").Repairs;
 const Mosaic = @import("mosaic.zig").Mosaic;
 
 pub const Model = struct {
@@ -366,6 +367,7 @@ const Lift = struct {
             const top = 2 * ((2 * row + 1) * (m.height - side) / (4 * grid));
             for (0..grid) |column| {
                 const start = 2 * ((2 * column + 1) * (w - side) / (4 * grid));
+                if (m.repairs) |r| if (r.overlaps(start, top, side)) continue;
                 var signed: [3]i64 = @splat(0);
                 var stored: [3]i64 = @splat(0);
                 var kept: @Vector(3, u32) = @splat(0);
@@ -460,6 +462,7 @@ const Patches = struct {
                     const top = 2 * ((2 * row + 1) * (h - 34) / (4 * grid)) + y0;
                     next: for (0..grid) |column| {
                         const left = 2 * ((2 * column + 1) * (w - 34) / (4 * grid)) + x0;
+                        if (m.repairs) |r| if (r.overlaps(left, top, 31)) continue;
                         var total: u64 = 0;
                         var squares: u64 = 0;
                         var under: usize = 0;
@@ -503,17 +506,21 @@ const Patches = struct {
 /// differences cancel constant colour and linear gradients. Compare the
 /// quieter patches in two brightness bands, rejecting black and clipping.
 pub fn estimate(m: Mosaic) ?Model {
-    return estimatePatches(u16, m.samples, m.width, m.black, m.white, m.scale);
+    return estimatePatches(u16, m.samples, m.width, m.black, m.white, m.scale, m.repairs);
 }
 
 // With no calibrated gain or noise profile, measure the camera RGB that
 // the preview will actually average. Keep the same two-pixel spacing to
 // reduce correlation between interpolated neighbours.
 pub fn estimateCamera(pixels: []const Camera, w: usize, codes: Scale) ?Model {
-    return estimatePatches(Camera, pixels, w, 0, 65535, codes);
+    return estimateUnrepaired(pixels, w, codes, null);
 }
 
-fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u16, white: u16, codes: Scale) ?Model {
+pub fn estimateUnrepaired(pixels: []const Camera, w: usize, codes: Scale, repairs: ?*const Repairs) ?Model {
+    return estimatePatches(Camera, pixels, w, 0, 65535, codes, repairs);
+}
+
+fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u16, white: u16, codes: Scale, repairs: ?*const Repairs) ?Model {
     const side = 32;
     if (w < side or raw.len / w < side or white <= black) return null;
     const h = raw.len / w;
@@ -526,6 +533,7 @@ fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u1
             const top = 2 * ((2 * row + 1) * (h - side) / (4 * side)) + c / 2;
             next: for (0..side) |column| {
                 const left = 2 * ((2 * column + 1) * (w - side) / (4 * side)) + @min(1, c);
+                if (repairs) |r| if (r.overlaps(left, top, 31)) continue;
                 var sum: f64 = 0;
                 var ss: f64 = 0;
                 for (0..8) |j| {

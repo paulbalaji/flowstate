@@ -4,6 +4,7 @@ const std = @import("std");
 const pages = @import("pages.zig");
 const mosaic = @import("q3_mosaic.zig");
 const bayer = @import("bayer.zig");
+const Repairs = @import("mosaic.zig").Repairs;
 const raw_noise = @import("raw_noise.zig");
 const dng = @import("dng_warp.zig");
 const warp = @import("warp_probe.zig");
@@ -52,16 +53,36 @@ pub fn relativeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bo
 // The closest same-colour sites lie diagonally for green and two steps
 // along each axis for red and blue. Skip missing or marked neighbours.
 pub fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void {
-    return repairBayer(allocator, raw, stride, stride, raw.len / stride, 0, 0, 0);
+    return repairBayer(allocator, raw, stride, stride, raw.len / stride, 0, .{});
+}
+
+const Defects = struct {
+    marker: u16 = 0,
+    black: u16 = 0,
+    listed: []const bool = &.{},
+    repairs: ?*Repairs = null,
+};
+
+fn repairQ3(allocator: std.mem.Allocator, raw: []u16, stride: usize, list: ?[]const u8, repairs: ?*Repairs) !void {
+    const reader = @import("dng_reader.zig");
+    const bad = if (list) |data| try reader.markedSites(allocator, data, stride, raw.len / stride, 0) else &.{};
+    defer allocator.free(bad);
+    // Exclude listed sites from every neighbourhood, even hot ones.
+    for (bad, 0..) |marked, i| if (marked) {
+        raw[i] = 0;
+    };
+    if (bad.len == 0 and std.mem.indexOfScalar(u16, raw, 0) == null) return;
+    if (repairs) |r| r.* = try Repairs.init(allocator, stride, raw.len / stride, 0);
+    try repairBayer(allocator, raw, stride, stride, raw.len / stride, 0, .{ .black = 512, .listed = bad, .repairs = repairs });
 }
 
 /// At high ISO the Q3 clips noise at zero. Keep these sites at the
 /// lowest usable code. With no black level every marker is a defect.
-pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, cols: usize, rows: usize, red: usize, marker: u16, black: u16) !void {
+pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, cols: usize, rows: usize, red: usize, defects: Defects) !void {
     const stages = @import("develop.zig");
     const values = try pages.buffer(allocator, u16, cols * rows);
     defer pages.discard(allocator, values);
-    var job = Repair{ .raw = raw, .stride = stride, .cols = cols, .rows = rows, .red = red, .marker = marker, .black = black, .values = values };
+    var job = Repair{ .raw = raw, .stride = stride, .cols = cols, .rows = rows, .red = red, .defects = defects, .values = values };
     const n = stages.stripCount(cols, rows);
     stages.strips(&job, rows, n, Repair.collect);
     if (job.invalid.load(.monotonic)) return error.InvalidSample;
@@ -74,8 +95,7 @@ const Repair = struct {
     cols: usize,
     rows: usize,
     red: usize,
-    marker: u16,
-    black: u16,
+    defects: Defects,
     values: []u16,
     invalid: std.atomic.Value(bool) = .init(false),
 
@@ -87,17 +107,21 @@ const Repair = struct {
         var noise = false;
         for (first..end) |y| {
             for (self.raw[y * self.stride ..][0..self.cols], 0..) |sample, x| {
-                if (sample != self.marker) continue;
+                if (sample != self.defects.marker) continue;
                 const value = self.replacement(x, y) orelse {
+                    if (self.defects.repairs) |r| r.mark(x, y);
                     self.invalid.store(true, .monotonic);
-                    return;
+                    continue;
                 };
                 const here = y / side * self.stride + x / side;
-                if (self.black != 0 and here != cell) {
+                if (self.defects.black != 0 and here != cell) {
                     cell = here;
                     noise = self.cutOff(x / side * side, y / side * side);
                 }
-                self.values[p] = if (noise and value < 3 * @as(u32, self.black)) 1 else value;
+                const listed = self.defects.listed.len != 0 and self.defects.listed[y * self.stride + x];
+                const dark = !listed and noise and value < 3 * @as(u32, self.defects.black);
+                if (!dark) if (self.defects.repairs) |r| r.mark(x, y);
+                self.values[p] = if (dark) 1 else value;
                 p += 1;
             }
         }
@@ -107,7 +131,7 @@ const Repair = struct {
         var p = first * self.cols;
         for (first..end) |y| {
             for (self.raw[y * self.stride ..][0..self.cols]) |*sample| {
-                if (sample.* != self.marker) continue;
+                if (sample.* != self.defects.marker) continue;
                 sample.* = self.values[p];
                 p += 1;
             }
@@ -123,7 +147,7 @@ const Repair = struct {
         const cols = @min(self.cols - left, side);
         var count: usize = 0;
         for (top..end) |y| for (self.raw[y * self.stride + left ..][0..cols]) |v| {
-            count += @intFromBool(v != 0 and v < self.black / 2);
+            count += @intFromBool(v != 0 and v < self.defects.black / 2);
         };
         return 32 * count >= (end - top) * cols;
     }
@@ -145,7 +169,7 @@ const Repair = struct {
             const row = @as(isize, @intCast(y)) + offset[1];
             if (col < 0 or col >= self.cols or row < 0 or row >= rows) continue;
             const value = raw[@as(usize, @intCast(row)) * stride + @as(usize, @intCast(col))];
-            if (value == self.marker) continue;
+            if (value == self.defects.marker) continue;
             sum += value;
             count += 1;
         }
@@ -156,7 +180,7 @@ const Repair = struct {
         if (count == 0 and strip) {
             for (1..5) |step| {
                 const value = raw[y * stride + x - 2 * step];
-                if (value == self.marker) continue;
+                if (value == self.defects.marker) continue;
                 sum = value;
                 count = 1;
                 break;
@@ -174,7 +198,7 @@ const Repair = struct {
                     while (col <= x + radius and col < self.cols) : (col += 2) {
                         if (@max(row, y) - @min(row, y) != radius and @max(col, x) - @min(col, x) != radius) continue;
                         const value = raw[row * stride + col];
-                        if (value == self.marker) continue;
+                        if (value == self.defects.marker) continue;
                         sum += value;
                         count += 1;
                     }
@@ -193,21 +217,23 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
     {
         const raw = try mosaic.decode(allocator, data);
         defer pages.discard(allocator, raw);
-        if (std.mem.indexOfScalar(u16, raw, 0) != null) {
-            // Require the Q3 FixBadPixelsConstant opcode (zero, RGGB).
-            _ = try dng.q3Calibration(data);
-            try repairBayer(allocator, raw, width, width, height, 0, 0, 512);
-        }
+        var repaired = Repairs{};
+        defer allocator.free(repaired.marked);
+        const measuring = model != null or (shadows != null and shadows.?.cleaning != null);
+        try repairQ3(allocator, raw, width, (try dng.q3Calibration(data)).listed, if (measuring) &repaired else null);
+        const repairs = if (repaired.marked.len != 0) &repaired else null;
         if (shadows) |grid| try grid.capture(allocator, raw, width, width, height, 512, 16383, false);
         var settings = noise;
         if (model) |m| {
-            m.* = try raw_noise.estimateMosaic(.of(raw, width, height, 512, 16383, neutral));
+            var input = @import("mosaic.zig").Mosaic.of(raw, width, height, 512, 16383, neutral);
+            input.repairs = repairs;
+            m.* = try raw_noise.estimateMosaic(input);
             if (noise.iso == 0 and noise.colour) {
                 settings.iso = raw_noise.q3Iso(m.*);
                 settings.low_iso_colour = settings.iso >= 100 and settings.iso <= 500;
             }
         }
-        const sensor = try @import("mosaic.zig").Mosaic.init(allocator, raw, width, height, 512, 16383, neutral, shadows);
+        const sensor = try @import("mosaic.zig").Mosaic.prepare(allocator, raw, width, height, 512, 16383, neutral, shadows, repairs);
         if (relative)
             try bayer.q3Relative(sensor, frame, settings)
         else
@@ -349,7 +375,7 @@ test "Q3 keeps noise that is cut off at zero dark, and still repairs dead sites 
         const dead = [_]usize{ 20 * w + 9, 37 * w + 44 };
         for (dead) |i| raw[i] = 0;
         var mended = raw;
-        try repairBayer(std.testing.allocator, &mended, w, w, raw.len / w, 0, 0, 512);
+        try repairQ3(std.testing.allocator, &mended, w, null, null);
         try std.testing.expect(mended[dead[1]] > 5000);
         if (sigma < 100) {
             try std.testing.expect(mended[dead[0]] > 300 and mended[dead[0]] < 750);
@@ -469,4 +495,28 @@ test "Q3 aborts all repairs when the original row source is ten columns away" {
     const original = raw;
     try std.testing.expectError(error.InvalidSample, repairDefects(std.testing.allocator, &raw, width));
     try std.testing.expectEqualSlices(u16, &original, &raw);
+}
+
+test "Q3 listed points and rectangles override zeros clipped by noise" {
+    var file: [1172]u8 = undefined;
+    file[0..1092].* = dng.q3CalibrationFixture();
+    dng.field(&file, 850, .little, 51008, 7, 80, 1092);
+    // A zero marker, then a point and a rectangle in the same dark cell.
+    const words = [_]u32{ 2, 4, 0x01030000, 0, 8, 0, 0, 5, 0x01030000, 0, 36, 0, 1, 1, 6, 6, 6, 8, 7, 10 };
+    for (words, 0..) |v, i| std.mem.writeInt(u32, file[1092 + 4 * i ..][0..4], v, .big);
+    const cal = try dng.q3Calibration(&file);
+    const w = 16;
+    var raw: [w * w]u16 = @splat(512);
+    @memset(raw[0..w], 100);
+    raw[6 * w + 6] = 0;
+    raw[6 * w + 8] = 16000;
+    raw[6 * w + 9] = 0;
+    raw[8 * w + 10] = 0;
+    var repairs = Repairs{};
+    defer std.testing.allocator.free(repairs.marked);
+    try repairQ3(std.testing.allocator, &raw, w, cal.listed, &repairs);
+    try std.testing.expect(repairs.overlaps(6, 6, 1) and repairs.overlaps(8, 6, 1));
+    try std.testing.expect(!repairs.overlaps(10, 8, 1));
+    try std.testing.expectEqualSlices(u16, &.{ 512, 512, 512, 512 }, raw[6 * w + 6 ..][0..4]);
+    try std.testing.expectEqual(1, raw[8 * w + 10]);
 }
