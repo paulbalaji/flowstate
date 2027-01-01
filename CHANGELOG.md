@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.17.0] - 2027-01-03
+## [0.17.0] - 2027-01-01
 
 [See what changed in 0.17.0](https://flowstate.rocks/blog/0-17-0/)
 

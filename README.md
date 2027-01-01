@@ -427,7 +427,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.17.0](https://flowstate.rocks/blog/0-17-0/), latest** · 3 January 2027 · Finer grain in night photos, panoramas and faster exports while editing. Back up your projects first.
+- **[0.17.0](https://flowstate.rocks/blog/0-17-0/), latest** · 1 January 2027 · Finer grain in night photos, panoramas and faster exports while editing. Back up your projects first.
 - **[0.16.0](https://flowstate.rocks/blog/0-16-0/)** · 1 January 2027 · More colour in bright skies, less waiting during Copy. Back up your projects first.
 - **[0.15.0](https://flowstate.rocks/blog/0-15-0/)** · 31 December 2026 · Faster RAW exports that use less memory.
 - **[0.14.0](https://flowstate.rocks/blog/0-14-0/)** · 31 December 2026 · Rate photos during Copy, check focus faster in Loupe and open lossless JPEGs.
