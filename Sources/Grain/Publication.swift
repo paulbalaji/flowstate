@@ -73,13 +73,18 @@ package struct PublishedFile: Sendable {
 }
 
 extension Imaging {
-    /// The only way to the Trash. FLOWSTATE_HOME has its own, so no check can touch the real one.
+    /// The only way to the Trash. FLOWSTATE_HOME has one of its own, so no check can reach the real one.
     package static func moveToTrash(_ url: URL) throws {
         let manager = FileManager.default
         guard let home = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] else { return try manager.trashItem(at: url, resultingItemURL: nil) }
-        let trash = URL(fileURLWithPath: home).appending(path: "Trash")
+        let trash = URL(fileURLWithPath: home).appending(path: "Trash"), stem = url.deletingPathExtension().lastPathComponent
         try manager.createDirectory(at: trash, withIntermediateDirectories: true)
-        try manager.moveItem(at: url, to: trash.appending(path: "\(UUID().uuidString) \(url.lastPathComponent)"))
+        var place = trash.appending(path: url.lastPathComponent), number = 1
+        while manager.fileExists(atPath: place.path) {
+            number += 1
+            place = trash.appending(path: try numbered(stem, number)).appendingPathExtension(url.pathExtension)
+        }
+        try manager.moveItem(at: url, to: place)
     }
 
     // A card copy can use names relative to its open folder. Projects may
