@@ -131,6 +131,17 @@ fn otherFrames(root: Ifd, w: usize, h: usize, end: usize) !bool {
     return true;
 }
 
+// Like the balance gains, the black levels are in R, Gr, Gb, B order.
+// The decoder subtracts them by site, starting at the uncropped origin.
+fn bySite(levels: [4]u16, cfa: [4]u8) [4]u16 {
+    return if (cfa[0] == 2) .{ levels[3], levels[2], levels[1], levels[0] } else levels;
+}
+
+test "PEF black levels follow the Bayer phase including the two greens" {
+    try std.testing.expectEqual([4]u16{ 69, 69, 68, 68 }, bySite(.{ 68, 68, 69, 69 }, .{ 2, 1, 1, 0 }));
+    try std.testing.expectEqual([4]u16{ 128, 128, 127, 128 }, bySite(.{ 128, 128, 127, 128 }, .{ 0, 1, 1, 2 }));
+}
+
 fn read(data: []const u8) !Input {
     var root = try Ifd.root(data);
     if (root.find(50706) != null or try root.scalar(262) != 32803 or try root.scalar(277) != 1) return error.UnsupportedPef;
@@ -180,7 +191,7 @@ fn read(data: []const u8) !Input {
         .crop = try cropRect(maker, w, h),
         .rotation = try Rotation.fromRoot(root),
         .cfa = cfa,
-        .black = black,
+        .black = bySite(black, cfa),
         .white = white,
         .neutral = .{ g / r, 1, g / b },
         .iso = if (exif.find(34855) != null) try exif.scalar(34855) else 0,
