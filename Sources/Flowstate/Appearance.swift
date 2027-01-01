@@ -281,7 +281,7 @@ struct PanelSurface: ViewModifier {
     @Environment(\.workspaceAppearance) private var choice
     var appearance: WorkspaceAppearance? = nil
     var dark: Color = .panel
-    enum Kind { case panel, stage, floating, drop, bar }
+    enum Kind { case panel, stage, floating, dialogue, drop, bar }
     var kind: Kind = .panel
     @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceTransparency) private var solid
@@ -289,10 +289,11 @@ struct PanelSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         let appearance = appearance ?? choice
-        let floating = kind == .floating || kind == .drop
+        let floating = [.floating, .dialogue, .drop].contains(kind)
         let neutral = kind == .stage
         let joined = kind == .panel && (appearance == .shell || appearance == .glow)
-        let radius = floating ? appearance.floatingRadius : joined || kind == .bar ? 0 : appearance.frame.radius
+        // A dialogue is nested in nothing but the window.
+        let radius = kind == .dialogue ? WorkspaceAppearance.dark.floatingRadius : floating ? appearance.floatingRadius : joined || kind == .bar ? 0 : appearance.frame.radius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let strong = contrast == .increased
         content

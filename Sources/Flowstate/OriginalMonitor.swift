@@ -163,9 +163,9 @@ extension Library {
         let verifyAll = force
         force = false
         library.checkingOriginals = true
-        task = Task(priority: .utility) { [weak self, photos = library.photos, audit] in
+        task = Task(priority: .utility) { [weak self, photos = library.photos, audit, engine = library.viewer.engine] in
             do {
-                let (issues, updates) = try await audit.review(photos, verifyAll: verifyAll) { [weak self] early in
+                let (issues, updates) = try await audit.review(photos, verifyAll: verifyAll, engine: engine) { [weak self] early in
                     guard !Task.isCancelled, let library = self?.library, library.canUpdateOriginals else { return }
                     library.showOriginalIssues(library.originalIssues.merging(early) { _, new in new }, complete: false)
                 }

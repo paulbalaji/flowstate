@@ -2,11 +2,11 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.15.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.15.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.16.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.16.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-[0.15.0](https://flowstate.rocks/blog/0-15-0/) exports full-size RAWs sooner and with less memory. The biggest difference is on photos with masks and effects. Your photos look the same.
+[0.16.0](https://flowstate.rocks/blog/0-16-0/) keeps more colour around bright lights in most RAWs. Copy shows the next photo sooner and finishes before the last full preview is ready.
 
-**Updating from 0.12.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your edits stay, but some RAW photos can look different. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
+**Updating from 0.15.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your edits stay, but some RAW photos can look different. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -25,7 +25,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 **Try a preset.** Rest the pointer on a Lightroom preset to preview it. Click the arrow to see which settings flowstate adapts or skips. Colour and Monochrome work without Lightroom, but colours and preset effects can differ.
 
-**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the background. Undo works while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If you’re naming a snapshot or collection, the name stays in the field until you can save it. If saving fails, reconnect the drive or make space and choose **Try Again**. **Quit Without Saving** loses unsaved edits. ⌘S won’t write them to a sidecar.
+**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the background. Undo works while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing, Undo and Redo pause at eight changes or three seconds, whichever comes first. If you try Undo or Redo during the pause, try again when saving finishes. You can still browse and zoom. If you’re naming a snapshot or collection, the name stays in the field until you can save it. If saving fails, reconnect the drive or make space and choose **Try Again**. **Quit Without Saving** loses unsaved edits. ⌘S won’t write them to a sidecar.
 
 ## Before you rely on it
 
@@ -63,7 +63,7 @@ On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This ste
 
 ### Other RAW notes
 
-RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet.
+RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet. Large uncompressed, tiled linear DNGs need enough memory to edit and export the full picture.
 
 If a Leica Q3 file has missing, unreadable or conflicting ISO values, flowstate estimates sensitivity from noise and tells you why under **Profile**. On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 
@@ -131,7 +131,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.15.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.16.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -271,7 +271,7 @@ A stalled read in Develop lets exports from other drives continue when memory al
 
 In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Noise Reduction matches and none has brush strokes.
 
-From 0.8.0, export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
+Export can work on up to three photos at once. It checks how much memory each photo needs, so one large photo needn’t slow down the whole batch. Replacements run one at a time. You can keep scrolling through the filmstrip while a batch exports. When you return to Grid after an edit, missing thumbnails start filling in straight away.
 
 For your first export, flowstate suggests **Exports** beside the project if it can write there. Choose **Change…** for another folder. The folder is created only when you click **Export**. Later exports reuse your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace protects moved originals, including RAWs with a corrected clock and DNGs with supported metadata changes. If a RAW doesn’t match a project photo or a previous export, Replace leaves it alone. Choose **Number** to keep both files. It checks linked originals again even if the target folder moved after confirmation. For other files, Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
 
@@ -294,6 +294,14 @@ Export counts existing files before you start. If an export fails, the report op
 
 Press ⌘' to make a virtual copy. It shares the original file and has its own edits. In Develop, press ⌘N to save a named snapshot. Choose it in Snapshots to apply it, then use ⌘Z to go back. Removing a photo from the project also removes its copies, snapshots and export records. The original file stays in place. Undo restores everything you removed.
 
+### Merge a panorama
+
+This isn’t in a release yet. Select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row or several, in any order. While flowstate reads the originals, it shows a first look if the previews it has saved are enough for one. Check the finished preview, then click **Merge**. Windows or tiles that all look the same can join in the wrong place.
+
+The panorama is one DNG next to the first photo, named after it with `-Panorama`, and joins the same project. White balance and highlights stay adjustable as in any RAW. It starts without the edits of its photos, but photos you turned by 90° say which way is up. It keeps the capture time that Library shows for the first photo, and of the camera settings only those that all its photos share. The originals don’t change. Undo never deletes the file.
+
+If a photo doesn’t fit the others, or the result would be too large for this Mac, flowstate names the reason before it merges anything. If you selected two panoramas at once, it says which photos belong together. Every photo needs something in its overlap to match, so a photo of nothing but clear sky can’t join. JPEGs and ProRAW photos can’t be joined, and panoramas in the selection stay out. Turn the camera without moving it: branches, railings and other things close by can break where two photos meet if you stepped to the side. Hold it level too, or a long horizon can bow.
+
 ### Find the edit behind an export
 
 Open the project you exported from. Drop a JPEG or TIFF on the window or choose **File → Find Exported Edit…**. A single exact match opens in Develop and shows the export date, even after a rename. If several edits match, flowstate selects the one with the same filename first.
@@ -314,7 +322,9 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v11 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
-0.13.0, 0.14.0 and 0.15.0 all use rendering version 9. 0.16.0 uses version 10, because clipped highlights get their colour back. 0.17.0 uses version 11, because **Noise Reduction** works on the sensor’s own data. Your saved adjustments stay the same. From 0.12.0, **After update** lists every RAW except RAF, including offline photos. Some won’t look different. The project can’t always tell which files have a Bayer pattern without opening the originals. Each virtual copy counts separately. [Changes in earlier versions](https://flowstate.rocks/blog/0-11-0/#different)
+0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists photos with Saturation changes, RAWs other than RAF with Noise Reduction, and Leica Q3 photos above ISO 8,000. Active masks and snapshots count too. Each virtual copy counts separately.
+
+0.13.0, 0.14.0 and 0.15.0 all use rendering version 9. 0.16.0 uses version 10, because clipped highlights get their colour back. Your saved adjustments stay the same. When updating from before 0.16.0, **After update** also lists every RAW except RAF, including offline photos. Some won’t look different. The project can’t always tell which files have a Bayer pattern without opening the originals. [Changes in earlier versions](https://flowstate.rocks/blog/0-11-0/#different)
 
 If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. If the notice itself is damaged, the project opens without it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
@@ -412,7 +422,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.15.0](https://flowstate.rocks/blog/0-15-0/), latest** · 31 December 2026 · Faster RAW exports that use less memory.
+- **[0.16.0](https://flowstate.rocks/blog/0-16-0/), latest** · 1 January 2027 · More colour in bright skies, less waiting during Copy. Back up your projects first.
+- **[0.15.0](https://flowstate.rocks/blog/0-15-0/)** · 31 December 2026 · Faster RAW exports that use less memory.
 - **[0.14.0](https://flowstate.rocks/blog/0-14-0/)** · 31 December 2026 · Rate photos during Copy, check focus faster in Loupe and open lossless JPEGs.
 - **[0.13.0](https://flowstate.rocks/blog/0-13-0/)** · 31 December 2026 · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail. Back up your projects first.
 - **[0.12.0](https://flowstate.rocks/blog/0-12-0/)** · 30 December 2026 · Masks sit above the sliders. Import groups a RAW with its JPEG. Export counts existing files and lets you reopen a failure report.
@@ -436,8 +447,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned for 0.16.0](https://flowstate.rocks/roadmap/#next)** · Highlights that keep their colour, better noise reduction and less waiting while a card copies. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
-- **[After that](https://flowstate.rocks/roadmap/#after)** · Panoramas, parts of a preset, film, double exposures and better shadows.
+- **[Planned for 0.17.0](https://flowstate.rocks/roadmap/#next)** · Noise reduction before colour is rebuilt, sharpening that leaves noise alone, more Saturation without turning skin orange, fewer colour fringes on Sony RAWs, faster exports while editing and panoramas. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[After that](https://flowstate.rocks/roadmap/#after)** · Film and double exposures are planned for 0.18.0. Parts of a preset and better shadows are also planned.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
@@ -460,6 +471,7 @@ flowstate includes work by others:
 
 - Colour in clipped highlights is rebuilt with a method adapted from [darktable](https://www.darktable.org/), under the GNU General Public License, version 3 or later. [Source and changes](docs/ported.md)
 - Quantisation tables for JPEG export from [jpegli](https://github.com/google/jpegli), under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
+- Matching, camera fit and seams for panoramas from [OpenCV](https://github.com/opencv/opencv), under the [Apache License 2.0](docs/opencv-LICENSE.txt). [What was adapted](docs/ported.md)
 - Camera colour from [rawtoaces-data](https://github.com/AcademySoftwareFoundation/rawtoaces-data), under the [Apache License 2.0](docs/rawtoaces-LICENSE.txt), and colour-matching functions from the CIE, under CC BY 4.0. [Sources](docs/camera-profiles.md#sources-and-licences)
 
 [Issues](https://github.com/paulbalaji/flowstate/issues)

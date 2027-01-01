@@ -219,6 +219,22 @@ package final class EngineFrame: @unchecked Sendable {
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
     }
 
+    /// A small frame of a panorama, which develops like its first photo.
+    init(joined frame: OpaquePointer, width: Int, height: Int, original: CGSize) throws {
+        var settings = sg_raw_settings()
+        guard sg_raw_as_shot(frame, nil, 0, &settings) == 0 else {
+            sg_raw_release(frame)
+            throw Failure("Could not read this photo’s white balance.")
+        }
+        source = nil
+        noise = CameraNoise()
+        staged = false
+        cleaned = OSAllocatedUnfairLock(uncheckedState: .impossible)
+        repairs = nil
+        originalSize = original
+        (handle, self.width, self.height, asShot) = (frame, width, height, settings)
+    }
+
     deinit {
         dropCleaned()
         sg_raw_release(handle)
@@ -575,6 +591,7 @@ package actor EngineQueue {
         // The reduced frame as decoded, and with its latest Noise and repairs.
         var frames = [(digest: String, frame: EngineFrame, drawn: EngineFrame?)]()
         var failures = [String: String]()
+        var mismatches = [URL: (digest: String, stamp: FileStamp)]()
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
@@ -713,7 +730,7 @@ package actor EngineQueue {
         // The first step of Noise cleans the mosaic. The picture stays until then.
         if source.needsBytes(photo.edits) {
             guard try await Self.stamp(photo) != nil else { return nil }
-            let data = try await Self.read(photo)
+            let data = try await read(photo)
             guard decoded(photo.digest) === source else { return nil }
             try source.untouched().clean(for: photo.edits, data: data)
         }
@@ -773,7 +790,7 @@ package actor EngineQueue {
     /// Asks the drive apart from this actor, so that one that says nothing leaves it to the other photos.
     func open(_ photo: Photo, read: Bool) async throws -> (stamp: FileStamp, data: Data?)? {
         guard let stamp = try await Self.stamp(photo) else { return nil }
-        return (stamp, read ? try await Self.read(photo) : nil)
+        return (stamp, read ? try await self.read(photo) : nil)
     }
 
     /// Nil if the original at hand is all that these edits need.
@@ -783,7 +800,30 @@ package actor EngineQueue {
 
     @concurrent package static func stamp(_ photo: Photo) async throws -> FileStamp? { try await photo.askStamp() }
 
-    @concurrent private static func read(_ photo: Photo) async throws -> Data { try await Imaging.verifiedOriginal(photo) }
+    @concurrent nonisolated func read(_ photo: Photo, limit: Int? = nil, stamp: FileStamp? = nil) async throws -> Data {
+        let raw = try await Imaging.originalBytes(photo, limit: limit ?? Imaging.originalLimit(photo.url))
+        try verify(photo, raw, stamp: stamp)
+        return raw
+    }
+
+    // Only a completed comparison can refuse a file. A failed read says nothing about its contents.
+    nonisolated func verify(_ photo: Photo, _ raw: Data, stamp: FileStamp? = nil) throws {
+        let digest = PreviewKey.hex(SHA256.hash(data: raw))
+        try Task.checkCancellation()
+        guard photo.matchesAcceptedBytes(raw, hash: digest) else {
+            if let stamp { cache.withLock { $0.mismatches[photo.url] = (photo.digest, stamp) } }
+            throw Failure.changedOriginal
+        }
+        checked(photo.url)
+        if photo.isRaw { Imaging.recordBaseline(photo, raw) }
+    }
+
+    // A folder event alone (for instance a new sidecar) leaves the same refusal in place.
+    package nonisolated func checked(_ url: URL, unless stamp: FileStamp? = nil) {
+        cache.withLock {
+            if let failed = $0.mismatches[url], failed.stamp != stamp { $0.mismatches[url] = nil }
+        }
+    }
 
     // Lend a matching native frame to one Fit draw. Never replace the
     // current photo or retain a second original for the brush.
@@ -799,7 +839,7 @@ package actor EngineQueue {
     // A brush may outlive the view. Check the file even on a hit, and let
     // the session retain the frame without changing the current zoom or pan.
     func brushSource(_ photo: Photo) async throws -> (frame: EngineFrame, data: Data) {
-        let data = try await Self.read(photo)
+        let data = try await read(photo)
         if let original, original.digest == photo.digest { return (original.frame, data) }
         return (try EngineFrame(data), data)
     }
@@ -809,7 +849,7 @@ package actor EngineQueue {
     package func prepareZoom(_ photo: Photo) async {
         guard !underPressure, original == nil, !Task.isCancelled,
               let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
-              let frame = try? await Self.openOriginal(photo, data: Self.read(photo), applyingEdits: true),
+              let frame = try? await Self.openOriginal(photo, data: read(photo), applyingEdits: true),
               !Task.isCancelled, !underPressure, original == nil else { return }
         original = Original(digest: photo.digest, frame: frame)
     }
@@ -863,14 +903,15 @@ package actor EngineQueue {
         if photo.isRaw {
             let frame: EngineFrame
             if grid {
-                let data = decoded(photo.digest)?.needsBytes(photo.edits) == true ? try await Self.read(photo) : nil
+                let data = decoded(photo.digest)?.needsBytes(photo.edits) == true ? try await read(photo) : nil
                 if let held = decoded(photo.digest) {
                     frame = try held.applying(photo.edits, .init(data: data, imaging: imaging))
                 } else {
-                    frame = try await openForGrid(photo, imaging, data: Self.read(photo), refine: true)
+                    let read = try await readForGrid(photo, imaging, stamp: stamp, refine: true)
+                    frame = try await openForGrid(photo, imaging, read, refine: true)
                 }
             } else {
-                let data = decoded(photo.digest)?.needsBytes(photo.edits) != false ? try await Self.read(photo) : nil
+                let data = decoded(photo.digest)?.needsBytes(photo.edits) != false ? try await read(photo) : nil
                 frame = try native(photo, keep: keep, .init(data: data, imaging: imaging))
             }
             let result = grid ? try await gridFit(photo, frame, imaging) : try rawFit(photo, frame, imaging)
@@ -916,6 +957,7 @@ package actor EngineQueue {
     nonisolated func frame(_ photo: Photo, masks: MaskSet? = nil) -> EngineFrame? {
         let edits = photo.edits
         guard let held = held(photo.digest, where: { $0.draws(edits) }) else { return nil }
+        checked(photo.url)
         if held.frame.suits(edits) { return held.frame }
         if let drawn = held.drawn, drawn.suits(edits) { return drawn }
         guard let next = try? { () throws -> EngineFrame in
@@ -965,6 +1007,9 @@ package actor EngineQueue {
     }
 
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
+    nonisolated func readFailure(_ photo: Photo) -> String? {
+        cache.withLock { $0.mismatches[photo.url]?.digest == photo.digest } ? Failure.changedOriginal.localizedDescription : nil
+    }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
     /// While Noise is `moving`, Fit gets the stages for the next steps as well.
@@ -1005,16 +1050,20 @@ package actor EngineQueue {
     // while the shader library starts and on smaller Macs.
     private var unpacking = 0
 
-    private func openForGrid(_ photo: Photo, _ imaging: Imaging, data: Data, refine: Bool) async throws -> EngineFrame {
+    private func readForGrid(_ photo: Photo, _ imaging: Imaging, stamp: FileStamp?, refine: Bool) async throws -> (data: Data, first: EngineQueue?) {
+        let data = try await read(photo, stamp: stamp)
         let pair = imaging.memory >= 16 << 30 && imaging.memory < 24 << 30
         while unpacking > 0 && (!refine || underPressure || imaging.memory < 16 << 30 ||
             pair && (unpacking >= 2 || !PhotoBudget.idle)) {
             try await Task.sleep(for: .milliseconds(16))
         }
+        return (data, pair && unpacking == 1 ? self : nil)
+    }
+
+    private func openForGrid(_ photo: Photo, _ imaging: Imaging, _ read: (data: Data, first: EngineQueue?), refine: Bool) async throws -> EngineFrame {
         unpacking += 1
         defer { unpacking -= 1 }
-        let first = pair && unpacking == 2 ? self : nil
-        return try await Self.openOriginal(photo, data: data, applyingEdits: refine, imaging: imaging, behind: first)
+        return try await Self.openOriginal(photo, data: read.data, applyingEdits: refine, imaging: imaging, behind: read.first)
     }
 
     // If a drag started during decode, finish one RAW before filtering the other.
@@ -1049,6 +1098,10 @@ package actor EngineQueue {
         let stamp = try await Self.stamp(photo)
         // Without its drive, a photo that is open can still show everything but a first use of Noise.
         guard stamp != nil || decoded(photo.digest) != nil else { return (.offline, nil, nil) }
+        if let stamp {
+            checked(photo.url, unless: stamp)
+            if let reason = readFailure(photo) { return (.failed(reason), nil, nil) }
+        }
         let lacking = decoded(photo.digest)?.needsBytes(photo.edits) == true, away = stamp == nil && lacking
         if away, let plain = held(photo.digest, where: { $0.colour == photo.edits.rawColour && $0.noise.mix == nil }) { return (.offline, nil, plain.frame) }
         let moving = moving && photo.edits.cameraNoise.mix != nil
@@ -1062,7 +1115,7 @@ package actor EngineQueue {
             var data: Data?
             let quick = quick || away
             if !quick, lacking {
-                data = try await Self.read(photo)
+                data = try await read(photo, stamp: stamp)
                 held = decoded(photo.digest)
                 if let frame = ready() { return (.ready, nil, frame) }
             }
@@ -1072,7 +1125,7 @@ package actor EngineQueue {
                 if retain == .native { retainOnly(photo.digest) }
             } else if retain == .none, !refine, held == nil, original != nil, !underPressure, unpacking == 0 {
                 full = nil
-                let data = try await Self.read(photo)
+                let data = try await read(photo, stamp: stamp)
                 verified = true
                 if let frame = ready() { return (.ready, nil, frame) }
                 unpacking += 1
@@ -1089,19 +1142,21 @@ package actor EngineQueue {
                     verified = true
                     source = refine && !quick ? try held.applying(photo.edits, .init(data: data, imaging: grid)) : held
                 } else if let grid {
-                    let data = try await Self.read(photo)
+                    let read = try await readForGrid(photo, grid, stamp: stamp, refine: refine)
                     verified = true
-                    source = try await openForGrid(photo, grid, data: data, refine: refine)
+                    // A reduction that arrived while queued can supply a quick tile, never Fit.
+                    if !refine, let frame = ready() { return (.ready, nil, frame) }
+                    source = try await openForGrid(photo, grid, read, refine: refine)
                     // The canvas may have prepared the same RAW during the read.
                     if let frame = ready() { return (.ready, refine ? source : nil, frame) }
                 } else {
-                    let bytes = try await Imaging.originalBytes(photo, limit: Imaging.originalLimit)
+                    let bytes = try await Imaging.originalBytes(photo, limit: Imaging.originalLimit(photo.url))
                     if let frame = ready() { return (.ready, nil, frame) }
                     // The original on screen before goes first, so there are never two at full size.
                     if retain == .native { retainOnly(photo.digest) }
                     // Decode the same immutable bytes while checking the original.
                     // Publish neither a frame nor a decode error before verification.
-                    async let verification: Void = Imaging.verifyOriginal(photo, bytes)
+                    async let verification: Void = verify(photo, bytes, stamp: stamp)
                     let opened = Result { try EngineFrame(bytes) }
                     try await verification
                     verified = true
@@ -1129,6 +1184,7 @@ package actor EngineQueue {
                 cache.failures[photo.digest] = nil
                 // Three stages are as large as three photos. Only the one on screen keeps them.
                 cache.frames.removeAll { $0.frame.staged || frame.staged && $0.digest == photo.digest && $0.frame.colour == frame.colour }
+                cache.mismatches[photo.url] = nil
                 if cache.frames.count == Self.limit { cache.frames.removeFirst() }
                 cache.frames.append((photo.digest, frame, nil))
             }
@@ -1137,7 +1193,6 @@ package actor EngineQueue {
         catch let error as Unfinished { return (.failed(error.localizedDescription), nil, nil) }
         catch {
             try Task.checkCancellation()
-            // A read or verification error describes this path, not the RAW at its new location.
             if verified {
                 cache.withLock {
                     $0.failures[photo.digest] = error.localizedDescription
@@ -1293,15 +1348,16 @@ extension Imaging {
     }
 
     /// The finished picture for the grid. Nil if the original is away.
-    package func settledThumbnail(_ photo: Photo, after quick: Preview) async throws -> Preview? {
-        try await withPhoto(photo, .grid, bytesPerPixel: 48) {
+    package func settledThumbnail(_ photo: Photo, revision: Int = 0, after quick: Preview) async throws -> Preview? {
+        let key = try requestTile(photo)
+        return try await drawTile(photo, key: key, revision: revision, fit: true) { _ in
             try Task.checkCancellation()
             let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo), grid: true)
             try Task.checkCancellation()
             // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
             if image == nil, await originalIsAway(photo) { return nil }
             let preview = settle(try image.map { Preview(try gridImage($0)) } ?? quick, for: photo)
-            keepTile(preview, for: photo)
+            keepTile(preview, for: photo, key: key)
             return preview
         }
     }
@@ -1408,7 +1464,7 @@ extension Imaging {
                 guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0 || edits.repairs != nil,
                       let stamp = try? await photo.askStamp(), !stamp.placeholder else { return nil }
-                let data = try await Self.verifiedOriginal(photo), camera = try EngineFrame(data)
+                let data = try await engine.read(photo), camera = try EngineFrame(data)
                 frame = try loupe ? camera.forLoupe(neutral, .init(data: data)) : camera.quickPreview(neutral)
             }
             let rendered: CGImage

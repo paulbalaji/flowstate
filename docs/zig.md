@@ -73,7 +73,9 @@ Version 9 changes Nikon, Canon and Fujifilm decoding and Bayer colour. Offline, 
 
 Version 10 rebuilds clipped highlights. The list stays the same because clipping can be unknown offline.
 
-Version 11 moves Noise onto the mosaic. It lists every RAW except RAF where the photo or a mask adds Noise, because a project can’t tell offline which RAWs hold a mosaic. A mask that could only take Noise away changes nothing. Above ISO 3,200 the same RAWs are listed even with Noise at zero. The [original Bayer frame](camera-profiles.md#raw-noise-reduction) can show fewer dark specks.
+Version 11 changes Saturation on warm colours. Check the photo and its snapshots, including active masks. Skip Monochrome and matching masks whose adjustments cancel out. Zig and Metal combine the slider and mask values before adjusting colour once, after the grey mix and before grading.
+
+It also moves Noise onto the mosaic. It lists every RAW except RAF where the photo or a mask adds Noise, because a project can’t tell offline which RAWs hold a mosaic. A mask that could only take Noise away changes nothing. Above ISO 3,200 it lists these RAWs even at Noise 0 because [measured greens](raw-noise.md#noise) can change. This can include linear DNGs that draw as before.
 
 ### Saved previews
 

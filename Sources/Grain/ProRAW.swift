@@ -1,15 +1,20 @@
 import CoreGraphics
-import CryptoKit
 import Darwin
 import Foundation
 import GrainZig
 import ImageIO
 
 extension Imaging {
-    static let originalLimit = 256 << 20
+    // Linear DNG stores six bytes per pixel. Leave five times the input
+    // for decoding, rendering and delivery. What opens can also be checked.
+    static func originalLimit(_ url: URL) -> Int {
+        let camera = 256 << 20
+        guard url.pathExtension.lowercased() == "dng" else { return camera }
+        return max(camera, Int(PhotoBudget.limit(ProcessInfo.processInfo.physicalMemory) / 6))
+    }
 
     package static func dngDigest(_ url: URL, _ data: Data, checking photo: Photo? = nil) -> String? {
-        guard url.pathExtension.lowercased() == "dng", data.count <= originalLimit else { return nil }
+        guard url.pathExtension.lowercased() == "dng", data.count <= originalLimit(url) else { return nil }
         // ImageIO can turn a blank digit into zero at import. A date that
         // still reads exactly as it did then need not have been well formed.
         var checkClock = false
@@ -22,24 +27,11 @@ extension Imaging {
         return result.map { String(format: "%02x", $0) }.joined()
     }
 
-    static func verifiedOriginal(_ photo: Photo, limit: Int = originalLimit) async throws -> Data {
-        let raw = try await originalBytes(photo, limit: limit)
-        try verifyOriginal(photo, raw)
-        return raw
-    }
-
     static func originalBytes(_ photo: Photo, limit: Int) async throws -> Data {
         try await PhotoBudget.reading(photo.url, .bytes(limit)) {
             // Linked JPEGs still refer to the original protected by Export.
             try readCameraFile(photo.isRaw ? photo.url : photo.url.resolvingSymlinksInPath(), limit: limit)
         }
-    }
-
-    static func verifyOriginal(_ photo: Photo, _ raw: Data) throws {
-        let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-        guard photo.matchesAcceptedBytes(raw, hash: digest) else { throw Failure.changedOriginal }
-        try Task.checkCancellation()
-        if photo.isRaw { recordBaseline(photo, raw) }
     }
 
     static func recordBaseline(_ photo: Photo, _ raw: Data) {

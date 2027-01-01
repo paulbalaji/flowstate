@@ -141,7 +141,8 @@ fn vote(a: *const Cells, comptime c: usize, dx: f32, dy: f32, distance: f32, dir
     return shared / d;
 }
 
-pub fn refine(frame: xtrans.Frame, lens: *xtrans.Lateral) void {
+// Keep the vote arrays off the stack while the RAF stripes are unpacked.
+pub noinline fn refine(frame: xtrans.Frame, lens: *xtrans.Lateral) void {
     const offset = centred(frame.cfa) orelse return;
     const w = frame.width;
     const h = frame.height;

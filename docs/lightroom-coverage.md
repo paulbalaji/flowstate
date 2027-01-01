@@ -46,9 +46,10 @@ Not planned: a map, face groups, search by description.
 | Glow [#37](https://github.com/paulbalaji/flowstate/issues/37) | Up to five per photo, one of each style | |
 | Batches | Copy, Sync, Auto Sync, Previous, Match Total Exposures | Matching brightness as the light changes [#135](https://github.com/paulbalaji/flowstate/issues/135), no longer planned |
 | Versions | Virtual copies, snapshots, history for the session | History after closing |
+| Panoramas [#56](https://github.com/paulbalaji/flowstate/issues/56) | Rows and grids of RAWs from one camera, saved as a DNG | |
 | Other apps [#58](https://github.com/paulbalaji/flowstate/issues/58) | Finished JPEGs open in JPEGmini Pro | A TIFF there and back |
 
-Not planned: HDR merging. Planned: panoramas from one or several rows [#56](https://github.com/paulbalaji/flowstate/issues/56).
+Not planned: HDR merging.
 
 ### Preset mapping
 

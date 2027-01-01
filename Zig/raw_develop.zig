@@ -124,6 +124,9 @@ pub const Prepared = struct {
     sony_detail: bool = false,
     sony_mono: bool = true,
     full_long_edge: usize = 0,
+    // Only for a panorama: stops that its values are held down to keep highlights.
+    // The decoders finished its photos before they were joined.
+    headroom: ?f64 = null,
     noise: ?raw_noise.Model = null,
     chroma_calibration: ?chroma.Calibration = null,
     spread: ?*preview.Spread = null,
@@ -157,6 +160,7 @@ pub const Prepared = struct {
 
     /// Whether the file holds a Bayer mosaic that can be cleaned.
     pub fn bayer(self: *const Prepared) bool {
+        if (self.headroom != null) return false;
         return switch (self.model) {
             .raf => false,
             .iphone => |phone| phone.bayer,
@@ -281,6 +285,14 @@ test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
 }
 
 fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
+    // Before the cameras, whose name a panorama keeps.
+    const panorama = @import("panorama_file.zig");
+    if (panorama.record(data)) |record| {
+        if (!options.built_in or options.imported or options.detail) return 8;
+        const frame = destination orelse return 0;
+        frame.* = panorama.read(data, record) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+        return 0;
+    }
     if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
         if (!options.built_in or options.imported or options.detail) return 8;
         const raf = @import("raf.zig");
@@ -654,11 +666,11 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         sg_raw_release(frame);
         return status;
     }
-    if (sg_raw_estimated_white(frame)) {
+    if (sg_raw_estimated_white(frame) and frame.headroom == null) {
         frame.neutral = canon.estimateWhite(bare(frame.pixels(frame.colour)), frame.sensorWidth(), frame.neutral);
     }
     const calibration = measured.cameras.get(frame.model);
-    if (frame.noise == null) {
+    if (frame.noise == null and frame.headroom == null) {
         const calibrated = switch (frame.model) {
             .r6 => |v| v.cal.levels.black == 2048,
             .canon5d4 => |v| v.high_pedestal,
@@ -755,6 +767,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: *sign
         sg_raw_release(frame);
         return cameraFailure(err, 6);
     };
+    if (frame.headroom) |ev| {
+        frame.meter.bright = @min(1, frame.meter.bright * @exp2(ev));
+        frame.meter.dark = @min(1, frame.meter.dark * @exp2(ev));
+    }
     w.* = frame.width;
     h.* = frame.height;
     out.* = frame;
@@ -777,6 +793,11 @@ pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize,
     if (status != 0) return status;
     if (!request.done) return 0;
     if (twin.width != src.width or twin.height != src.height or !std.meta.eql(grid.scale, src.colour.scale)) return 5;
+    return finishClean(src, twin, grid.most, out);
+}
+
+// Keep the colour calibration tables off the decoder's stack.
+noinline fn finishClean(src: *const Prepared, twin: *Prepared, most: u32, out: *?*Prepared) c_int {
     if (src.chroma_calibration) |*cal| finishColour(src, cal, twin.colour) catch |err| return cameraFailure(err, 5);
     const dst = allocator.create(Prepared) catch return 5;
     dst.* = src.*;
@@ -789,7 +810,7 @@ pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize,
     twin.colour.storage = &.{};
     if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test) {
         // Colour Noise starts from the means that come with the reading.
-        _ = @import("preview.zig").meterCamera(&dst.colour.buffer, dst.pixels(dst.colour), dst.colour.scale, dst.sensorWidth(), grid.most) catch |err| {
+        _ = @import("preview.zig").meterCamera(&dst.colour.buffer, dst.pixels(dst.colour), dst.colour.scale, dst.sensorWidth(), most) catch |err| {
             sg_raw_release(dst);
             return cameraFailure(err, 6);
         };
@@ -1258,6 +1279,28 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     return 0;
 }
 
+/// An empty reduced frame of another size that develops like `src`.
+pub fn joined(src: *const Prepared, w: usize, h: usize, full: usize, headroom: f64) !*Prepared {
+    const dst = try allocator.create(Prepared);
+    errdefer allocator.destroy(dst);
+    dst.* = src.*;
+    dst.width = w;
+    dst.height = h;
+    dst.rotation = .none;
+    dst.full_long_edge = full;
+    dst.headroom = headroom;
+    // The joined plane already holds linear light at the scale of the DNG.
+    dst.colour.scale = .{};
+    dst.colour.area = &rebuilt.none;
+    dst.spread = null;
+    dst.cache = null;
+    dst.cube = null;
+    dst.noise_curve = try src.copyNoiseCurve();
+    errdefer if (dst.noise_curve) |curve| allocator.destroy(curve);
+    dst.colour.averages = try pages.buffer(allocator, Linear, w * h);
+    return dst;
+}
+
 const Selection = @import("profile_choice.zig").Selection;
 
 fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response) void {
@@ -1434,7 +1477,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
             } else .{ .soften_white = calibration.warm_cast },
         },
         .transform = try cameraTransform(frame, edits),
-        .ramp = @exp2(exposure + edits.exposure_ev),
+        .ramp = @exp2(exposure + (frame.headroom orelse 0) + edits.exposure_ev),
+        .capture = @exp2(frame.headroom orelse 0),
         .treatment = .prophoto,
         .response = response,
         .soften_green = estimated,

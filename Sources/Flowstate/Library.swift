@@ -40,7 +40,7 @@ enum Ordering: String, CaseIterable, Codable {
 
 enum Sheet: String, CaseIterable, Identifiable {
     case ingest, classicImport, export, album, credit, time, rename, statistics, findOriginals
-    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective
+    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective, panorama
     var id: String { rawValue }
 }
 
@@ -902,7 +902,7 @@ final class Library {
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
                 whenOpened = (active.map { [$0] } ?? [], active)
-            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective:
+            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective, .panorama:
                 whenOpened = (selection, active)
             default:
                 whenOpened = ([], nil)
@@ -965,6 +965,7 @@ final class Library {
 
     private func reportImport(_ receipt: ImportReceipt) {
         status = receipt.text
+        weigh([receipt.added, receipt.skipped, receipt.failed].filter { $0.files > 0 }.map(\.label))
         showingImportReceipt = !receipt.cancelled && receipt.failed.files == 0 && receipt.added.files > 0
     }
 
@@ -974,15 +975,33 @@ final class Library {
 
     var status = "Ready" {
         didSet {
+            heavyNumbers = []
+            givenUp = nil
             showingImportReceipt = false
             exportedFolder = nil
             reportedMissing = []
             settingsNotice = nil
+            skippedEdit = false
             statusIsAboutEdit = editing
             if !editing { otherStatus = status }
         }
     }
+    /// The numbers of a finished import or export in `status`. They carry more weight on the line than its words.
+    private(set) var heavyNumbers = [Range<String.Index>]()
+    /// Each phrase starts with its number, and they come in this order.
+    private func weigh(_ phrases: [String]) {
+        var rest = status.startIndex
+        heavyNumbers = phrases.compactMap { phrase in
+            // 1 photo is no part of 21 photos.
+            guard let place = status.range(of: "(?<![\\d,.])" + NSRegularExpression.escapedPattern(for: phrase), options: .regularExpression,
+                                           range: rest..<status.endIndex),
+                  let end = status[place].firstIndex(of: " ") else { return nil }
+            rest = place.upperBound
+            return place.lowerBound..<end
+        }
+    }
     /// Undo and Redo take back what such a message says, so it goes with them. Anything else on the line stays.
+    @ObservationIgnored private var skippedEdit = false
     @ObservationIgnored private var statusIsAboutEdit = false
     @ObservationIgnored private var otherStatus = "Ready"
     @ObservationIgnored private var editing = false
@@ -1273,7 +1292,7 @@ final class Library {
 
     private(set) var savedFilters: [SavedFilter]
     @ObservationIgnored private var searchStarted = false
-    private var searchPending: Bool { !filter.search.isEmpty && model.search == nil }
+    var searchPending: Bool { !filter.search.isEmpty && model.search == nil }
     var filter = SavedFilter(name: "") {
         didSet {
             burstOffer = nil
@@ -1742,6 +1761,7 @@ final class Library {
         if !parts.isEmpty {
             if !reconnecting.isEmpty { edited() }
             status = parts.joined(separator: " ")
+            skippedEdit = message.isEmpty && count.files > 0
         }
     }
 
@@ -2297,6 +2317,7 @@ final class Library {
             burstOffer = nil
             let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
             try save(changed)
+            if editsOnly && skippedEdit { unsay(status) }
             if let inverse {
                 let pending = changed.contains(where: \.needsDetails) ? inverse : nil
                 if let pending { pendingUndo.add(pending) }
@@ -2356,6 +2377,8 @@ final class Library {
         return job == nil ? nil : jobWait
     }
     private var jobWait: String?
+    /// What Stop says about a finished file.
+    @ObservationIgnored private var leftBehind: String?
 
     // Keep the standard Edit menu and text responder except when a project
     // action is at the top of either stack. The action itself checks again.
@@ -2367,6 +2390,19 @@ final class Library {
     // Give provisional edits separate targets so UndoManager can drop
     // empty actions from either stack without losing the rest of a group.
     @ObservationIgnored private let pendingUndo = NSHashTable<PhotoModel.Inverse>.weakObjects()
+
+    private static let undoSkipped = "Undo skipped while saving. Try again."
+    private static let redoSkipped = "Redo skipped while saving. Try again."
+
+    var saveNotice: String? {
+        project.saves.notice ?? (status == Self.undoSkipped || status == Self.redoSkipped ? status : nil)
+    }
+
+    // Saving can finish before the next frame. Keep the refusal until the person retries.
+    func skippedUndo(redo: Bool) {
+        edited()
+        status = redo ? Self.redoSkipped : Self.undoSkipped
+    }
 
     func clearUndo() {
         undo?.removeAllActions(withTarget: self)
@@ -2426,6 +2462,8 @@ final class Library {
     }
 
     @ObservationIgnored private var jobGeneration = 0
+    /// The job that Stop gave up on, until anything newer is said or started.
+    @ObservationIgnored private var givenUp: Int?
     @ObservationIgnored private var journal: Project.Journal?
     @ObservationIgnored var workingFile: String?
     /// Photos an export or a copy has yet to finish, for the question before quitting.
@@ -2464,6 +2502,7 @@ final class Library {
         guard job == nil, !closed, !project.saves.sealed else { return }
         burstOffer = nil
         jobWait = wait
+        (leftBehind, givenUp) = (nil, nil)
         unfinished = work
         let generation = jobGeneration
         driveWait = DriveWait()
@@ -2480,6 +2519,7 @@ final class Library {
                     if wasExporting, sheet == .export, exportSummary == nil {
                         if exportNotice != nil { sheet = .export } else { sheet = nil }
                     }
+                    if let leftBehind { status = "\(Task.isCancelled ? "Cancelled" : "Stopped"). \(leftBehind)" }
                 }
             }
             do {
@@ -2527,6 +2567,7 @@ final class Library {
     func abandonJob() {
         guard let job else { return }
         job.cancel()
+        let generation = jobGeneration
         jobGeneration += 1
         let stoppedExport = exportProgress != nil, known = completed?()
         if stoppedExport {
@@ -2554,7 +2595,11 @@ final class Library {
         workingFile = nil
         // Add never writes the original. Its readers may still be decoding
         // bytes in memory, so a slow cancellation says nothing about the drive.
-        if adding { status = "Cancelled"; return }
+        if adding {
+            status = "Cancelled"
+            givenUp = generation
+            return
+        }
         status = "The drive isn’t responding. " + (names.isEmpty
             ? "Check the files before trying again."
             : "The state of \(names) is unknown. Check before trying again.")
@@ -2621,6 +2666,7 @@ final class Library {
             if let mark = exporting.removeValue(forKey: old.id) { exporting[updated.id] = mark }
             relinked[old.id] = updated
             moved.append(i)
+            viewer.engine.checked(updated.url)
             moveUnread(old, to: updated)
             photos[i] = updated
         }
@@ -2848,6 +2894,44 @@ final class Library {
         }
     }
 
+    /// Saves the panorama next to its first photo and adds it to the project.
+    /// Stop puts a finished one in the Trash.
+    func merge(_ panorama: Panorama) {
+        guard job == nil else { return }
+        sheet = nil
+        let work = UnfinishedWork(kind: .merging, left: 1, total: PhotoCount(files: 1, pairs: 0))
+        let generation = jobGeneration
+        var made: PublishedFile?
+        run(wait: "Finish merging first", work: work, finally: { [self] in
+            guard let made, model.find(PathKey(made.url.path)) == nil else { return }
+            let place = await made.takeBack(), name = made.url.lastPathComponent
+            let words: String? = switch place {
+            case .trashed: "\(name) is in the Trash."
+            case .left: "\(name) was left in the folder."
+            case .unknown: "\(name) may still be in the folder."
+            case .gone: nil
+            }
+            // Without an answer from the drive the job has already ended, with one word. Only its own word gets more.
+            if generation == jobGeneration { leftBehind = words }
+            else if let words, givenUp == generation { status = "Cancelled. \(words)" }
+        }) { [self] in
+            let revision = selectionRevision
+            incoming = ([], false)
+            defer { if generation == jobGeneration { incoming = nil } }
+            status = "Merging \(PhotoCount(files: panorama.photos.count, pairs: 0).label)…"
+            let merged = try await viewer.merge(panorama, avoiding: Set(photos.map { PathKey($0.url.path) })), file = merged.url
+            made = merged
+            try Task.checkCancellation()
+            guard generation == jobGeneration else { return }
+            let batch = try await ImportBatch(engine: worker, destination: nil, photographer: panorama.photos[0].photographer, library: photos)
+            try await addReferences([file], batch: batch) { false }
+            guard generation == jobGeneration, let place = model.find(PathKey(file.path)) else { return }
+            let dated = photos[place].capture == panorama.photos[0].displayCapture
+            if error == nil { status = "Saved \(file.lastPathComponent)" + (dated ? "" : ". Couldn’t update the capture time.") }
+            if revision == selectionRevision, model.find(photos[place].id, visible: true) != nil { select(photos[place]) }
+        }
+    }
+
     func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, listed: [URL]? = nil, known: [URL: ImportedPhotos.Copy] = [:], others: String? = nil,
                 photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil,
                 tracking: URL? = nil) {
@@ -2864,7 +2948,7 @@ final class Library {
         final class Folders { var made = [URL]() }
         let folders = Folders()
         let submitted = sheet == .ingest ? importDraft : nil
-        let work = UnfinishedWork(importing: true, left: files.count, total: PhotoCount(urls: files))
+        let work = UnfinishedWork(kind: .importing, left: files.count, total: PhotoCount(urls: files))
         run(wait: "Finish importing first", work: work, finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"
@@ -2922,6 +3006,7 @@ final class Library {
             let listed = listed ?? files
             var progress = ImportBatch.Plan.Progress(plan)
             var invalid = Set<URL>()
+            var receipts = OriginalAudit.Receipts()
             var failures = plan.failures
             let shots = submitted?.selection.shots ?? ImportedPhotos.Listing(review: listed)
             var failedFiles = Set<URL>()
@@ -2938,7 +3023,7 @@ final class Library {
                     index()
                     if let first {
                         if reviewing { showFirst(first) }
-                        startMonitoring()
+                        startMonitoring(receipts: receipts)
                         offerBursts(Array(progress.added.subtracting(invalid)), earlier: known.values.map(\.url))
                     }
                 }
@@ -3079,7 +3164,8 @@ final class Library {
             guard generation == jobGeneration else { return }
             if !reviewing { unfinished = nil }
             workingFile = nil
-            var changed = await batch.recheck()
+            var changed: [URL]
+            (changed, receipts) = await batch.recheck(added: progress.added)
             if let discovery {
                 invalid = Set(changed)
                 reviewed.removeAll { invalid.contains($0.url) }
@@ -3109,7 +3195,11 @@ final class Library {
                     return
                 }
             }
-            if let backup { changed += await backup.recheck() }
+            if let backup {
+                let other = await backup.recheck(added: progress.added)
+                changed += other.changed
+                receipts.merge(other.receipts) { first, _ in first }
+            }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let incomplete = transferFailures > 0 || !changed.isEmpty
             let firstCopies = await batch.newPhotos, secondCopies = await backup?.newPhotos ?? []
@@ -3168,6 +3258,7 @@ final class Library {
                 status += " \(label) copied but not added. Import again to add \(waiting.count == 1 ? "it" : "them")."
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
+            if !new.isEmpty, remaining.isEmpty, !incomplete { weigh([copied.label]) }
             if !missing.isEmpty || !waiting.isEmpty || !failures.isEmpty || error != nil {
                 var details = [error, status].compactMap { $0 }
                 // A vanished drive can produce several errors per photo.
@@ -3272,13 +3363,31 @@ final class Library {
     }
 
     struct ExportSummary {
+        /// One number of the result, such as 2 skipped, and how the report draws each of these photos.
+        struct Tally {
+            let number: Int, label: String, cell: PhotoCell.Kind
+        }
+        /// Files with one reason, such as those that already existed.
+        struct Note: Equatable {
+            var names = [String]()
+            let reason: String
+        }
+
         let title: String
         var batch: DeliveryBatch
         var folder: URL { batch.folder }
+        /// All photos of the batch, whatever became of them.
+        let total: PhotoCount
+        /// The whole result in one sentence.
         let counts: String
+        let tally: [Tally]
+        /// What else `counts` says, such as 1 photo without RAW.
+        let remarks: [String]
+        /// Every photo is in one of the numbers, and only in that one. Otherwise they all count files.
+        let countsPhotos: Bool
         var skippedRaw = Set<Photo.ID>()
         var groups: [(reason: String, items: [DeliveryReport.Missing])]
-        let details: [String]
+        let details: [Note]
         var retry: DeliveryBatch?
         var outcomes: [Photo.ID: ExportOutcome]
 
@@ -3456,15 +3565,11 @@ final class Library {
         status = "Exporting 0 of \(batch.count.formatted())"
         unfinished = UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))
         var results = [DeliveryReport]()
-        // JPEG + RAW can write two outputs from one source. In the other formats,
-        // count only the originals whose outputs are in this part of the receipt.
-        let paired = batch.options.format == .both
-        func resultCount(_ files: Int, where included: (DeliveryReport) -> Bool) -> String {
-            if paired { return PhotoCount.fileLabel(files) }
-            let ids = Set(results.compactMap { included($0) ? $0.photo : nil })
-            return count(ids).label
-        }
-        func exported() -> String { resultCount(results.reduce(0) { $0 + $1.written.count }) { !$0.written.isEmpty } + " exported" }
+        // JPEG + RAW makes two files from one photo, and a RAW and JPEG that don't match are exported one by one. Each file can
+        // end differently, so then all numbers count files. No photo stands in two of them.
+        let total = count(Set(batch.pictures.map(\.id))), countsPhotos = batch.options.format != .both && total.pairs == 0
+        func size(_ number: Int) -> String { countsPhotos ? PhotoCount(files: number, pairs: 0).label : PhotoCount.fileLabel(number) }
+        func exported() -> String { size(results.reduce(0) { $0 + $1.written.count }) + " exported" }
         completed = { (exported() + ".", []) }
         // An in-flight decoder may still be finishing a synchronous call.
         // Drain the cancelled checks before Export can open the same RAW.
@@ -3494,7 +3599,7 @@ final class Library {
         // Stop can come after the last file. Then nothing was left out and the export has finished.
         var cancelled = stopped > 0
         let warnings = results.flatMap(\.warnings)
-        var details = [String]()
+        var details = [ExportSummary.Note]()
         func describe(_ notices: [DeliveryReport.Notice]) {
             for (reason, files) in Dictionary(grouping: notices, by: \.reason).sorted(by: { $0.key < $1.key }) {
                 let heading: String
@@ -3503,18 +3608,23 @@ final class Library {
                 } else {
                     heading = files.count == 1 ? reason : "\(PhotoCount.fileLabel(files.count))  ·  \(reason)"
                 }
-                details.append(([heading] + files.map(\.filename)).joined(separator: "\n"))
+                details.append(.init(names: files.map(\.filename), reason: heading))
             }
         }
         describe(warnings)
         describe(skipped.map { .init($0.filename, $0.reason) } + withoutRaw.map { .init($0.name, "No RAW selected.") })
-        var counts = exported()
-        if !skipped.isEmpty { counts += "  ·  \(skipped.count.formatted()) skipped" }
-        if missing.count > stopped { counts += "  ·  \((missing.count - stopped).formatted()) failed" }
-        if stopped > 0 { counts += "  ·  \(stopped.formatted()) unfinished" }
-        if !withoutRaw.isEmpty { counts += "  ·  \(PhotoCount(withoutRaw).label) without RAW" }
+        var tally = [ExportSummary.Tally]()
+        for (number, word, cell) in [(written, "exported", PhotoCell.Kind.filled), (skipped.count, "skipped", .quiet),
+                                     (missing.count - stopped, "failed", .failed), (stopped, "unfinished", .quiet)] where number > 0 {
+            // The first number says what they all count. Nothing exported leaves that to the failures.
+            tally.append(.init(number: number, label: (tally.isEmpty ? size(number) : number.formatted()) + " " + word, cell: cell))
+        }
+        var remarks = [String]()
+        if !withoutRaw.isEmpty { remarks.append("\(PhotoCount(withoutRaw).label) without RAW") }
         let skippedRaw = Set(results.compactMap(\.skippedRaw))
-        if !skippedRaw.isEmpty { counts += "  ·  " + PhotoCount.skippedRaw(skippedRaw.count) }
+        if !skippedRaw.isEmpty { remarks.append(PhotoCount.skippedRaw(skippedRaw.count)) }
+        func sentence() -> String { (tally.map(\.label) + remarks).joined(separator: "  ·  ") }
+        var counts = sentence()
         let rendered = results.compactMap(\.renderedFile)
         var handoffFailed = false
         let action = batch.options.action
@@ -3522,27 +3632,33 @@ final class Library {
             status = counts
             do {
                 try await action.open(rendered)
-                if case .application(let app) = action { counts += "  ·  Sent \(rendered.count.formatted()) to \(app.name)" }
+                if case .application(let app) = action {
+                    remarks.append("Sent \(rendered.count.formatted()) to \(app.name)")
+                    counts = sentence()
+                }
             } catch is CancellationError { cancelled = true }
             catch {
                 handoffFailed = true
-                details.insert("\(action.title) failed after export. \(error.localizedDescription)", at: 0)
+                details.insert(.init(reason: "\(action.title) failed after export. \(error.localizedDescription)"), at: 0)
             }
         }
         guard generation == jobGeneration else { return }
         if cancelled { counts = "Cancelled  ·  " + counts }
-        for report in results {
-            for url in report.written {
-                if let previous = report.replaced[url] { details.append("Replaced · " + url.lastPathComponent + " · " + previous) }
-                else if cancelled { details.append("Exported · " + url.lastPathComponent) }
+        describe(results.flatMap { report in
+            report.written.compactMap { url in
+                if let previous = report.replaced[url] { .init(url.lastPathComponent, "Replaced. " + previous) }
+                else if cancelled { .init(url.lastPathComponent, "Exported.") }
+                else { nil }
             }
-        }
+        })
         if !cancelled, missing.isEmpty, skipped.isEmpty, skippedRaw.isEmpty, withoutRaw.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             status = counts
+            weigh(tally.map(\.label))
             exportedFolder = batch.folder
             if sheet == .export {
-                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: counts, groups: [], details: [], retry: nil, outcomes: outcomes)
+                viewedExport = ExportSummary(title: "Exported", batch: batch, total: total, counts: counts, tally: tally, remarks: remarks, countsPhotos: countsPhotos,
+                                             groups: [], details: [], retry: nil, outcomes: outcomes)
             }
             return
         }
@@ -3551,13 +3667,15 @@ final class Library {
         else if !missing.isEmpty || handoffFailed { title = "Export incomplete" }
         else if written == 0 {
             title = "Nothing exported"
-            counts = resultCount(skipped.count) { !$0.skippedFiles.isEmpty } + " skipped"
-        } else if !skipped.isEmpty { title = paired ? "Some files skipped" : "Some photos skipped" }
+            remarks = []
+            counts = sentence()
+        } else if !skipped.isEmpty { title = countsPhotos ? "Some photos skipped" : "Some files skipped" }
         else if !skippedRaw.isEmpty { title = "RAW edits skipped" }
         else if !warnings.isEmpty { title = "Exported with warnings" }
         else { title = "Exported" }
         status = counts
-        let summary = ExportSummary(title: title, batch: batch, counts: counts,
+        weigh(tally.map(\.label))
+        let summary = ExportSummary(title: title, batch: batch, total: total, counts: counts, tally: tally, remarks: remarks, countsPhotos: countsPhotos,
                                     skippedRaw: skippedRaw, groups: groups,
                                     details: details, retry: batch.retry(results), outcomes: outcomes)
         if sheet == .export { viewedExport = summary }
@@ -3845,10 +3963,11 @@ extension Library {
     }
 
     var selectionSummary: String {
+        if searchPending { return "Searching…" }
         // The filmstrip has no numbers, so this says where you are.
         let total = PhotoCount(files: visible.count, pairs: visiblePairs)
         let place = visible.count > 1 ? visibleIndex(current).map { "\(($0 + 1).formatted()) of " } ?? "" : ""
-        if !searchPending, model.matched > visible.count {
+        if model.matched > visible.count {
             return place + "\(visible.count.formatted()) shown · \((model.matched - visible.count).formatted()) hidden in stacks · \(selected.count.formatted()) selected"
         }
         if visiblePairs > 0 {

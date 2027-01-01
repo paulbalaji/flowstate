@@ -282,10 +282,6 @@ class Raw(Prepared):
                           stages.dimensions(source[1], settings))
 
 
-class PreviewSource(ct.Structure):
-    _fields_ = [("frame", Ptr), ("matrix", Ptr)]
-
-
 class Metal:
     """Keep the same reduced input across edits, including preview restarts."""
     def __init__(self, stack, small, edge, raw):
@@ -298,10 +294,8 @@ class Metal:
         lib.sg_preview_release.restype = None
         h, w = small[1] if raw else small.shape[:2]
         self.frame = small[0] if raw else None
-        source = PreviewSource(self.frame, None)
-        lib.sg_deliver.argtypes = [Ptr, Size, Size, Size, Ptr]
         pixels = Ptr()
-        self.handle = lib.sg_preview_prepare(w, h, edge, ct.byref(source), ct.byref(pixels))
+        self.handle = lib.sg_preview_prepare(w, h, edge, self.frame, ct.byref(pixels))
         if not self.handle:
             raise ValueError("Metal preview preparation failed")
         stack.callback(lib.sg_preview_release, self.handle)
@@ -319,8 +313,9 @@ class Metal:
             view = prophoto._LINEAR[expected[:, :, :3]]
         else:
             view = view.copy()
-            matrix = np.eye(3)
-            check(self.lib.sg_deliver(view.ctypes.data, view.size, w, h, matrix.ctypes.data), "delivery")
+            deliver = stages.lib.sweep_deliver
+            deliver.argtypes, deliver.restype = [Ptr, Size], None
+            deliver(view.ctypes.data, w * h)
         output = self.lib.sg_preview_render(self.handle, ct.byref(options), ct.byref(ct.c_double()))
         if not output:
             raise ValueError("Metal preview render failed")

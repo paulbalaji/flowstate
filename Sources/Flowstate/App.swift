@@ -248,6 +248,9 @@ struct Flowstate: App {
                 Button("Move to Top of Stack") { library?.send(.promote) }.keyboardShortcut("s", modifiers: .shift)
                     .disabled(projects.busy || library?.canStack != true || library?.activeStack?.partial != false ||
                               library?.activeStack?.number == 1)
+                Divider()
+                Button("Merge to Panorama…") { library?.beginPanorama() }
+                    .disabled(projects.busy || library?.canPanorama != true)
             }
             CommandGroup(after: .toolbar) {
                 AppearancePicker(choice: $appearance)
@@ -397,7 +400,7 @@ struct Workspace: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if state.full || lib.comparison != nil || lib.onTransferPage || lib.presetTrial != nil, let notice = lib.project.saves.notice {
+            if state.full || lib.comparison != nil || lib.onTransferPage || lib.presetTrial != nil, let notice = lib.saveNotice {
                 Text(notice).font(.system(size: Style.small)).padding(6)
                     .modifier(PanelSurface(kind: .floating)).padding(choice.panelGap).allowsHitTesting(false)
             }
@@ -489,7 +492,7 @@ struct Workspace: View {
                         }
                     }.buttonStyle(StudioButtonStyle())
                 }
-                .padding(Style.margin).frame(width: 420).dialogueSurface()
+                .dialogue(.message)
             }
         }
         .studioOverlay(presented: lib.dialogue != nil, cancel: lib.cancelPresentation) {
@@ -504,6 +507,7 @@ struct Workspace: View {
                         SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.startingGroups)
                     case .perspective:
                         if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
+                    case .panorama: PanoramaSheet(lib: lib, shots: Panorama.shots(lib.sheetSelection))
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: lib.statisticsPhotos, scope: lib.scope.title, dismiss: lib.cancelPresentation)
@@ -526,7 +530,10 @@ struct Workspace: View {
                                 Text("Both files have edits. Export each separately to keep both.")
                             }
                             if !names.isEmpty {
-                                Text("\(names.count.formatted()) in \(batch.folder.path)").lineLimit(1).truncationMode(.middle)
+                                HStack(spacing: 4) {
+                                    Text("\(names.count.formatted()) in").fixedSize()
+                                    Text(batch.folder.path).lineLimit(1).truncationMode(.middle).help(batch.folder.path)
+                                }
                                 ForEach(names.prefix(5), id: \.self) { name in
                                     Text(name).lineLimit(1).truncationMode(.middle)
                                 }
@@ -547,7 +554,7 @@ struct Workspace: View {
                             Button("Replace", role: .destructive) { lib.confirmReplacement() }
                         }
                     }.buttonStyle(StudioButtonStyle())
-                }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
+                }.dialogue(.message)
             }
         }
         .studioOverlay(presented: lib.error != nil, keepsEditor: true, cancel: lib.cancelPresentation) {
@@ -568,7 +575,7 @@ struct Workspace: View {
                             .focusRing(lib.errorButton == .confirm)
                     }
                 }
-                .padding(Style.margin).frame(width: 420).dialogueSurface()
+                .dialogue(.message)
             }
         }
         .environment(lib)
@@ -835,11 +842,13 @@ struct Workspace: View {
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
-            if let notice = lib.project.saves.notice {
+            if let notice = lib.saveNotice {
                 Text(notice).fixedSize()
             } else if lib.exportProgress == nil, lib.waitingForDrive == nil {
                 let message = message
-                if message != "Ready" { Text(message).lineLimit(1).help(message).layoutPriority(1) }
+                if message != "Ready" {
+                    Figures(message, heavy: lib.progressMessage == lib.status ? lib.heavyNumbers : []).lineLimit(1).help(message).layoutPriority(1)
+                }
             }
             if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
                 Text(warning).help(warning)
@@ -1021,7 +1030,8 @@ struct Workspace: View {
                             VStack(alignment: .leading) {
                                 Text(photo.name).font(.fileName(Style.heading, weight: .medium))
                                 Text(state.info == 1 ? photo.displayCapture : photo.displayCamera + "  " + photo.lens).font(.fileName(Style.heading))
-                                Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : lib.shootingSettings(photo))
+                                let last = state.info == 1 ? "\(photo.width) × \(photo.height)" : lib.shootingSettings(photo)
+                                if !last.isEmpty { Text(last) }
                             }
                             .lineLimit(1).truncationMode(.middle)
                             .foregroundStyle(Color.active).photoPlate(6).padding(4).allowsHitTesting(false)
@@ -1043,20 +1053,23 @@ struct Workspace: View {
                     .padding(.top, appearance.frame.edge - appearance.frame.side)
                     .padding(.bottom, state.toolbar ? appearance.frame.gap : 0)
             }
+        } else if lib.searchPending {
+            EmptyMessage(title: "Searching…") {}
         } else if let folder = lib.selectedFolder {
-            let filtered = lib.filter != SavedFilter(name: "")
-            EmptyMessage(title: (filtered ? "No matching photos in " : "No photos in ") + FolderRow.label(folder)) {
+            let filtered = lib.filter != SavedFilter(name: ""), nothing = FilterPanel(lib: lib).nothing
+            EmptyMessage(title: filtered ? nothing.title : "No photos in " + FolderRow.label(folder), detail: filtered ? nothing.detail : "", counted: filtered) {
                 if !lib.includeSubfolders && lib.hasNestedPhotos {
                     Button("Show photos in subfolders") { lib.includeSubfolders = true }
                 }
                 if filtered {
                     Button("Clear filters") { lib.clearFilters() }
                 }
-                Button("Show all photos") { lib.scope = .all }
+                Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
         } else {
-            let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0
-            EmptyMessage(title: !checked ? "No matching photos" : lib.checkingOriginals ? "Checking originals…" : "Every original is available") {
+            let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0, nothing = FilterPanel(lib: lib).nothing
+            EmptyMessage(title: !checked ? nothing.title : lib.checkingOriginals ? "Checking originals…" : "Every original is available",
+                         detail: checked ? "" : nothing.detail, counted: !checked) {
                 Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
         }
@@ -1290,6 +1303,8 @@ struct Workspace: View {
                 lib.askToRemove()
             }.disabled(!lib.canVersion)
             Divider()
+            Button("Merge to Panorama…", action: lib.beginPanorama)
+                .disabled(projects.busy || !lib.canPanorama || !lib.selected.contains(item.id))
             Button("Adjust Capture Time…") { if !lib.selected.contains(item.id) { lib.select(item) }; lib.sheet = .time }
             Button("Reveal in Finder") { Finder.reveal(item.url) }
             Button("Locate Original…") { lib.locateOriginal(item) }.disabled(projects.busy)
@@ -1339,7 +1354,11 @@ struct Workspace: View {
                 focusPhoto()
                 undoCancels = true
             } else if !event.isARepeat { undoCancels = false }
-            if undoCancels || lib.project.saves.paused { return true }
+            if undoCancels { return true }
+            if lib.project.saves.paused {
+                if !event.isARepeat { lib.skippedUndo(redo: event.modifierFlags.contains(.shift)) }
+                return true
+            }
             // The menu gets its Undo back a moment after Try closes. A key in between would be lost.
             if lib.appliedTrial != nil, !lib.presenting, !event.modifierFlags.contains(.shift),
                let undo = lib.undo, undo.canUndo, lib.projectWait == nil {

@@ -67,6 +67,7 @@ private let longerChecks = [
     "more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t": "Each hover must reach the next photo and stop at the right time.",
     "Bursts from Add, Copy, a later import and one after Stop become a stack only on request": "Each import must see the stacks left by the last one.",
     "One click or key says who took the photos, and nobody is chosen without one": "The next import must retain only a confirmed credit.",
+    "Cancel and Stop end a panorama at any moment, and other apps don’t": "Each read of a preview and of a merge is a moment of its own, and the next one follows at once.",
 ]
 
 // Exercise the app and its native bridges without opening
@@ -323,6 +324,11 @@ private let longerChecks = [
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a queued crop keeps Undo and Redo through refusal and retry") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
+        check("A RAW read resumes after two drive interruptions") { try walks.interruptedRAW(cancelRetry: false) }
+        check("A RAW read resumes after cancelling a retry") { try walks.interruptedRAW(cancelRetry: true) }
+        check("Grid pastes to a restored RAW without opening it") { try walks.restoredRAW(locate: false) }
+        check("Grid pastes after Locate Original returns to a formerly replaced RAW") { try walks.restoredRAW(locate: true) }
+        check("A replaced RAW stops repeated reads and skips Exposure") { try walks.replacedRAW() }
         check("Locate Original leaves another photo’s crop cancellable") { try walks.locateDuring(.cancel) }
         check("Locate Original closes Crop on the Auto Sync source") { try walks.locateDuring(.source) }
         check("Locate Original closes Crop when an Auto Sync recipient moves") { try walks.locateDuring(.recipient) }
@@ -392,9 +398,6 @@ private let longerChecks = [
             print("NOT RUN: pointer hidden by typing")
         }
         check("Export takes the first letters and Escape cancels just the name") { try checkExportName(root) }
-        for appearance in WorkspaceAppearance.allCases {
-            check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
-        }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
@@ -438,6 +441,16 @@ private let longerChecks = [
 
 /// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
 @MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    check("Merge to Panorama in the Photo menu joins RAW photos") { try checkPanoramas(root, .merge) }
+    check("A panorama rejects unsuitable photos without leaving a file") { try checkPanoramas(root, .trouble) }
+    check("A missing, read-only or full drive leaves no partial panorama") { try checkPanoramas(root, .drive) }
+    check("Stop and Quit leave no partial panorama") { try checkPanoramas(root, .quitting) }
+    check("Cancel and Stop end a panorama at any moment, and other apps don’t") { try checkPanoramas(root, .stops) }
+    check("A panorama that is too large is refused before a photo is read, and two can merge at once") { try checkPanoramas(root, .limits) }
+    check("A panorama takes edits like its photos") { try checkPanoramas(root, .afterwards) }
+    check("A panorama stays out of its own merge and survives Check Originals and Try Again") { try checkPanoramas(root, .retry) }
+    check("A panorama follows turns and counts each photo once with virtual copies") { try checkPanoramas(root, .copies) }
+    check("A panorama keeps the time that Library shows for its first photo") { try checkPanoramas(root, .time) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
     check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }
@@ -452,6 +465,7 @@ private let longerChecks = [
     check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
     check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
     check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
+    check("An empty Library says how many photos it looked through") { try checkNothingFound(root) }
     check("Library panels stay in place and readable in every appearance") { try checkLibraryAppearance(root) }
     check("Develop panels stay in place and readable in every appearance") { try checkDevelopAppearance(root) }
     check("Masks stays readable in Dark and Shell on any photo") { try checkMaskAppearance(root, transparent: true, in: [.dark, .shell]) }
@@ -486,6 +500,8 @@ private let longerChecks = [
     check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
     check("Exposure after stepping to a RAW appears above its saved preview") { try checkOpeningEdit(root) }
     check("Noise on a RAW follows its slider, Undo and a missing original") { try checkNoise(root) }
+    check("JPEG Fit follows Exposure while the drive is silent") { try checkSilentFit(root, tiff: false) }
+    check("TIFF Fit follows Exposure while the drive is silent") { try checkSilentFit(root, tiff: true) }
     try checkReleasedFit(root, check)
     check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
     check("small targets reach into the empty space around them") { try checkTargets() }
@@ -516,6 +532,14 @@ private let longerChecks = [
     check("another appearance keeps a held slider and half a name") { try checkAppearanceSwitch(root) }
     check("a running export finishes across changes of appearance") { try checkAppearanceExport(root) }
     check("a click on the stack count opens and closes the stack, in Grid and the filmstrip and in the smallest window") { try checkStackCount(root) }
+    for appearance in WorkspaceAppearance.allCases {
+        check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
+    }
+    check("Every dialogue with little in it is as large as that") { try checkDialogueSizes(root, much: false) }
+    check("Every dialogue with a lot in it fits the smallest window") { try checkDialogueSizes(root, much: true) }
+    check("Nothing in an open dialogue moves away from the pointer") { try checkDialogueStays(root) }
+    check("A long folder name never cuts off the count beside it") { try checkLongNames(root) }
+    check("Shooting Statistics never shows old rows under a new choice") { try checkStatisticsWait(root) }
 }
 
 /// Read the pixels a photographer would. An edit shows in brightness and fill, never in another handle.
@@ -624,6 +648,36 @@ private let longerChecks = [
           ShootingStats(lib.photos, by: .iso).overall.picks == 2 else { throw Failure("Picked counts both files of one photo") }
     lib.mark({ $0.flag = .reject }, on: [pair[1].id])
     guard lib.tally[.picks]?.photos == 2, lib.tally[.rejects]?.photos == 1 else { throw Failure("A lone JPEG lost its flag count") }
+    try checkPairStatistics(pair)
+}
+
+/// Three files of two photos. However the two files of the first one differ, it has one row and one flag.
+private func checkPairStatistics(_ photos: [Photo]) throws {
+    func stats(_ flags: [Flag], lengths: [Double?] = [nil, nil, nil], by field: MetadataField = .focalLength) throws -> ShootingStats {
+        let photos = try photos.enumerated().map { i, photo in
+            var photo = photo
+            photo.flag = flags[i]
+            photo.exif = try JSONDecoder().decode(CameraSettings.self, from: Data(lengths[i].map { #"{"focalLength":\#($0)}"# }?.utf8 ?? "{}".utf8))
+            return photo
+        }
+        let stats = ShootingStats(photos, by: field), rows = stats.counts.values
+        guard stats.size == PhotoCount(files: 3, pairs: 1), stats.overall.total == 2, rows.reduce(0, { $0 + $1.total }) == 2,
+              rows.reduce(0, { $0 + $1.picks }) == stats.overall.picks, stats.overall.picks + stats.rejected + stats.unflagged == 2 else {
+            throw Failure("Statistics count a photo twice: \(stats)")
+        }
+        return stats
+    }
+    for flags in [[Flag.pick, .reject, .pick], [.reject, .pick, .pick]] {
+        let divided = try stats(flags)
+        guard divided.overall.picks == 2, divided.rejected == 0, divided.overall.keeperRate == 1, divided.divided else { throw Failure("A pick does not win: \(divided)") }
+    }
+    let raws = try stats([.pick, .none, .pick])
+    guard raws.overall.picks == 2, raws.unflagged == 0, !raws.divided else { throw Failure("Picking only the RAW is not enough: \(raws)") }
+    guard try stats([.none, .reject, .none]).rejected == 1 else { throw Failure("A rejected JPEG is lost") }
+    for (lengths, rows) in [([nil, 35, 50], [35.0, 50]), ([35, nil, 50], [35, 50]), ([28, 35, 50], [28, 50])] as [([Double?], [Double])] {
+        let found = try stats([.none, .none, .none], lengths: lengths).counts.keys.sorted()
+        guard found == rows.map(MetadataValue.number) else { throw Failure("\(lengths) gives the rows \(found)") }
+    }
 }
 
 @MainActor private func checkSliderRail() throws {
@@ -1605,6 +1659,13 @@ private enum Interruption { case cancel, abandon, move }
     guard lib.sheet == .export, lib.photos.count == 2 else { throw Failure("Missed Export during Copy") }
     try waitFor("Copy did not finish in Export") { lib.job == nil }
     guard lib.photos.count == 3, lib.selection.map(\.url) == [file] else { throw Failure("Copy replaced the photo in Export: \(stage.state)") }
+    // Export holds the background audit. A fresh listing can use Copy's own check.
+    let listing = ImportSelection()
+    listing.scan([incoming], folderCount: 1, in: lib)
+    try waitFor("No listing after Copy") { !listing.scanning }
+    guard listing.known.values.first?.url == lib.photos.last?.url, listing.selectedFiles.isEmpty else {
+        throw Failure("Import ticked the photo Copy just checked")
+    }
     try stage.key(36, "\r")
     try waitFor("Return did not export") { lib.sheet == nil && lib.job == nil }
     guard try FileManager.default.contentsOfDirectory(atPath: delivery.path) == [file.lastPathComponent] else {
@@ -1891,7 +1952,7 @@ let menuCheck = "--check-menu"
 @MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: TransformRun? = nil) throws -> Bool {
     guard hasSession else { return false }
     let root = root.appending(path: transform?.rawValue ?? (export ? "Export visits" : "Menus"))
-    let app = Process(), output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
+    let output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     // Keep colour for the before/after Monochrome check, at a fraction of the export work.
@@ -1923,9 +1984,22 @@ let menuCheck = "--check-menu"
     var listed = ProjectList(home: home)
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
     _ = listed.opened(shootProject.file, identity: ProjectIdentity(at: shootProject.file), bookmark: nil)
+    try runInApp((transform.map { [$0.rawValue] } ?? (export ? ["Export"] : [])), home: home, output: output)
+    if export || transform != nil { return true }
+    // It ended like a force quit, long after the project had opened.
+    var list = ProjectList(home: home)
+    guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
+        throw Failure("A force quit blames a project that had opened")
+    }
+    return true
+}
+
+/// Starts flowstate itself for a check that needs its menu bar.
+@MainActor func runInApp(_ arguments: [String], home: URL, output: URL, environment: [String: String] = [:]) throws {
+    let app = Process()
     app.executableURL = Bundle.main.executableURL
-    app.arguments = [menuCheck] + (transform.map { [$0.rawValue] } ?? (export ? ["Export"] : []))
-    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
+    app.arguments = [menuCheck] + arguments
+    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }.merging(environment) { $1 }
     try Data().write(to: output)
     let log = try FileHandle(forWritingTo: output)
     app.standardOutput = log
@@ -1948,13 +2022,6 @@ let menuCheck = "--check-menu"
     guard app.terminationStatus == 0 else {
         throw Failure(trace())
     }
-    if export || transform != nil { return true }
-    // It ended like a force quit, long after the project had opened.
-    var list = ProjectList(home: home)
-    guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
-        throw Failure("A force quit blames a project that had opened")
-    }
-    return true
 }
 
 /// What opens when flowstate starts, and what doesn't.
@@ -2437,7 +2504,8 @@ func menuStep(_ name: String) {
         throw Failure("Timed out after 10 s: \(failure())")
     }
     let transform = CommandLine.arguments.last.flatMap(TransformRun.init(rawValue:))
-    if transform != nil || CommandLine.arguments.last == "Export" {
+    let panorama = CommandLine.arguments.last.flatMap(PanoramaRun.init)
+    if transform != nil || panorama != nil || CommandLine.arguments.last == "Export" {
         // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
         let order = Flowstate.goBehind
         Flowstate.goBehind = {
@@ -2446,7 +2514,7 @@ func menuStep(_ name: String) {
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
                     do {
-                        if let transform { try checkTransformTransfers(projects, transform) } else { try checkExportVisits(projects) }
+                        if let transform { try checkTransformTransfers(projects, transform) } else if let panorama { try checkPanorama(projects, panorama) } else { try checkExportVisits(projects) }
                         exit(0)
                     }
                     catch { print(error.localizedDescription); exit(1) }
@@ -2574,7 +2642,7 @@ func menuStep(_ name: String) {
 
     func close() { lib.stopMonitoring(); spoken.close() }
 
-    /// A new dialogue moves its buttons once more when it knows its height. Nobody clicks that fast, so this waits
+    /// A button can still move while the view around it fills in. Nobody clicks that fast, so this waits
     /// until the place stays the same. If it moves under the mouse, the app would lose the click for a person, too.
     /// The words can change while it waits, as on a project's tile that has just read its photos, so this follows the
     /// button and not its name. `held` runs while the button is down.
@@ -3382,7 +3450,7 @@ private struct LateField: View {
         throw Failure("Escape changed the unknown RAW")
     }
     try send("Export 1 photo")
-    guard lib.exportSummary?.details == ["Unrecognised RAW left in place. Choose Number to keep both.\nraw.CR3"],
+    guard lib.exportSummary?.details == [.init(names: ["raw.CR3"], reason: "Unrecognised RAW left in place. Choose Number to keep both.")],
           try names() == ["raw.CR3"], try Data(contentsOf: unknown) == Data([2]) else {
         throw Failure("Replace did not protect and explain the unknown RAW: \(lib.exportSummary?.details ?? [])")
     }
@@ -3411,7 +3479,7 @@ private struct LateField: View {
     if let ready = try batch?.get() { lib.export(ready) }
     try press("Replace")
     try waitFor("The plain RAW did not finish") { lib.job == nil && lib.replacement == nil }
-    guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == ["Replaced · raw.CR3 · Previous file kept as raw-2.CR3."],
+    guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == [.init(names: ["raw.CR3"], reason: "Replaced. Previous file kept as raw-2.CR3.")],
           try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
         throw Failure("A plain RAW reads \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
@@ -4709,6 +4777,7 @@ private enum SecondDrive: String, CaseIterable {
     guard lib.visible.isEmpty, lib.photos.allSatisfy({ lib.visibleIndex($0.id) == nil }) else {
         throw Failure("An empty grid still finds photos")
     }
+    guard lib.selectionSummary == "Searching…" else { throw Failure("Before the first search has an answer, the window says \(lib.selectionSummary)") }
     lib.selected = Set(lib.visible.map(\.id))
     lib.mark { $0.rating = 4 }
     guard try project.savedPhotos().dropFirst().allSatisfy({ $0.rating == 0 }) else { throw Failure("Pending search rated a hidden photo") }
@@ -7042,6 +7111,40 @@ private func checkImportSafety() throws -> Bool {
     return true
 }
 
+@MainActor private func checkNothingFound(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let project = try Project.fixture(at: root.appending(path: "Nothing"))
+    let photo = try workspacePhoto(root.appending(path: "nothing.jpg"), bytes: Data([1]))
+    try project.save([photo] + (0..<11).map { _ in photo.copyVersion() })
+    let stage = try Stage(Library(project: project)), lib = stage.lib
+    defer { stage.close() }
+    func says(_ sentence: String) throws {
+        try waitFor("Not \(sentence), but \(stage.spoken.texts)") { stage.spoken.texts.contains(sentence) }
+    }
+    lib.filter.search = "harbour"
+    try says("0 of 12 photos match “harbour”")
+    lib.filter.credit = "Alex"
+    try says("0 of 12 photos match the filters")
+    try says("harbour · Alex")
+    try stage.click("Show all photos")
+    guard lib.visible.count == 12 else { throw Failure("Show all photos kept a filter") }
+    try stage.click("Rejected")
+    try says("0 of 12 photos are rejected")
+    try stage.click("Show all photos")
+    lib.selected = [photo.id]
+    lib.mark { $0.flag = .pick }
+    try stage.click("Picked")
+    lib.filter.search = "harbour"
+    try says("0 of 1 picked photo matches “harbour”")
+    // One click leads out of a folder and its search.
+    lib.scope = .folder(photo.url.deletingLastPathComponent().path)
+    guard lib.selectedFolder != nil, lib.visible.isEmpty else { throw Failure("No folder with a search") }
+    try nextTurn("The folder did not show")
+    try stage.click("Show all photos")
+    guard lib.scope == .all, lib.visible.count == 12 else { throw Failure("Show all photos kept the search in a folder") }
+    return true
+}
+
 @MainActor private func checkCreditFilter(_ root: URL) throws -> Bool {
     let project = try Project.fixture(at: root.appending(path: "Credits"))
     var named = try workspacePhoto(root.appending(path: "credit-a.jpg"), bytes: Data([1]))
@@ -7216,7 +7319,7 @@ private func checkImportSafety() throws -> Bool {
         try waitFor("Replacement did not end") { lib.job == nil }
         let retained = folder.appending(path: "Retained-2.jpg")
         guard try Data(contentsOf: retained) == Data([42]),
-              lib.exportSummary?.details.contains(where: { $0.contains(retained.lastPathComponent) }) == true else {
+              lib.exportSummary?.details.contains(where: { $0.reason.contains(retained.lastPathComponent) }) == true else {
             throw Failure("Missing retained filename")
         }
     } else {
@@ -7770,12 +7873,12 @@ private enum GridRead: String { case late, interrupted, both }
         return names.count
     }
 
-    for (work, text) in [(UnfinishedWork(importing: true, left: 3, total: PhotoCount(files: 3, pairs: 1)), "2 photos, 3 files still to import."),
-                         (UnfinishedWork(importing: true, left: 1, total: PhotoCount(files: 3, pairs: 1)), "1 of 3 files hasn’t been imported yet."),
+    for (work, text) in [(UnfinishedWork(kind: .importing, left: 3, total: PhotoCount(files: 3, pairs: 1)), "2 photos, 3 files still to import."),
+                         (UnfinishedWork(kind: .importing, left: 1, total: PhotoCount(files: 3, pairs: 1)), "1 of 3 files hasn’t been imported yet."),
                          (UnfinishedWork(left: 1, total: PhotoCount(files: 1, pairs: 0)), "1 photo hasn’t been exported yet."),
                          (UnfinishedWork(left: 1, total: PhotoCount(files: 12, pairs: 0)), "1 of 12 photos hasn’t been exported yet."),
                          (UnfinishedWork(left: 7, total: PhotoCount(files: 12, pairs: 0)), "7 of 12 photos haven’t been exported yet."),
-                         (UnfinishedWork(importing: true, left: 12, total: PhotoCount(files: 12, pairs: 0)), "12 photos haven’t been imported yet.")] {
+                         (UnfinishedWork(kind: .importing, left: 12, total: PhotoCount(files: 12, pairs: 0)), "12 photos haven’t been imported yet.")] {
         guard work.question.informativeText == text else { throw Failure("Question before quitting: \(work.question.informativeText)") }
     }
     guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks without an export") }
@@ -7866,7 +7969,7 @@ private enum GridRead: String { case late, interrupted, both }
     try waitFor("The review did not open its copies") {
         reviewer.status.hasPrefix("Opening") && !["Opening 1 ", "Opening 2 "].contains(where: reviewer.status.hasPrefix)
     }
-    let question = UnfinishedWork(importing: true, left: total, total: PhotoCount(files: total, pairs: 0)).question.informativeText
+    let question = UnfinishedWork(kind: .importing, left: total, total: PhotoCount(files: total, pairs: 0)).question.informativeText
     guard try quit(reviewer, reviewing, answer: false).asked.dropFirst().first == question, reviewer.job != nil else {
         throw Failure("Quitting counts a review that is not saved yet")
     }
@@ -8021,7 +8124,7 @@ private enum GridRead: String { case late, interrupted, both }
     reopened.select(photos[0])
     reopened.exportAgain()
     try waitFor("Export Again did not end") { reopened.job == nil }
-    guard reopened.exportSummary?.details == ["Original photo protected.\none.tif"],
+    guard reopened.exportSummary?.details == [.init(names: ["one.tif"], reason: "Original photo protected.")],
           try Data(contentsOf: first) == Data([42]) else { throw Failure("Export Again targeted a catalogue original") }
 
     repeatOptions.conflict = .skip

@@ -12,6 +12,30 @@ const Progress = extern struct {
     refresh: bool = false,
 };
 
+// Size the pool for the widest run that fits in delivery order. The shared
+// photo queue still admits each output against what is running at that time.
+export fn sg_export_workers(bytes: [*]const u64, count: usize, room: u64) usize {
+    var best: usize = 0;
+    for (0..count) |first| {
+        var left = room;
+        for (bytes[first..@min(count, first + 3)], 1..) |charge, width| {
+            if (charge > left) break;
+            left -= charge;
+            best = @max(best, width);
+            if (best == 3) return best;
+        }
+    }
+    // A single oversized photo may run alone.
+    return if (count == 0) 0 else @max(1, best);
+}
+
+test "an expensive export only limits its neighbours" {
+    try std.testing.expectEqual(1, sg_export_workers(&.{ 6, 2, 6, 2 }, 4, 5));
+    try std.testing.expectEqual(2, sg_export_workers(&.{ 6, 2, 3, 6 }, 4, 5));
+    try std.testing.expectEqual(3, sg_export_workers(&.{ 6, 2, 1, 2, 6 }, 5, 5));
+    try std.testing.expectEqual(3, sg_export_workers(&.{ 1, 1, 1, 1 }, 4, 5));
+}
+
 // A slot always indexes the immutable batch, never the live selection.
 // One owner admits work and acknowledges each result in completion order.
 export fn sg_queue_next(q: *Progress) isize {

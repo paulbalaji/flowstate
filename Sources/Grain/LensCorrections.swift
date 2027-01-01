@@ -14,7 +14,7 @@ package enum LensCorrections: Equatable, Sendable {
         guard Imaging.raw.contains(url.pathExtension.lowercased()) else { self = .notRAW; return }
         guard let data = Self.original(url) else {
             // Connecting the drive again doesn't help with a RAW that is too large to read.
-            self = (try? FileStamp(url))?.size ?? 0 > Imaging.originalLimit ? .unreadable : .offline
+            self = (try? FileStamp(url))?.size ?? 0 > Imaging.originalLimit(url) ? .unreadable : .offline
             return
         }
         guard let result = Self.read(data) else { self = .unreadable; return }
@@ -50,7 +50,7 @@ package enum LensCorrections: Equatable, Sendable {
     package static func original(_ url: URL) -> Data? {
         guard let stamp = try? FileStamp(url), !stamp.placeholder else { return nil }
         // Never map it. The drive can go away, and then a look at a missing page ends the app.
-        return try? Imaging.readCameraFile(url, limit: Imaging.originalLimit)
+        return try? Imaging.readCameraFile(url, limit: Imaging.originalLimit(url))
     }
 
     static func read(_ data: Data) -> sg_lens_corrections? {

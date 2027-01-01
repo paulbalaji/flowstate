@@ -4,7 +4,7 @@ import Grain
 import SwiftUI
 
 /// Says what the bar asked of the window, and doesn't do it.
-private final class BarWindow: PointerWindow {
+final class BarWindow: PointerWindow {
     var asked = [String]()
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     override func performDrag(with event: NSEvent) { asked.append("drag") }

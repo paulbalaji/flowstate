@@ -54,12 +54,15 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 10, in 0.16.0. Clipped colours are rebuilt on every Bayer mosaic.
         // A project cannot tell offline whether anything in a photo clipped.
         { photo, _ in photo.isRaw && photo.format != "RAF" },
-        // 11, in 0.17.0. Noise works on the mosaic, before the profile.
-        // At high ISO the first frame changes even at zero. As in version
-        // 10, a project can't distinguish a linear or reduced RAW offline.
+        // 11, in 0.17.0. Warm colours, mosaic Noise and measured greens at high ISO.
         { photo, _ in
-            guard photo.isRaw, photo.format != "RAF" else { return false }
-            return photo.edits.cameraNoise.mixed || (photo.cameraSettings.iso ?? 0) > 3_200
+            let mosaic = photo.isRaw && photo.format != "RAF"
+            if mosaic && (photo.cameraSettings.iso ?? 0) > 3_200 { return true }
+            func affected(_ edits: Edits) -> Bool {
+                (mosaic && edits.cameraNoise.mixed) ||
+                    (!edits.profile.isMonochrome && (edits.saturation != 1 || edits.masks?.changesSaturation == true))
+            }
+            return affected(photo.edits) || photo.snapshots?.contains { affected($0.edits) } == true
         }
     ]
 

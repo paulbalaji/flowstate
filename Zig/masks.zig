@@ -481,16 +481,18 @@ pub const Set = struct {
 
     // The update list is built without opening the original. Matching
     // selections have the same weight at every pixel, even on a lost drive.
-    pub fn lowersExposure(self: *const Set) bool {
+    pub fn changesSlider(self: *const Set, comptime name: []const u8, comptime lower_only: bool) bool {
         for (self.masks) |mask| {
-            if (!mask.active() or mask.edits.exposure >= 0) continue;
-            var ev: f32 = 0;
+            const value = @field(mask.edits, name);
+            if (!mask.active() or value == 0 or (lower_only and value > 0)) continue;
+            var amount: f32 = 0;
             for (self.masks) |other| {
-                if (other.active() and other.edits.exposure != 0 and mask.invert == other.invert and
-                    sameComponents(mask.components, other.components))
-                    ev += other.edits.exposure * (other.amount / 100);
+                const change = @field(other.edits, name);
+                if (other.active() and change != 0 and mask.invert == other.invert and
+                    std.meta.eql(mask.limit, other.limit) and sameComponents(mask.components, other.components))
+                    amount += change * other.amount;
             }
-            if (ev < 0) return true;
+            if (if (lower_only) amount < 0 else amount != 0) return true;
         }
         return false;
     }
@@ -692,4 +694,13 @@ test "mask white balance keeps a neutral ramp ordered through white and into hea
         const mid = data[129];
         if (edits.temperature != 0) try std.testing.expect((mid[0] - mid[2]) * edits.temperature > 0) else try std.testing.expect((mid[0] - mid[1]) * edits.tint > 0);
     }
+}
+
+test "matching Saturation masks with unequal Amounts cancel in After update" {
+    var set = try Set.init(&.{
+        .{ .components = &.{full}, .amount = 75, .edits = .{ .saturation = 40 } },
+        .{ .components = &.{full}, .amount = 60, .edits = .{ .saturation = -50 } },
+    });
+    defer set.deinit();
+    try std.testing.expect(!set.changesSlider("saturation", false));
 }

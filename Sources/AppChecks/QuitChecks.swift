@@ -250,20 +250,52 @@ import SQLite3
     try saves.submit("the project") { _ in
         guard gate.wait(timeout: .now() + 30) == .success else { throw Failure("The drive did not return") }
     }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
     let start = saves.revision
     for step in 0..<50 {
+        let recording = !saves.paused
+        if recording { undo.beginUndoGrouping() }
         try stage.sendKey(step.isMultiple(of: 2) ? 18 : 19, step.isMultiple(of: 2) ? "1" : "2")
+        if recording { undo.endUndoGrouping() }
     }
     let accepted = saves.revision - start
-    guard accepted > 0, accepted < 50, lib.error == nil else { throw Failure("Kept accepting ratings on a stalled drive") }
+    guard accepted == 7, undo.canUndo, lib.error == nil else { throw Failure("Expected eight waiting saves, got \(accepted + 1)") }
     try waitFor("The stalled drive hid unsaved ratings") {
         stage.spoken.texts.contains { $0.hasPrefix("Saving… \(accepted + 1) changes") }
     }
     let rating = lib.active?.rating
+    try stage.key(6, "z", .command)
+    let explained = stage.spoken.texts.contains { $0.contains("Undo") && $0.contains("Saving") }
+    guard lib.active?.rating == rating, saves.revision == start + accepted, explained else {
+        throw Failure("Undo at eight saves: rating \(lib.active?.rating ?? -1), \(saves.notice ?? "no notice")")
+    }
     try stage.key(124, "\u{f703}")
     guard lib.current == lib.photos[1].id else { throw Failure("A slow save blocked the next photo") }
     gate.signal()
     guard try lib.project.savedPhotos()[0].rating == rating, saves.notice == nil else { throw Failure("Lost a queued rating") }
+
+    let notice = "Undo skipped while saving. Try again."
+    try waitFor("Undo was silently dropped") { stage.spoken.texts.contains(notice) }
+    if try !stage.window.handles(stage.keyEvent(6, "z", .command), in: lib) { undo.undo() }
+    guard try lib.project.savedPhotos()[0].rating == 2, lib.status != notice else {
+        throw Failure("Retry left \(lib.photos.map(\.rating)), \(lib.status)")
+    }
+    try stage.key(3, "f")
+    let again = DispatchSemaphore(value: 0)
+    defer { again.signal() }
+    try pauseEditing(lib.project, until: again)
+    try stage.sendKey(6, "z", [.command, .shift])
+    again.signal()
+    _ = try lib.project.afterSaves()
+    let redo = "Redo skipped while saving. Try again."
+    guard undo.canRedo, lib.status == redo else { throw Failure("Redo was lost while saving") }
+    try waitFor("Full view hid the Redo retry") { stage.spoken.texts.contains(redo) }
+    if try !stage.window.handles(stage.keyEvent(6, "z", [.command, .shift]), in: lib) { undo.redo() }
+    guard try lib.project.savedPhotos()[0].rating == rating, lib.status != redo else { throw Failure("Redo did not retry") }
+    try stage.key(3, "f")
+    lib.undo = nil
 
     let file = lib.project.file
     let moved = root.appending(path: "Away.flowstate")

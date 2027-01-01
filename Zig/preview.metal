@@ -38,11 +38,11 @@ struct GainMap {
 };
 struct Tables {
     float delivery[4097];
-    RGB destination[3], cameraMatrix[3], neutral;
+    RGB cameraMatrix[3], neutral;
     float red[2];
     uint softenGreen, sonyHues, estimatedCr3, knee;
     RGB nikonBlue;
-    float warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
+    float capture, warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
@@ -199,7 +199,7 @@ float3 vibrance(float3 v, float amount) {
     return v + ((v - peak) * boost + shift);
 }
 
-// D50 Lab rays shared by the profile and final destination mapping.
+// D50 Lab rays shared by the profile and delivery.
 // Store f(X), f(Y), f(Z) directly to avoid cancelling the offsets at black.
 float3 labTransfer(float3 xyz) {
     const float d = 6.f / 29;
@@ -222,37 +222,29 @@ float whiteDrop(float3 f) {
     float knee = min(2.f, .25f * length(float2(500 * (f.x - f.y), 200 * (f.y - f.z))));
     return gap >= knee ? 0 : (knee * knee / (2 * knee - gap) - gap) / 116;
 }
-float3 convertToTarget(float3 rgb, device const Tables &t) {
-    if (!(features & (1 << 27))) return rgb;
-    return float3(dot(float3(t.destination[0]), rgb), dot(float3(t.destination[1]), rgb),
-                  dot(float3(t.destination[2]), rgb));
-}
-template <bool output> bool fits(float3 rgb, device const Tables &t) {
-    if (output) {
-        float3 v = convertToTarget(rgb, t);
-        return low(v) >= 0 && high(v) <= 1;
-    }
+template <bool output> bool fits(float3 rgb) {
+    if (output) return low(rgb) >= 0 && high(rgb) <= 1;
     float r = rgb.r, g = rgb.g, b = rgb.b;
     return r >= 0 && g >= .0001f * r && b >= .008f * g && .63f * r + .44f * g >= .09f * b
            && .82f * r + .27f * g >= .103f * b && .20f * r + .81f * b >= .041f * g
            && .05f * r + .96f * b >= .025f * g;
 }
 // Intersect the chord of the last Lab interval with all six faces of
-// the destination cube. Taking the first exit also handles cusps.
+// the ProPhoto cube. Taking the first exit also handles cusps.
 float exitFraction(float3 a, float3 b) {
     float3 distance = select(a, 1 - a, b > a);
     return saturate(low(distance / max(abs(b - a), 1e-20f)));
 }
 
-float boundary(float origin, float3 ray, device const Tables &t) {
+float boundary(float origin, float3 ray) {
     // Bound the interval on a coarse grid before the closed-form
     // intersection. Keep the two sampled endpoints for the chord.
     float lower = 0, upper = 1.25f;
-    float3 a = fromLab(origin), b = convertToTarget(fromLab(origin + ray * upper), t);
+    float3 a = fromLab(origin), b = fromLab(origin + ray * upper);
     for (uint i = 0; i < 8; ++i) {
         float mid = (lower + upper) * .5f;
-        float3 sample = convertToTarget(fromLab(origin + ray * mid), t);
-        if (low(sample) >= 0 && high(sample) <= 1) {
+        float3 sample = fromLab(origin + ray * mid);
+        if (fits<true>(sample)) {
             lower = mid;
             a = sample;
         } else {
@@ -262,24 +254,24 @@ float boundary(float origin, float3 ray, device const Tables &t) {
     }
     float f = exitFraction(a, b);
     float x = lower + (upper - lower) * f;
-    float3 c = convertToTarget(fromLab(origin + ray * x), t);
-    if (low(c) >= 0 && high(c) <= 1) return x + (upper - x) * exitFraction(c, b);
+    float3 c = fromLab(origin + ray * x);
+    if (fits<true>(c)) return x + (upper - x) * exitFraction(c, b);
     return lower + (x - lower) * exitFraction(a, c);
 }
-template <bool output> float3 compress(float3 rgb, device const Tables &t) {
+template <bool output> float3 compress(float3 rgb) {
     float3 lab = labPoint(rgb);
     float origin = lab.y - (output ? whiteDrop(lab) : 0);
     float3 ray = lab - origin;
     float knee = output ? .8f : .96f;
     float hi = 1 / knee;
-    if (fits<output>(rgb, t) && fits<output>(fromLab(origin + ray * hi), t)) return rgb;
+    if (fits<output>(rgb) && fits<output>(fromLab(origin + ray * hi))) return rgb;
     float lo = 0;
     if (output)
-        lo = boundary(origin, ray, t);
+        lo = boundary(origin, ray);
     else
         for (uint i = 0; i < 22; ++i) {
             float mid = (lo + hi) * .5f;
-            if (fits<output>(fromLab(origin + ray * mid), t))
+            if (fits<output>(fromLab(origin + ray * mid)))
                 lo = mid;
             else
                 hi = mid;
@@ -287,15 +279,14 @@ template <bool output> float3 compress(float3 rgb, device const Tables &t) {
     float excess = 1 - lo * knee, room = lo * (1 - knee);
     return fromLab(origin + ray * (lo * knee + room * excess / (room + excess)));
 }
-float3 deliverColour(float3 rgb, device const Tables &t) {
+float3 deliverColour(float3 rgb) {
     if (grey(rgb) <= 0) return 0;
     if (low(rgb) == high(rgb)) return min(rgb, 1.f);
-    return saturate(convertToTarget(compress<true>(rgb, t), t));
+    return saturate(compress<true>(rgb));
 }
 ushort4 encode(float3 v, device const Tables &t) {
     if (features & (1u << 31)) v = saturate(v);
-    else v = deliverColour(v, t);
-    if (features & (1 << 27)) return ushort4(ushort3(round(v * 65535)), 65535);
+    else v = deliverColour(v);
     float3 x = sqrt(v) * 4096;
     return ushort4(
         ushort3(round(float3(linear(t.delivery, x.r), linear(t.delivery, x.g), linear(t.delivery, x.b)))), 65535);
@@ -447,26 +438,26 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         float angle = (scene.g - scene.b) / (scene.r - min(scene.g, scene.b));
         float w = saturate(min(1 + 3 * angle, 2 - 5 * angle));
         float amount = (scene.r - scene.g) * w * w * (3 - 2 * w);
-        if (t.sonyHues) amount *= 0.5f + 0.5f * smoothstep(0.0625f, 0.125f, codes.r / (65535.f * t.neutral[0]));
+        if (t.sonyHues) amount *= 0.5f + 0.5f * smoothstep(0.0625f, 0.125f, codes.r * t.capture / (65535.f * t.neutral[0]));
         scene.gb += float2(t.red[0], t.red[1]) * amount;
     }
-    float3 src = codes / 65535.f;
+    float3 src = codes / 65535.f, seen = src * t.capture;
     float3 nikon = t.nikonBlue;
     if ((t.sonyHues || nikon.y > 0) && scene.b > max(scene.r, scene.g)) {
         float excess = scene.b - max(scene.r, scene.g);
-        float blue = src.b * nikon.y;
-        float strength = t.sonyHues ? smoothstep(0.f, 0.5f, src.b / t.neutral[2])
-            : smoothstep(nikon.z, nikon.z + 0.25f, blue) * smoothstep(0.f, 0.125f, blue - src.g * nikon.x);
+        float blue = seen.b * nikon.y;
+        float strength = t.sonyHues ? smoothstep(0.f, 0.5f, seen.b / t.neutral[2])
+            : smoothstep(nikon.z, nikon.z + 0.25f, blue) * smoothstep(0.f, 0.125f, blue - seen.g * nikon.x);
         scene.g += (3.f / 16) * excess * strength;
     }
     if (t.estimatedCr3) {
         float r = scene.r, g = scene.g, b = scene.b;
         float sky = max(0.f, min((b - g) / 8, g - r));
-        scene.r -= sky * smoothstep(0.f, 0.5f, src.g / t.neutral[1]);
-        float blue = max(0.f, b - 2 * max(r, g)) / 8 * smoothstep(0.f, 0.25f, src.b / t.neutral[2]);
+        scene.r -= sky * smoothstep(0.f, 0.5f, seen.g / t.neutral[1]);
+        float blue = max(0.f, b - 2 * max(r, g)) / 8 * smoothstep(0.f, 0.25f, seen.b / t.neutral[2]);
         scene.rg += float2(1.5f, 1.f) * blue;
         scene.b += max(0.f, min(r, g) - b - abs(r - g)) / 8;
-        float3 balanced = src / float3(t.neutral);
+        float3 balanced = seen / float3(t.neutral);
         float signal = balanced.r - 2 * max(balanced.g, balanced.b);
         float red = max(0.f, min(r - 2.5f * max(g, b), 1.5f * b)) / 4 * smoothstep(0.f, 1.f, 64 * signal - 2);
         scene.gb += float2(red, -red);
@@ -498,7 +489,7 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         toned = mix(toned, softenWhite(scene, scene * (value / peak), 0), t.dngWeight);
     }
     float3 colour = holdHue(scene, toned);
-    if (high(colour) != low(colour)) colour = compress<false>(colour, t);
+    if (high(colour) != low(colour)) colour = compress<false>(colour);
     if (t.softenGreen && colour.g > 0.25f && colour.g > max(colour.r, colour.b)) {
         float excess = colour.g - max(colour.r, colour.b);
         float amount = excess * smoothstep(0.f, colour.g / 8, excess) * smoothstep(0.25f, 0.75f, colour.g);
@@ -701,6 +692,16 @@ float localContrast(float x, float ev, float s) {
     return pow(saturate(.5f + (t - .5f) * gain), ev);
 }
 
+// Same warm midtone correction as saturation.zig, after combining masks.
+float3 saturateColour(float3 rgb, float y, float factor) {
+    float3 out = y + (rgb - y) * factor;
+    if (!(rgb.r > rgb.g && rgb.g > rgb.b && rgb.b > 0)) return out;
+    float gaps = (rgb.r - rgb.g) * ((rgb.g - rgb.b) / rgb.r);
+    float weight = clamp(out.b + .5f * rgb.b, 0.f, rgb.b) / rgb.r;
+    float offset = factor * (factor - 1) * gaps * weight;
+    return out + offset * float3(1, -.40473642435f, 1);
+}
+
 kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
@@ -797,7 +798,7 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
     if (features & 8192) {
         float y = grey(v);
         float factor = clamp(p.saturation + edits.value[Saturation] / 100, 0.f, 2.f);
-        if (factor != 1) v = y + (v - y) * factor;
+        if (factor != 1) v = saturateColour(v, y, factor);
     }
     if (features & 16384)
         for (uint c = 0; c < 3; ++c) {
@@ -1702,6 +1703,7 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
     else dst[p.pitch ? pos.y * p.pitch + pos.x : i] = encode(v, t);
 }
 
+// Files reach sRGB and Display P3 only here. Each channel is clipped.
 // D50 ICC primaries, inverse(destination) * working. Both destinations
 // use the sRGB transfer curve. Only JPEG puts transparency on white.
 kernel void exportRGB(device const ushort4 *src [[buffer(0)]], device uchar4 *dst [[buffer(1)]],

@@ -308,7 +308,7 @@ extension Imaging {
 
     func read(_ input: URL, digest: String?, photographer: String, camera: Bool = false) async throws -> Opened {
         let raw = Self.raw.contains(input.pathExtension.lowercased())
-        let limit = raw ? Self.originalLimit : Int(memory / 4)
+        let limit = raw ? Self.originalLimit(input) : Int(memory / 4)
         let bytes = try await PhotoBudget.reading(input, .bytes(limit)) {
             try Self.readCameraFile(raw ? input : input.resolvingSymlinksInPath(), limit: limit)
         }
@@ -646,6 +646,14 @@ package actor ImportBatch {
     package func checkDrives(second: ImportBatch?, cards: Set<URL>, sources: Set<URL>) throws -> Bool {
         guard let destination else { return true }
         return try CardImport.checkDrives(destination, second?.destination, cards: cards, sources: sources)
+    }
+
+    // Only project originals that passed the last check can stand in for a new audit.
+    package func recheck(added: Set<URL>) -> (changed: [URL], receipts: OriginalAudit.Receipts) {
+        let changed = recheck()
+        var checked = OriginalAudit.Receipts()
+        for url in added.subtracting(changed) { checked[url] = receipts[url] ?? held[url] }
+        return (changed, checked)
     }
 
     package func recheck() -> [URL] {

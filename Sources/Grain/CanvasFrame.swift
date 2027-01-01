@@ -172,8 +172,7 @@ final class PicturePreview {
         repairs = nil
         (width, height) = (camera.width, camera.height)
         var input: UnsafeMutablePointer<Float>?
-        var info = sg_preview_source(frame: camera.handle, matrix: nil)
-        guard let prepared = sg_preview_prepare(width, height, camera.nativeEdge, &info, &input) else {
+        guard let prepared = sg_preview_prepare(width, height, camera.nativeEdge, camera.handle, &input) else {
             throw Failure("Could not prepare the preview.")
         }
         handle = prepared

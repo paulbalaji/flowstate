@@ -258,7 +258,7 @@ def number(version):
 
 
 # The first version that opens the projects of today. /install/ says so too, and problems() compares the two.
-OPENS = "0.13.0"
+OPENS = "0.16.0"
 # The first version called flowstate. It and all later ones refuse .silvergrain projects and start with a catalogue of their own.
 RENAMED = "0.2.0"
 # Until 0.9.0 the menu had this name, and people who update from there have to find it.
