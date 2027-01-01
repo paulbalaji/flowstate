@@ -14,11 +14,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Lamps, sunsets and bright skies keep more colour in most RAW photos when one or two colours clip. This works on Bayer RAWs with a recorded white balance. It skips DNGs that already have all three colours at each pixel and any file where flowstate had to guess the white balance. Before, those areas turned grey or pink, most visibly with a lower **Exposure** or **Highlights**. Where all three are clipped, the photo stays white at **As Shot**. Another white balance tints it like the area around it.
 - Projects move to rendering version 10. **After update** lists every RAW except RAF, because a project can’t tell which photos have clipped highlights. Your adjustments stay the same.
-- **Copy** finishes sooner because RAWs start with their camera preview. On a 48 GB Mac, 100 RAWs took about 6 seconds instead of 12. flowstate then reads the RAWs themselves, so the last full preview arrives later, after about 22 seconds instead of 12. With the memory limit of a 16 GB Mac it was 32 seconds instead of 18. You can rate, edit, export or import again in the meantime. If you quit, open another project or disconnect the drive, reading goes on when you’re back. If a RAW can’t be read, the report names it, its thumbnail keeps a warning and the photo keeps its rating.
-- Develop opens a RAW sooner when it has no saved preview. It checks the original while preparing the photo.
+- **Copy** finishes sooner because RAWs start with their camera preview. On a 48 GB Mac, copying 100 RAWs took 5 seconds instead of 11. With a 16 GB limit it took 7 seconds instead of 17. The last full preview took longer, from 11 to 20 seconds at 48 GB and from 17 to 31 seconds with the 16 GB limit. Total processor time through the last preview rose by 13% and 17% respectively. You can rate, edit, export or import again in the meantime. If you quit, open another project or disconnect the drive, reading goes on when you’re back. If a RAW can’t be read, the report names it, its thumbnail keeps a warning and the photo keeps its rating.
+- Checking a card against a connected drive takes longer when the project has no camera serial numbers. Recognising 1,000 photos took 2.38 seconds instead of 1.87 on the 48 GB Mac.
 - On a RAW with a gradient mask, **Texture** at 100% draws 2.1x faster as you drag it, or 1.2x faster with sharpening on.
-- Dragging **Vignette** on a RAW with a gradient mask, Texture, Clarity, Dehaze, noise reduction and Glow draws 3.7x to 4.3x faster.
-- At Fit, the three **Colour Noise** sliders took about 1 ms longer per step on a 60 MP Leica Q3 RAW at ISO 100,000. On the 48 GB Mac, 95% of draws while dragging **Amount** finished within 18.2 ms, up from 16.7 ms.
+- At 100%, dragging **Vignette** draws the enlarged preview 4.2x to 4.4x faster on a RAW with a gradient mask, Texture, Clarity, Dehaze, noise reduction and Glow.
+- At Fit, the three **Colour Noise** sliders took about 1 ms longer per step on a 60 MP Leica Q3 RAW at ISO 100,000. On the 48 GB Mac, 95% of draws while dragging **Amount** finished within 17.5 ms, up from 16.4 ms.
 
 ### Fixed
 

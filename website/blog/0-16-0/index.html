@@ -62,7 +62,7 @@
       <h2 id="update-title">Before you update</h2>
       <div>
         <p>Choose <strong>File → Back Up Project…</strong> and keep a separate copy of your originals. Export any edits you want to keep exactly as they look today.</p>
-        <p><span class="backup">0.16.0 saves a dated backup beside the project before updating it. Look for <strong>before v10</strong> in its name. To go back, open a copy in your previous version. It won’t include later edits.</span></p>
+        <p><span class="backup">Before 0.16.0 updates a project, it saves a dated backup beside it, with <strong>before v10</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
         <p>Your slider values stay the same. 0.16.0 moves projects to rendering version 10. Click <strong>Show photos</strong> in the notice to check your edits. They’re in <strong>After update</strong> in Library until you close the project. Coming from 0.15.0, you’ll see every RAW except RAF there. The project can’t tell which skies were too bright without opening the originals.</p>
       </div>
     </section>
@@ -110,6 +110,7 @@
       <h2 id="again-title">Yesterday’s photos</h2>
       <div>
         <p>Copy a card again with yesterday’s drive disconnected and <a href="/features/import/#already">Import</a> can now recognise photos you already have. It marks them <strong>Offline</strong> and leaves them unticked.</p>
+        <p>On a connected drive, recognising 1,000 photos took longer when the project lacked camera serial numbers.</p>
         <p>Check the ticks if you keep edits in XMP files. With the drive away, photos with an XMP file on the card stay ticked and you can get a second copy.</p>
       </div>
     </section>
@@ -125,7 +126,7 @@
     <section class="prose" aria-labelledby="sliders-title">
       <h2 id="sliders-title">Dragging a slider</h2>
       <div>
-        <p><strong>Texture</strong> draws faster at Fit, across the photo and inside a mask. At 100%, <strong>Vignette</strong> draws faster on a photo with a gradient mask and several edits. We keep the gradient between draws.</p>
+        <p><strong>Texture</strong> draws faster at Fit, across the photo and inside a mask. At 100%, dragging <strong>Vignette</strong> redraws the enlarged preview faster. We keep the gradient mask between draws.</p>
         <p>We checked 145 sliders. The three under <strong>Colour Noise</strong> took about a millisecond longer per step at Fit on a 60&nbsp;MP Leica Q3 RAW at ISO 100,000.</p>
       </div>
     </section>
@@ -149,16 +150,16 @@
       <div>
         <!-- times: copy -->
         <figure class="times bars">
-          <div role="img" aria-label="Second photo, 1.25 s before and 0.53 s now. Copy finished, 12.1 s before and 5.63 s now. Last full preview, 12.1 s before and 22.0 s now.">
-            <p>Second photo <strong>2.3x faster</strong></p>
-            <div><span>0.15.0</span><svg class="old" width="4.989%"><rect width="100%" height="100%"/></svg><span>1.25 s</span></div>
-            <div><span>0.16.0</span><svg class="new" width="2.130%"><rect width="100%" height="100%"/></svg><span>0.53 s</span></div>
-            <p>Copy finished <strong>2.1x faster</strong></p>
-            <div><span>0.15.0</span><svg class="old" width="48.359%"><rect width="100%" height="100%"/></svg><span>12.1 s</span></div>
-            <div><span>0.16.0</span><svg class="new" width="22.501%"><rect width="100%" height="100%"/></svg><span>5.63 s</span></div>
-            <p>Last full preview <strong>82% more time</strong></p>
-            <div><span>0.15.0</span><svg class="old" width="48.359%"><rect width="100%" height="100%"/></svg><span>12.1 s</span></div>
-            <div><span>0.16.0</span><svg class="new" width="88.159%"><rect width="100%" height="100%"/></svg><span>22.0 s</span></div>
+          <div role="img" aria-label="Second photo, 1.27 s before and 0.51 s now. Copy finished, 11.0 s before and 4.99 s now. Last full preview, 11.0 s before and 20.1 s now.">
+            <p>Second photo <strong>2.4x faster</strong></p>
+            <div><span>0.15.0</span><svg class="old" width="5.078%"><rect width="100%" height="100%"/></svg><span>1.27 s</span></div>
+            <div><span>0.16.0</span><svg class="new" width="2.049%"><rect width="100%" height="100%"/></svg><span>0.51 s</span></div>
+            <p>Copy finished <strong>2.2x faster</strong></p>
+            <div><span>0.15.0</span><svg class="old" width="43.874%"><rect width="100%" height="100%"/></svg><span>11.0 s</span></div>
+            <div><span>0.16.0</span><svg class="new" width="19.959%"><rect width="100%" height="100%"/></svg><span>4.99 s</span></div>
+            <p>Last full preview <strong>83% more time</strong></p>
+            <div><span>0.15.0</span><svg class="old" width="43.874%"><rect width="100%" height="100%"/></svg><span>11.0 s</span></div>
+            <div><span>0.16.0</span><svg class="new" width="80.323%"><rect width="100%" height="100%"/></svg><span>20.1 s</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="20.000%" x2="20.000%" y2="100%"/><text class="between" x="20.000%" y="100%" dy="1.4em">5</text><line x1="40.000%" x2="40.000%" y2="100%"/><text class="between" x="40.000%" y="100%" dy="1.4em">10</text><line x1="60.000%" x2="60.000%" y2="100%"/><text class="between" x="60.000%" y="100%" dy="1.4em">15</text><line x1="80.000%" x2="80.000%" y2="100%"/><text class="between" x="80.000%" y="100%" dy="1.4em">20</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">25 s</text></svg>
           </div>
           <figcaption>Shorter is better. Median time from starting Copy to each point, in seconds.</figcaption>
@@ -170,9 +171,10 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">Measurements</h2>
-        <p>We alternated versions. The lowest and highest readings sit below each median. We set the 16 and 8&nbsp;GB limits on the same Mac.</p>
+        <p>We alternated versions. The range sits below each median. We set the 16 and 8&nbsp;GB limits on the same Mac.</p>
         <p>We measured processor time across cores and peak memory through the last full preview.</p>
-        <p>For sliders at Fit we show the 95th percentile. About one draw in twenty took longer.</p>
+        <p>For sliders at Fit we show the 95th percentile. One draw in twenty took longer.</p>
+        <p>With the 8&nbsp;GB limit, memory peaked at 1.40&nbsp;GB while we copied six 60&nbsp;MP RAWs, exported eight JPEGs and held a slider.</p>
         <p>We call differences under 5% level. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.16.0.json">Measurements and method</a></p>
       </div>
       <div>
@@ -181,21 +183,53 @@
           <thead><tr><td></td><th scope="col">0.15.0</th><th scope="col">0.16.0</th><th scope="col">Change</th></tr></thead>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">100 RAWs, 48&nbsp;GB</th></tr>
-            <tr><th scope="row">Second photo</th><td>1,247 ms<small>1,241 ms<br>1,253 ms</small></td><td>532 ms<small>491 ms<br>574 ms</small></td><td>2.3x faster</td></tr>
-            <tr><th scope="row">Copy finished</th><td>12.1 s<small>11.5 s<br>12.6 s</small></td><td>5.63 s<small>5.29 s<br>5.96 s</small></td><td>2.1x faster</td></tr>
-            <tr><th scope="row">Last full preview</th><td>12.1 s<small>11.5 s<br>12.6 s</small></td><td>22.0 s<small>21.8 s<br>22.3 s</small></td><td>82% more time</td></tr>
-            <tr><th scope="row">First rating</th><td>547 ms<small>534 ms<br>559 ms</small></td><td>385 ms<small>363 ms<br>407 ms</small></td><td>1.4x faster</td></tr>
-            <tr><th scope="row">Processor time</th><td>78.7 s<small>77.3 s<br>80.2 s</small></td><td>87.4 s<small>85.9 s<br>89.0 s</small></td><td>12% more</td></tr>
-            <tr><th scope="row">Peak memory</th><td>2,300 MB<small>2,263 MB<br>2,337 MB</small></td><td>1,874 MB<small>1,840 MB<br>1,908 MB</small></td><td>18% less</td></tr>
+            <tr><th scope="row">Second photo</th><td>1,269 ms<small>1,151 ms<br>1,295 ms</small></td><td>512 ms<small>480 ms<br>569 ms</small></td><td>2.4x faster</td></tr>
+            <tr><th scope="row">Copy finished</th><td>11.0 s<small>10.9 s<br>11.4 s</small></td><td>4.99 s<small>4.93 s<br>5.10 s</small></td><td>2.2x faster</td></tr>
+            <tr><th scope="row">Last full preview</th><td>11.0 s<small>10.9 s<br>11.4 s</small></td><td>20.1 s<small>19.2 s<br>21.1 s</small></td><td>83% more time</td></tr>
+            <tr><th scope="row">First rating</th><td>529 ms<small>493 ms<br>539 ms</small></td><td>338 ms<small>321 ms<br>339 ms</small></td><td>1.5x faster</td></tr>
+            <tr><th scope="row">Processor time</th><td>75.3 s<small>73.7 s<br>78.4 s</small></td><td>84.7 s<small>83.8 s<br>90.2 s</small></td><td>13% more</td></tr>
+            <tr><th scope="row">Peak memory</th><td>2,495 MB<small>2,401 MB<br>2,518 MB</small></td><td>1,917 MB<small>1,884 MB<br>2,142 MB</small></td><td>23% less</td></tr>
           </tbody>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">100 RAWs, 16&nbsp;GB limit</th></tr>
-            <tr><th scope="row">Second photo</th><td>1,499 ms<small>1,297 ms<br>1,701 ms</small></td><td>518 ms<small>498 ms<br>537 ms</small></td><td>2.8x faster</td></tr>
-            <tr><th scope="row">Copy finished</th><td>18.2 s<small>17.9 s<br>18.6 s</small></td><td>7.27 s<small>7.02 s<br>7.52 s</small></td><td>2.5x faster</td></tr>
-            <tr><th scope="row">Last full preview</th><td>18.2 s<small>17.9 s<br>18.6 s</small></td><td>32.3 s<small>31.1 s<br>33.5 s</small></td><td>78% more time</td></tr>
-            <tr><th scope="row">First rating</th><td>635 ms<small>547 ms<br>724 ms</small></td><td>361 ms<small>357 ms<br>364 ms</small></td><td>1.7x faster</td></tr>
-            <tr><th scope="row">Processor time</th><td>77.8 s<small>77.3 s<br>78.4 s</small></td><td>84.3 s<small>82.1 s<br>86.5 s</small></td><td>9% more</td></tr>
-            <tr><th scope="row">Peak memory</th><td>1,700 MB<small>1,620 MB<br>1,780 MB</small></td><td>1,531 MB<small>1,525 MB<br>1,537 MB</small></td><td>9% less</td></tr>
+            <tr><th scope="row">Second photo</th><td>1,343 ms<small>1,218 ms<br>1,390 ms</small></td><td>529 ms<small>485 ms<br>531 ms</small></td><td>2.5x faster</td></tr>
+            <tr><th scope="row">Copy finished</th><td>16.6 s<small>16.3 s<br>16.8 s</small></td><td>6.91 s<small>6.73 s<br>7.19 s</small></td><td>2.4x faster</td></tr>
+            <tr><th scope="row">Last full preview</th><td>16.6 s<small>16.3 s<br>16.8 s</small></td><td>30.6 s<small>30.1 s<br>31.8 s</small></td><td>85% more time</td></tr>
+            <tr><th scope="row">First rating</th><td>554 ms<small>503 ms<br>560 ms</small></td><td>367 ms<small>331 ms<br>372 ms</small></td><td>1.5x faster</td></tr>
+            <tr><th scope="row">Processor time</th><td>72.2 s<small>71.2 s<br>74.3 s</small></td><td>84.0 s<small>83.3 s<br>85.7 s</small></td><td>17% more</td></tr>
+            <tr><th scope="row">Peak memory</th><td>1,645 MB<small>1,624 MB<br>1,675 MB</small></td><td>1,533 MB<small>1,526 MB<br>1,546 MB</small></td><td>6% less</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Other measurements, 48&nbsp;GB</th></tr>
+            <tr><th scope="row">List 1,000 photos<span>Import without a camera serial number.</span></th><td>1.87 s<small>1.84 s<br>1.89 s</small></td><td>2.38 s<small>2.34 s<br>2.44 s</small></td><td>28% more time</td></tr>
+            <tr><th scope="row">Ricoh GR III<span>Open and render one RAW for export, before encoding.</span></th><td>80.6 ms<small>74.5 ms<br>86.7 ms</small></td><td>84.2 ms<small>79.2 ms<br>96.7 ms</small></td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Develop, 8&nbsp;GB limit</th></tr>
+            <tr><th scope="row">Open six RAWs<span>First Fit for each, without saved previews.</span></th><td>1,339 ms<small>1,313 ms<br>1,345 ms</small></td><td>1,273 ms<small>1,230 ms<br>1,294 ms</small></td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Leica Q3, ISO 100,000 at 100%, 48&nbsp;GB</th></tr>
+            <tr><th scope="row">Texture</th><td>4.79 ms<small>4.74 ms<br>5.63 ms</small></td><td>2.25 ms<small>2.19 ms<br>2.44 ms</small></td><td>2.1x faster</td></tr>
+            <tr><th scope="row">Texture, Sharpening 40</th><td>5.64 ms<small>5.48 ms<br>6.25 ms</small></td><td>4.57 ms<small>4.35 ms<br>4.78 ms</small></td><td>1.2x faster</td></tr>
+            <tr><th scope="row">Vignette, enlarged preview</th><td>8.77 ms<small>8.60 ms<br>9.70 ms</small></td><td>2.08 ms<small>1.99 ms<br>2.41 ms</small></td><td>4.2x faster</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Canon R6 III, ISO 12,800 at 100%, 48&nbsp;GB</th></tr>
+            <tr><th scope="row">Texture</th><td>5.16 ms<small>4.99 ms<br>6.14 ms</small></td><td>2.38 ms<small>2.30 ms<br>2.40 ms</small></td><td>2.1x faster</td></tr>
+            <tr><th scope="row">Texture, Sharpening 40</th><td>6.07 ms<small>5.96 ms<br>6.89 ms</small></td><td>4.77 ms<small>4.66 ms<br>5.43 ms</small></td><td>1.2x faster</td></tr>
+            <tr><th scope="row">Vignette, enlarged preview</th><td>8.85 ms<small>8.70 ms<br>9.61 ms</small></td><td>1.99 ms<small>1.91 ms<br>2.12 ms</small></td><td>4.4x faster</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Leica Q3, ISO 100,000 at Fit, 48&nbsp;GB</th></tr>
+            <tr><th scope="row">Texture<span>95th percentile.</span></th><td>4.9 ms</td><td>2.5 ms</td><td>1.9x faster</td></tr>
+            <tr><th scope="row">Texture in a mask<span>95th percentile.</span></th><td>4.9 ms</td><td>2.7 ms</td><td>1.8x faster</td></tr>
+            <tr><th scope="row">Colour Noise Amount<span>95th percentile.</span></th><td>16.4 ms</td><td>17.5 ms</td><td>7% more time</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Canon R6 III, ISO 12,800 at Fit, 48&nbsp;GB</th></tr>
+            <tr><th scope="row">Texture<span>95th percentile.</span></th><td>5.1 ms</td><td>2.6 ms</td><td>1.9x faster</td></tr>
+            <tr><th scope="row">Texture in a mask<span>95th percentile.</span></th><td>5.3 ms</td><td>3.1 ms</td><td>1.7x faster</td></tr>
           </tbody>
         </table>
         <!-- /times -->

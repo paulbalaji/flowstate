@@ -437,8 +437,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned for 0.17.0](https://flowstate.rocks/roadmap/#next)** · Panoramas, faster exports with 16 GB, Saturation that protects skin tones, sharpening that leaves smooth areas alone and fewer colour fringes on Sony RAWs. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
-- **[After that](https://flowstate.rocks/roadmap/#after)** · Panoramas, parts of a preset, film, double exposures and better shadows.
+- **[Planned for 0.17.0](https://flowstate.rocks/roadmap/#next)** · Noise reduction before colour is rebuilt, sharpening that leaves noise alone, more Saturation without turning skin orange, fewer colour fringes on Sony RAWs, faster exports in strips and panoramas. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[After that](https://flowstate.rocks/roadmap/#after)** · Film and double exposures are planned for 0.18.0. Parts of a preset and better shadows are also planned.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

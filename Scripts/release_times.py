@@ -42,10 +42,12 @@ def at_or_before_app_version(version):
     return tuple(map(int, version.split("."))) <= tuple(map(int, released.split(".")))
 
 
-def show(ms, unit):
+def show(ms, unit, sampled=False):
     """Milliseconds as ms or s, or megabytes as they are. Enough decimals to follow the change beside it."""
     value = Decimal(str(ms)) / (1000 if unit == "s" else 1)
     places = "0.01" if unit == "s" and value < 10 else "0.1" if unit == "s" or unit == "ms" and value < 100 else "1"
+    if sampled and unit == "ms" and value < 10:
+        places = "0.01"
     return f"{value.quantize(Decimal(places), ROUND_HALF_UP):,}\N{NO-BREAK SPACE}{unit}"
 
 
@@ -53,11 +55,11 @@ def unit(pair):
     return "s" if max(pair) >= 2000 else "ms"
 
 
-def change(before, after, unit, amount=False):
+def change(before, after, unit, amount=False, sampled=False):
     """Follows from the two numbers as shown."""
     if abs(after - before) < LEVEL * before:
         return "level"
-    return follows(*(show(value, unit).split()[0] for value in (before, after)), amount)
+    return follows(*(show(value, unit, sampled).split()[0] for value in (before, after)), amount)
 
 
 def follows(before, after, amount=False):
@@ -185,7 +187,7 @@ def table_unit(row, measure):
 
 
 def table_times(row, measure="ms"):
-    return [show(value, table_unit(row, measure)) for value in row[measure]]
+    return [show(value, table_unit(row, measure), "samples" in row) for value in row[measure]]
 
 
 def table(data, groups, _, measure="ms"):
@@ -194,11 +196,11 @@ def table(data, groups, _, measure="ms"):
         unit = table_unit(row, metric)
         values = table_times(row, metric)
         if "samples" in row:
-            values = [f'{value}<small>{show(min(runs), unit)}<br>{show(max(runs), unit)}</small>'
+            values = [f'{value}<small>{show(min(runs), unit, True)}<br>{show(max(runs), unit, True)}</small>'
                       for value, runs in zip(values, row["samples"])]
         cells = "".join(f"<td>{value}</td>" for value in values)
-        amount = metric != "ms"
-        return f'            <tr><th scope="row">{label}</th>{cells}<td>{change(*row[metric], unit, amount)}</td></tr>'
+        difference = change(*row[metric], unit, metric != "ms", "samples" in row)
+        return f'            <tr><th scope="row">{label}</th>{cells}<td>{difference}</td></tr>'
 
     head = "".join(f'<th scope="col">{version}</th>' for version in data["versions"])
     bodies = []

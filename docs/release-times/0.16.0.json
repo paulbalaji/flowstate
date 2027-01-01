@@ -3,16 +3,148 @@
     "0.15.0",
     "0.16.0"
   ],
-  "preliminary": true,
+  "preliminary": false,
   "settings": [
     "5%"
   ],
   "sources": {
     "commits": [
       "63aee6bf95617f3a3e74a46cecbb952769b022e5",
-      "22297cf172fa07ae6fa2edfb0fa5eea26c8e1b64"
+      "c340d62802723e30cdb293d709bb4fe3246a1dae"
     ],
-    "method": "Apple M5 Pro, 48 GB. Both folders on the internal drive. Start Copy, rate the first photo and draw it at Fit. 2 alternating pairs per memory limit. Elapsed milliseconds from starting Copy, total processor milliseconds and peak physical footprint in decimal MB through the last full preview. The 16 GB limit is set in software. Each sample array is in time order for one build."
+    "method": "Apple M5 Pro, 48 GB. Both folders on the internal drive. Start Copy, rate the first photo and draw it at Fit. 5 alternating pairs per memory limit. Elapsed milliseconds from starting Copy, total processor milliseconds and peak physical footprint in decimal MB through the last full preview. The 16 GB limit is set in software. Each sample array is in time order for one build. One warm-up for each job and build. Eight alternating pairs for listing, 1000 entries recognised in each. Five alternating pairs of five renders with the first untimed render excluded from each set.",
+    "system": "macOS 27.3.1 (26C91), Zig 0.17.1, Swift 6.4.4, Apple clang 21.0.0. Quiet slots after warm-up. No swapouts during measured pairs. Memory limits select app policy on this 48 GB Mac.",
+    "listing": "The same 100 RAWs under 1,000 names. Existing photos on a connected drive. Receipts supplied. Timed recognition only.",
+    "ricoh": "One GR III RAW with Colour Noise Reduction 25. The 25 samples per version include opening, preparation and full-resolution rendering, before encoding.",
+    "copy": "Five paired runs per limit, alternating AB and BA. The first rating, second thumbnail and 100 saved photos were checked in every run. Processor time sums user and system time, and peak memory uses the process lifetime maximum physical footprint.",
+    "open8": "Five alternating pairs. Fresh process with no saved RAW previews. Sum of six waits from D or Right Arrow to the first Fit in Develop, excluding zoom, settling and display presentation. iPhone 18 Pro, Q3, R6 III, α7 IV, ZR and 5D IV in that order. Local files with warm OS caches.",
+    "open8SamplesMs": [
+      [
+        [
+          347.348208,
+          211.216834,
+          248.119458,
+          162.449,
+          182.149916,
+          194.023834
+        ],
+        [
+          349.100042,
+          209.909584,
+          232.058959,
+          156.965875,
+          180.038042,
+          193.746
+        ],
+        [
+          338.986833,
+          212.526917,
+          236.195542,
+          159.524792,
+          178.527625,
+          187.074875
+        ],
+        [
+          366.255625,
+          211.7465,
+          235.241583,
+          158.79975,
+          185.800666,
+          180.666084
+        ],
+        [
+          369.381041,
+          209.847708,
+          232.779375,
+          158.846042,
+          185.502125,
+          183.465083
+        ]
+      ],
+      [
+        [
+          353.786209,
+          204.2355,
+          224.027083,
+          147.395,
+          167.781833,
+          176.02125
+        ],
+        [
+          358.270208,
+          188.349667,
+          224.557625,
+          144.250542,
+          176.197583,
+          175.508375
+        ],
+        [
+          351.384375,
+          191.816708,
+          220.736458,
+          140.809083,
+          160.470458,
+          164.444417
+        ],
+        [
+          364.864042,
+          228.049667,
+          221.614125,
+          139.522166,
+          170.500584,
+          169.482333
+        ],
+        [
+          358.87425,
+          204.745,
+          222.793167,
+          144.161792,
+          177.477541,
+          167.662292
+        ]
+      ]
+    ],
+    "drag": "At 100% with a radial gradient, from requesting the image to the completed 1920 × 1280 draw. Texture drew the native detail. Both versions enlarged the preview for Vignette (2048 × 1363 on Q3, 2048 × 1365 on R6 III). This measures the drag, before the final sharp image. Twelve alternating pairs after a warm-up. Median of the last seven of eight draws per drag. Each version uses the same edits. The Vignette test includes Texture, Clarity, Dehaze, luminance noise reduction and Glow, all at 35.",
+    "fitCommit": "d35e0ef178f6894a48f8733e464f0cf8acc2d492",
+    "colourNoise": "At Fit on the Q3, median milliseconds per step for Amount, Detail and Smoothness, respectively, excluding each first draw. Same inputs as the Fit percentiles.",
+    "colourNoiseMedianMs": {
+      "8": [
+        [
+          15.611,
+          14.606,
+          14.696
+        ],
+        [
+          16.392,
+          15.881,
+          15.623
+        ]
+      ],
+      "48": [
+        [
+          14.635,
+          14.753,
+          14.624
+        ],
+        [
+          15.913,
+          15.245,
+          15.51
+        ]
+      ]
+    },
+    "p95": "Fit, 48 GB. Nearest-rank 95th percentile over five steps per round per build, excluding the first change. Four alternating rounds, ten with confirmation. From the release comparison of 145 sliders. Separate from the 100% timings.",
+    "joint8": {
+      "method": "0.16.0 only. Peak physical footprint with the 8 GB limit. Copy six 60 MP RAWs, export eight 60 MP JPEGs and hold a slider. Start exporting during Copy, then repeat during the subsequent RAW checks. One measured run per phase.",
+      "transfer": {
+        "peakBytes": 1397885208,
+        "afterTwoSecondsBytes": 459212384
+      },
+      "deferred": {
+        "peakBytes": 1277757792,
+        "afterTwoSecondsBytes": 397542936
+      }
+    }
   },
   "charts": {
     "copy": {
@@ -39,12 +171,18 @@
           "includes": "",
           "samples": [
             [
-              1253.0076,
-              1241.3901
+              1269.4707,
+              1295.4221,
+              1278.2336,
+              1151.0347,
+              1213.5661
             ],
             [
-              491.1667,
-              573.7988
+              511.088,
+              480.0384,
+              512.2683,
+              549.5196,
+              569.0253
             ]
           ],
           "metric": "ms"
@@ -55,12 +193,18 @@
           "includes": "",
           "samples": [
             [
-              12636.2755,
-              11543.1158
+              11142.6986,
+              11400.7508,
+              10879.5662,
+              10968.424,
+              10902.7995
             ],
             [
-              5292.9168,
-              5957.8077
+              5063.0252,
+              5096.8598,
+              4941.3324,
+              4989.7512,
+              4929.8548
             ]
           ],
           "metric": "ms"
@@ -71,12 +215,18 @@
           "includes": "",
           "samples": [
             [
-              12636.3102,
-              11543.1412
+              11142.7335,
+              11400.7812,
+              10879.598,
+              10968.4542,
+              10902.8271
             ],
             [
-              21781.293,
-              22298.2502
+              20083.3903,
+              21107.0505,
+              19365.6893,
+              19243.5207,
+              20080.7543
             ]
           ],
           "metric": "ms"
@@ -87,12 +237,18 @@
           "includes": "",
           "samples": [
             [
-              534.3453,
-              559.3466
+              529.4752,
+              529.2083,
+              536.3789,
+              493.1797,
+              539.239
             ],
             [
-              363.2973,
-              407.4228
+              339.0109,
+              329.053,
+              338.3986,
+              321.0439,
+              338.8003
             ]
           ],
           "metric": "ms"
@@ -103,12 +259,18 @@
           "includes": "",
           "samples": [
             [
-              80157.255,
-              77324.671
+              73726.154,
+              78383.246,
+              74561.829,
+              75850.677,
+              75333.117
             ],
             [
-              85866.943,
-              88977.211
+              84694.661,
+              90235.372,
+              83826.233,
+              84207.585,
+              85376.293
             ]
           ],
           "metric": "cpuMs"
@@ -119,12 +281,18 @@
           "includes": "",
           "samples": [
             [
-              2336.6078,
-              2263.0435
+              2471.7269,
+              2494.5006,
+              2503.266,
+              2400.5711,
+              2518.2739
             ],
             [
-              1839.7464,
-              1907.9026
+              2142.374,
+              1883.5738,
+              1928.8249,
+              1887.2423,
+              1917.1268
             ]
           ],
           "metric": "peakMB"
@@ -140,12 +308,18 @@
           "includes": "",
           "samples": [
             [
-              1700.5615,
-              1297.001
+              1342.8585,
+              1284.6335,
+              1218.4455,
+              1364.9598,
+              1390.0941
             ],
             [
-              537.3597,
-              498.349
+              517.8232,
+              529.1953,
+              530.0779,
+              485.1766,
+              531.4215
             ]
           ],
           "metric": "ms"
@@ -156,12 +330,18 @@
           "includes": "",
           "samples": [
             [
-              18588.9863,
-              17852.0796
+              16349.4994,
+              16638.7902,
+              16582.0026,
+              16764.4177,
+              16848.1282
             ],
             [
-              7515.1932,
-              7023.7812
+              6840.8259,
+              7186.9743,
+              6974.0886,
+              6910.6686,
+              6729.8788
             ]
           ],
           "metric": "ms"
@@ -172,12 +352,18 @@
           "includes": "",
           "samples": [
             [
-              18589.0135,
-              17852.1114
+              16349.525,
+              16638.8189,
+              16582.0328,
+              16764.4572,
+              16848.1593
             ],
             [
-              33534.128,
-              31145.881
+              30150.6131,
+              31228.8483,
+              31762.3686,
+              30563.4026,
+              30135.0542
             ]
           ],
           "metric": "ms"
@@ -188,12 +374,18 @@
           "includes": "",
           "samples": [
             [
-              724.0327,
-              546.6272
+              535.9027,
+              558.6841,
+              502.5846,
+              559.7069,
+              554.0553
             ],
             [
-              363.848,
-              357.4712
+              367.3321,
+              372.1223,
+              355.4391,
+              331.1545,
+              369.2526
             ]
           ],
           "metric": "ms"
@@ -204,12 +396,18 @@
           "includes": "",
           "samples": [
             [
-              78378.482,
-              77254.228
+              72215.689,
+              71187.871,
+              72183.409,
+              74264.51,
+              74061.913
             ],
             [
-              86533.281,
-              82053.559
+              83345.827,
+              83863.344,
+              85745.459,
+              84234.811,
+              84030.721
             ]
           ],
           "metric": "cpuMs"
@@ -220,15 +418,429 @@
           "includes": "",
           "samples": [
             [
-              1780.1579,
-              1620.2334
+              1675.4962,
+              1645.3009,
+              1653.3947,
+              1623.5593,
+              1643.6297
             ],
             [
-              1525.1231,
-              1536.8049
+              1529.6124,
+              1532.6106,
+              1526.1062,
+              1540.7208,
+              1546.4879
             ]
           ],
           "metric": "peakMB"
+        }
+      ]
+    },
+    {
+      "name": "Other measurements, 48 GB",
+      "rows": [
+        {
+          "id": "listing",
+          "name": "List 1,000 photos",
+          "includes": "Import without a camera serial number.",
+          "samples": [
+            [
+              1863.091,
+              1844.9867,
+              1890.6332,
+              1892.6678,
+              1870.0581,
+              1852.0536,
+              1879.8909,
+              1871.9907
+            ],
+            [
+              2344.0042,
+              2350.4842,
+              2438.0738,
+              2425.5709,
+              2356.092,
+              2370.5436,
+              2388.0586,
+              2389.9144
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "ricoh",
+          "name": "Ricoh GR III",
+          "includes": "Open and render one RAW for export, before encoding.",
+          "samples": [
+            [
+              74.4666,
+              76.6942,
+              80.565,
+              76.2375,
+              79.6201,
+              81.5231,
+              75.0042,
+              77.7074,
+              80.1443,
+              76.9772,
+              84.8026,
+              80.6484,
+              82.9133,
+              81.491,
+              76.8503,
+              84.2595,
+              86.7374,
+              84.8426,
+              78.5941,
+              76.5522,
+              85.6228,
+              81.85,
+              82.2215,
+              86.1189,
+              81.0339
+            ],
+            [
+              84.4607,
+              85.2616,
+              87.5077,
+              94.121,
+              84.4116,
+              88.673,
+              93.6295,
+              96.7144,
+              83.5846,
+              82.3008,
+              80.382,
+              79.1628,
+              80.5468,
+              81.2528,
+              80.6332,
+              84.184,
+              85.1538,
+              88.4827,
+              83.3569,
+              82.9677,
+              83.2078,
+              88.136,
+              80.9164,
+              84.0848,
+              84.576
+            ]
+          ],
+          "metric": "ms"
+        }
+      ]
+    },
+    {
+      "name": "Develop, 8 GB limit",
+      "rows": [
+        {
+          "id": "open8",
+          "name": "Open six RAWs",
+          "includes": "First Fit for each, without saved previews.",
+          "samples": [
+            [
+              1345.30725,
+              1321.818502,
+              1312.836584,
+              1338.510208,
+              1339.821374
+            ],
+            [
+              1273.246875,
+              1267.134,
+              1229.661499,
+              1294.032917,
+              1275.714042
+            ]
+          ],
+          "metric": "ms"
+        }
+      ]
+    },
+    {
+      "name": "Leica Q3, ISO 100,000 at 100%, 48 GB",
+      "rows": [
+        {
+          "id": "textureQ3",
+          "name": "Texture",
+          "includes": "",
+          "samples": [
+            [
+              4.785167,
+              4.798292,
+              4.754667,
+              4.867125,
+              4.737833,
+              5.632375,
+              5.184292,
+              4.747708,
+              4.799792,
+              4.762459,
+              4.776708,
+              4.876
+            ],
+            [
+              2.291875,
+              2.207167,
+              2.440833,
+              2.2345,
+              2.265292,
+              2.216083,
+              2.277,
+              2.405792,
+              2.2785,
+              2.187333,
+              2.233542,
+              2.236292
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "sharpQ3",
+          "name": "Texture, Sharpening 40",
+          "includes": "",
+          "samples": [
+            [
+              5.581834,
+              5.48125,
+              5.68175,
+              5.5055,
+              5.903375,
+              6.25,
+              5.96975,
+              5.565375,
+              5.601667,
+              5.846333,
+              5.769125,
+              5.55725
+            ],
+            [
+              4.473166,
+              4.350792,
+              4.743459,
+              4.579542,
+              4.52375,
+              4.544417,
+              4.778625,
+              4.596917,
+              4.617208,
+              4.567375,
+              4.584792,
+              4.550416
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "vignetteQ3",
+          "name": "Vignette, enlarged preview",
+          "includes": "",
+          "samples": [
+            [
+              8.613333,
+              9.137875,
+              9.063917,
+              8.934333,
+              8.779833,
+              8.762125,
+              9.3925,
+              9.704583,
+              8.690209,
+              8.601959,
+              8.723083,
+              8.716292
+            ],
+            [
+              2.311833,
+              2.323208,
+              2.109917,
+              2.090125,
+              2.034666,
+              2.047542,
+              2.35525,
+              2.408125,
+              2.067292,
+              1.987625,
+              2.019584,
+              2.013208
+            ]
+          ],
+          "metric": "ms"
+        }
+      ]
+    },
+    {
+      "name": "Canon R6 III, ISO 12,800 at 100%, 48 GB",
+      "rows": [
+        {
+          "id": "textureR6III",
+          "name": "Texture",
+          "includes": "",
+          "samples": [
+            [
+              5.278125,
+              5.039958,
+              5.187666,
+              4.990834,
+              6.144583,
+              5.131541,
+              5.092625,
+              5.223875,
+              5.591167,
+              5.1415,
+              5.112875,
+              5.191292
+            ],
+            [
+              2.398542,
+              2.298375,
+              2.336,
+              2.336375,
+              2.377667,
+              2.381,
+              2.381416,
+              2.388875,
+              2.397708,
+              2.385708,
+              2.388583,
+              2.330083
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "sharpR6III",
+          "name": "Texture, Sharpening 40",
+          "includes": "",
+          "samples": [
+            [
+              6.001292,
+              6.130125,
+              6.074375,
+              5.995125,
+              6.126792,
+              6.861917,
+              5.992334,
+              6.096584,
+              5.955958,
+              6.066584,
+              6.888666,
+              6.02325
+            ],
+            [
+              5.256042,
+              5.011958,
+              4.863375,
+              4.7565,
+              4.697417,
+              4.768667,
+              5.4325,
+              5.056417,
+              4.779708,
+              4.746125,
+              4.766041,
+              4.661875
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "vignetteR6III",
+          "name": "Vignette, enlarged preview",
+          "includes": "",
+          "samples": [
+            [
+              8.841625,
+              8.930833,
+              8.764833,
+              8.769167,
+              9.174292,
+              8.807042,
+              9.038917,
+              8.7485,
+              9.057792,
+              8.698459,
+              9.609208,
+              8.855792
+            ],
+            [
+              1.969708,
+              1.949041,
+              1.992333,
+              1.982875,
+              2.055167,
+              1.960708,
+              2.043041,
+              1.90675,
+              1.94925,
+              1.990333,
+              2.118042,
+              2.032333
+            ]
+          ],
+          "metric": "ms"
+        }
+      ]
+    },
+    {
+      "name": "Leica Q3, ISO 100,000 at Fit, 48 GB",
+      "rows": [
+        {
+          "id": "p95textureQ3",
+          "name": "Texture",
+          "includes": "95th percentile.",
+          "ms": [
+            4.86,
+            2.513
+          ],
+          "rounds": 4
+        },
+        {
+          "id": "p95maskQ3",
+          "name": "Texture in a mask",
+          "includes": "95th percentile.",
+          "ms": [
+            4.875,
+            2.655
+          ],
+          "rounds": 4
+        },
+        {
+          "id": "p95amountQ3",
+          "name": "Colour Noise Amount",
+          "includes": "95th percentile.",
+          "ms": [
+            16.371,
+            17.546
+          ],
+          "rounds": 10
+        }
+      ]
+    },
+    {
+      "name": "Canon R6 III, ISO 12,800 at Fit, 48 GB",
+      "rows": [
+        {
+          "id": "p95textureR6III",
+          "name": "Texture",
+          "includes": "95th percentile.",
+          "ms": [
+            5.05,
+            2.617
+          ],
+          "rounds": 4
+        },
+        {
+          "id": "p95maskR6III",
+          "name": "Texture in a mask",
+          "includes": "95th percentile.",
+          "ms": [
+            5.324,
+            3.108
+          ],
+          "rounds": 4
         }
       ]
     }
