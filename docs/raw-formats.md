@@ -9,7 +9,7 @@
 | DNG, iPhone 18 Pro | File linearisation and range checks by mode | File calibration, measured telephoto adjustment | Linear RGB has none, mosaic checks Bayer | File dimensions and rotation checked per layout | Optional file profile | File gain maps and warp where supported |
 | DNG, Canon conversions | File levels, R6 normal white reconstructed by table | File neutral, checked camera profile selection | File Bayer | File geometry checked against body, TIFF rotation | File profile or measured picture | Conversion metadata where recognised |
 | CR3, R6 Mark III | File ColorData v66, four blacks, normal and specular white | File gains, measured R6 II donor table | File CMP1 checked RGGB | File CDI1 matched to table, TIFF rotation | Measured ISO curve | File lens samples and correction records, fitted mapping |
-| CR2, 5D Mark IV | Measured masked pixels, table white 16383 | File ColorData v13 gains, measured spectral table | Table RGGB, reduced images already combined | File SensorInfo and AspectInfo checked against table, TIFF rotation | Measured ISO curve | File lens identity alone gives no calibrated correction |
+| CR2, 5D Mark IV | Measured masked pixels, white 16383 | File ColorData v13 gains, measured spectral table | Table RGGB, reduced images already combined | File SensorInfo and AspectInfo checked against table, TIFF rotation | Measured ISO curve | File lens identity alone gives no calibrated correction |
 | NEF, ZR | File black checked at 1008, table white scaling | File balance, measured Z f donor table | File RGGB | Nikon crop record checked against four grids, TIFF rotation | Measured patches | Nikon lens and vignette records plus fitted mapping |
 | ARW, original α7 | SR2 levels | File gains, measured α7 III donor with red correction | File Bayer | EXIF dimensions, TIFF rotation | Estimated from the image | File correction packets where present |
 | ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against sensor bounds, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
@@ -29,6 +29,16 @@ On general CR2 and CR3 stills, [LightingOpt](https://exiftool.sourceforge.net/Ta
 For CR3, use the normal and specular white levels at the recorded sensitivity. As on the R6 Mark III, meter grey against normal white after subtracting black. Apply the ratio of the usable range to that span through the shared tone curve. Earlier ColorData versions can have detail above specular white, so keep the full 14-bit range. Auto Lighting Optimizer changes the JPEG independently of the sensor levels.
 
 Read Zig/raw_develop.zig alongside camera_profiles.zig and raw_noise.zig for precedence. The readers are dng_warp, gr3_dng, iphone_dng, iphone_mosaic, r6_mosaic, r6_identity, r6_container, cr2_ifd, zr_correct and arw2_input. Exposure offsets and lens fits are separate from sensor colour. ISO alone supplies neither.
+
+## Where a sensor stops
+
+A CR2 or a CR3 without a white we trust starts at the last code of its bit depth. Many Canon bodies scale the lowest and in-between ISOs down after readout, so blown areas stop earlier: 13422 instead of 16383 at ISO 2500 on the 5D Mark IV, about 13583 at ISO 100 on the 60D, 70D and 700D. The code also moves with the aperture. No tag gives it. The specular white in ColorData, which darktable uses, lies below real detail.
+
+[raw_clip.zig](../Zig/raw_clip.zig) therefore looks for a code that towers over those below it. In one colour or more, it holds at least 100 samples and 16 times as many as any of the 64 codes below, not counting the nearest eight, over which lossy compression spreads a pile. Next to nothing may lie above it in any colour. It never goes below 70% of the range and ignores the last 2%, where nobody sees a difference. Without such a code the photo stays as it is.
+
+That code sets the clipping level for [rebuilt highlights](camera-profiles.md#clipped-highlights) and caps the green samples used for metering. White stays at the last code of the file, because everything else is measured in units of it: the tone curve, the noise model, the colour noise threshold and what Auto, Highlights and Shadows read. A photo with a lamp in it therefore looks like the next one without. Making the lower code white and taking the difference back in the tone curve didn’t work. That curve bends towards white, which made unclipped skies up to 7 L lighter and bleached a yellow petal.
+
+A white stated by the file (DNG, ARW and the R6 Mark III) stays, even where samples go higher.
 
 ## Order for experiments
 

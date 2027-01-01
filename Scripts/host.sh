@@ -89,7 +89,9 @@ case "$action" in
         exit ;;
     checks)
         compile Checks
-        [[ ${FLOWSTATE_PART:-0/2} != 0/2 ]] || compile KernelBench
+        [[ ${FLOWSTATE_PART:-0/2} == 0/2 ]] || exit 0
+        python3 Scripts/stack.py "$bin/Checks" >&2
+        compile KernelBench
         exit ;;
     app-checks)
         compile AppChecks
@@ -158,7 +160,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>LSItemContentTypes</key><array><string>com.paulbalaji.flowstate.project</string></array>
   </dict></array>
   <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.15.0</string>
+  <key>CFBundleShortVersionString</key><string>0.16.0</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSRemovableVolumesUsageDescription</key><string>Import photographs from a memory card you choose.</string>

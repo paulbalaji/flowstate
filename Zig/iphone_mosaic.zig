@@ -6,7 +6,10 @@ const phone = @import("iphone_dng.zig");
 const jpeg = @import("lossless_jpeg.zig");
 const Rotation = @import("raw_rotation.zig").Rotation;
 const Set = @import("lens_corrections.zig").Set;
-const Camera = [3]u16;
+const Camera = @import("sample.zig").Camera;
+const Sample = @import("sample.zig").Sample;
+const Scale = @import("sample.zig").Scale;
+const wrap = @import("sample.zig").wrap;
 const Allocator = std.mem.Allocator;
 
 pub const Input = struct {
@@ -33,7 +36,7 @@ pub const Input = struct {
         try unpack(self.tiles, allocator, raw);
     }
 
-    pub fn cameraFrame(self: *const Input, allocator: Allocator, warning: *bool) ![]Camera {
+    pub fn cameraFrame(self: *const Input, allocator: Allocator, warning: *bool, found: ?*@import("raw_shadows.zig").Grid) ![]Camera {
         const raw = try allocator.alloc(u16, self.tiles.width * self.tiles.height);
         defer allocator.free(raw);
         try self.samples(allocator, raw);
@@ -46,11 +49,12 @@ pub const Input = struct {
         }
         var white = self.neutral;
         if (self.bggr) std.mem.swap(f64, &white[0], &white[2]);
-        try @import("bayer.zig").rggb(raw[0..camera.len], self.width, self.height, camera, white, 0, 65535);
+        const mosaic = try @import("mosaic.zig").Mosaic.init(allocator, raw[0..camera.len], self.width, self.height, 0, 65535, white, found);
+        try @import("bayer.zig").rggb(mosaic, camera);
         if (self.bggr) for (camera) |*pixel| {
-            std.mem.swap(u16, &pixel[0], &pixel[2]);
+            std.mem.swap(Sample, &pixel[0], &pixel[2]);
         };
-        _ = try opcodes(self.corrections, self.width, self.height, .{ .pixels = camera, .allocator = allocator }, warning);
+        _ = try opcodes(self.corrections, self.width, self.height, .{ .pixels = camera, .scale = mosaic.scale, .allocator = allocator }, warning);
         return camera;
     }
 };
@@ -123,7 +127,7 @@ fn opticalCorrections(raw: dng.Ifd, width: usize, height: usize, applied: *Set) 
     return list;
 }
 
-pub const Job = struct { pixels: []Camera, allocator: Allocator };
+pub const Job = struct { pixels: []Camera, scale: Scale, allocator: Allocator };
 fn real(data: []const u8) !f64 {
     const v: f64 = @bitCast(std.mem.readInt(u64, data[0..8], .big));
     if (!std.math.isFinite(v)) return error.InvalidOpcode;
@@ -170,7 +174,7 @@ fn gainMap(data: []const u8, w: usize, h: usize, job: ?Job) !void {
     // Retain the checked iPhone layout, including optional opcode skips.
     if (map.top != 0 or map.left != 0 or map.bottom != h or map.right != w or map.planes != 3 or
         map.dx != 1 or map.dy != 1 or map.channels != 3) return error.UnsupportedOpcode;
-    if (job) |j| map.apply(@ptrCast(j.pixels.ptr), w, h, 3);
+    if (job) |j| map.apply(j.scale, @ptrCast(j.pixels.ptr), w, h, 3);
 }
 
 pub fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
@@ -226,7 +230,7 @@ pub fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
         if (geometry and dng.word(data[172..], .big) != 0) gain = 1 / gain;
         if (!(gain > 0 and gain <= 32)) return error.InvalidOpcode;
         if (!geometry) {
-            for (pixel) |*v| v.* = warp.quantize(gain * @as(f64, @floatFromInt(v.*)));
+            for (pixel) |*v| v.* = warp.store(j.scale, gain * @as(f64, @floatFromInt(j.scale.open(v.*))));
             continue;
         }
         const sx = std.math.clamp(cx + x * gain, 0, fw - 1);
@@ -234,8 +238,8 @@ pub fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
         const col: usize = @intFromFloat(sx);
         const row: usize = @intFromFloat(sy);
         for (pixel, 0..) |*v, c| {
-            const sample = warp.sampleCubic(source.ptr, w, h, c, col, row, sx - @floor(sx), sy - @floor(sy)) orelse @as(f64, @floatFromInt(source[row * w + col][c]));
-            v.* = warp.quantize(sample);
+            const sample = warp.sampleCubic(j.scale, source.ptr, w, h, c, col, row, sx - @floor(sx), sy - @floor(sy)) orelse @as(f64, @floatFromInt(j.scale.open(source[row * w + col][c])));
+            v.* = warp.store(j.scale, sample);
         }
     }
 }
@@ -278,13 +282,13 @@ test "iPhone warns for unreadable lens records and preserves both neighbouring g
     partial[47] = 2; // Every other column.
     inline for (.{ warp, partial, unknown }) |op| {
         var list = [_]u8{ 0, 0, 0, 3 } ++ map ++ op ++ map;
-        var pixels = [_]Camera{@splat(100)};
+        var pixels = [_][3]u16{@splat(100)};
         var warning = false;
         const applied = try opcodes(&list, 1, 1, null, &warning);
         try std.testing.expectEqual(op.len != unknown.len, warning);
         try std.testing.expect(applied.vignetting and !applied.distortion);
-        _ = try opcodes(&list, 1, 1, .{ .pixels = &pixels, .allocator = std.testing.allocator }, &warning);
-        try std.testing.expectEqual(Camera{ 400, 400, 400 }, pixels[0]);
+        _ = try opcodes(&list, 1, 1, .{ .pixels = wrap(&pixels), .scale = .{}, .allocator = std.testing.allocator }, &warning);
+        try std.testing.expectEqual([3]u16{ 400, 400, 400 }, pixels[0]);
         list[4 + map.len + 11] = 0;
         if (op.len == unknown.len) try std.testing.expectError(error.UnsupportedOpcode, opcodes(&list, 1, 1, null, &warning)) else {
             warning = false;

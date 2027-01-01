@@ -140,7 +140,7 @@ test "limited mask retains its original match after inversion, cache eviction an
     var cache: ?*Cache = null;
     defer if (cache) |c| sg_limits_release(c);
     try std.testing.expect(sg_limits_bind(&set, &cache, w, h, &guide, false));
-    try set.prepare(w, h, null);
+    try set.prepare(w, h);
     try std.testing.expect(set.frame.layers[0].coverage(35 * w + 24) > 0.999);
     try std.testing.expect(set.frame.layers[0].coverage(35 * w + 100) < 0.001);
     for (0..6) |i| {

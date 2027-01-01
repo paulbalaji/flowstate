@@ -43,7 +43,8 @@ pub fn build(b: *std.Build) void {
     }
 
     // Use Apple's linker for the SDK's SQLite stubs, including arm64e SDKs.
-    const tests = b.addTest(.{ .root_module = core, .emit_object = true });
+    const only = b.option([]const []const u8, "test-filter", "Run only the Zig tests whose names contain this") orelse &.{};
+    const tests = b.addTest(.{ .root_module = core, .emit_object = true, .filters = only });
     // Zig 0.17.1 test-obj leaves quad-precision JSON conversions unresolved
     // even with -fcompiler-rt. Supply the runtime to Apple's linker directly.
     const runtime = b.addObject(.{ .name = "test-runtime", .root_module = b.createModule(.{

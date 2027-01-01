@@ -10,10 +10,18 @@ const optics = @import("iphone_mosaic.zig");
 const radial = @import("radial.zig");
 const warp = @import("warp_probe.zig");
 const Map = @import("dng_gain_map.zig").Map;
-const Camera = [3]u16;
+const Camera = @import("sample.zig").Camera;
+const Sample = @import("sample.zig").Sample;
+const Scale = @import("sample.zig").Scale;
+const bare = @import("sample.zig").bare;
+const wrap = @import("sample.zig").wrap;
+const Grid = @import("raw_shadows.zig").Grid;
+const Rotation = @import("raw_rotation.zig").Rotation;
+const Mosaic = @import("mosaic.zig").Mosaic;
 const Profile = @import("dcp.zig").Profile;
 const wb = @import("dcp_neutral.zig");
-const Calibration = struct { Profile, [3]f64 };
+/// Profile, white, and whether the file records that white.
+const Calibration = struct { Profile, [3]f64, bool };
 const allocator = std.heap.page_allocator;
 
 // Only the file-driven DNG frame keeps the original rotation here.
@@ -288,10 +296,10 @@ fn calibration(root: Ifd, linear: bool, estimated: *bool) !Calibration {
             .matrix1 = dng.colourMatrix(root, tag) catch continue,
         };
         if (tag != 0) estimated.* = true;
-        if (asShot(root, p)) |white| return .{ p, white } else |_| {}
+        if (asShot(root, p)) |white| return .{ p, white, true } else |_| {}
         if (fallback == null) {
             const white = wb.neutralFromXY(p, daylight) catch continue;
-            fallback = .{ p, checkWhite(p, white) catch continue };
+            fallback = .{ p, checkWhite(p, white) catch continue, false };
         }
     }
     estimated.* = true;
@@ -302,7 +310,8 @@ fn calibration(root: Ifd, linear: bool, estimated: *bool) !Calibration {
         .model = "Linear RGB",
         .matrix1 = .{ 3.2404542, -1.5371385, -0.4985314, -0.9692660, 1.8760108, 0.0415560, 0.0556434, -0.2040259, 1.0572252 },
     } else @import("camera_profiles.zig").all_sensors;
-    return .{ p, asShot(root, p) catch try checkWhite(p, try wb.neutralFromXY(p, daylight)) };
+    if (asShot(root, p)) |white| return .{ p, white, true } else |_| {}
+    return .{ p, try checkWhite(p, try wb.neutralFromXY(p, daylight)), false };
 }
 
 fn exposure(root: Ifd, tag: u16) !f64 {
@@ -425,7 +434,7 @@ fn mosaicJpeg(bytes: []const u8, pitch: usize, bits: usize, allow_escape: bool, 
 fn block(bytes: []const u8, w: usize, h: usize, channels: usize, bits: usize, compression: usize, order: std.lang.Endian, allow_escape: bool, samples: []u16) !void {
     if (channels == 1 and compression == 7) return mosaicJpeg(bytes, w, bits, allow_escape, samples);
     if (compression == 1 or channels == 1) return strip(bytes, w * channels, bits, compression, order, samples);
-    const rgb: []Camera = @ptrCast(samples);
+    const rgb: [][3]u16 = @ptrCast(samples);
     switch (compression) {
         7 => try @import("iphone_jpeg.zig").unpackRgb(bytes, w, h, bits, rgb),
         34892, 52546 => try @import("iphone_jxl.zig").rgb(bytes, w, h, bits, compression == 52546, rgb),
@@ -550,7 +559,7 @@ fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !
 
 // DNG 1.7.1, MapPolynomial. Coordinates refer to the active image.
 // The lossy JPEG samples are nonlinear until these maps have run.
-fn polynomial(data: []const u8, pixels: []Camera, g: Geometry) !void {
+fn polynomial(data: []const u8, pixels: [][3]u16, g: Geometry) !void {
     if (data.len < 44) return error.InvalidPolynomial;
     var area: [9]usize = undefined;
     for (&area, 0..) |*v, i| v.* = dng.word(data[i * 4 ..], .big);
@@ -618,17 +627,18 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
         raw.find(50714) == null and raw.find(50715) == null and raw.find(50716) == null and
         raw.find(51008) == null and raw.find(51009) == null and raw.find(51022) == null and
         std.mem.eql(f64, &black.span, &.{ 65535, 65535, 65535 })) return camera;
-    try rgbCorrections(raw, 51008, g, camera);
-    const active = camera[0 .. g.w * g.h];
+    try rgbCorrections(raw, 51008, g, bare(camera));
+    const samples = bare(camera);
+    const active = samples[0 .. g.w * g.h];
     for (0..g.h) |y| {
-        const src = camera[(y + g.top) * g.width + g.left ..][0..g.w];
+        const src = samples[(y + g.top) * g.width + g.left ..][0..g.w];
         for (src, 0..) |p, x| for (p, 0..) |code, c| {
             const v = linearCode(table, raw.order, code);
             active[y * g.w + x][c] = black.linear(x, y, c, v);
         };
     }
     try rgbCorrections(raw, 51009, g, active);
-    const result = try crop(raw, g, active);
+    const result = try crop(raw, g, wrap(active), .{});
     allocator.free(camera);
     return result;
 }
@@ -742,14 +752,15 @@ fn real(bytes: []const u8) !f64 {
 }
 
 const Rectilinear = struct {
-    src: []Camera,
+    src: []const Camera,
+    scale: Scale,
     g: Geometry,
     cx: f64,
     cy: f64,
     radius: f64,
     k: [3][4]f64,
 
-    fn init(src: []Camera, g: Geometry, data: []const u8) !Rectilinear {
+    fn init(src: []const Camera, scale: Scale, g: Geometry, data: []const u8) !Rectilinear {
         if (data.len < 4) return error.InvalidOpcode;
         const n: usize = dng.word(data, .big);
         if ((n != 1 and n != 3) or data.len != 20 + 48 * n) return error.InvalidOpcode;
@@ -764,7 +775,7 @@ const Rectilinear = struct {
         const cx = w * try real(data[data.len - 16 ..]);
         const cy = h * try real(data[data.len - 8 ..]);
         if (!(cx >= 0 and cx <= w and cy >= 0 and cy <= h)) return error.InvalidOpcode;
-        var result = Rectilinear{ .src = src, .g = g, .cx = cx, .cy = cy, .radius = std.math.hypot(@max(cx, w - cx), @max(cy, h - cy)), .k = k };
+        var result = Rectilinear{ .src = src, .scale = scale, .g = g, .cx = cx, .cy = cy, .radius = std.math.hypot(@max(cx, w - cx), @max(cy, h - cy)), .k = k };
         try result.fit();
         return result;
     }
@@ -807,7 +818,7 @@ const Rectilinear = struct {
 
     fn project(self: *const Rectilinear, out: [*][3]f32, y: usize, rows: usize) !void {
         const g = self.g;
-        if (warp.warpCameraStrided(self.src.ptr, g.w, g.h, g.w, out, g.x, g.y + y, g.cols, rows, self.cx, self.cy, self.radius, &self.k) != 0)
+        if (warp.warpCameraStrided(self.scale, self.src.ptr, g.w, g.h, g.w, out, g.x, g.y + y, g.cols, rows, self.cx, self.cy, self.radius, &self.k) != 0)
             return error.InvalidWarp;
     }
 };
@@ -843,9 +854,9 @@ const Opcodes = struct {
         data: []const u8,
         optional: bool,
 
-        fn gain(self: Op, pixels: [*]u16, w: usize, h: usize, comptime channels: usize) !void {
+        fn gain(self: Op, scale: Scale, pixels: [*]Sample, w: usize, h: usize, comptime channels: usize) !void {
             const map = try Map.read(self.data, w, h, channels);
-            map.apply(pixels, w, h, channels);
+            map.apply(scale, pixels, w, h, channels);
         }
     };
     fn next(self: *Opcodes, g: Geometry, tag: u16) !?Op {
@@ -964,7 +975,7 @@ fn skipCorrection(g: Geometry, err: anyerror) error{OutOfMemory}!void {
     g.estimated.* = true;
 }
 
-fn rgbCorrections(raw: Ifd, tag: u16, g: Geometry, pixels: []Camera) !void {
+fn rgbCorrections(raw: Ifd, tag: u16, g: Geometry, pixels: [][3]u16) !void {
     const first = tag == 51008;
     var list = Opcodes.open(raw, tag, g);
     while (try list.next(g, tag)) |op| switch (op.id) {
@@ -973,7 +984,7 @@ fn rgbCorrections(raw: Ifd, tag: u16, g: Geometry, pixels: []Camera) !void {
         } else {
             g.estimated.* = true;
         },
-        9 => op.gain(@ptrCast(pixels.ptr), if (first) g.width else g.w, if (first) g.height else g.h, 3) catch g.missed(op.id),
+        9 => op.gain(.{}, @ptrCast(pixels.ptr), if (first) g.width else g.w, if (first) g.height else g.h, 3) catch g.missed(op.id),
         else => g.missed(op.id),
     };
 }
@@ -981,7 +992,7 @@ fn rgbCorrections(raw: Ifd, tag: u16, g: Geometry, pixels: []Camera) !void {
 fn mosaicCorrection(op: Opcodes.Op, g: Geometry, red: usize, samples: []u16, first: bool) !void {
     switch (op.id) {
         5 => try badPixels(op.data, g, red, samples),
-        9 => try op.gain(samples.ptr, g.width, g.height, 1),
+        9 => try op.gain(.{}, wrap(samples.ptr), g.width, g.height, 1),
         4 => {
             const stored = red ^ ((g.top & 1) * 2 + (g.left & 1));
             if (op.data.len != 8 or dng.word(op.data, .big) != 0 or dng.word(op.data[4..], .big) != stored)
@@ -1050,7 +1061,7 @@ pub fn corrections(root: Ifd) !@import("lens_corrections.zig").Set {
         var list = Opcodes.open(raw, tag, g);
         while (try list.next(g, tag)) |op| switch (op.id) {
             1 => {
-                _ = Rectilinear.init(&.{}, g, op.data) catch continue;
+                _ = Rectilinear.init(&.{}, .{}, g, op.data) catch continue;
                 applied.distortion = true;
                 applied.chromatic = dng.word(op.data, .big) == 3;
                 break;
@@ -1069,7 +1080,7 @@ pub fn corrections(root: Ifd) !@import("lens_corrections.zig").Set {
     return applied;
 }
 
-fn crop(raw: Ifd, g: Geometry, camera: []Camera) ![]Camera {
+fn crop(raw: Ifd, g: Geometry, camera: []Camera, scale: Scale) ![]Camera {
     var list = Opcodes.open(raw, 51022, g);
     var projection: ?Rectilinear = null;
     while (try list.next(g, 51022)) |op| {
@@ -1078,24 +1089,24 @@ fn crop(raw: Ifd, g: Geometry, camera: []Camera) ![]Camera {
             continue;
         }
         switch (op.id) {
-            1 => projection = Rectilinear.init(camera, g, op.data) catch {
+            1 => projection = Rectilinear.init(camera, scale, g, op.data) catch {
                 g.missed(op.id);
                 continue;
             },
             3, 14 => {
-                optics.radial(op.id, op.data, g.w, g.h, .{ .pixels = camera, .allocator = allocator }) catch |err| {
+                optics.radial(op.id, op.data, g.w, g.h, .{ .pixels = camera, .scale = scale, .allocator = allocator }) catch |err| {
                     if (err == error.OutOfMemory) return error.OutOfMemory;
                     g.missed(op.id);
                 };
             },
-            9 => op.gain(@ptrCast(camera.ptr), g.w, g.h, 3) catch g.missed(op.id),
+            9 => op.gain(scale, @ptrCast(camera.ptr), g.w, g.h, 3) catch g.missed(op.id),
             else => g.estimated.* = true,
         }
     }
     const out = try allocator.alloc(Camera, g.cols * g.rows);
     errdefer allocator.free(out);
     if (projection) |*p| {
-        if (warp.correct(allocator, out, g.cols, p, Rectilinear.project, warp.clipped)) return out else |err| {
+        if (warp.correct(allocator, out, g.cols, p, Rectilinear.project, scale, warp.storeMany)) return out else |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             g.missed(1);
         }
@@ -1114,7 +1125,7 @@ fn reflect(comptime T: type, pixels: []T, w: usize, red: usize) void {
     if (red & 1 != 0) for (0..h) |y| std.mem.reverse(T, pixels[y * w ..][0..w]);
 }
 
-fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
+fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64, found: ?*Grid) ![]Camera {
     const bits = try value(raw, 258, null);
     if (bits < 8 or bits > 16) return error.UnsupportedBitDepth;
     if (try value(raw, 339, 1) != 1) return error.UnsupportedSampleFormat;
@@ -1145,14 +1156,19 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
         }
         try mosaicCorrections(raw, 51009, g, red, active);
         reflect(u16, active, g.w, red);
-        try @import("bayer.zig").rggb(active, g.w, g.h, camera, neutral, 0, 65535);
+        try @import("bayer.zig").rggb(try .init(allocator, active, g.w, g.h, 0, 65535, neutral, found), camera);
     }
     reflect(Camera, camera, g.w, red);
-    return crop(raw, g, camera);
+    if (found) |grid| {
+        const turned = try grid.area.turned(allocator, ([_]Rotation{ .none, .mirror, .flip, .half })[red]);
+        defer turned.free(allocator);
+        grid.setArea(allocator, try turned.part(allocator, .{ g.w, g.h }, .{ g.x, g.y }, .{ g.cols, g.rows }));
+    }
+    return crop(raw, g, camera, if (found) |grid| grid.scale else .{});
 }
 
-fn noiseModel(raw: Ifd, pixels: []const Camera, g: Geometry) ?noise.Model {
-    const measured = noise.estimateCamera(pixels, g.cols);
+fn noiseModel(raw: Ifd, pixels: []const Camera, scale: Scale, g: Geometry) ?noise.Model {
+    const measured = noise.estimateCamera(pixels, g.cols, scale);
     const recorded = (noise.fromDng(raw) catch {
         g.estimated.* = true;
         return measured;
@@ -1215,7 +1231,7 @@ pub fn checkedProblem(root: Ifd) anyerror {
 }
 
 /// Parse the complete frame before handing ownership to the shared pipeline.
-pub fn prepare(root: Ifd) !develop.Prepared {
+pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
     if (root.find(50706) == null) return error.MissingDngVersion;
     const raw = try rawDirectory(root);
     if (raw.offset != root.offset and try checkedCamera(raw)) return error.CheckedCamera;
@@ -1239,7 +1255,6 @@ pub fn prepare(root: Ifd) !develop.Prepared {
     var warning = false;
     var g = try Geometry.read(raw, &estimated);
     g.lens_warning = &warning;
-    const Rotation = @import("raw_rotation.zig").Rotation;
     const rotation = Rotation.fromImage(root, raw) catch blk: {
         estimated = true;
         break :blk Rotation.none;
@@ -1247,7 +1262,7 @@ pub fn prepare(root: Ifd) !develop.Prepared {
     if (raw.offset != root.offset and raw.find(274) != null and
         (value(raw, 274, null) catch 0) != rotation.tag()) estimated = true;
     const width, const height = rotation.size(g.cols, g.rows);
-    const p, const neutral = try calibration(root, linear, &estimated);
+    const p, const neutral, const recorded = try calibration(root, linear, &estimated);
     // We use the camera profile in IFD 0. Its offset is relative to
     // the file baseline, including when the latter defaults to zero.
     var baseline: f64 = 0;
@@ -1258,8 +1273,8 @@ pub fn prepare(root: Ifd) !develop.Prepared {
         };
         if (@abs(baseline + offset) <= 16) baseline += offset else estimated = true;
     }
-    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral);
-    const model = noiseModel(raw, pixels, g);
+    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral, if (recorded) found else null);
+    const model = noiseModel(raw, pixels, if (found) |grid| grid.scale else .{}, g);
     return .{
         .model = .{ .dng = if (linear) .linear else .bayer },
         .estimated_start = estimated,
@@ -1278,15 +1293,15 @@ pub fn prepare(root: Ifd) !develop.Prepared {
 
 test "Bayer phase preserves each measured colour through reflection" {
     const expect = std.testing.expectEqual;
-    const rgb = Camera{ 12345, 24567, 30001 };
+    const rgb = [3]u16{ 12345, 24567, 30001 };
     for ([_][4]u8{ .{ 0, 1, 1, 2 }, .{ 1, 0, 2, 1 }, .{ 1, 2, 0, 1 }, .{ 2, 1, 1, 0 } }) |pattern| {
         const red = try phase(&pattern);
         var samples: [8 * 6]u16 = undefined;
         for (&samples, 0..) |*v, i| v.* = rgb[pattern[(i / 8 % 2) * 2 + i % 2]];
-        var pixels: [48]Camera = undefined;
+        var pixels: [48][3]u16 = undefined;
         reflect(u16, &samples, 8, red);
-        try @import("bayer.zig").rggb(&samples, 8, 6, &pixels, .{ 0.5, 1, 0.7 }, 0, 65535);
-        reflect(Camera, &pixels, 8, red);
+        try @import("bayer.zig").rggb(.of(&samples, 8, 6, 0, 65535, .{ 0.5, 1, 0.7 }), wrap(&pixels));
+        reflect([3]u16, &pixels, 8, red);
         for (pixels, 0..) |pixel, i| {
             const c = pattern[(i / 8 % 2) * 2 + i % 2];
             try expect(rgb[c], pixel[c]);
@@ -1342,7 +1357,7 @@ test "Bayer DNG normalises per-site pedestals at the active origin before an odd
     const frame = slot.?;
     defer develop.sg_raw_release(frame);
     try std.testing.expectEqual([2]usize{ 3, 4 }, [2]usize{ frame.width, frame.height });
-    for (frame.colour.storage) |pixel| try std.testing.expectEqual(Camera{ 32768, 32768, 32768 }, pixel);
+    for (bare(frame.colour.storage)) |pixel| try std.testing.expectEqual([3]u16{ 32768, 32768, 32768 }, pixel);
     // +0.5 EV file and -1.5 EV profile should match a one-stop edit.
     var actual: [12][4]u16 = undefined;
     var expected: [12][4]u16 = undefined;
@@ -1351,15 +1366,71 @@ test "Bayer DNG normalises per-site pedestals at the active origin before an odd
     try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &expected, 3, 4, &.{ .exposure_ev = -1 }));
     try std.testing.expectEqualSlices([4]u16, &expected, &actual);
     bytes[468] = 0;
-    const partial = try prepare(try Ifd.root(&bytes));
+    const partial = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(partial.colour.storage);
     try std.testing.expect(partial.estimated_start and partial.baseline == 0.5);
     bytes[468] = 2;
     std.mem.writeInt(u16, bytes[54..56], 34892, .little);
-    try std.testing.expectError(error.MonochromeCamera, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.MonochromeCamera, prepare(try Ifd.root(&bytes), null));
     std.mem.writeInt(u16, bytes[54..56], 32803, .little);
     bytes[10 + 7 * 12 + 8] = 6;
-    try std.testing.expectError(error.ExpectedBayer2x2, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.ExpectedBayer2x2, prepare(try Ifd.root(&bytes), null));
+}
+
+test "a DNG rebuilds highlights only with the white balance it records" {
+    const w = 64;
+    var bytes: [640 + 2 * w * w]u8 = undefined;
+    @memcpy(bytes[0..640], bayerFixture()[0..640]);
+    for ([_][2]u32{ .{ 0, w }, .{ 1, w }, .{ 6, 2 * w * w }, .{ 13, 0 }, .{ 14, w << 16 | w } }) |f| std.mem.writeInt(u32, bytes[10 + 12 * f[0] + 8 ..][0..4], f[1], .little);
+    @memcpy(bytes[328..336], "\x00\x00\x00\x00\x40\x00\x40\x00");
+    // Full green beside bright red and blue, in light where green is strongest.
+    for ([_]usize{ 0, 2 }) |i| {
+        bytes[356 + 32 * i] = 2;
+        bytes[436 + 8 * i] = 2;
+    }
+    for (0..w * w) |i| std.mem.writeInt(u16, bytes[640 + 2 * i ..][0..2], if ((i % w + i / w) % 2 == 1) 4095 else 3700, .little);
+    for ([_]u16{ 50728, 65000 }) |tag| {
+        std.mem.writeInt(u16, bytes[10 + 17 * 12 ..][0..2], tag, .little);
+        var grid = Grid{};
+        defer grid.deinit(allocator);
+        const frame = try prepare(try Ifd.root(&bytes), &grid);
+        defer allocator.free(frame.colour.storage);
+        try std.testing.expectApproxEqAbs(0.5, frame.neutral[0], 0.05);
+        try std.testing.expectEqual(@as(u32, if (tag == 50728) 4 else 1), grid.scale.headroom());
+    }
+}
+
+test "a DNG knows where it holds rebuilt light, whatever its pattern and crop" {
+    const w = 64;
+    var bytes: [640 + 2 * w * w]u8 = undefined;
+    @memcpy(bytes[0..640], bayerFixture()[0..640]);
+    for ([_][2]u32{ .{ 0, w }, .{ 1, w }, .{ 6, 2 * w * w }, .{ 13, 8 << 16 | 4 }, .{ 14, 40 << 16 | 48 } }) |f| std.mem.writeInt(u32, bytes[10 + 12 * f[0] + 8 ..][0..4], f[1], .little);
+    @memcpy(bytes[328..336], "\x00\x00\x00\x00\x40\x00\x40\x00");
+    for ([_]usize{ 0, 2 }) |i| {
+        bytes[356 + 32 * i] = 2;
+        bytes[436 + 8 * i] = 2;
+    }
+    for ([_][4]u8{ .{ 0, 1, 1, 2 }, .{ 1, 0, 2, 1 }, .{ 1, 2, 0, 1 }, .{ 2, 1, 1, 0 } }) |pattern| {
+        @memcpy(bytes[10 + 8 * 12 + 8 ..][0..4], &pattern);
+        for (0..w * w) |i| {
+            const x = i % w;
+            const y = i / w;
+            const lamp = x >= 12 and x < 20 and y >= 14 and y < 22;
+            std.mem.writeInt(u16, bytes[640 + 2 * i ..][0..2], if (!lamp) 1000 else if (pattern[y % 2 * 2 + x % 2] == 1) 4095 else 3700, .little);
+        }
+        var grid = Grid{};
+        defer grid.deinit(allocator);
+        const frame = try prepare(try Ifd.root(&bytes), &grid);
+        defer allocator.free(frame.colour.storage);
+        try std.testing.expectEqual(48 * 40, frame.colour.storage.len);
+        for (0..40) |y| for (0..48) |x| {
+            const dx = @as(f64, @floatFromInt(x)) - 11.5;
+            const dy = @as(f64, @floatFromInt(y)) - 9.5;
+            const full = grid.area.at(y * 48 + x, 48, 40);
+            if (@max(@abs(dx), @abs(dy)) < 4) try std.testing.expect(full > 0.98);
+            if (@max(@abs(dx), @abs(dy)) > 12) try std.testing.expectEqual(0, full);
+        };
+    }
 }
 
 test "bad points and rectangles exclude masked borders and each other without discarding real zeros" {
@@ -1465,12 +1536,12 @@ test "general Bayer and linear DNGs keep their picture across ratings and softwa
 
 test "DNG default levels match the full code range without a warning" {
     var bytes = linearFixture();
-    const implicit = try prepare(try Ifd.root(&bytes));
+    const implicit = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(implicit.colour.storage);
     try std.testing.expect(!implicit.estimated_start);
     appendField(&bytes, 50717, 4, 3, 520);
     for (0..3) |c| bytes[520 + 4 * c] = 255;
-    const explicit = try prepare(try Ifd.root(&bytes));
+    const explicit = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(explicit.colour.storage);
     try std.testing.expectEqualSlices(Camera, implicit.colour.storage, explicit.colour.storage);
 }
@@ -1479,7 +1550,7 @@ test "DNG non-square pixels cannot be shown as square" {
     var bytes = linearFixture();
     appendField(&bytes, 50718, 5, 2, 520);
     for ([_]u8{ 1, 1, 2, 1 }, 0..) |v, i| bytes[520 + 4 * i] = v;
-    try std.testing.expectError(error.UnsupportedScale, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.UnsupportedScale, prepare(try Ifd.root(&bytes), null));
 }
 
 test "a required TrimBounds cannot leave the original edges in place" {
@@ -1487,14 +1558,14 @@ test "a required TrimBounds cannot leave the original edges in place" {
     appendField(&bytes, 51022, 7, 36, 520);
     for ([_]u32{ 1, 6, 0x01030000, 0, 16, 0, 0, 2, 2 }, 0..) |v, i|
         std.mem.writeInt(u32, bytes[520 + 4 * i ..][0..4], v, .big);
-    try std.testing.expectError(error.UnsupportedGeometry, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.UnsupportedGeometry, prepare(try Ifd.root(&bytes), null));
 }
 
 test "interleaved DNG columns cannot be read in storage order" {
     inline for (.{ linearFixture, bayerFixture }) |fixture| {
         var bytes = fixture();
         appendField(&bytes, 52547, 4, 1, 2);
-        try std.testing.expectError(error.UnsupportedColumns, prepare(try Ifd.root(&bytes)));
+        try std.testing.expectError(error.UnsupportedColumns, prepare(try Ifd.root(&bytes), null));
     }
     const support = @import("raw_support.zig");
     const message = support.sg_raw_problem(support.dngStatus(error.UnsupportedColumns)) orelse return error.MissingMessage;
@@ -1505,14 +1576,14 @@ test "output-referred DNG values cannot be treated as scene light" {
     for ([_]u32{ 1, 2 }) |reference| {
         var bytes = linearFixture();
         appendField(&bytes, 50879, 3, 1, reference);
-        try std.testing.expectError(error.UnsupportedColourReference, prepare(try Ifd.root(&bytes)));
+        try std.testing.expectError(error.UnsupportedColourReference, prepare(try Ifd.root(&bytes), null));
     }
 }
 
 test "DNG extra samples cannot stand in for camera channels" {
     var bytes = linearFixture();
     appendField(&bytes, 338, 3, 1, 1);
-    try std.testing.expectError(error.UnsupportedSampleFormat, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.UnsupportedSampleFormat, prepare(try Ifd.root(&bytes), null));
 }
 
 test "explicit DNG pixel layout defaults preserve linear samples" {
@@ -1521,22 +1592,22 @@ test "explicit DNG pixel layout defaults preserve linear samples" {
     appendField(&bytes, 50975, 4, 1, 1);
     appendField(&bytes, 50974, 3, 2, 0x00010001);
     appendField(&bytes, 50879, 3, 1, 0);
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
-    for (frame.colour.storage) |pixel| try std.testing.expectEqual(Camera{ 25700, 12850, 25700 }, pixel);
+    for (bare(frame.colour.storage)) |pixel| try std.testing.expectEqual([3]u16{ 25700, 12850, 25700 }, pixel);
 }
 
 test "linear tiles honour edge padding and per-plane corrections and reject damaged input" {
     var bytes = linearFixture();
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
-    for (frame.colour.storage) |pixel| try std.testing.expectEqual(Camera{ 25700, 12850, 25700 }, pixel);
-    try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(bytes[0..639])));
+    for (bare(frame.colour.storage)) |pixel| try std.testing.expectEqual([3]u16{ 25700, 12850, 25700 }, pixel);
+    try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(bytes[0..639]), null));
     std.mem.writeInt(u32, bytes[18..22], 0xffffffff, .little);
-    try std.testing.expectError(error.InvalidDimensions, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.InvalidDimensions, prepare(try Ifd.root(&bytes), null));
     std.mem.writeInt(u32, bytes[18..22], 3, .little);
     bytes[404] = 0;
-    const daylight = try prepare(try Ifd.root(&bytes));
+    const daylight = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(daylight.colour.storage);
     try std.testing.expect(daylight.estimated_start);
     try std.testing.expectEqualSlices(Camera, frame.colour.storage, daylight.colour.storage);
@@ -1560,26 +1631,26 @@ test "repeated RGB triplets and signed deltas scale by the highest actual black 
         const offset = [_]usize{ 616, 619, 628, 622, 625, 634 };
         @memset(bytes[offset[i]..][0..3], 100 + b);
     }
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
-    for (frame.colour.storage) |pixel| try std.testing.expectEqual(Camera{
+    for (bare(frame.colour.storage)) |pixel| try std.testing.expectEqual([3]u16{
         warp.quantize(100.0 * 65535 / 234.0),
         warp.quantize(0.5 * @as(f64, @floatFromInt(warp.quantize(99.0 * 65535 / 233.0)))),
         warp.quantize(98.0 * 65535 / 232.0),
     }, pixel);
     bytes[540] = 0;
-    const partial = try prepare(try Ifd.root(&bytes));
+    const partial = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(partial.colour.storage);
     try std.testing.expect(partial.estimated_start);
-    try std.testing.expectEqual(warp.quantize(102.0 * 65535 / 232.0), partial.colour.storage[0][0]);
+    try std.testing.expectEqual(warp.quantize(102.0 * 65535 / 232.0), partial.colour.storage[0][0].stored);
 }
 
 test "Bayer saturates past a short linearisation table" {
     var bytes = bayerFixture();
     appendField(&bytes, 50712, 3, 2, 4000 << 16);
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
-    for (frame.colour.storage) |pixel| try std.testing.expectEqual(@as(Camera, @splat(65535)), pixel);
+    for (bare(frame.colour.storage)) |pixel| try std.testing.expectEqual(@as([3]u16, @splat(65535)), pixel);
 }
 
 test "a short linearisation table saturates before subtraction and an empty table is invalid" {
@@ -1589,16 +1660,16 @@ test "a short linearisation table saturates before subtraction and an empty tabl
     appendField(&bytes, 50714, 3, 3, 532);
     bytes[532] = 16;
     bytes[616] = 1;
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
-    for (frame.colour.storage, 0..) |pixel, i| try std.testing.expectEqual(Camera{
+    for (bare(frame.colour.storage), 0..) |pixel, i| try std.testing.expectEqual([3]u16{
         if (i == 0) 0 else warp.quantize(48.0 * 65535 / 239.0), 8224, 16448,
     }, pixel);
     bytes[10 + 14 * 12 + 4] = 0;
-    const identity = try prepare(try Ifd.root(&bytes));
+    const identity = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(identity.colour.storage);
     try std.testing.expect(identity.estimated_start);
-    try std.testing.expectEqual(Camera{ 0, 12850, 25700 }, identity.colour.storage[0]);
+    try std.testing.expectEqual([3]u16{ 0, 12850, 25700 }, bare(identity.colour.storage[0]));
 }
 
 test "xy, analogue balance and non-diagonal calibration agree on D50 and a green patch" {
@@ -1615,7 +1686,7 @@ test "xy, analogue balance and non-diagonal calibration agree on D50 and a green
     @memcpy(bytes[584..608], "\x02\x00\x00\x00\x01\x00\x00\x00" ++ "\x01\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00");
     for ([_]bool{ false, true }) |forward| {
         if (forward) appendField(&bytes, 50964, 10, 9, 320);
-        const frame = try prepare(try Ifd.root(&bytes));
+        const frame = try prepare(try Ifd.root(&bytes), null);
         defer allocator.free(frame.colour.storage);
         for ([_]f64{ 1, 1.0 / 3.0, 1.0 / 3.0 }, frame.neutral) |reference, v| try std.testing.expectApproxEqAbs(reference, v, 1e-12);
         const t = try develop.profileTransform(frame.camera_profile.?, frame.neutral, .{});
@@ -1629,11 +1700,11 @@ test "xy, analogue balance and non-diagonal calibration agree on D50 and a green
     }
     appendField(&bytes, 50931, 2, 2, 'a');
     appendField(&bytes, 50932, 2, 2, 'b');
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
     for ([_]f64{ 1, 0.5, 0.5 }, frame.neutral) |reference, v| try std.testing.expectApproxEqAbs(reference, v, 1e-12);
     appendField(&bytes, 50728, 5, 3, 584);
-    const conflict = try prepare(try Ifd.root(&bytes));
+    const conflict = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(conflict.colour.storage);
     try std.testing.expect(conflict.estimated_start);
 }
@@ -1678,16 +1749,16 @@ test "optional gain flattens only shaded samples after black and skips an invali
         std.mem.writeInt(u32, bytes[536 + 4 * i ..][0..4], @bitCast(gain), .big);
         @memset(bytes[offset..][0..3], if (gain == 1) 100 else 55);
     }
-    const corrected = try prepare(try Ifd.root(&bytes));
+    const corrected = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(corrected.colour.storage);
-    for (corrected.colour.storage) |pixel| try std.testing.expectEqual(@as(Camera, @splat(warp.quantize(90.0 * 65535 / 245.0))), pixel);
+    for (bare(corrected.colour.storage)) |pixel| try std.testing.expectEqual(@as([3]u16, @splat(warp.quantize(90.0 * 65535 / 245.0))), pixel);
     std.mem.writeInt(u32, bytes[472..476], 5327, .big);
     try std.testing.expectError(error.InvalidOpcode, Map.read(bytes[460..560], 4032, 2, 3));
-    const skipped = try prepare(try Ifd.root(&bytes));
+    const skipped = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(skipped.colour.storage);
-    for (skipped.colour.storage, 0..) |pixel, i| try std.testing.expectEqual(@as(Camera, @splat(warp.quantize(if (i % 3 == 1) 90.0 * 65535 / 245.0 else 45.0 * 65535 / 245.0))), pixel);
+    for (bare(skipped.colour.storage), 0..) |pixel, i| try std.testing.expectEqual(@as([3]u16, @splat(warp.quantize(if (i % 3 == 1) 90.0 * 65535 / 245.0 else 45.0 * 65535 / 245.0))), pixel);
     bytes[455] = 0;
-    const required = try prepare(try Ifd.root(&bytes));
+    const required = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(required.colour.storage);
     try std.testing.expect(!corrected.lens_warning and skipped.lens_warning and required.lens_warning);
     try std.testing.expectEqualSlices(Camera, skipped.colour.storage, required.colour.storage);
@@ -1712,7 +1783,7 @@ test "a checked camera name in either field prevents generic decoding" {
 test "a tile inside the directory is not pixel data" {
     var bytes = linearFixture();
     std.mem.writeInt(u32, bytes[308..312], 10, .little);
-    try std.testing.expectError(error.InvalidOffset, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.InvalidOffset, prepare(try Ifd.root(&bytes), null));
 }
 
 test "overlapping or repeated tiles fail before decoding in any compression" {
@@ -1720,21 +1791,21 @@ test "overlapping or repeated tiles fail before decoding in any compression" {
     // Each tile is 12 bytes. Adjacent tiles need not be in file order.
     std.mem.writeInt(u32, bytes[308..312], 628, .little);
     std.mem.writeInt(u32, bytes[312..316], 616, .little);
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
     for ([_]u32{ 617, 628, 308, 4 }) |offset| {
         std.mem.writeInt(u32, bytes[312..316], offset, .little);
-        try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes)));
+        try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes), null));
         try std.testing.expect(@import("raw_support.zig").sg_raw_damaged(&bytes, bytes.len));
     }
     std.mem.writeInt(u32, bytes[312..316], 617, .little);
     for ([_]u32{ 7, 34892, 52546 }) |compression| {
         var compressed = bytes;
         appendField(&compressed, 259, 3, 1, compression);
-        try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&compressed)));
+        try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&compressed), null));
     }
     dng.field(&bytes, 10 + 8 * 12, .little, 324, 4, 1, 616);
-    try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes), null));
 }
 
 test "a one-byte overlap between Bayer strips cannot tear the second half" {
@@ -1742,7 +1813,7 @@ test "a one-byte overlap between Bayer strips cannot tear the second half" {
     appendField(&bytes, 278, 4, 1, 4);
     dng.field(&bytes, 10 + 4 * 12, .little, 273, 3, 2, 640 | (703 << 16));
     dng.field(&bytes, 10 + 6 * 12, .little, 279, 3, 2, 64 | (64 << 16));
-    try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes), null));
     try std.testing.expect(@import("raw_support.zig").sg_raw_damaged(&bytes, bytes.len));
 }
 
@@ -1792,7 +1863,7 @@ test "positive DNG exposure keeps bright greys distinct and leaves room for expo
     // The green sites reach white before the other two. Preserving
     // their clipped ratio would draw a pink rim around a white light.
     frame.neutral = .{ 0.5, 1, 0.5 };
-    @memset(frame.colour.storage, .{ 49151, 65535, 49151 });
+    @memset(bare(frame.colour.storage), .{ 49151, 65535, 49151 });
     try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &normal, 3, 4, &.{}));
     try std.testing.expectEqual(normal[0][0], normal[0][1]);
     try std.testing.expectEqual(normal[0][1], normal[0][2]);
@@ -1800,14 +1871,14 @@ test "positive DNG exposure keeps bright greys distinct and leaves room for expo
     // A weak cast in an overexposed white should not become a
     // coloured fleck just because the shoulder brings it back.
     frame.neutral = @splat(1);
-    @memset(frame.colour.storage, .{ 32768, 32000, 32768 });
+    @memset(bare(frame.colour.storage), .{ 32768, 32000, 32768 });
     try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &normal, 3, 4, &.{}));
     try std.testing.expectEqual(normal[0][0], normal[0][1]);
     try std.testing.expectEqual(normal[0][1], normal[0][2]);
 
     // All three channels exceed display white, but a blue sky
     // still has a strong signal in the difference between them.
-    @memset(frame.colour.storage, .{ 32768, 32768, 49151 });
+    @memset(bare(frame.colour.storage), .{ 32768, 32768, 49151 });
     try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &normal, 3, 4, &.{}));
     try std.testing.expect(normal[0][2] > normal[0][0]);
     try std.testing.expect(normal[0][2] > normal[0][1]);
@@ -1815,7 +1886,7 @@ test "positive DNG exposure keeps bright greys distinct and leaves room for expo
 
 test "Bayer Colour restores a half-strength yellow without moving grey or Y" {
     var bytes = bayerFixture();
-    var frame = try prepare(try Ifd.root(&bytes));
+    var frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
     frame.baseline = 0;
 
@@ -1829,26 +1900,26 @@ test "Bayer Colour restores a half-strength yellow without moving grey or Y" {
     }
     frame.camera_profile.?.forward1 = weak;
     frame.camera_profile.?.forward2 = weak;
-    frame.colour.storage[0] = .{ 19660, 16384, 6554 };
-    frame.colour.storage[1] = @splat(13000);
+    frame.colour.storage[0] = wrap([3]u16{ 19660, 16384, 6554 });
+    frame.colour.storage[1] = @splat(.{ .stored = 13000 });
     var tables: develop.ProfileTables = undefined;
     const job = try develop.profileJob(&frame, .{}, &tables, &.{}, null);
     for (0..2) |i| {
         const light = try job.linearPixel(i);
-        for (light, frame.colour.storage[i]) |v, code|
+        for (light, bare(frame.colour.storage[i])) |v, code|
             try std.testing.expectApproxEqAbs(@as(f64, @floatFromInt(code)) / 65535, v, 1e-10);
     }
 }
 
 test "positive DNG exposure suppresses colour noise when even the weakest channel passes white" {
     var bytes = bayerFixture();
-    var frame = try prepare(try Ifd.root(&bytes));
+    var frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
     frame.baseline = 2;
     const xyz = @import("perspective.zig").inverse(@import("dcp_matrix.zig").prophoto).?;
     frame.camera_profile.?.forward1 = xyz;
     frame.camera_profile.?.forward2 = xyz;
-    @memset(frame.colour.storage, .{ 40960, 28672, 40960 });
+    @memset(bare(frame.colour.storage), .{ 40960, 28672, 40960 });
     var tables: develop.ProfileTables = undefined;
     const job = try develop.profileJob(&frame, .{}, &tables, &.{}, null);
     const rgb = try job.develop(0);
@@ -1863,11 +1934,11 @@ test "a tiny positive DNG baseline preserves sky colour across zero" {
     try std.testing.expectEqual(0, develop.sg_raw_prepare(&bytes, bytes.len, null, &slot, &w, &h));
     const frame = slot.?;
     defer develop.sg_raw_release(frame);
-    @memset(frame.colour.storage, .{ 16000, 22000, 31000 });
+    @memset(bare(frame.colour.storage), .{ 16000, 22000, 31000 });
     w = 2;
     h = 3;
     var zero: [6][4]u16 = undefined;
-    frame.colour.storage[1] = .{ 55000, 65535, 54000 };
+    frame.colour.storage[1] = wrap([3]u16{ 55000, 65535, 54000 });
     const preview = @import("preview.zig");
     var reduced: ?*develop.Prepared = null;
     try std.testing.expectEqual(0, develop.sg_raw_reduce(frame, w, h, &reduced));
@@ -1895,7 +1966,7 @@ test "a preview SubIFD using TIFF type 13 preserves the Bayer image" {
     appendField(&bytes, 330, 13, 1, 512);
     bytes[512] = 1;
     dng.field(&bytes, 514, .little, 254, 4, 1, 1);
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
     var hash: [32]u8 = undefined;
     try std.testing.expect(@import("dng_digest.zig").sg_dng_digest(&bytes, bytes.len, true, &hash));
@@ -1904,12 +1975,12 @@ test "a preview SubIFD using TIFF type 13 preserves the Bayer image" {
 
 test "a broken preview pointer leaves the full image intact" {
     var bytes = bayerFixture();
-    const original = try prepare(try Ifd.root(&bytes));
+    const original = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(original.colour.storage);
     for ([_]u32{ 0xffffffff, 0, 8, 512 }) |pointer| {
         var damaged = bytes;
         appendField(&damaged, 330, 13, 1, pointer);
-        const frame = try prepare(try Ifd.root(&damaged));
+        const frame = try prepare(try Ifd.root(&damaged), null);
         defer allocator.free(frame.colour.storage);
         var hash: [32]u8 = undefined;
         try std.testing.expect(@import("dng_digest.zig").sg_dng_digest(&damaged, damaged.len, true, &hash));
@@ -1927,17 +1998,17 @@ test "a bad sibling cannot hide a raw SubIFD or turn directory bytes into pixels
     dng.field(&bytes, 538, .little, 50706, 1, 4, 0x401);
     std.mem.writeInt(u32, bytes[560..564], 514, .little);
     std.mem.writeInt(u32, bytes[564..568], 8, .little);
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
     var hash: [32]u8 = undefined;
     try std.testing.expect(@import("dng_digest.zig").sg_dng_digest(&bytes, bytes.len, true, &hash));
     try std.testing.expectEqual(12, frame.colour.storage.len);
     dng.field(&bytes, 10 + 4 * 12, .little, 273, 4, 1, 512);
-    try std.testing.expectError(error.InvalidOffset, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.InvalidOffset, prepare(try Ifd.root(&bytes), null));
     // If the only full image is malformed, keep its original diagnosis.
     dng.field(&bytes, 526, .little, 330, 4, 1, 8);
     appendField(&bytes, 254, 9, 1, 0);
-    try std.testing.expectError(error.InvalidDirectory, prepare(try Ifd.root(&bytes)));
+    try std.testing.expectError(error.InvalidDirectory, prepare(try Ifd.root(&bytes), null));
 }
 
 test "16-bit DNG mosaic reads sparse tables and the lossless JPEG category 16 escape" {
@@ -1981,7 +2052,7 @@ test "fractional user crop is relative to the default crop, before rotation" {
     var bytes = bayerFixture();
     appendField(&bytes, 51125, 5, 4, 480);
     for ([_]u8{ 1, 3, 1, 4, 1, 1, 3, 4 }, 0..) |v, i| bytes[480 + i * 4] = v;
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
     try std.testing.expectEqual([2]usize{ 2, 2 }, [2]usize{ frame.width, frame.height });
 }
@@ -1991,13 +2062,13 @@ test "broken corrections never hide intact pixels or authorise reading outside a
         const bad: u32 = 0xffffffff - @as(u32, @intCast(i));
         var bytes = linearFixture();
         std.mem.writeInt(u32, bytes[308..312], bad, .little);
-        try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes)));
+        try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(&bytes), null));
         bytes = linearFixture();
         appendField(&bytes, 50717, 4, 3, 520);
         for (0..3) |c| bytes[520 + 4 * c] = 255;
         // An unrelated private tag must not affect the image.
         appendField(&bytes, 65000, 4, 2, bad);
-        const reference = try prepare(try Ifd.root(&bytes));
+        const reference = try prepare(try Ifd.root(&bytes), null);
         defer allocator.free(reference.colour.storage);
         switch (i % 5) {
             0 => appendField(&bytes, 50719, 5, 2, bad),
@@ -2006,10 +2077,10 @@ test "broken corrections never hide intact pixels or authorise reading outside a
             3 => dng.field(&bytes, 10 + 4 * 12, .little, 274, 4, 1, bad),
             else => dng.field(&bytes, 10 + 14 * 12, .little, 50717, 4, 3, bad),
         }
-        const frame = try prepare(try Ifd.root(&bytes));
+        const frame = try prepare(try Ifd.root(&bytes), null);
         defer allocator.free(frame.colour.storage);
         try std.testing.expect(frame.estimated_start and !reference.estimated_start);
-        for (reference.colour.storage) |pixel| try std.testing.expectEqual(Camera{ 25700, 12850, 25700 }, pixel);
+        for (bare(reference.colour.storage)) |pixel| try std.testing.expectEqual([3]u16{ 25700, 12850, 25700 }, pixel);
         try std.testing.expectEqualSlices(Camera, reference.colour.storage, frame.colour.storage);
     }
 }
@@ -2053,10 +2124,10 @@ test "an implausible read-noise floor must not turn a clean orange patch green" 
         const t: u8 = @intCast((i / 2 + i / 128) % 2);
         @memcpy(bytes[1024 + 3 * i ..][0..3], &[_]u8{ 80 + t, 52 + t, 14 + t });
     }
-    const frame = try prepare(try Ifd.root(&bytes));
+    const frame = try prepare(try Ifd.root(&bytes), null);
     defer allocator.free(frame.colour.storage);
     try std.testing.expect(frame.estimated_start);
-    const measured = noise.estimateCamera(frame.colour.storage, 64).?;
+    const measured = noise.estimateCamera(frame.colour.storage, 64, .{}).?;
     try std.testing.expectEqual(measured, frame.noise.?);
 }
 
@@ -2075,9 +2146,9 @@ test "rectilinear DNG keeps both signs of radial correction without sampling out
         .rows = 80,
         .estimated = &estimated,
     };
-    var src: [96 * 80]Camera = undefined;
+    var src: [96 * 80][3]u16 = undefined;
     for (&src, 0..) |*v, i| v.* = @splat(@intCast(500 * (i % 96)));
-    var out: [src.len]Camera = undefined;
+    var out: [src.len][3]u16 = undefined;
     for ([_]f64{ -0.15, 0.15 }) |sign| {
         var bytes: [68]u8 = @splat(0);
         bytes[3] = 1;
@@ -2088,11 +2159,11 @@ test "rectilinear DNG keeps both signs of radial correction without sampling out
         for ([_]u32{ 1, 1, 0x01030000, 1, bytes.len }, 0..) |v, i|
             std.mem.writeInt(u32, file[520 + i * 4 ..][0..4], v, .big);
         @memcpy(file[540..608], &bytes);
-        const optional = try crop(try Ifd.root(&file), g, &src);
+        const optional = try crop(try Ifd.root(&file), g, wrap(&src), .{});
         defer allocator.free(optional);
-        const p = try Rectilinear.init(&src, g, &bytes);
-        try warp.correct(std.testing.allocator, &out, g.cols, &p, Rectilinear.project, warp.clipped);
-        try std.testing.expectEqualSlices(Camera, &out, optional);
+        const p = try Rectilinear.init(wrap(&src), .{}, g, &bytes);
+        try warp.correct(std.testing.allocator, wrap(&out), g.cols, &p, Rectilinear.project, .{}, warp.storeMany);
+        try std.testing.expectEqualSlices([3]u16, &out, bare(optional));
         try std.testing.expectEqual(src[40 * 96 + 48], out[40 * 96 + 48]);
         try std.testing.expect(out[0][0] > 0 and out[95][0] < src[95][0]);
         try std.testing.expect((out[0][0] > out[40 * 96][0]) == (sign < 0));

@@ -1,8 +1,12 @@
 const std = @import("std");
 const sdr = @import("sdr_profile.zig");
-const Camera = [3]u16;
+const Camera = @import("sample.zig").Camera;
+const Scale = @import("sample.zig").Scale;
+const bare = @import("sample.zig").bare;
+const sensor_white = @import("sample.zig").white;
+const wrap = @import("sample.zig").wrap;
 const Linear = sdr.Linear;
-const allocator = std.heap.page_allocator;
+const allocator = @import("pages.zig").heap;
 
 // The preview samples the same point transform on a tetrahedral grid.
 // Space knots more closely in shadows and evaluate only occupied vertices.
@@ -40,16 +44,20 @@ const tone = @import("develop_tone.zig");
 const Six = @Vector(6, f64);
 pub const Moments = struct {
     sum: Six = @splat(0),
+    light: @Vector(3, f64) = @splat(0),
 
-    pub fn add(self: *Moments, p: Camera, weight: f64) void {
-        const v: @Vector(3, f64) = @floatFromInt(@as(@Vector(3, u16), p));
+    /// Rebuilt light has no noise of its own to measure and counts as white.
+    pub fn add(self: *Moments, scale: Scale, p: Camera, weight: f64) void {
+        const v: @Vector(3, f64) = @floatFromInt(@min(@as(@Vector(3, u32), @splat(sensor_white)), scale.openRgb(p)));
+        self.light += v * @as(@Vector(3, f64), @splat(weight));
         self.sum += outer(v) * @as(Six, @splat(weight));
     }
     fn outer(v: @Vector(3, f64)) Six {
         const r, const g, const b = v;
         return .{ r * r, g * g, b * b, r * g, r * b, g * b };
     }
-    pub fn spread(self: Moments, mean: [3]f64, area: f64, model: Model) [6]f32 {
+    pub fn spread(self: Moments, area: f64, model: Model) [6]f32 {
+        const mean = self.light / @as(@Vector(3, f64), @splat(area));
         var cov = self.sum / @as(Six, @splat(area)) - outer(mean);
         const expected = @reduce(.Add, @as(@Vector(3, f64), model.variance(mean)));
         const observed = cov[0] + cov[1] + cov[2];
@@ -159,7 +167,7 @@ const Preview = struct {
         const bin = spread.at(index);
         if (bin.count == 0) return self.evaluate(point);
         const r, const gr, const g, const br, const bg, const b = bin.sum;
-        const centre: Vec = @floatFromInt(@as(@Vector(3, u16), point.camera[0]));
+        const centre: Vec = @floatFromInt(@as(@Vector(3, u16), bare(point.camera[0])));
         var sum: Vec = @splat(0);
         // The four sign patterns of a tetrahedron have zero mean and
         // unit covariance. The triangular factor restores the measured
@@ -170,7 +178,7 @@ const Preview = struct {
             const w = u * v;
             const delta: Vec = .{ r * u, gr * u + g * v, br * u + bg * v + b * w };
             const colour = @min(@as(Vec, @splat(65535)), @max(@as(Vec, @splat(0)), centre + delta));
-            point.camera[0] = @as(@Vector(3, u16), @intFromFloat(@round(colour)));
+            point.camera[0] = wrap(@as([3]u16, @as(@Vector(3, u16), @intFromFloat(@round(colour)))));
             sum += try self.evaluate(point);
         }
         return sum * @as(Vec, @splat(0.25));
@@ -181,7 +189,7 @@ const Preview = struct {
         const slot = &self.cube.words[index];
         var word = @atomicLoad(u128, slot, .monotonic);
         if (@as([4]u32, @bitCast(word))[3] != self.cube.generation) {
-            point.camera[0] = .{ knot(index % side), knot(index / side % side), knot(index / (side * side)) };
+            point.camera[0] = wrap([3]u16{ knot(index % side), knot(index / side % side), knot(index / (side * side)) });
             const rgb = try self.average(point, index);
             word = @bitCast(@as(Linear, rgb) ++ [1]f32{@bitCast(self.cube.generation)});
             @atomicStore(u128, slot, word, .monotonic);
@@ -189,7 +197,7 @@ const Preview = struct {
         return @as(Entry, @bitCast(word))[0..3].*;
     }
 
-    fn sample(self: *const Preview, point: *const sdr.Render, rgb: Camera) !Linear {
+    fn sample(self: *const Preview, point: *const sdr.Render, rgb: [3]u16) !Linear {
         var value: Vec = @splat(0);
         for (corners(rgb)) |corner| value += try self.vertex(point, corner.index) * @as(Vec, @splat(corner.weight));
         return value;
@@ -202,7 +210,7 @@ const Preview = struct {
         point.camera = &pixel;
         point.width = 1;
         for (job.camera[start..end], job.pixels[start..end]) |rgb, *dst| {
-            dst.* = self.sample(&point, rgb) catch {
+            dst.* = self.sample(&point, bare(rgb)) catch {
                 @atomicStore(bool, &self.failed, true, .monotonic);
                 return;
             };
@@ -211,7 +219,7 @@ const Preview = struct {
 };
 
 /// The grid's four vertices around a colour.
-pub inline fn corners(rgb: Camera) [4]struct { index: usize, weight: f32 } {
+pub inline fn corners(rgb: [3]u16) [4]struct { index: usize, weight: f32 } {
     const r = axis[rgb[0]];
     const g = axis[rgb[1]];
     const b = axis[rgb[2]];

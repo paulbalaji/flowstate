@@ -625,7 +625,7 @@ import UniformTypeIdentifiers
     }
 
     /// Some checks take long and share nothing, so they run beside others, each with a folder and an engine of its own.
-    private static func apart(_ checks: @Sendable (URL, Imaging) async throws -> Void) async throws {
+    static func apart(_ checks: @Sendable (URL, Imaging) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -636,12 +636,13 @@ import UniformTypeIdentifiers
         async let crops: Void = apart { try await CropChecks.run($0, engine: $1) }
         // Not pictures alone, but the pictures take 15 s in CI and the files take minutes.
         async let versions: Void = apart { root, _ in try await renderingChecks(root: root) }
+        async let stale: Void = staleChecks()
         try await subjectChecks()
         try await brushChecks()
         try await maskPlaceCheck()
         try await maskTurnCheck()
         try await maskGuardOnPicture()
-        _ = try await (crops, versions)
+        _ = try await (crops, versions, stale)
     }
 
     static func fileChecks() async throws {
@@ -668,6 +669,7 @@ import UniformTypeIdentifiers
                 try await subjectChecks()
                 return try await brushChecks()
             }
+            if CommandLine.arguments.dropFirst().first == "--stale-only" { return try await staleChecks() }
             // Neither half reads what the other made. FLOWSTATE_PART=0/2 runs the pictures and the rendering versions, 1/2 the files.
             let part = ProcessInfo.processInfo.environment["FLOWSTATE_PART"]
             if part != "0/2" { try await silentReadChecks() }

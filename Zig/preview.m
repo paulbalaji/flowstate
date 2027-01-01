@@ -101,6 +101,8 @@ void *sg_metal_library(void) {
     }
 }
 
+enum { unbent = 1u << 16 };
+
 // Compile the fixed spatial passes and both halves of the default RAW
 // slider plan. Other colour combinations depend on the photograph's edits.
 bool sg_metal_warm(void) {
@@ -108,11 +110,16 @@ bool sg_metal_warm(void) {
         if (!sg_metal_library()) return false;
         const uint32_t canvas = 1u << 28;
         const Pass passes[] = {
+            // For the photos without rebuilt light.
+            {"bayerGreen", unbent}, {"bayerGreen", unbent | 1}, {"bayerGreen", unbent | 2}, {"bayerGreen", unbent | 3},
+            {"bayerVotes", unbent}, {"bayerColour", unbent}, {"bayerColour", unbent | 1}, {"cameraCrop", unbent}, {"bayerRatios", unbent},
+            {"cameraMeans", unbent}, {"cameraMeans", unbent | 1}, {"cameraReduce", unbent}, {"cameraReduce", unbent | 1},
+            {"cameraRestore", unbent}, {"cameraRestore", unbent | 1},
             {"bayerGreen", 1}, {"bayerColour", 1}, {"bayerVotes"}, {"cameraCrop"},
             {"bayerGreen"}, {"bayerColour"}, {"bayerRatios"}, {"copyBayer"},
-            {"clearMeter"}, {"readMeter"}, {"sumMeter"}, {"groupMeter"}, {"finishMeter"},
+            {"clearMeter"}, {"sumMeter"}, {"groupMeter"}, {"finishMeter"},
             {"cameraReduce"}, {"cameraReduce", 1}, {"cameraCurve"},
-            {"cameraMeans"}, {"cameraRatios"}, {"cameraCoarse"}, {"cameraRestore"},
+            {"cameraMeans"}, {"cameraMeans", 1}, {"cameraRatios"}, {"cameraCoarse"}, {"cameraRestore"},
             {"cameraRatios", 1}, {"cameraResidual"}, {"cameraDetail"}, {"cameraJoint"}, {"cameraRestore", 1},
             {"exportRGB"}, {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
             {"sceneRows"}, {"sceneKey"}, {"sceneKey", 1}, {"reduceGuide"}, {"reduceGuide", 1},
@@ -162,7 +169,8 @@ typedef struct {
     uint32_t width, height;
     int32_t black, white;
     float red, blue, iso, strength, chroma;
-    uint32_t shared, low;
+    uint32_t shared, low, knee;
+    int32_t top;
 } Sensor;
 
 // Scalar kernels take a single row. Each pipeline has its own thread limit.
@@ -209,7 +217,8 @@ bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, ui
         id<MTLBuffer> votes = [device newBufferWithLength:voteBytes options:MTLResourceStorageModePrivate];
         id<MTLCommandQueue> queue = nativeQueue;
         if (!input || !output || !green || !votes || !queue) return false;
-        const Pass passes[] = {{"bayerVotes"}, {"bayerGreen", mode}, {"bayerColour", mode == 1}};
+        const uint32_t bit = sensor->knee == 65535 ? unbent : 0;
+        const Pass passes[] = {{"bayerVotes", bit}, {"bayerGreen", mode | bit}, {"bayerColour", (mode == 1) | bit}};
         for (unsigned attempt = 0; attempt < 2; ++attempt) {
             id<MTLCommandBuffer> command = [queue commandBuffer];
             id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
@@ -300,7 +309,7 @@ bool sg_metal_xtrans(uint16_t *raw, uint16_t *rgb, const XTrans *sensor, const f
 }
 
 bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_t columns, size_t rows,
-                   const void *map, size_t mapBytes, bool *valid) {
+                   const void *map, size_t mapBytes, uint32_t features, bool *valid) {
     @autoreleasepool {
         if (!sg_metal_library()) return false;
         id<MTLDevice> device = library.device;
@@ -308,7 +317,7 @@ bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_
         id<MTLBuffer> output = borrowed(target, columns * rows * 6);
         id<MTLBuffer> invalid = [device newBufferWithLength:sizeof(uint32_t) options:MTLResourceStorageModeShared];
         id<MTLCommandQueue> queue = nativeQueue;
-        id<MTLComputePipelineState> state = pipeline(&(Pass){"cameraCrop"});
+        id<MTLComputePipelineState> state = pipeline(&(Pass){"cameraCrop", features});
         if (!state || !input || !output || !invalid || !queue) return false;
         for (unsigned attempt = 0; attempt < 2; ++attempt) {
             id<MTLCommandBuffer> command = [queue commandBuffer];

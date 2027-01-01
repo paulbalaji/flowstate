@@ -116,12 +116,12 @@
 </fieldset>
 <div role="group" aria-labelledby="reds-group" hidden>
 <div class="group" id="reds-group">Second red, in the working space</div>
-<label>Red <input type="range" id="reds-r" min="0" max="65535" step="1" value="57897"></label>
-<label>Green <input type="range" id="reds-g" min="0" max="65535" step="1" value="17209"></label>
-<label>Blue <input type="range" id="reds-b" min="0" max="65535" step="1" value="16671"></label>
+<label><span>Red <span data-value="reds-r">57897</span></span> <input type="range" id="reds-r" min="0" max="65535" step="1" value="57897"></label>
+<label><span>Green <span data-value="reds-g">17209</span></span> <input type="range" id="reds-g" min="0" max="65535" step="1" value="17209"></label>
+<label><span>Blue <span data-value="reds-b">16671</span></span> <input type="range" id="reds-b" min="0" max="65535" step="1" value="16671"></label>
 </div>
 <button type="button" id="reds-back" hidden>Back to the two reds</button>
-<p data-longest="Second red 57897, 32768, 16671 in the working space. Before the clip: 1.392, 0.170, 0.048, 1 of 3 channels out of range. At 8 bits: 255, 115, 62, the first red as 255, 0, 79. Different 8-bit values." id="reds-say" role="status">At 8 bits the two reds both come out at 255, 0, 79 in sRGB. In Display P3 at the same depth they are 255, 0, 84 and 255, 0, 86.</p>
+<p data-longest="Second red 57897, 65535, 65535 in the working space. Before the clip: −1.392, −0.170, −0.048, 3 of 3 channels out of range. At 8 bits: 255, 255, 255, the first red as 255, 0, 79. Different 8-bit values." id="reds-say" role="status">At 8 bits the two reds both come out at 255, 0, 79 in sRGB. In Display P3 at the same depth they are 255, 0, 84 and 255, 0, 86.</p>
 <figcaption>The shader’s maths, with both results rounded to 8 bits for comparison. We only export Display P3 as a 16-bit TIFF. <span class="play">Move the second red in the working space and see how far it can go before the 8-bit numbers change. Your display may not show every colour.</span></figcaption>
 <script>
 {
@@ -138,7 +138,7 @@
     return { linear, out }
   }
   const first = [53759, 13739, 16119], start = [57897, 17209, 16671]
-  const sliders = ['r', 'g', 'b'].map(name => document.getElementById('reds-' + name)), say = document.getElementById('reds-say')
+  const sliders = ['r', 'g', 'b'].map(name => document.getElementById('reds-' + name)), say = document.getElementById('reds-say'), begin = say.textContent
   const css = (out, to) => to === 'p3' ? 'color(display-p3 ' + out.map(code => (code / 255).toFixed(4)).join(' ') + ')' : 'rgb(' + out.join(' ') + ')'
   const number = value => (value < 0 ? '−' : '') + Math.abs(value).toFixed(3)
   const show = () => {
@@ -146,7 +146,8 @@
     const a = deliver(first, to), b = deliver(second, to), outside = b.linear.filter(value => value < 0 || value > 1).length
     document.getElementById('reds-first').style.background = css(a.out, to)
     document.getElementById('reds-second').style.background = css(b.out, to)
-    say.textContent = 'Second red ' + second.join(', ') + ' in the working space. Before the clip: ' + b.linear.map(number).join(', ') + ', ' + (outside ? outside + ' of 3 channels out of range' : 'all in range') + '. At 8 bits: ' + b.out.join(', ') + ', the first red as ' + a.out.join(', ') + '. ' + (a.out.join() === b.out.join() ? 'The same 8-bit values.' : 'Different 8-bit values.')
+    for (const slider of sliders) document.querySelector('[data-value=' + slider.id + ']').textContent = slider.value
+    say.textContent = to === 'srgb' && second.join() === start.join() ? begin : 'Second red ' + second.join(', ') + ' in the working space. Before the clip: ' + b.linear.map(number).join(', ') + ', ' + (outside ? outside + ' of 3 channels out of range' : 'all in range') + '. At 8 bits: ' + b.out.join(', ') + ', the first red as ' + a.out.join(', ') + '. ' + (a.out.join() === b.out.join() ? 'The same 8-bit values.' : 'Different 8-bit values.')
   }
   for (const slider of sliders) slider.addEventListener('input', show)
   for (const radio of document.querySelectorAll('[name=reds-to]')) radio.addEventListener('change', show)
@@ -158,7 +159,7 @@
 <p>What if we give the reds more room? In Display P3 we still clip red and green but at 8 bits we get 255, 0, 84 and 255, 0, 86. The difference between the reds is two steps of blue. At 16 bits even sRGB keeps the blues apart. The same calculation gives 20247 and 20292.</p>
 
 <h2 id="didnt-we-say-we-compressed-these-colours">Didn’t we say we compressed these colours?</h2>
-<p>Until this morning our docs said we left colours alone up to 80% of the way to the edge and eased the rest in along a line of constant hue in Lab. That’s the description we corrected today. We haven’t traced whether export ever did that.</p>
+<p>Until 31 December our docs said we left colours alone up to 80% of the way to the edge and eased the rest in along a line of constant hue in Lab. We corrected that description the same day. We haven’t traced whether export ever did that.</p>
 <p>We do ease in the last 4% of chroma earlier on, fitting colours into ProPhoto. There’s no second pass like that when we export. A ProPhoto TIFF keeps the working values. For an sRGB JPEG or a TIFF in sRGB or Display P3 we clip.</p>
 <p>Why not compress at export too? Pulling colours in near the edge could keep the two reds apart. Say you’ve got a red car in the same picture. You’ve set the paint as saturated as you want it and it’s just inside sRGB. Now to make room for the reds that don’t fit we could end up making the car a bit less saturated. Clipping leaves that one alone. And which way should we pull? A straight line towards grey in Lab can turn some blues purple.</p>
 <p>We’d start with a ramp of saturated colours. Export it through the app and count how many steps come out the same. Then try a real photo. How much detail would we get back in a flower or under stage lights? What would you have seen while you were editing it? Develop takes a different route to the screen and we haven’t compared the two pixel for pixel.</p>

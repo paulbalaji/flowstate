@@ -819,6 +819,14 @@ struct Workspace: View {
     private struct JobStatus: View {
         let lib: Library
 
+        /// One sentence, also while RAWs from Copy are still being read.
+        private var message: String {
+            let text = lib.progressMessage
+            guard lib.job == nil, lib.checkingRAW > 0 else { return text }
+            let reading = "Reading RAW photos, \(lib.checkingRAW.formatted()) left"
+            return text == "Ready" ? reading : (text.hasSuffix(".") ? String(text.dropLast()) : text) + " · " + reading
+        }
+
         var body: some View {
             if lib.job != nil {
                 if lib.exportProgress != nil {
@@ -826,10 +834,14 @@ struct Workspace: View {
                 }
                 ProgressView().controlSize(.small)
                 Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
-            } else if lib.checkingOriginals {
+            } else if lib.checkingOriginals, lib.checkingRAW == 0 {
                 Button { lib.monitor?.cancel() } label: {
                     Label("Checking originals…", systemImage: "stop.circle")
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
+            }
+            if !lib.unreadableCopies.isEmpty {
+                Button("\(lib.unreadableCopies.count.formatted()) copied but couldn’t be read", action: lib.showUnreadableCopies)
+                    .buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
@@ -837,7 +849,7 @@ struct Workspace: View {
             if let notice = lib.project.saves.notice {
                 Text(notice).fixedSize()
             } else if lib.exportProgress == nil, lib.waitingForDrive == nil {
-                let message = lib.progressMessage
+                let message = message
                 if message != "Ready" { Text(message).lineLimit(1).help(message).layoutPriority(1) }
             }
             if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {

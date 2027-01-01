@@ -18,6 +18,7 @@ pub const RGB = @Vector(3, f32);
 
 /// Long edge of the pictures that everything is measured on.
 const proof = 768;
+const sensor = @import("sample.zig");
 /// Places to match in each photo, and in each picture of a sketch. With half as
 /// many, a quarter of the loose sets that the originals join had no sketch.
 const points = 1400;
@@ -406,15 +407,16 @@ pub const Panorama = struct {
             !std.meta.eql(self.sources[index].full, .{ frame.width, frame.height })) return .invalid;
         try output.header.shots.agree(original);
         const origin = frame.sensorIndex(0, 0);
-        const photo = Picture([3]u16){
+        const photo = Picture(sensor.Camera){
             .pixels = frame.colour.storage[0 .. frame.width * frame.height],
+            .codes = frame.colour.scale,
             .width = frame.width,
             .height = frame.height,
             .origin = origin,
             .right = @as(isize, @intCast(frame.sensorIndex(1, 0))) - @as(isize, @intCast(origin)),
             .down = @as(isize, @intCast(frame.sensorIndex(0, 1))) - @as(isize, @intCast(origin)),
         };
-        var job = Output.Job{ .output = output, .composer = self.composer([3]u16, photo, index, self.size) };
+        var job = Output.Job{ .output = output, .composer = self.composer(sensor.Camera, photo, index, self.size) };
         const across, const down = file.tiles(self.size);
         // Only this thread knows whether the task was cancelled.
         const batch = 64;
@@ -496,7 +498,7 @@ const Output = struct {
 
     const Job = struct {
         output: *const Output,
-        composer: Compose([3]u16),
+        composer: Compose(sensor.Camera),
         first: usize = 0,
         problem: std.atomic.Value(c_int) = .init(0),
 
@@ -548,6 +550,7 @@ pub fn recovered(code: RGB, neutral: RGB) RGB {
 pub fn Picture(comptime Pixel: type) type {
     return struct {
         pixels: []const Pixel,
+        codes: sensor.Scale = .{},
         width: usize,
         height: usize,
         origin: usize = 0,
@@ -557,7 +560,7 @@ pub fn Picture(comptime Pixel: type) type {
         inline fn at(self: @This(), x: isize, y: isize) RGB {
             const v = self.pixels[@intCast(@as(isize, @intCast(self.origin)) + x * self.right + y * self.down)];
             if (Pixel == RGB) return v;
-            return @as(RGB, @floatFromInt(@as(@Vector(3, u16), v)));
+            return @as(RGB, @floatFromInt(self.codes.openRgb(v)));
         }
 
         // Catmull-Rom. The outermost pixels repeat.
@@ -950,7 +953,7 @@ test "the merged file shows what the preview showed, with a turned photo in it" 
             .rotation = if (i == 1) .right else .none,
             .neutral = .{ 0.5, 1, 0.65 },
             .baseline = 0,
-            .colour = .{ .storage = pixels },
+            .colour = .{ .storage = sensor.wrap(pixels) },
         };
         made += 1;
         for (0..h) |y| for (0..w) |x| {
@@ -1001,7 +1004,7 @@ test "the merged file shows what the preview showed, with a turned photo in it" 
     for (8..shown[1] - 8) |y| for (8..shown[0] - 8) |x| {
         const want = preview.colour.averages[y * shown[0] + x];
         const got = joined.?.colour.storage[(y * size[1] / shown[1]) * size[0] + x * size[0] / shown[0]];
-        for (want, got, frames[0].neutral) |a, b, n| worst = @max(worst, @abs(a - float(b)) / 65535 / @as(f32, @floatCast(n)));
+        for (want, sensor.bare(got), frames[0].neutral) |a, b, n| worst = @max(worst, @abs(a - float(b)) / 65535 / @as(f32, @floatCast(n)));
     };
     try t.expect(worst < 0.01);
 }

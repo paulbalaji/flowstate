@@ -197,11 +197,28 @@ final class PicturePreview {
     deinit { sg_preview_release(handle) }
 
     // The part on screen at 100%, wherever crop and Transform have moved it.
+    // Reading the same mask again gives it a new revision in Zig. Keep
+    // the parsed gradients with the preview that borrows them. A brush
+    // or a range limit has inputs outside the record and its own owner.
+    private var gradients: (json: String, set: MaskSet)?
+
+    private func maskInput(_ record: MaskRecord?, _ prepared: MaskSet?) throws -> MaskSet? {
+        guard prepared == nil, let record, !record.needsPlane, record.brushFailure == nil else {
+            gradients = nil
+            return prepared
+        }
+        if let gradients, gradients.json.utf8.elementsEqual(record.json.utf8) { return gradients.set }
+        let set = try MaskSet(record)
+        guard !set.newer else { throw Failure("This photo’s masks were made in a newer version of flowstate.") }
+        gradients = (record.json, set)
+        return set
+    }
+
     // Nil when the edits need the whole photo. Glow takes its light from the photo at Fit.
     func section(_ edits: Edits, light: PicturePreview?, device: MTLDevice, prepared: MaskSet? = nil) throws -> CIImage? {
         guard let camera else { return nil }
         var settings = camera.settings(edits)
-        return try edits.withEngineSettings(edge: 0, raw: true, prepared: prepared) { develop in
+        return try edits.withEngineSettings(edge: 0, raw: true, prepared: maskInput(edits.masks, prepared)) { develop in
             // Saved brushes and Subject need coverage from the full image.
             if prepared == nil, develop.pointee.masks != nil, edits.masks?.needsPlane == true { return nil }
             guard sg_preview_local(develop) else { return nil }
@@ -216,7 +233,7 @@ final class PicturePreview {
 
     func render(_ edits: Edits, edge: Int, device: MTLDevice, prepared: MaskSet? = nil,
                 reuse: UnsafeMutablePointer<sg_brush_region>? = nil) throws -> CIImage {
-        try edits.withEngineSettings(edge: edge, raw: camera != nil, prepared: prepared) { develop in
+        try edits.withEngineSettings(edge: edge, raw: camera != nil, prepared: maskInput(edits.masks, prepared)) { develop in
             var w = 0, h = 0
             guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
             guard let image = try Self.image(device, width: w, height: h, target: reuse == nil ? nil : brushTarget, save: { if prepared != nil { self.brushTarget = $0 } }, draw: { texture in

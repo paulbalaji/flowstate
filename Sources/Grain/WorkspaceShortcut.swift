@@ -19,6 +19,28 @@ package enum WorkspaceShortcut: Equatable {
     case syncSettings, syncImmediate, pastePrevious, autoSync, matchTotalExposures
     case resize(Int), magnify(Int), adjust(Int, coarse: Bool, fine: Bool)
 
+    package enum EditTarget { case none, active, selection }
+
+    /// Selection commands can skip unavailable photos in Library. Develop needs the active original.
+    package var editTarget: EditTarget {
+        switch self {
+        case .crop, .balance, .heal, .mask, .gradient, .swapCropAspect, .finishTool,
+             .invertMask, .deleteMask, .renameMask, .brushSize, .deleteSpot, .adjust,
+             .pastePrevious, .syncSettings, .syncImmediate:
+            .active
+        case .stepMask(_, let reorder):
+            reorder ? .active : .none
+        case .rotate, .mono, .reset, .auto, .paste, .matchTotalExposures:
+            .selection
+        case .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .compare,
+             .zoom, .before, .stack, .unstack, .toggleStack, .promote, .addTarget, .comparePhotos,
+             .maskOverlay, .hideSpots, .navigate, .space, .panels, .escape, .strip, .sidebar,
+             .inspector, .toolbar, .rate, .flag, .star, .selectAll, .copy, .ingest, .export,
+             .reveal, .resize, .magnify, .autoSync:
+            .none
+        }
+    }
+
     // AppKit remaps arrows and function keys to control characters when stripping
     // modifiers. Keep their original identities, but recover the base key for Shift+1.
     @MainActor package static func input(_ event: NSEvent) -> String? {

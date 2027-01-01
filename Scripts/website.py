@@ -45,8 +45,8 @@ ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|C
 # Everything a page shows or runs comes from this site.
 OUTSIDE = re.compile(r"""\b(?:src|srcset|poster|data)="(?:https?:)?//[^"]*"|url\(["']?(?:https?:)?//[^)]*\)|@import\b[^;]*|<(?:iframe|object|embed|base)\b[^>]*>""")
 SCRIPTS = {stories.SCRIPT, "/demo/limit-to.js"}
-# A longer page in docs/ has become a diary. The Apple silicon study is still to be cut.
-DIARY, UNCUT = 4_000, "apple-silicon.md"
+# A longer page in docs/ has become a diary.
+DIARY = 4_000
 
 
 def jpeg(file):
@@ -253,9 +253,32 @@ class Links(HTMLParser):
                 self.links.append(value)
 
 
+def number(version):
+    return tuple(map(int, version.split(".")))
+
+
+# The first version that opens the projects of today. /install/ says so too, and problems() compares the two.
+OPENS = "0.16.0"
+# The first version called flowstate. It and all later ones refuse .silvergrain projects and start with a catalogue of their own.
+RENAMED = "0.2.0"
+# Until 0.9.0 the menu had this name, and people who update from there have to find it.
+FORMER = "Back Up Catalogue… in 0.8.1 and earlier"
+# As many as only a wide picture has room for.
+MANY = re.compile(r"(?<!of )\b(?:five|six|seven|eight|nine|ten|eleven|twelve)(?: small)? (?:photos|projects|thumbnails|tiles)\b|\bsame six\b", re.I)
+# The versions that update projects, each with the number it puts into the name of its backup. The app keeps this list.
+UPDATES = {version: int(at) for at, version in re.findall(r"// (\d+), in (\d+\.\d+\.\d+)\.", (ROOT.parent / "Sources" / "Grain" / "Rendering.swift").read_text())}
+
+
+def backup(version):
+    """The way back, the same words wherever it's told. It was wrong three times while every page had its own."""
+    name = max((at for update, at in UPDATES.items() if number(update) <= number(version)), default=0)
+    return f"Before {version} updates a project, it saves a dated backup beside it, with <strong>before v{name}</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits."
+
+
 def download(page, newest):
     """The button of every release post offers the newest version. Its own version stays as a link, with the full list of
-    changes. So the day a release comes out no older post offers something older any more."""
+    changes. So the day a release comes out no older post offers something older any more. What a post says about going back
+    was true for its version. The way back from the newest one is another, so the button says it."""
     file = "{0}/releases/download/v{1}/flowstate-{1}.zip"
     changes = f'{HUB}/releases/tag/v{page.version}'
     if page is newest:
@@ -263,6 +286,10 @@ def download(page, newest):
         words = f'Free and open source. {update}See <a href="{changes}">every change in {page.version}</a>'
     else:
         words = f'The newest version. <a href="{file.format(HUB, page.version)}">Download {page.version}</a> or see <a href="{changes}">every change in it</a>'
+        if number(page.version) < number(RENAMED):
+            words += f'. {newest.version} can’t open a Silvergrain catalogue or project. Keep {page.version} for those.'
+        elif number(page.version) < number(OPENS):
+            words += f'. Once {newest.version} updates your project, versions before {OPENS} can’t open it. {newest.version} saves a dated backup first. <a href="/install/#update">How to go&nbsp;back</a>'
     return f'<p class="get"><a class="button" href="{file.format(HUB, newest.version)}">Download {newest.version}</a> <span>{words}</span></p>'
 
 
@@ -304,6 +331,8 @@ def feed(pages):
 
 
 def problems(pages):
+    if not UPDATES or sorted(UPDATES.values()) != list(range(2, len(UPDATES) + 2)):
+        yield "Scripts/website.py can't read the updates in Sources/Grain/Rendering.swift. Each needs a line like // 9, in 0.13.0."
     parsed = {page.path: Links(page.shared()) for page in pages}
     linked = {"/"}
     blog, releases = (next(page for page in pages if page.path == path) for path in ("/blog/", "/releases/"))
@@ -311,6 +340,11 @@ def problems(pages):
     wanted = [path for _, path in sorted(((page.published, page.path) for page in pages if page.is_story), reverse=True)]
     if re.findall(r'<h2><a href="([^"]+)">', blog.main) != wanted:
         yield f"/blog/ should list these once each, newest first: {', '.join(wanted)}"
+    # A rule for the switches of a picture that doesn't say so also reaches a slider in a demo that has labels behind it.
+    for rule in re.findall(r"[^{}]*(?=\{)", re.sub(r"/\*.*?\*/", "", (ROOT / "style.css").read_text(), flags=re.S)):
+        for selector in rule.split(","):
+            if re.match(r"\s*input\b[^ ]* ~", selector):
+                yield f"website/style.css: “{' '.join(selector.split())}” reaches every input. Start it with .pick >"
     minutes = {}
     for page in pages:
         if page.published:
@@ -345,7 +379,20 @@ def problems(pages):
         for name in ("title", "description"):
             if any(getattr(page, name) == getattr(other, name) for other in pages if other is not page):
                 yield f"{page.path} has the same {name} as another page"
+        if page.path == "/install/" and f"Versions before {OPENS} can’t open an updated project" not in page.main:
+            yield f"/install/ and OPENS in Scripts/website.py name different versions that open today’s projects"
+        # A phone may get a crop of the picture, and hears the same description.
+        for picture in re.findall(r"<picture\b.*?</picture>", page.main, flags=re.S):
+            alt = re.search(r'\balt="([^"]*)"', picture)[1]
+            if "max-width" in picture and ("filmstrip" in alt or "on the left" in alt and "on the right" in alt or MANY.search(alt)):
+                yield f"{page.path}: “{alt}” describes the wide picture. Say only what the crop for phones shows as well"
+        ours = re.sub(r'<span class="backup">.*?</span>|<p class="get">.*?</p>', "", page.main, flags=re.S)
+        if named := re.search(r"before v\d+", ours):
+            yield f"{page.path} says “{named[0]}” by itself. Use <span class=\"backup\"></span>, Scripts/website.py fills it in"
         if page.version:
+            for sentence in re.split(r"(?<=[.?!…])\s|</?(?:p|li|strong|h[23])\b[^>]*>", ours):
+                if re.search(r"\bflowstate\b(?! \d)[^,]*\b(?:backup|backs? up|makes? one)\b", re.sub("<[^>]+>", "", sentence)):
+                    yield f"{page.path} says “{sentence.strip()}” The button on that page has the newest version, so say which one makes the backup"
             yield from release_times.problems(page.version, page.main)
             if page.main.count('<p class="get">') != 1:
                 yield f'{page.path} needs one <p class="get"></p> where the download goes. Scripts/website.py fills it in'
@@ -386,14 +433,16 @@ def problems(pages):
         # Names of menu items and the ISO settings we checked come from the app and the README.
         if page.path.startswith(("/features/", "/lightroom/", "/install/")):
             words = re.sub("<[^>]+>", " ", text)
-            for end in re.finditer("…", words):
+            for end in re.finditer("…", words := words.replace(FORMER, "")):
                 if not words[:end.end()].endswith(MENU_ITEMS):
                     yield f"{page.path} names a menu item the app doesn’t have: {words[:end.end()][-40:]}"
         if page.path == "/features/raw/":
             for camera, about in re.findall(r"<li><strong>(.*?)</strong>(.*?)</li>", re.search(r'id="cameras".*?</section>', text, re.S)[0]):
                 rows = " ".join(line for line in README.splitlines() if line.startswith(f"| {camera} |"))
-                for number in set(re.findall(r"\d+", about)) - set(re.findall(r"\d+", rows)):
+                for number in set(re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3})", "", about))) - set(re.findall(r"\d+", rows)):
                     yield f"{page.path} says {number} for the {camera}, but the README doesn’t"
+        for value in re.findall(r"ISO (?:[\d,]+(?:, | and | or | to ))*(\d{5,}|\d,\d{3})(?![\d,]*\d)", re.sub("<[^>]+>", " ", text)):
+            yield f"{page.path} says ISO {value}. From five digits on it takes a separator, ISO 12,800, below that none, ISO 6400"
         if FEEDBACK.search(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} mentions someone’s feedback. Give the reason itself"
         for heading in re.findall(r'<section[^>]* id="next".*?<h2[^>]*>(.*?)</h2>', page.main, re.S):
@@ -442,6 +491,11 @@ def problems(pages):
     leads = [next(iter(re.findall(r'<img [^>]*?src="([^"]+)"', page.main)), None) for page in pages if page.path.count("/") == 3]
     for picture in {lead for lead in leads if lead and leads.count(lead) > 2}:
         yield f"{picture} comes first on more than two pages"
+    for file in ROOT.rglob("*.png"):
+        head = file.read_bytes().partition(b"IDAT")[0]
+        # Chrome draws dark tones lighter or darker for a plain gamma than for sRGB. sips writes one when it crops.
+        if b"gAMA" in head and b"sRGB" not in head and b"iCCP" not in head:
+            yield f"{file.relative_to(ROOT.parent)} has a gamma and no sRGB mark, so Chrome shifts its colours. Take gAMA and cHRM out"
     for file in ROOT.rglob("*.avif"):
         # Browsers can leave a picture from sips empty when its width or height is odd.
         sizes = re.findall(rb"ispe\0{4}(.{4})(.{4})", file.read_bytes(), re.S)
@@ -460,7 +514,7 @@ def project_words():
         for file in root.glob(pattern):
             if "blog" in file.parts:
                 continue
-            for number, line in enumerate(file.read_text().splitlines(), 1):
+            for number, line in enumerate(file.read_text().replace(FORMER, "").splitlines(), 1):
                 if not word.search(line):
                     continue
                 if file.suffix in (".swift", ".zig"):
@@ -487,6 +541,7 @@ def read():
     for page in versions.values():
         page.main = re.sub(r'<p class="get">.*?</p>', lambda _: download(page, newest), page.main, flags=re.S)
     for page in pages:
+        page.main = re.sub(r'(<span class="backup">).*?(</span>)', lambda part: part[1] + backup(page.version or newest.version) + part[2], page.main, flags=re.S)
         if page.path == "/blog/":
             page.main = re.sub(r"(<!-- stories -->\n).*?([ ]*<!-- /stories -->)", lambda part: part[1] + stories.listing(told) + part[2], page.main, flags=re.S)
     return pages
@@ -511,7 +566,7 @@ def main():
     wrong += [f"{LOST} links to {link}, which is missing" for link in Links(lost.main).links if not any(link == page.path for page in pages)]
     wrong += project_words()
     for file in sorted((ROOT.parent / "docs").glob("*.md")):
-        if file.name != UNCUT and (words := len(file.read_text().split())) > DIARY:
+        if (words := len(file.read_text().split())) > DIARY:
             wrong.append(f"docs/{file.name} has {words} words. Keep what is true today and move trials and measurements to the issue or commit")
     print("\n".join(wrong) or f"{len(pages)} pages are fine")
     sys.exit(bool(wrong))
