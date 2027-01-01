@@ -319,15 +319,17 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor
     return 0;
 }
 
+// The temporary panorama frame belongs only to this reader.
+noinline fn decodePanorama(data: []const u8, record: []const u8, destination: ?*Prepared, options: Input) c_int {
+    if (!options.built_in or options.imported or options.detail) return 8;
+    const frame = destination orelse return 0;
+    frame.* = @import("panorama_file.zig").read(data, record) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+    return 0;
+}
+
 fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     // Before the cameras, whose name a panorama keeps.
-    const panorama = @import("panorama_file.zig");
-    if (panorama.record(data)) |record| {
-        if (!options.built_in or options.imported or options.detail) return 8;
-        const frame = destination orelse return 0;
-        frame.* = panorama.read(data, record) catch |reason| return @import("raw_support.zig").dngStatus(reason);
-        return 0;
-    }
+    if (@import("panorama_file.zig").record(data)) |record| return decodePanorama(data, record, destination, options);
     const support = @import("raw_support.zig");
     inline for (.{ @import("orf.zig"), @import("pef.zig"), @import("rw2.zig") }, .{ support.orf_layout, support.pef_layout, support.rw2_layout }) |reader, layout| {
         if (reader.recognises(data)) return decodeBayer(reader, layout, data, destination, options, sensor);
