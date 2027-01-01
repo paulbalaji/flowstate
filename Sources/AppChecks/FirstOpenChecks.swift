@@ -65,9 +65,11 @@ import SwiftUI
     return true
 }
 
-/// Stands in for the panel of macOS, which would take the front window. Every one is cancelled.
+/// Stands in for the panel of macOS, which would take the front window. Every one is cancelled, or its button is pressed once.
 @MainActor final class PanelsAsked {
-    static var names = [String]()
+    static var names = [String](), confirmsNext = false
+    /// What happens while the next one is open.
+    static var meanwhile: (() -> Void)?
     private let method: Method, original: IMP
 
     init() throws {
@@ -75,10 +77,13 @@ import SwiftUI
         let stand: @convention(block) (NSSavePanel) -> Int = { panel in
             MainActor.assumeIsolated {
                 Self.names.append(panel.title + " " + panel.nameFieldStringValue)
-                return NSApplication.ModalResponse.cancel.rawValue
+                let (during, answer) = (Self.meanwhile, Self.confirmsNext ? NSApplication.ModalResponse.OK : .cancel)
+                (Self.meanwhile, Self.confirmsNext) = (nil, false)
+                during?()
+                return answer.rawValue
             }
         }
-        Self.names = []
+        (Self.names, Self.meanwhile, Self.confirmsNext) = ([], nil, false)
         self.method = method
         original = method_setImplementation(method, imp_implementationWithBlock(stand))
     }
@@ -135,10 +140,12 @@ private final class Dragged: NSObject, NSDraggingInfo {
     func chosen() -> [String] { radios().filter { (view.read($0, "accessibilityValue") as? NSNumber)?.intValue == 1 }.map(name) }
     func saved() -> String? { defaults.string(forKey: ChosenAppearance.setting) }
     func place(_ frame: CGRect) -> CGRect { window.convertFromScreen(frame) }
-    func key(_ code: UInt16, _ text: String) throws {
-        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
-        try queued([event])
+    func key(_ code: UInt16, _ text: String, times: Int = 1) throws {
+        try queued((0..<times).map { _ in
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
+            return event
+        })
         try nextTurn("The key did nothing")
     }
     let photo = "Sunrise over Howe Ridge"
@@ -182,6 +189,37 @@ private final class Dragged: NSObject, NSDraggingInfo {
     try key(36, "\r")
     try waitFor("Return is not New Project…: \(PanelsAsked.names), keyboard with \(window.firstResponder.map { "\(type(of: $0))" } ?? "nobody")") { PanelsAsked.names.count == 1 }
     guard PanelsAsked.names[0].hasPrefix("New Project "), saved() == "Dark", !Projects().firstOpen else { throw Failure("Return asked for \(PanelsAsked.names) and left \(saved() ?? "nothing")") }
+    // Two Returns before the panel opens. It opens once and is free again after Cancel.
+    try key(36, "\r", times: 2)
+    for _ in 0..<4 { try nextTurn("Nothing came after the panel") }
+    guard PanelsAsked.names.count == 2 else { throw Failure("Two Returns ask for \(PanelsAsked.names.dropFirst())") }
+    // Nobody gets a second one while it is open. Work goes on behind it.
+    func clickNew() throws {
+        view.host.layoutSubtreeIfNeeded()
+        let button = place(view.frame("New Project…"))
+        try window.click(CGPoint(x: button.midX, y: button.midY))
+    }
+    var behind: Error?
+    PanelsAsked.meanwhile = {
+        do {
+            try clickNew()
+            try key(36, "\r")
+            projects.choose(create: false)
+            try nextTurn("The main queue stands still behind a panel")
+        } catch { behind = error }
+    }
+    try key(36, "\r")
+    try waitFor("Return doesn’t ask again after Cancel") { PanelsAsked.names.count >= 3 }
+    for _ in 0..<4 { try nextTurn("Nothing came after the panel") }
+    if let behind { throw behind }
+    guard PanelsAsked.names.count == 3 else { throw Failure("Behind a panel come \(PanelsAsked.names.dropFirst(3))") }
+    // A project that can't be made there. Its error lets go, too.
+    try FileManager.default.createDirectory(at: Projects.projectFolder.appending(path: Projects.suggestion([]) + ".flowstate"), withIntermediateDirectories: true)
+    PanelsAsked.confirmsNext = true
+    try key(36, "\r")
+    try waitFor("No error from a project that can’t be made: \(PanelsAsked.names), \(projects.message ?? "no message")") { !projects.opening && projects.message != nil }
+    try clickNew()
+    try waitFor("New Project… doesn’t ask again after an error") { PanelsAsked.names.count == 5 }
     guard radios().count == 4 else { throw Failure("Cancelling the new project takes the appearances away") }
 
     // Tab goes around the page. Only then is there a ring. On the appearances the arrows and Return stay what they are.
@@ -201,7 +239,7 @@ private final class Dragged: NSObject, NSDraggingInfo {
     try key(124, "\u{f703}")
     guard chosen() == ["Islands"] else { throw Failure("An arrow after Tab goes to \(chosen())") }
     try key(36, "\r")
-    try waitFor("Return on the appearances is not New Project…") { PanelsAsked.names.count == 2 }
+    try waitFor("Return on the appearances is not New Project…") { PanelsAsked.names.count == 6 }
 
     // A folder from Finder, on the panel, the photo, an appearance and the bar at the top.
     let folder = root.appending(path: "Lake", directoryHint: .isDirectory)
@@ -217,8 +255,8 @@ private final class Dragged: NSObject, NSDraggingInfo {
         try waitFor("The photo doesn’t say that it takes a folder") { projects.dropping }
         guard taker.performDragOperation(drag) else { throw Failure("A folder is refused at \(point)") }
         taker.concludeDragOperation(drag)
-        try waitFor("A folder at \(point) doesn’t start a project") { PanelsAsked.names.count == 3 + i }
-        guard PanelsAsked.names[2 + i].hasPrefix("New Project Lake") else { throw Failure("A folder asks for \(PanelsAsked.names[2 + i])") }
+        try waitFor("A folder at \(point) doesn’t start a project") { PanelsAsked.names.count == 7 + i }
+        guard PanelsAsked.names[6 + i].hasPrefix("New Project Lake") else { throw Failure("A folder asks for \(PanelsAsked.names[6 + i])") }
     }
 
     // Whoever takes their last project off the list gets the same page without the question.

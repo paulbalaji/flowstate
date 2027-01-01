@@ -273,7 +273,7 @@ struct FirstDrop: ViewModifier {
         if projects.library == nil && projects.list.records.isEmpty {
             content.dropDestination(for: URL.self) { urls, _ in
                 guard !projects.busy, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-                DispatchQueue.main.async { projects.choose(create: true, importing: urls) }
+                projects.choose(create: true, importing: urls)
                 return true
             } isTargeted: { projects.dropping = $0 }
         } else { content }

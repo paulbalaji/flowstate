@@ -467,21 +467,31 @@ final class Projects {
         showProgressIfSlow()
     }
 
+    /// From the request until the panel has closed. A second Return can come before it opens.
+    private var choosing = false
+
     /// `replacing` is the tile whose file is gone.
     func choose(create: Bool, replacing: ProjectRecord? = nil, importing urls: [URL] = []) {
-        guard !busy else { return }
-        if firstOpen { ChosenAppearance.settle() }
-        let panel: NSSavePanel = create ? NSSavePanel() : NSOpenPanel()
-        panel.title = create ? "New Project" : "Open Project"
-        panel.allowedContentTypes = [.flowstate]
-        if create {
-            panel.directoryURL = Self.projectFolder
-            panel.nameFieldStringValue = Self.suggestion(urls) + ".flowstate"
-            panel.prompt = "Create"
-            panel.message = "Choose a new file. Edits and collections are saved automatically. Originals stay in place."
-        } else if let replacing { panel.message = "The file of \(replacing.name) wasn’t found. Choose it here." }
-        if panel.runModal() == .OK, let file = panel.url {
-            open(file, create: create, repairing: replacing?.id, importing: urls)
+        guard !busy, !choosing else { return }
+        choosing = true
+        // Once the key, click or drop is done. The run loop opens it, because the main queue would stand still behind a panel of its own.
+        RunLoop.main.perform { [self] in
+            MainActor.assumeIsolated {
+                defer { choosing = false }
+                if firstOpen { ChosenAppearance.settle() }
+                let panel: NSSavePanel = create ? NSSavePanel() : NSOpenPanel()
+                panel.title = create ? "New Project" : "Open Project"
+                panel.allowedContentTypes = [.flowstate]
+                if create {
+                    panel.directoryURL = Self.projectFolder
+                    panel.nameFieldStringValue = Self.suggestion(urls) + ".flowstate"
+                    panel.prompt = "Create"
+                    panel.message = "Choose a new file. Edits and collections are saved automatically. Originals stay in place."
+                } else if let replacing { panel.message = "The file of \(replacing.name) wasn’t found. Choose it here." }
+                if panel.runModal() == .OK, let file = panel.url {
+                    open(file, create: create, repairing: replacing?.id, importing: urls)
+                }
+            }
         }
     }
 

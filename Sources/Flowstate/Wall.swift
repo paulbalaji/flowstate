@@ -107,7 +107,7 @@ struct Wall: View {
             let all = WorkspaceAppearance.allCases, steps: [UInt16: Int32] = [123: -1, 126: -1, 124: 1, 125: 1]
             tabbing = tabbing || event.keyCode == 48
             if [36, 76].contains(event.keyCode), !onBar {
-                if !event.isARepeat { DispatchQueue.main.async { projects.choose(create: true) } }
+                if !event.isARepeat { projects.choose(create: true) }
                 return true
             }
             guard projects.firstOpen, let step = steps[event.keyCode], let now = all.firstIndex(of: choice) else { return false }
