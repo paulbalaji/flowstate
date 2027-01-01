@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Putting your Mac to sleep during a save no longer counts towards the three seconds before editing pauses.
 - **Merge to Panorama…** names up to three photos that added nothing and counts any others.
 - DNGs with many overlapping areas of faulty pixels open faster. Listed pixels stay out of noise measurements even when no neighbour can replace them.
 - Very noisy RAW photos can keep an editable preview too, so returning to Fit can skip reading the original again.

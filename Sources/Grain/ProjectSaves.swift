@@ -9,7 +9,8 @@ extension Project {
         private unowned let project: Project
         private let writer = DispatchQueue(label: "flowstate.project", qos: .userInitiated)
         struct Change: Sendable {
-            let submitted = ContinuousClock.now
+            // Time asleep doesn't count towards pausing edits.
+            let submitted = SuspendingClock.now
             let name: String
             let write: @Sendable (Project) throws -> Void
         }
@@ -41,7 +42,7 @@ extension Project {
             guard !paused, warning == nil else { return }
             let deadline = first.submitted + (notice == nil ? showAfter : .seconds(3))
             warning = Task { [weak self] in
-                do { try await Task.sleep(until: deadline, clock: .continuous) }
+                do { try await Task.sleep(until: deadline, clock: .suspending) }
                 catch { return }
                 self?.warning = nil
                 self?.updateProgress()
