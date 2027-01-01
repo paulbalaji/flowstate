@@ -18,7 +18,7 @@ pub fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, 
     const source = active[cr2.crop_y * stride + cr2.crop_x ..];
     if (orientation == 8) return @import("raw_blocks.zig").rotateLeft(source, out, stride, width, height);
     for (0..height) |y| {
-        std.mem.copyForwards(Camera, out[y * width ..][0..width], source[y * stride ..][0..width]);
+        @memmove(out[y * width ..][0..width], source[y * stride ..][0..width]);
     }
 }
 
@@ -110,9 +110,15 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
             return .{ .pixels = upright, .high_pedestal = high_pedestal, .noise = noise };
         }
     }
-    if (guide) |grid| if (input.grid() == 8) {
+    if (input.grid() != 8) {
+        crop(active, cr2.active_width, active, cr2.width, cr2.height, input.grid());
+        const pixels = try allocator.realloc(active, cr2.width * cr2.height);
+        retain = true;
+        return .{ .pixels = pixels, .high_pedestal = high_pedestal, .noise = noise };
+    }
+    if (guide) |grid| {
         grid.setArea(allocator, try grid.area.turned(allocator, .left));
-    };
+    }
     const upright = try pages.buffer(allocator, Camera, cr2.width * cr2.height);
     crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
     return .{ .pixels = upright, .high_pedestal = high_pedestal, .noise = noise };
@@ -149,6 +155,10 @@ fn checkCrop(orientation: u16, expected: [6]u16) !void {
     crop(wrap(&active), 16, wrap(&out), 3, 2, orientation);
     for (out, expected) |pixel, value|
         try std.testing.expectEqual([3]u16{ value, 1, 2 }, pixel);
+    if (orientation == 1) {
+        crop(wrap(&active), 16, wrap(&active), 3, 2, orientation);
+        try std.testing.expectEqualSlices([3]u16, &out, active[0..out.len]);
+    }
 }
 
 test "5D Mark IV crop starts at sensor (148, 54) and excludes the active margins" {
