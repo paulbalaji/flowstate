@@ -1340,7 +1340,7 @@ private actor ExportOriginal {
         if let saved, let frame, saved.stamp == stamp, !saved.stamp.coarseTimes {
             return (saved.data, frame)
         }
-        let data = try await Imaging.verifiedOriginal(photo)
+        let data = try await imaging.engine.read(photo)
         // Other copies can enter while we recheck the stamp. Those that
         // verified the same digest can already use the decoded frame.
         let frame = try self.frame ?? EngineFrame.forExport(data, edits: photo.edits, imaging: imaging).0

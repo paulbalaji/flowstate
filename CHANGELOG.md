@@ -42,6 +42,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The info overlay ends without an empty line on photos that have no camera settings.
 - Reopening **Import** straight after **Copy** leaves the photos just verified unticked, even while the project is still being checked.
 - Fine colours in Grid and the filmstrip no longer fade with repeated visits. Undo can restore a saved preview still in memory even with the drive disconnected.
+- When another file replaces a RAW, Grid and Develop stop rereading it and tell you when an edit was skipped. When the original returns, you can edit it again without reopening it. The next saved edit clears the warning. **Locate Original** still keeps an edit in progress.
+- At **Fit**, JPEG and TIFF previews follow the slider, Escape and Undo while the drive is slow to answer.
+- If saving pauses editing, flowstate tells you when to try **Undo** or **Redo** again, including in full view.
 
 ## [0.16.0] - 2027-01-01
 

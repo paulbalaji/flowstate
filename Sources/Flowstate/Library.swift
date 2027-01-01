@@ -981,6 +981,7 @@ final class Library {
             exportedFolder = nil
             reportedMissing = []
             settingsNotice = nil
+            skippedEdit = false
             statusIsAboutEdit = editing
             if !editing { otherStatus = status }
         }
@@ -1000,6 +1001,7 @@ final class Library {
         }
     }
     /// Undo and Redo take back what such a message says, so it goes with them. Anything else on the line stays.
+    @ObservationIgnored private var skippedEdit = false
     @ObservationIgnored private var statusIsAboutEdit = false
     @ObservationIgnored private var otherStatus = "Ready"
     @ObservationIgnored private var editing = false
@@ -1759,6 +1761,7 @@ final class Library {
         if !parts.isEmpty {
             if !reconnecting.isEmpty { edited() }
             status = parts.joined(separator: " ")
+            skippedEdit = message.isEmpty && count.files > 0
         }
     }
 
@@ -2314,6 +2317,7 @@ final class Library {
             burstOffer = nil
             let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
             try save(changed)
+            if editsOnly && skippedEdit { unsay(status) }
             if let inverse {
                 let pending = changed.contains(where: \.needsDetails) ? inverse : nil
                 if let pending { pendingUndo.add(pending) }
@@ -2386,6 +2390,19 @@ final class Library {
     // Give provisional edits separate targets so UndoManager can drop
     // empty actions from either stack without losing the rest of a group.
     @ObservationIgnored private let pendingUndo = NSHashTable<PhotoModel.Inverse>.weakObjects()
+
+    private static let undoSkipped = "Undo skipped while saving. Try again."
+    private static let redoSkipped = "Redo skipped while saving. Try again."
+
+    var saveNotice: String? {
+        project.saves.notice ?? (status == Self.undoSkipped || status == Self.redoSkipped ? status : nil)
+    }
+
+    // Saving can finish before the next frame. Keep the refusal until the person retries.
+    func skippedUndo(redo: Bool) {
+        edited()
+        status = redo ? Self.redoSkipped : Self.undoSkipped
+    }
 
     func clearUndo() {
         undo?.removeAllActions(withTarget: self)
@@ -2649,6 +2666,7 @@ final class Library {
             if let mark = exporting.removeValue(forKey: old.id) { exporting[updated.id] = mark }
             relinked[old.id] = updated
             moved.append(i)
+            viewer.engine.checked(updated.url)
             moveUnread(old, to: updated)
             photos[i] = updated
         }

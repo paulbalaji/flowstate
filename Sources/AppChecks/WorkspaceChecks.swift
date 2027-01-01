@@ -324,6 +324,11 @@ private let longerChecks = [
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a queued crop keeps Undo and Redo through refusal and retry") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
+        check("A RAW read resumes after two drive interruptions") { try walks.interruptedRAW(cancelRetry: false) }
+        check("A RAW read resumes after cancelling a retry") { try walks.interruptedRAW(cancelRetry: true) }
+        check("Grid pastes to a restored RAW without opening it") { try walks.restoredRAW(locate: false) }
+        check("Grid pastes after Locate Original returns to a formerly replaced RAW") { try walks.restoredRAW(locate: true) }
+        check("A replaced RAW stops repeated reads and skips Exposure") { try walks.replacedRAW() }
         check("Locate Original leaves another photo’s crop cancellable") { try walks.locateDuring(.cancel) }
         check("Locate Original closes Crop on the Auto Sync source") { try walks.locateDuring(.source) }
         check("Locate Original closes Crop when an Auto Sync recipient moves") { try walks.locateDuring(.recipient) }
@@ -503,6 +508,8 @@ private let longerChecks = [
     check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
     check("Exposure after stepping to a RAW appears above its saved preview") { try checkOpeningEdit(root) }
     check("Noise on a RAW follows its slider, Undo and a missing original") { try checkNoise(root) }
+    check("JPEG Fit follows Exposure while the drive is silent") { try checkSilentFit(root, tiff: false) }
+    check("TIFF Fit follows Exposure while the drive is silent") { try checkSilentFit(root, tiff: true) }
     try checkReleasedFit(root, check)
     check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
     check("small targets reach into the empty space around them") { try checkTargets() }
