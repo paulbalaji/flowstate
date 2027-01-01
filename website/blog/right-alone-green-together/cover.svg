@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>Two grey sheets, each with a tick. Where they lie on top of each other it's green</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+<path d="M24 40h352v250h-352zM224 110h352v250h-352z" fill="#555"/>
+
+<rect x="224" y="110" width="152" height="180" fill="#50b257"/>
+<path d="M62 170l42 42 80-96M416 240l42 42 80-96" fill="none" stroke="#cfcfcf" stroke-width="24"/>
+</svg>

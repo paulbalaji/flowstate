@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Both put back light the sensor couldn’t hold. One of them adds to what’s already there">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-01T07:30:00Z">
+  <meta property="article:modified_time" content="2027-01-01T15:15:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.17.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/right-alone-green-together/">
+  <meta property="og:title" content="Each fix was right alone. Together they made the sky green · flowstate">
+  <meta property="og:description" content="Both put back light the sensor couldn’t hold. One of them adds to what’s already there">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/right-alone-green-together/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Each fix was right alone. Together they made the sky green, Colour. Both put back light the sensor couldn’t hold. One of them adds to what’s already there. Two grey sheets, each with a tick. Where they lie on top of each other it&#x27;s green">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Both put back light the sensor couldn’t hold. One of them adds to what’s already there">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Each fix was right alone. Together they made the sky green · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/right-alone-green-together/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2027-01-01T07:30:00Z">1 January 2027</time>, <a href="/blog/0-17-0/">0.17.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#a-grey-lamp">A grey lamp</a></li>
+            <li><a href="#how-much-green-was-missing">How much green was missing?</a></li>
+            <li><a href="#can-we-delete-the-older-code">Can we delete the older code?</a></li>
+            <li><a href="#why-the-test-passed">Why the test passed</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Each fix was right alone. Together they made the sky green</h1>
+        <p class="line">Both put back light the sensor couldn’t hold. One of them adds to what’s already there</p>
+      </div>
+      <!-- story -->
+<p>We’d written a test for what happens to a bright light where two photos overlap. It missed the green sky because we’d made the lamp green.</p>
+<p>Joining photos into a panorama is new in 0.17.0, and no release has had this bug. While we were still building it, we joined three photos of a hillside. The sky came out white. Here’s what happened when we darkened it by two stops with the Exposure slider to see what was left in the clouds.</p>
+<figure class="compare">
+<div><p>Development build</p><img src="/blog/right-alone-green-together/sky-before.jpg" width="958" height="328" alt="Houses on a hillside under grey clouds. Left of the middle, just above the hill, the cloud is pale green up to a straight upright line"></div>
+<div><p>0.17.0</p><img src="/blog/right-alone-green-together/sky-after.jpg" width="958" height="328" alt="The same view with an even grey sky"></div>
+<figcaption>Exposure −2.03 in the first and −2 in the second, nothing else changed. <span class="play">Look left of the middle, above the trees. </span><cite>Photos: <a href="https://discuss.pixls.us/t/play-raw-first-foss-processing-panorama/7078">gadolf on PIXLS.US</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, joined, darkened and cropped by us, same licence</cite></figcaption>
+</figure>
+<p>Clouds aren’t green, and they don’t end along a ruler. That line is where one photo stops and the next one takes over.</p>
+<figure class="compare pixels" style="--across: 300">
+<div><p>Development build</p><img src="/blog/right-alone-green-together/edge-before.png" width="300" height="200" alt="Pale green cloud on the left, grey cloud on the right, with a straight upright edge between them"></div>
+<div><p>0.17.0</p><img src="/blog/right-alone-green-together/edge-after.png" width="300" height="200" alt="The same piece of sky in an even grey"></div>
+<figcaption>300 by 200 pixels at the edge, enlarged. The small dots in the first picture line up with sensor readings of zero in all three photos. 0.17.0 fills in those dots too. <cite>Photos: <a href="https://discuss.pixls.us/t/play-raw-first-foss-processing-panorama/7078">gadolf</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, joined, darkened and cropped by us, same licence</cite></figcaption>
+</figure>
+<p>We have two ways of estimating how much light the sensor missed. Each got the cloud right on its own. We spotted it less than an hour after we put them together.</p>
+<h2 id="a-grey-lamp">A grey lamp</h2>
+<p>A second report of the same bug came in 17 minutes later. We put a grey lamp in two made-up RAW files, each containing the readings you’d get from a camera sensor. The lamp was eight pixels from the join. Over seven by seven pixels in each photo its average red, green and blue values were 222, 222 and 223. In the panorama they were 219, 237 and 211.</p>
+<figure class="own" id="lamp">
+<style>
+#lamp .lamp-row { display: grid; grid-template-columns: 1fr 1fr 1fr }
+#lamp svg { display: block; margin-bottom: var(--half) }
+</style>
+<div class="lamp-row"><div><svg width="100" height="100" role="img" aria-label="A light grey disc"><circle cx="50" cy="50" r="50" style="fill:rgb(222 222 223)"/></svg><span>First RAW</span></div><div><svg width="100" height="100" role="img" aria-label="The same light grey disc"><circle cx="50" cy="50" r="50" style="fill:rgb(222 222 223)"/></svg><span>Second RAW</span></div><div><svg width="100" height="100" role="img" aria-label="A pale green disc"><circle cx="50" cy="50" r="50" style="fill:rgb(219 237 211)"/></svg><span>Panorama</span></div></div>
+<figcaption>The lamp at Exposure −2, in the colours we measured.</figcaption>
+</figure>
+<p>Had we written the green into the panorama or were we adding it when we opened it? We checked the DNG, the file we’d saved. Before white balance corrects for the colour of the light, a grey cloud here should have 1.83 times as much green as red.</p>
+<figure class="table">
+<table>
+<thead><tr><th>What ran</th><th>Green patch</th><th>Sky beside it</th></tr></thead>
+<tbody>
+<tr><th>Only the step while joining</th><td>1.83</td><td>1.83</td></tr>
+<tr><th>Both</th><td>2.04</td><td>1.83</td></tr>
+<tr><th>Both, after the change</th><td>1.84</td><td>1.84</td></tr>
+</tbody>
+</table>
+<figcaption>Average green divided by average red over 96 by 96 pixels, in three development builds. The other step works on single photos, and there the sky was an even grey.</figcaption>
+</figure>
+<h2 id="how-much-green-was-missing">How much green was missing?</h2>
+<p>Take one pixel in that patch. On the neighbouring sensor sites red was at 2,843 and blue at 2,625. Green had hit the sensor’s limit of 4,095. We call that clipping. How much green did we lose? In a grey cloud we can work that out from red and blue.</p>
+<p>Since 0.16.0 flowstate <a href="/blog/the-colour-of-a-clipped-cloud/">rebuilds that on the sensor’s own sites</a>, where each site measures a single colour. On a scale where the sensor stops at 1, we got 1.219 for green.</p>
+<p>We’d written the panorama code a few hours earlier. Back then it could rely on getting 1 for a clipped green. So it works out how much is missing and adds it to whatever it gets.</p>
+<figure class="code" data-file="Zig/profile_headroom.zig" data-lines="114-124" data-commit="4369f88fb6dc92af929dd2cf36dd7db16683cf3d">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4369f88fb6dc92af929dd2cf36dd7db16683cf3d/Zig/profile_headroom.zig#L114-L124">Zig/profile_headroom.zig</a> <span>Lines 114 to 124</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">pub</span> <span class="k">fn</span> <b class="w"><span class="f">recoverGreen</span>(<wbr>camera: <span class="t">RGB</span>, neutral: <span class="t">RGB</span>)</b> <span class="t">RGB</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> (<wbr>camera[<span class="n"><wbr>1</span>] &lt;= <span class="n">0.5</span> <span class="k">or</span> neutral[<span class="n"><wbr>1</span>] <b>!=</b> <span class="n">1</span>) <span class="k">return</span> camera;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> red = camera[<span class="n"><wbr>0</span>] / neutral[<span class="n"><wbr>0</span>];
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> blue = camera[<span class="n"><wbr>2</span>] / neutral[<span class="n"><wbr>2</span>];
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">const</span> excess = <b>(red + blue)</b> / <span class="n">2</span> - <span class="n">1</span>;</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b>(excess &lt;= <span class="n">0</span>)</b> <span class="k">return</span> camera;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> strength = <b class="w"><b><span class="f">@min</span>(<span class="n">1</span>,</b> <b>(camera[<span class="n">1</span>] - <span class="n">0.5</span>)</b> * <span class="n">2.5</span>);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> ratio = <b><span class="f">@min</span>(red, blue)</b> / <b><span class="f">@max</span>(red, blue);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> agreement = <b class="w">std<wbr>.math<wbr>.clamp((<wbr>ratio - <span class="n">0.5</span>) * <span class="n">6</span>, <span class="n">0</span>, <span class="n">1</span>);</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">return</span> .{ camera[<span class="n"><wbr>0</span>], camera[<span class="n"><wbr>1</span>] + excess * strength * agreement, camera[<span class="n"><wbr>2</span>] <b>};</b></mark>
+</span><span class="l">}</span></code></pre>
+<figcaption>How far red and blue are above white, on average, is what green gets on top.</figcaption>
+</figure>
+<p>Here the missing green comes to 0.228. Added to 1 that gives us 1.228, less than 1% off the other estimate. But by the time we got here, green was already at 1.219.</p>
+<p class="formula">1.219 + 0.228 = 1.447</p>
+<figure class="own" id="twice">
+<style>
+#twice svg { display: block; width: 100%; margin-top: var(--step) }
+#twice .twice-names { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: var(--half) }
+#twice p { font-variant-numeric: tabular-nums }
+</style>
+<label for="twice-light">Light from the cloud</label>
+<input id="twice-light" type="range" min="800" max="1600" value="1219">
+<label><input type="checkbox" checked> Rebuild on the sensor’s sites</label>
+<label><input type="checkbox" checked> Rebuild while joining</label>
+<label><input type="checkbox"> Try a perfectly grey cloud</label>
+<svg height="130" role="img" aria-label="Green after the selected steps on the left, the first estimate on the right" aria-describedby="twice-say"><rect width="50.1%" height="130" style="fill:rgb(151 162 150)"/><rect x="50%" width="50%" height="130" style="fill:rgb(151 150 150)"/></svg>
+<div class="twice-names"><span>After the steps</span><span>First estimate</span></div>
+<p id="twice-say" role="status" data-longest="Green is 1.447 against 1.219.">Green is 1.447 against 1.219.</p>
+<figcaption>We start at the pixel above. The slider scales all three colours together. Green clips at 1.000. <span class="play">Untick one rebuild, then both. </span>The step while joining is the function above with the white balance of these photos. We use the first estimate as our reference. We don’t know the true green. Both halves are two stops darker, with white balance and nothing else.</figcaption>
+<script>
+{
+  const box = document.getElementById('twice'), slider = box.querySelector('[type=range]')
+  const [early, late, grey] = box.querySelectorAll('[type=checkbox]'), [file, cloud] = box.querySelectorAll('rect')
+  const neutral = [0.54545456, 1, 0.51929826]
+  function recoverGreen(camera) {
+    if (camera[1] <= 0.5) return camera
+    const red = camera[0] / neutral[0], blue = camera[2] / neutral[2]
+    const excess = (red + blue) / 2 - 1
+    if (excess <= 0) return camera
+    const strength = Math.min(1, (camera[1] - 0.5) * 2.5)
+    const ratio = Math.min(red, blue) / Math.max(red, blue)
+    const agreement = Math.min(1, Math.max(0, (ratio - 0.5) * 6))
+    return [camera[0], camera[1] + excess * strength * agreement, camera[2]]
+  }
+  const fill = camera => `fill:rgb(${camera.map((value, at) => {
+    const dark = value / neutral[at] / 4
+    return Math.round(255 * (dark <= 0.0031308 ? 12.92 * dark : 1.055 * dark ** (1 / 2.4) - 0.055))
+  }).join(' ')})`
+  function show() {
+    const light = slider.value / 1000
+    const colour = grey.checked ? neutral : [0.67576736 / 1.2190187, 1, 0.6316629 / 1.2190187]
+    const real = colour.map(value => value * light)
+    let camera = real.map((value, at) => at === 1 && !early.checked ? Math.min(1, value) : value)
+    if (late.checked) camera = recoverGreen(camera)
+    file.style = fill(camera)
+    cloud.style = fill(real)
+    const is = camera[1].toFixed(3), should = light.toFixed(3)
+    box.querySelector('[role=status]').textContent = `Green is ${is} against ${should}.`
+  }
+  box.addEventListener('input', show)
+}
+</script>
+</figure>
+<p>At the point we checked in the next photo nothing clipped, so neither step added any green. That’s why there’s a straight line through the cloud.</p>
+<h2 id="can-we-delete-the-older-code">Can we delete the older code?</h2>
+<p>Some DNGs have already been converted to red, green and blue at every pixel. The individual sensor readings are gone, so the only chance to recover green is during the merge. And if you open a single RAW there’s no merge, so we need the newer code too.</p>
+<p>The merge needs to know whether we’ve already rebuilt the highlights, the brightest parts of the photo. We can tell from the scale. When flowstate rebuilds them on the sensor’s sites, <a href="/blog/four-whites-in-sixteen-bits/">it stores its numbers on a bent scale</a> to make room for up to four times as much light as the sensor could record. Only those photos use that scale. We check once per photo and keep the answer in <code>rebuilt</code>.</p>
+<figure class="code" data-file="Zig/panorama.zig" data-lines="76-81" data-commit="4369f88fb6dc92af929dd2cf36dd7db16683cf3d">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4369f88fb6dc92af929dd2cf36dd7db16683cf3d/Zig/panorama.zig#L76-L81">Zig/panorama.zig</a> <span>Lines 76 to 81</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>///</i></b><i> The mosaic already supplied the missing light. Estimating green again</i>
+</span><span class="l"><b><i>///</i></b><i> or filling individual channels from a neighbour would change its hue.</i>
+</span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <span class="f">highlight</span>(<wbr>self: <b>*<span class="k">const</span></b> <span class="t">Source</span>, code: <span class="t">RGB</span>, neutral: <span class="t">RGB</span>) <span class="k">struct</span> <b>{ value: <span class="t">RGB</span>, cut: <span class="t">RGB</span> }</b> {
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> (<wbr>self<wbr>.rebuilt) <span class="k">return</span> .{ .value = code, .cut = <b><span class="f">@splat</span>(<span class="n">0</span>)</b> <b>};</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> .{ .value = <b>recovered(code, neutral),</b> .cut = seams<wbr>.cutBy(<wbr>code) <b>};</b>
+</span><span class="l">}</span></code></pre>
+<figcaption>The old step is still there for files that come without the sensor’s sites, such as a DNG that’s been converted to plain colours.</figcaption>
+</figure>
+<p>Both callers need the same answer. One chooses where to join the photos. The other writes the file.</p>
+<p>Could Develop add the green back yet again? For some cameras it calls <code>recoverGreen</code> too. But we write the panorama darker and record by how much in the DNG. We keep each channel at or below 15/16 of its white in the preview. At that level the excess is negative, so the function leaves green alone. A smaller spot could be brighter than the preview shows.</p>
+<h2 id="why-the-test-passed">Why the test passed</h2>
+<p>Red and blue in our green lamp both stayed below white. You could run the second step as often as you liked and it would never add anything. The real sky hid the bug just as well. At Exposure 0 even the green patch was bright enough to come out white.</p>
+<p>There were 68 minutes between the commit that brought the two steps together and the fix. By the time the merge reached the public branch, the fix was in it. Had you saved a panorama with it, you’d have had to join the photos again. Nothing in the file tells us how much green we added twice.</p>
+<p>The lamp in the test is grey now. We also give one of the photos a shorter exposure.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/noise-out-before-colours/" rel="prev"><span>Previous</span> <strong>We now take the noise out before there are any colours</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
