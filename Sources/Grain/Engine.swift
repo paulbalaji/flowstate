@@ -643,8 +643,8 @@ package actor EngineQueue {
                 if let held = decoded(photo.digest) {
                     frame = try held.applying(photo.edits)
                 } else {
-                    guard let opened = try await openForGrid(photo, imaging, refine: true) else { return nil }
-                    frame = opened
+                    let read = try await readForGrid(photo, imaging, refine: true)
+                    frame = try await openForGrid(photo, read, refine: true)
                 }
             } else {
                 let data = decoded(photo.digest) == nil ? try await Self.read(photo) : nil
@@ -754,20 +754,20 @@ package actor EngineQueue {
     // while the shader library starts and on smaller Macs.
     private var unpacking = 0
 
-    private func openForGrid(_ photo: Photo, _ imaging: Imaging, refine: Bool) async throws -> EngineFrame? {
+    private func readForGrid(_ photo: Photo, _ imaging: Imaging, refine: Bool) async throws -> (data: Data, first: EngineQueue?) {
         let data = try await Self.read(photo)
         let pair = imaging.memory >= 16 << 30 && imaging.memory < 24 << 30
         while unpacking > 0 && (!refine || underPressure || imaging.memory < 16 << 30 ||
             pair && (unpacking >= 2 || !PhotoBudget.idle)) {
             try await Task.sleep(for: .milliseconds(16))
         }
-        // A different view can finish during the wait. A reduction can
-        // serve a quick tile, but never stands in for the native Fit.
-        if !refine, frame(photo) != nil { return nil }
+        return (data, pair && unpacking == 1 ? self : nil)
+    }
+
+    private func openForGrid(_ photo: Photo, _ read: (data: Data, first: EngineQueue?), refine: Bool) async throws -> EngineFrame {
         unpacking += 1
         defer { unpacking -= 1 }
-        let first = pair && unpacking == 2 ? self : nil
-        return try await Self.openOriginal(photo, data: data, applyingEdits: refine, behind: first)
+        return try await Self.openOriginal(photo, data: read.data, applyingEdits: refine, behind: read.first)
     }
 
     // If a drag started during decode, finish one RAW before filtering the other.
@@ -820,8 +820,10 @@ package actor EngineQueue {
                 if let held {
                     source = refine ? try held.applying(photo.edits) : held
                 } else if let grid {
-                    guard let opened = try await openForGrid(photo, grid, refine: refine) else { return (.ready, nil) }
-                    source = opened
+                    let read = try await readForGrid(photo, grid, refine: refine)
+                    // A reduction that arrived during the wait can serve a quick tile, never Fit.
+                    if !refine, self.frame(photo) != nil { return (.ready, nil) }
+                    source = try await openForGrid(photo, read, refine: refine)
                     // The canvas may have prepared the same RAW during the read.
                     if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, refine ? source : nil) }
                 } else if retain != .native {
@@ -1003,14 +1005,15 @@ extension Imaging {
 
     /// The finished picture for the grid. Nil if the original is away.
     package func settledThumbnail(_ photo: Photo, revision: Int = 0, after quick: Preview) async throws -> Preview? {
-        try await drawTile(photo, revision: revision, fit: true) { _ in
+        let key = try requestTile(photo)
+        return try await drawTile(photo, key: key, revision: revision, fit: true) { _ in
             try Task.checkCancellation()
             let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo), grid: true)
             try Task.checkCancellation()
             // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
             if image == nil, await originalIsAway(photo) { return nil }
             let preview = settle(try image.map { Preview(try gridImage($0)) } ?? quick, for: photo)
-            keepTile(preview, for: photo)
+            keepTile(preview, for: photo, key: key)
             return preview
         }
     }

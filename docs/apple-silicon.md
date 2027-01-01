@@ -140,6 +140,8 @@ Once the camera frame is ready, Grid finishes the full-size rendering outside th
 
 Grid and the filmstrip can ask for the same edited RAW at once. After admission, they share a draw only for the same photo, original revision, edits and requested quality. The second view gives back its reservation while it waits and tries again if the first view cancels. A reduction that arrives while a reader waits to unpack can supply a quick tile, but cannot replace Fit.
 
+Grid saves newly drawn 640 px tiles as JPEGs with full colour resolution (4:4:4). Reopening a saved tile never compresses it again. A render still in memory can restore a missing file for Undo or a virtual copy. The last edit requested by the photo owns the save, even if an earlier draw finishes later. The filenames stay the same so existing previews still work offline.
+
 From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
 
 On smaller Macs and under memory pressure, Grid prepares one original at a time.

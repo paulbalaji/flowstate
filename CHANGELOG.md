@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - With the filmstrip open, Grid finishes showing edited RAW photos sooner after **Sync** or applying a preset.
 
+### Fixed
+
+- Fine colours in Grid and the filmstrip no longer fade with repeated visits. Existing previews stay in place until the photo is drawn again.
+
 ## [0.15.0] - 2026-12-31
 
 [See what changed in 0.15.0](https://flowstate.rocks/blog/0-15-0/)
