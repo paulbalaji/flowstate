@@ -409,8 +409,8 @@ extension Checks {
         // column order. V sends a direction, even when the sender has no film.
         let warm = source.profile, cold = Profile.film(frost)
         let columns: [Profile] = [.colour, .mono, warm, warm.toggled, cold, cold.toggled]
-        let off: [Profile] = [.colour, .mono, warm.toggled, warm.toggled, cold.toggled, cold.toggled]
-        let back: [Profile] = [.colour, .mono, warm, warm, cold, cold]
+        let off: [Profile] = [.mono, .mono, warm.toggled, warm.toggled, cold.toggled, cold.toggled]
+        let back: [Profile] = [.colour, .colour, warm, warm, cold, cold]
         let rows: [(sender: Profile, toggle: [Profile], preset: [Profile])] = [
             (.colour, off, [.colour, .colour, warm, warm, .colour, .colour]),
             (.mono, back, [.mono, .mono, .mono, warm.toggled, cold, cold.toggled]),

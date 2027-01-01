@@ -181,8 +181,8 @@ const Request = struct {
         switch (r.profileAction) {
             .tile => return next,
             .toggle => {
-                if (own != .object) return own;
                 const off = if (next == .object) get(next, "suspended") else Json{ .bool = same(next, .{ .string = "Monochrome" }) };
+                if (own != .object) return .{ .string = if (same(off, .{ .bool = true })) "Monochrome" else "Colour" };
                 var value = try mutable(a, own);
                 try set(a, &value, "suspended", off);
                 return value;

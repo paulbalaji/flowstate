@@ -123,11 +123,11 @@ struct FilmPanel: View {
 
     private func choose(_ option: Profile) {
         endPreview()
-        guard let current = lib.active, current.id == photo.id else { return }
+        showing = false
+        guard let current = lib.active, current.id == photo.id, current.edits.profile.tile != option else { return }
         var edits = current.edits
         edits.profile = option
         lib.commit(current, edits, profileAction: .tile)
-        showing = false
     }
 
     private func preview(_ option: Profile) {

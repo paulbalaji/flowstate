@@ -96,9 +96,9 @@ The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 whe
 
 ## Choose a profile in Develop
 
-New photos start in **Colour**. In **Basic → Profile**, point at a tile to see your photo in Monochrome or on one of twelve films. Click to keep it. V switches to Monochrome and back, keeping your film settings. With Auto Sync, V hides or restores each photo’s own film and leaves photos without film alone. Clicking a tile sets the whole selection to that profile with its starting values.
+New photos start in **Colour**. In **Basic → Profile**, point at a tile to see your photo in Monochrome or on one of twelve films. Click to keep it. V switches to Monochrome and back, keeping your film settings. With Auto Sync, V hides or restores each photo’s own film and switches photos without a film to Monochrome or back to Colour. Clicking a different tile sets the whole selection to that profile with its starting values.
 
-**Strength** blends the film with Colour or Monochrome. **Push** increases contrast by up to two stops. Fast is already pushed. **Film Grain** starts at 25 and works alongside the Grain panel. Choosing another film resets its sliders. A preset keeps the film when the treatment matches, unless the preset brings a film of its own.
+**Strength** blends the film with Colour or Monochrome. **Push** increases contrast by up to two stops. Fast is already pushed. **Film Grain** starts at 25 and works alongside the Grain panel, even at zero Strength. Choosing another film resets its sliders. A preset keeps the film when the treatment matches, unless the preset brings a film of its own.
 
 - A RAW photo can take a few seconds to open. If a saved preview matches your profile and RAW settings, you can see slider changes on it while you wait. At 100%, the preview stays enlarged until fine detail is ready. Temp and Tint wait unless you have already set them.
 - **Auto** white balance measures the whole photo, even after you crop, straighten or turn it.

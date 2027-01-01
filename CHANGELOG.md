@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Preview twelve films on your own photo, including iPhone ProRAW, in **Basic → Profile**. Adjust Strength, Push and Film Grain, save the film in a preset or apply a matching preset on top. With Auto Sync, V hides or restores each photo’s own film. Clicking a tile gives every selected photo the same starting settings. A black and white preset keeps a hidden film ready for V to bring back.
+- Preview twelve films on your own photo, including iPhone ProRAW, in **Basic → Profile**. Adjust Strength, Push and Film Grain, save the film in a preset or apply a matching preset on top. With Auto Sync, V hides or restores each photo’s own film and switches the rest between Monochrome and Colour. Clicking a different tile gives every selected photo the same starting settings. A Monochrome preset without a film of its own keeps a hidden film ready for V to bring back.
 
 - Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
 - Open larger uncompressed, tiled linear DNGs when memory allows.
