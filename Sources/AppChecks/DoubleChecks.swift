@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 @testable import Grain
 import os
 
-enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", slivers = "Double slivers", removal = "Double removal", follows = "Double follows", crash = "Double crash" }
+enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", slivers = "Double slivers", removal = "Double removal", follows = "Double follows", balance = "Double balance", crash = "Double crash" }
 
 /// DOUBLE_PHOTOS and DOUBLE_PICTURES try real photos and keep what the window shows.
 @MainActor func checkDoubles(_ root: URL, _ run: DoubleRun) throws -> Bool {
@@ -56,6 +56,7 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     case .slivers: try showSlivers(shoot, pictures: pictures)
     case .removal: try removeCopy(shoot)
     case .follows: try followIt(shoot)
+    case .balance: try followIt(shoot, pendingBalance: true)
     case .crash: try crash(shoot, environment["DOUBLE_STEP"] ?? "")
     }
 }

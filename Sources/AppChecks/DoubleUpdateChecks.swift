@@ -418,7 +418,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
 // MARK: What follows the photo to its new file
 
 /// Settings copied from it, a slider that is held down, its exports and tracked folders all know the new file.
-@MainActor func followIt(_ shoot: Shoot) throws {
+@MainActor func followIt(_ shoot: Shoot, pendingBalance: Bool = false) throws {
     let stage = shoot.stage, lib = shoot.lib, name = "Couple-Swans.dng", next = "Couple-Swans-2.dng", manager = FileManager.default
     try shoot.pick(["Swans.dng"])
     try stage.key(30, "]", .command)
@@ -458,8 +458,12 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     guard lib.sheet == nil, lib.exportSummary != nil else { throw Failure("Copy took the report away") }
     try shoot.menu("Create Virtual Copy")
     guard let copy = lib.active, copy.virtualCopy != nil else { throw Failure("No virtual copy") }
+    if pendingBalance {
+        try stage.key(5, "g")
+        lib.stopMonitoring()
+    }
 
-    // Exposure is held down on the virtual copy while the photo moves. The frame changes from wide to upright.
+    // Exposure is held on the copy while the frame changes from wide to upright.
     try shoot.reopen(try shoot.photo(name))
     try stage.key(7, "x")
     try shoot.settled()
@@ -468,16 +472,39 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try shoot.holding(0, of: next) { gate, held in
         try stage.click("Update")
         try waitFor("Update never read its new file: \(lib.status)") { held() }
+        let oldRead = pendingBalance ? HeldOriginalRead(copy.url) : nil
+        defer { oldRead?.resume() }
         _ = lib.select([copy.id])
+        if pendingBalance {
+            // The Update preview can warm the old photo. Stage the pending
+            // balance after that preview, with both originals behind gates.
+            try shoot.finished("The RAW frame was not evicted") { await lib.viewer.trimCaches(keeping: nil) }
+            guard lib.engineFrame(copy) == nil, let undo = lib.undo else { throw Failure("The copy did not start cold with Undo available") }
+            while undo.groupingLevel > 0 { undo.endUndoGrouping() }
+            undo.groupsByEvent = false
+            undo.beginUndoGrouping()
+            lib.change([copy.id], editsOnly: true) { $0.edits.warmth = 200 }
+            undo.endUndoGrouping()
+            undo.groupsByEvent = true
+            guard lib.active?.id == copy.id, lib.active?.pendingBalance == true else {
+                throw Failure("The selected virtual copy did not start with a pending balance")
+            }
+        }
         try stage.click("Develop")
         try waitFor("No sliders") { stage.spoken.contains("Exposure") }
         let title = try shoot.place("Exposure"), rows = lib.keyboard.rows.allObjects.filter { $0.window != nil }.map { $0.convert($0.bounds, to: nil) }
         guard let row = rows.first(where: { $0.insetBy(dx: -10, dy: -2).contains(CGPoint(x: title.midX, y: title.midY)) }) else { throw Failure("No slider for Exposure") }
         let size = SliderScale.row, thumb = CGPoint(x: row.midX + (size.label_width - size.field_width) / 2, y: row.midY)
         try shoot.drag(from: thumb, [CGSize(width: 12, height: 0), CGSize(width: 12, height: 0)]) {
-            guard let draft = lib.draft, draft.id == copy.id, draft.edits.exposure != 0 else { throw Failure("Exposure isn’t held: \(lib.draft?.edits.exposure ?? 0)") }
+            guard let draft = lib.draft, draft.id == copy.id, draft.edits.exposure != 0, !pendingBalance || draft.pendingBalance else {
+                throw Failure("Held Exposure \(lib.draft?.edits.exposure ?? 0), selected copy \(lib.draft?.id == copy.id), pending \(lib.draft?.pendingBalance == true), old read held \(oldRead?.asked == true)")
+            }
             early = draft.edits.exposure
             gate.signal()
+            if let oldRead {
+                try waitFor("Update did not publish its new file: \(lib.status)") { lib.active?.name == next }
+                oldRead.resume()
+            }
             try waitFor("Update did not end: \(lib.status)") { lib.job == nil }
         }
     }
@@ -488,6 +515,10 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         throw Failure("A held slider: \(lib.error ?? lib.status), \(family.map { "\($0.edits.exposure) \($0.edits.contrast) \($0.shownSize)" }) instead of \(early)")
     }
     menuStep("A slider held down")
+    if pendingBalance {
+        try checkUpdatedBalance(shoot, next: next, copy: copy)
+        return
+    }
     try stage.click("Library")
 
     guard let source = lib.copied?.source, source.id == family[0].id, square(source) else { throw Failure("The copied settings are still from \(lib.copied?.source.name ?? "nothing")") }
@@ -512,6 +543,28 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     lib.findOriginal(delivered)
     try waitFor("Find Exported Edit did not end: \(lib.status)") { lib.job == nil }
     guard lib.active?.id == family[0].id, lib.error == nil else { throw Failure("The export before Update belongs to \(lib.active?.name ?? "nothing"): \(lib.error ?? lib.status)") }
+}
+
+@MainActor private func checkUpdatedBalance(_ shoot: Shoot, next: String, copy: Photo) throws {
+    try waitFor("The updated copy did not resolve its balance") {
+        shoot.lib.photos.contains { $0.name == next && $0.virtualCopy == copy.virtualCopy && !$0.pendingBalance }
+    }
+    func updatedCopy() throws -> Photo {
+        guard let photo = try shoot.family(next).first(where: { $0.virtualCopy == copy.virtualCopy }) else {
+            throw Failure("The updated family lost its virtual copy")
+        }
+        return photo
+    }
+    let updated = try updatedCopy()
+    guard updated.edits.white != nil, let undo = shoot.lib.undo else { throw Failure("No resolved balance or Undo after Update") }
+    menuStep("Balance resolved after Update")
+    var previous = updated.edits
+    previous.exposure = 0
+    undo.undo()
+    guard try updatedCopy().edits == previous else { throw Failure("Undo after Update did not keep the resolved balance") }
+    menuStep("Undo kept the balance and the updated copy")
+    undo.redo()
+    guard try updatedCopy().edits == updated.edits else { throw Failure("Redo after Update did not restore Exposure") }
 }
 
 // MARK: A crash in the middle
