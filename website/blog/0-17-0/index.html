@@ -45,17 +45,17 @@
         <p class="line">Finer grain in night photos. Merge a panorama from one row of RAWs or several.</p>
       </div>
       <div>
-        <p>Look at the grey jacket through the window. At ISO 12,800, the same Noise setting that left patches of blue and orange in the fabric now leaves a finer grain.</p>
+        <p>Look at the tomato. At ISO 12,800, the same Noise setting now leaves a finer grain in the red shadow. You can still see the ridges in the little green leaves around the stalk.</p>
         <p>There’s a cost. With Noise at 50, a batch of large RAWs took about twice as long to export. At zero, the time for one JPEG barely changed.</p>
         <p><strong>Back up your projects first.</strong> Once 0.17.0 updates a project, older versions can’t open it. <a href="#update">How to go back</a></p>
         <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.17.0/flowstate-0.17.0.zip">Download 0.17.0</a> <span>Free and open source. <a href="#update">Should you update?</a> See <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.17.0">every change in 0.17.0</a></span></p>
       </div>
     </section>
 
-    <figure class="compare pixels" style="--across: 548">
-      <div><p>0.16.0</p><img src="/blog/0-17-0/coat-before.png" width="548" height="420" fetchpriority="high" alt="People behind glass, with patches of colour across a grey jacket"></div>
-      <div><p>0.17.0</p><img src="/blog/0-17-0/coat-after.png" width="548" height="420" loading="lazy" alt="The same jacket with finer grain across the back"></div>
-      <figcaption>Canon EOS R6 Mark III, ISO 12,800. Noise 50 and Colour 25 in both. Look at the back of the jacket. Each crop is 548 by 420 pixels. <cite>Photo by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, rendered and cropped under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.</cite></figcaption>
+    <figure class="compare pixels" style="--across: 520">
+      <div><p>0.16.0</p><img src="/blog/0-17-0/tomato-before.png" width="520" height="380" fetchpriority="high" alt="A tomato with dark flecks in the red shadow to the left of the stalk"></div>
+      <div><p>0.17.0</p><img src="/blog/0-17-0/tomato-after.png" width="520" height="380" loading="lazy" alt="Finer grain in the shadow with the ridges still visible in the green leaves"></div>
+      <figcaption>Canon EOS RP, ISO 12,800. Noise 50 and Colour 25 in both. Each crop is 520 by 380 pixels. <cite>Photo from the <a href="https://rawdb.dnglab.org/sets/Canon/EOS%20RP">RawDB collection</a>, rendered and cropped under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.</cite></figcaption>
     </figure>
 
     <section class="prose" id="update" aria-labelledby="update-title">
@@ -65,7 +65,7 @@
         <p><span class="backup">Before 0.17.0 updates a project, it saves a dated backup beside it, with <strong>before v11</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
         <p>Your slider values stay the same. 0.17.0 moves projects to rendering version 11. Click <strong>Show photos</strong> in the notice to check the photos that may look different. They stay in <strong>After update</strong> in Library until you close the project.</p>
         <p>If you’re updating from 0.16.0, check these photos, including masks and snapshots.</p>
-        <ul>
+        <ul role="list">
           <li>Colour photos with a change to Saturation.</li>
           <li>RAWs with Noise applied, except RAFs.</li>
           <li>Leica Q3 RAWs above ISO 8000.</li>
@@ -93,7 +93,7 @@
     </section>
 
     <figure>
-      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin-bottom: 0.5rem">
+      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin-bottom: 0.5rem">
         <img src="/blog/0-17-0/shot0.jpg" width="640" height="480" loading="lazy" alt="The first photo, with houses climbing the hill on the left">
         <img src="/blog/0-17-0/shot1.jpg" width="640" height="480" loading="lazy" alt="The second photo, looking down the valley towards the city">
         <img src="/blog/0-17-0/shot2.jpg" width="640" height="480" loading="lazy" alt="The third photo, with the hill on the right and a building close to the camera">

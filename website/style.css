@@ -494,7 +494,9 @@ p + .drag-map, .prose p + figure { margin-top: var(--block) }
 #install li + li { margin-top: var(--half) }
 pre { margin: var(--step) 0 0; font: .8125rem/1.7 ui-monospace, Menlo, monospace; color: var(--bright); white-space: pre-wrap; overflow-wrap: anywhere }
 #install pre { padding: 1rem 1.125rem; background: #181818 }
-.release .prose ul { list-style: disc; padding-left: 1.25rem; margin-block: var(--step); font-size: 1.125rem; line-height: 1.6; color: #b4b4b4 }
+.release .prose ul { margin-block: var(--step) }
+.release .prose li { position: relative; padding-left: var(--step) }
+.release .prose li::before { content: "•"; position: absolute; left: 0 }
 .release .drag-map + p, .release .timings .times + table { margin-top: var(--block) }
 .release details { margin-top: var(--step) }
 main { flex: 1; padding-bottom: var(--gap) }
@@ -621,7 +623,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
    Everything else is in the second and third, where a story has its text, and nothing is wider than that. */
 .release main > :is(section, fieldset, figure, .raw-pair) { padding-right: max(var(--side), 100vw - var(--side) - 43.5rem) }
 .release :is(.topic .line, .prose > div, .app h2 + p, .looks .under) { max-width: none }
-.release :is(.topic, .prose, .app) p:not([class], figure p), .release .under { color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
+.release :is(.topic, .prose, .app) p:not([class], figure p), .release .prose ul, .release .under { color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
 .release h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05 }
 .release .topic { grid-template-columns: minmax(0, 1fr); gap: 0 var(--gutter) }
 .release .topic > div { display: contents }
