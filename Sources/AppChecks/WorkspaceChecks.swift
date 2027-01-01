@@ -346,6 +346,7 @@ private let longerChecks = [
         check("Locate Original saves the Auto Sync recipient after rubbish replaced the JPEG") { try walks.locateDuring(.recipient, raw: false, junk: true) }
         check("Locate Original keeps the crop targets for later Auto Sync") { try walks.locateDuring(.syncLater) }
         check("Locate Original leaves a number on another photo open") { try walks.locateDuring(.typing) }
+        check("A photo leaving the folder leaves Exposure open on its neighbour") { try walks.locateDuring(.typing, leavingFolder: true) }
         check("Locate Original keeps Crop while RAW white balance is pending") { try walks.locateDuringEdit(crop: true, raw: true) }
         check("Locate Original keeps held Exposure while RAW white balance is pending") { try walks.locateDuringEdit(crop: false, raw: true) }
         check("Locate Original keeps the open crop as one Undo step") { try walks.locateDuringEdit(crop: true) }

@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- With Auto Sync off, you can finish typing a number if another selected photo moves out of the folder during **Locate Original**.
 - Opening a project while a drive disappears no longer shows an error. The photos say Offline.
 - Fixed dark or coloured dots in clear skies at 100% in DNGs that mark dead pixels. Merge existing panoramas again to see the fix.
 - You can close **Shooting Statistics** as soon as it opens, even while it counts photos.
