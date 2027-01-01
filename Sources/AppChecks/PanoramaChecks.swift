@@ -426,7 +426,7 @@ enum PanoramaRun: String {
             guard merges < 48 else { throw Failure("Only \(stopped) of \(merges) merges stopped") }
             do {
                 let (file, time) = try await merge.value
-                file.remove()
+                guard file.remove() else { throw Failure("A panorama that nobody touched stays") }
                 whole = min(whole * 23 / 24, time)
             } catch is CancellationError { stopped += 1 }
             let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !raws.contains($0) }
@@ -463,6 +463,7 @@ enum PanoramaRun: String {
         }
         guard (try? Data(contentsOf: file)) == other else { throw Failure("Stop removed a file that it did not make, with another \(swapped == file ? "file" : "folder") in place") }
         guard !lib.photos.contains(where: { $0.name == name }) else { throw Failure("Stop added \(name)") }
+        guard lib.error == nil, lib.status == (swapped == file ? "Cancelled. \(name) was left in the folder." : "Cancelled. No photos added.") else { throw Failure("Stop says \(lib.error ?? lib.status)") }
         if swapped == file {
             try manager.removeItem(at: file)
             try manager.removeItem(at: aside)
