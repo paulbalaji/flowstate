@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreImage
+import CryptoKit
 import Foundation
 @testable import Grain
 import GrainZig
@@ -8,6 +9,33 @@ import GrainZig
 // each keep something made from that frame. After every step what they show has to
 // be what a viewer that never saw another step shows.
 extension Checks {
+    // Public Fotopolis Q3 at ISO 100,000, opcode 4 only. Hash the same
+    // 64 × 64 lamp crop as 49df2eb2, without distributing the photograph.
+    private static func checkQ3Noise(_ original: Photo, engine: Imaging) async throws {
+        guard original.digest == "9d446623824dc6719e349d72d67bbce572ca00bdc4a588835dc10f99e088acab" else { return }
+        var options = ExportOptions()
+        options.format = .tiff
+        options.space = .proPhoto
+        options.longEdge = 0
+        for (level, digest) in [
+            (0, "c55d7287037f546d53a97ac0f596e3358f0638bc8c43885d870375d77e13fbdc"),
+            (50, "3291876529ac2d0bf9f917e201353c23ce1f4186b9512761580e6616c798164b")
+        ] {
+            var photo = original
+            photo.edits.finishing?.luminance = Double(level)
+            let image = try await engine.exportPreview(photo, options: options)
+            guard image.width == 9520, image.height == 6336, image.bitsPerPixel == 64,
+                  let data = image.dataProvider?.data else { throw Failure("Missing Q3 export") }
+            var crop = Data()
+            let pixels = data as Data
+            for y in 1920..<1984 {
+                let start = y * image.bytesPerRow + 7976 * 8
+                crop.append(pixels[start..<start + 64 * 8])
+            }
+            try expect(PreviewKey.hex(SHA256.hash(data: crop)) == digest, "Q3 clipped zeros preserve the lamp at Noise \(level)")
+        }
+    }
+
     static func cameraNoiseChecks(_ root: URL) async throws {
         let files = FileManager.default, folder = root.appending(path: "Noise " + UUID().uuidString)
         let drive = folder.appending(path: "Drive"), source = drive.appending(path: "noise.dng")
@@ -18,6 +46,10 @@ extension Checks {
             let previews = folder.appending(path: UUID().uuidString)
             try files.createDirectory(at: previews, withIntermediateDirectories: false)
             return Imaging(previews: previews, memory: memory)
+        }
+        if let path = ProcessInfo.processInfo.environment["Q3_NOISY_DNG"] {
+            let camera = try start()
+            try await checkQ3Noise(camera.ingest(URL(fileURLWithPath: path)), engine: camera)
         }
         let app = try start()
         let batch = try await ImportBatch(engine: app, destination: nil, photographer: "", library: [])

@@ -4,32 +4,39 @@ const std = @import("std");
 const Scale = @import("sample.zig").Scale;
 const Grid = @import("raw_shadows.zig").Grid;
 
-/// Noise is measured in 32x32 patches. Flag groups of eight sites
-/// along a row, so strips can mark their own repairs independently.
+/// One bit per listed site. An adjacent unlisted zero can be sensor noise.
 pub const Repairs = struct {
-    marked: []bool = &.{},
+    marked: []u8 = &.{},
     stride: usize = 0,
     red: usize = 0,
     width: usize = 0,
 
-    pub fn init(a: std.mem.Allocator, w: usize, h: usize, red: usize) !Repairs {
+    pub fn init(w: usize, h: usize, red: usize) !Repairs {
         const stride = (w + 7) / 8;
-        const marked = try a.alloc(bool, stride * h);
-        @memset(marked, false);
+        const marked = try std.heap.page_allocator.alloc(u8, stride * h);
+        @memset(marked, 0);
         return .{ .marked = marked, .stride = stride, .red = red, .width = w };
+    }
+
+    pub fn deinit(self: Repairs) void {
+        std.heap.page_allocator.free(self.marked);
+    }
+
+    fn bit(x: usize) u8 {
+        return @as(u8, 1) << @truncate(x);
     }
 
     pub fn mark(self: Repairs, x: usize, y: usize) void {
         // Same reflection as the samples on the way to RGGB.
         const col = if (self.red & 1 != 0) self.width - 1 - x else x;
         const row = if (self.red & 2 != 0) self.marked.len / self.stride - 1 - y else y;
-        self.marked[row * self.stride + col / 8] = true;
+        self.marked[row * self.stride + col / 8] |= bit(col);
     }
 
     pub fn overlaps(self: Repairs, x: usize, y: usize, side: usize) bool {
         for (y..y + side) |row| {
             const base = row * self.stride;
-            for (self.marked[base + x / 8 .. base + (x + side + 7) / 8]) |bad| if (bad) return true;
+            for (x..x + side) |col| if (self.marked[base + col / 8] & bit(col) != 0) return true;
         }
         return false;
     }

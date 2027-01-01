@@ -832,7 +832,7 @@ pub fn isLens(id: u32) bool {
     };
 }
 
-pub const Opcodes = struct {
+const Opcodes = struct {
     remaining: usize,
     bytes: []const u8,
 
@@ -843,7 +843,7 @@ pub const Opcodes = struct {
         };
     }
 
-    pub fn init(raw: Ifd, tag: u16) !Opcodes {
+    fn init(raw: Ifd, tag: u16) !Opcodes {
         const row = raw.find(tag) orelse return .{ .remaining = 0, .bytes = &.{} };
         const bytes = try raw.read(tag, 7, dng.word(row[4..], raw.order));
 
@@ -864,7 +864,8 @@ pub const Opcodes = struct {
     fn next(self: *Opcodes, g: Geometry, tag: u16) !?Op {
         while (self.read(g, tag) catch {
             // A damaged length means we cannot locate the following record.
-            g.missed(if (self.bytes.len >= 4) dng.word(self.bytes, .big) else 0);
+            if (self.bytes.len < 12 or dng.word(self.bytes[8..], .big) & 1 == 0)
+                g.missed(if (self.bytes.len >= 4) dng.word(self.bytes, .big) else 0);
             return null;
         }) |op| {
             if (op.id == 6) return error.UnsupportedGeometry; // TrimBounds changes the crop.
@@ -874,7 +875,7 @@ pub const Opcodes = struct {
         return null;
     }
 
-    pub fn take(self: *Opcodes) !?[]const u8 {
+    fn take(self: *Opcodes) !?[]const u8 {
         const b = self.bytes;
         if (self.remaining == 0) {
             if (b.len != 0) return error.InvalidOpcode;
@@ -898,7 +899,7 @@ pub const Opcodes = struct {
             // Known lens corrections and stored defect markers use either flag.
             if (optional and !isLens(id) and id != 6 and !(tag == 51008 and (id == 4 or id == 5))) continue;
             if (!supported) {
-                g.missed(id);
+                if (!optional or isLens(id)) g.missed(id);
                 continue;
             }
             return .{ .id = id, .data = b[16..], .optional = optional };
@@ -907,18 +908,128 @@ pub const Opcodes = struct {
     }
 };
 
-// Mark the whole list before interpolation. A code of zero can be a valid
-// neighbour. Stay on the same CFA site to preserve per-site black levels.
-pub fn markedSites(a: std.mem.Allocator, data: []const u8, width: usize, height: usize, stored: usize) ![]bool {
+// Keep the union of the camera's lists. Neither a constant repair nor a
+// second list may borrow a hot site, even if it comes later in the file.
+pub const Site = enum { original, listed, filled };
+
+const Defects = struct {
+    marker: ?u16 = null,
+    sites: []Site = &.{},
+    required_list: bool = false,
+    required_marker: bool = false,
+
+    fn add(self: *Defects, op: Opcodes.Op, g: Geometry, red: usize, check: bool) !void {
+        if (op.id == 4) {
+            if (op.data.len != 8 or dng.word(op.data[4..], .big) > 3) return error.InvalidOpcode;
+            // A legal phase can still disagree with the CFA. Always take
+            // colours from the active CFA (DNG 1.7.1 pp. 22, 58, 111-112).
+            const marker = std.math.cast(u16, dng.word(op.data, .big)) orelse return error.InvalidOpcode;
+            if (self.marker != null and self.marker.? != marker) return error.InvalidOpcode;
+            self.marker = marker;
+            self.required_marker = self.required_marker or !op.optional;
+            return;
+        }
+        // Validate the entire record before allocating or touching the mask.
+        if (!try markListed(op.data, g, red, null) or check) return;
+        if (self.sites.len == 0) {
+            self.sites = try allocator.alloc(Site, g.width * g.height);
+            @memset(self.sites, .original);
+        }
+        _ = try markListed(op.data, g, red, self.sites);
+        self.required_list = self.required_list or !op.optional;
+    }
+
+    fn apply(self: Defects, g: Geometry, red: usize, samples: []u16, black: u16) !void {
+        var sites = self.sites;
+        if (sites.len != 0 and !try self.fillListed(g, red, samples)) {
+            if (self.required_list) g.missed(5);
+            sites = &.{};
+        }
+        const marker = self.marker orelse return;
+        if (std.mem.indexOfScalar(u16, samples, marker) == null) return;
+        const start = g.top * g.width + g.left;
+        const active = samples[start..];
+        @import("q3_render.zig").repairBayer(allocator, active, g.width, g.w, g.h, red, .{
+            .marker = marker,
+            .black = black,
+            .listed = if (sites.len == 0) &.{} else sites[start..],
+        }) catch |err| switch (err) {
+            error.InvalidSample => if (self.required_marker) g.missed(4),
+            else => return err,
+        };
+    }
+
+    fn original(self: Defects, samples: []const u16, i: usize) bool {
+        return self.sites[i] == .original and samples[i] != self.marker;
+    }
+
+    fn fillListed(self: Defects, g: Geometry, red: usize, samples: []u16) !bool {
+        // A phase with no source cannot be repaired. Check before writing
+        // anything. At a crossing of entirely missing rows and columns
+        // retain an original of each phase as a last resort.
+        var source: [4]?u16 = @splat(null);
+        for (g.top..g.top + g.h) |y| {
+            for (g.left..g.left + g.w) |x| {
+                const i = y * g.width + x;
+                if (self.original(samples, i)) source[2 * (y & 1) + (x & 1)] = samples[i];
+            }
+            if (std.mem.indexOfScalar(?u16, &source, null) == null) break;
+        }
+        if (std.mem.indexOfScalar(?u16, &source, null) != null) return false;
+
+        // Interpolate between original samples of the same phase. A whole
+        // missing row needs the other axis. Keep filled sites excluded.
+        for ([_]bool{ false, true }) |vertical| {
+            const outer = if (vertical) g.w else g.h;
+            const inner = if (vertical) g.h else g.w;
+            const stride = if (vertical) g.width else 1;
+            for (0..outer) |line| {
+                const base = g.top * g.width + g.left + line * (if (vertical) @as(usize, 1) else g.width);
+                for (0..2) |parity| {
+                    var start = parity;
+                    while (start < inner) {
+                        if (self.original(samples, base + start * stride)) {
+                            start += 2;
+                            continue;
+                        }
+                        var end = start + 2;
+                        while (end < inner and !self.original(samples, base + end * stride)) end += 2;
+                        if (start < 2 and end >= inner) break;
+                        const a = samples[base + (if (start >= 2) start - 2 else end) * stride];
+                        const b = if (end < inner) samples[base + end * stride] else a;
+                        const span = end - start + 2;
+                        var pos = start;
+                        while (pos < end) : (pos += 2) {
+                            const j = base + pos * stride;
+                            if (self.sites[j] != .listed) continue;
+                            samples[j] = @intCast((a * (end - pos) + b * (pos - start + 2) + span / 2) / span);
+                            self.sites[j] = .filled;
+                        }
+                        start = end + 2;
+                    }
+                }
+            }
+        }
+        for (g.top..g.top + g.h) |y| for (g.left..g.left + g.w) |x| {
+            const i = y * g.width + x;
+            if (self.sites[i] == .original) continue;
+            if (self.sites[i] == .listed) samples[i] = source[2 * (y & 1) + (x & 1)].?;
+            if (g.repairs) |r| {
+                if (r.marked.len == 0) r.* = try Repairs.init(g.w, g.h, red);
+                r.mark(x - g.left, y - g.top);
+            }
+        };
+        return true;
+    }
+};
+
+fn markListed(data: []const u8, g: Geometry, red: usize, sites: ?[]Site) !bool {
+    const stored = red ^ ((g.top & 1) * 2 + (g.left & 1));
     if (data.len < 12) return error.InvalidOpcode;
     if (dng.word(data, .big) != stored) return error.UnsupportedDefectPattern;
     const points: usize = dng.word(data[4..], .big);
     const rectangles: usize = dng.word(data[8..], .big);
     if (data.len != 12 + 8 * points + 16 * rectangles) return error.InvalidOpcode;
-    if (points + rectangles == 0) return &.{};
-    const bad = try a.alloc(bool, width * height);
-    errdefer a.free(bad);
-    @memset(bad, false);
     var rest = data[12..];
     for (0..points + rectangles) |i| {
         const y: usize = dng.word(rest, .big);
@@ -926,70 +1037,12 @@ pub fn markedSites(a: std.mem.Allocator, data: []const u8, width: usize, height:
         const bottom: usize = if (i < points) y + 1 else dng.word(rest[8..], .big);
         const right: usize = if (i < points) x + 1 else dng.word(rest[12..], .big);
         rest = rest[if (i < points) @as(usize, 8) else 16..];
-        if (y >= bottom or x >= right or bottom > height or right > width) return error.InvalidOpcode;
-        for (y..bottom) |row| @memset(bad[row * width + x .. row * width + right], true);
-    }
-    return bad;
-}
-
-fn badPixels(data: []const u8, g: Geometry, red: usize, samples: []u16) !void {
-    const stored = red ^ ((g.top & 1) * 2 + (g.left & 1));
-    const bad = try markedSites(allocator, data, g.width, g.height, stored);
-    defer allocator.free(bad);
-    if (bad.len == 0) return;
-
-    if (g.repairs) |r| {
-        for (0..g.h) |y| for (0..g.w) |x| {
-            if (bad[(g.top + y) * g.width + g.left + x]) r.mark(x, y);
+        if (y >= bottom or x >= right or bottom > g.height or right > g.width) return error.InvalidOpcode;
+        if (sites) |mask| for (y..bottom) |row| {
+            @memset(mask[row * g.width + x .. row * g.width + right], .listed);
         };
     }
-
-    // A phase with no source pixels cannot be repaired. Check before
-    // writing anything so a damaged list can be skipped as a whole.
-    var present: [4]bool = @splat(false);
-    for (g.top..g.top + g.h) |y| {
-        for (g.left..g.left + g.w) |x| {
-            if (!bad[y * g.width + x]) present[2 * (y & 1) + (x & 1)] = true;
-        }
-        if (std.mem.allEqual(bool, &present, true)) break;
-    }
-    if (!std.mem.allEqual(bool, &present, true)) return error.InvalidSample;
-
-    // Fill rows between good samples of the same phase. If a whole row
-    // or column is missing, use the other axis. Never borrow masked pixels.
-    for ([_]bool{ false, true }) |vertical| {
-        const outer = if (vertical) g.w else g.h;
-        const inner = if (vertical) g.h else g.w;
-        const stride = if (vertical) g.width else 1;
-        for (0..outer) |line| {
-            const base = g.top * g.width + g.left + line * (if (vertical) @as(usize, 1) else g.width);
-            for (0..2) |parity| {
-                var start = parity;
-                while (start < inner) {
-                    if (!bad[base + start * stride]) {
-                        start += 2;
-                        continue;
-                    }
-                    var end = start + 2;
-                    while (end < inner and bad[base + end * stride]) end += 2;
-                    if (start < 2 and end >= inner) break;
-                    const a = samples[base + (if (start >= 2) start - 2 else end) * stride];
-                    const b = if (end < inner) samples[base + end * stride] else a;
-                    const span = end - start + 2;
-                    var pos = start;
-                    while (pos < end) : (pos += 2) {
-                        const j = base + pos * stride;
-                        samples[j] = @intCast((a * (end - pos) + b * (pos - start + 2) + span / 2) / span);
-                        bad[j] = false;
-                    }
-                    start = end + 2;
-                }
-            }
-        }
-    }
-    for (g.top..g.top + g.h) |y| {
-        if (std.mem.findScalar(bool, bad[y * g.width + g.left ..][0..g.w], true) != null) return error.InvalidSample;
-    }
+    return points + rectangles != 0;
 }
 
 // Keep each valid correction, even if an earlier record was unusable.
@@ -1013,24 +1066,9 @@ fn rgbCorrections(raw: Ifd, tag: u16, g: Geometry, pixels: [][3]u16) !void {
     };
 }
 
-fn mosaicCorrection(op: Opcodes.Op, g: Geometry, red: usize, samples: []u16, first: bool) !void {
-    if (op.id == 4 or op.id == 5) {
-        if (g.repairs) |r| if (r.marked.len == 0) {
-            r.* = try Repairs.init(allocator, g.w, g.h, red);
-        };
-    }
+fn mosaicCorrection(op: Opcodes.Op, g: Geometry, samples: []u16, first: bool) !void {
     switch (op.id) {
-        5 => try badPixels(op.data, g, red, samples),
         9 => try op.gain(.{}, wrap(samples.ptr), g.width, g.height, 1),
-        4 => {
-            if (op.data.len != 8) return error.InvalidOpcode;
-            const marker = std.math.cast(u16, dng.word(op.data, .big)) orelse return;
-            // DNG 1.7.1 pp. 22, 58, 111-112. The constant identifies bad sites.
-            // BayerPhase can disagree with the CFA. Work at the CFA's active
-            // origin so neither that hint nor the masked margins supply colour.
-            const active = samples[g.top * g.width + g.left ..];
-            try @import("q3_render.zig").repairBayer(allocator, active, g.width, g.w, g.h, red, .{ .marker = marker, .repairs = g.repairs });
-        },
         3 => {
             if (!first or op.data.len != 56) return error.InvalidOpcode;
             var k: [5]f64 = undefined;
@@ -1066,11 +1104,50 @@ fn mosaicCorrections(raw: Ifd, tag: u16, g: Geometry, red: usize, samples: []u16
         area.width = g.w;
         area.height = g.h;
     }
+    try correctMosaic(raw, tag, area, red, samples, false);
+}
+
+// Add and Develop parse exactly the same records. Add passes no sensor
+// buffer and does no interpolation or image-sized allocation.
+pub fn q3Defects(raw: Ifd, w: usize, h: usize, samples: ?[]u16, repairs: ?*Repairs) !bool {
+    var estimated = false;
+    const g = Geometry{ .width = w, .height = h, .top = 0, .left = 0, .w = w, .h = h, .x = 0, .y = 0, .cols = w, .rows = h, .estimated = &estimated, .repairs = repairs };
+    try correctMosaic(raw, 51008, g, 0, samples, true);
+    return estimated;
+}
+
+fn correctMosaic(raw: Ifd, tag: u16, g: Geometry, red: usize, samples: ?[]u16, comptime q3: bool) !void {
     var list = Opcodes.open(raw, tag, g);
-    while (try list.next(g, tag)) |op| mosaicCorrection(op, area, red, samples, tag == 51008) catch |err| {
-        if (err == error.OutOfMemory) return error.OutOfMemory;
-        g.missed(op.id);
-    };
+    var defects = Defects{};
+    defer allocator.free(defects.sites);
+    var scan = list;
+    while (try scan.next(g, tag)) |op| {
+        if (op.id != 4 and op.id != 5) {
+            if (q3 and !op.optional) return error.UnsupportedDng;
+            continue;
+        }
+        defects.add(op, g, red, samples == null) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            if (!op.optional) g.missed(op.id);
+        };
+    }
+    const pixels = samples orelse return;
+    if (q3) return defects.apply(g, red, pixels, 512);
+
+    // Use the combined mask at the first defect operation. Keep the other
+    // corrections in file order.
+    var repaired = false;
+    while (try list.next(g, tag)) |op| {
+        if (op.id == 4 or op.id == 5) {
+            if (!repaired) try defects.apply(g, red, pixels, 0);
+            repaired = true;
+        } else {
+            mosaicCorrection(op, g, pixels, tag == 51008) catch |err| {
+                if (err == error.OutOfMemory) return error.OutOfMemory;
+                g.missed(op.id);
+            };
+        }
+    }
 }
 
 // The lens panel reads metadata without decoding a second frame.
@@ -1154,7 +1231,7 @@ fn reflect(comptime T: type, pixels: []T, w: usize, red: usize) void {
 fn cameraFrame(raw: Ifd, geometry: Geometry, red: usize, neutral: [3]f64, found: ?*Grid) !struct { []Camera, ?noise.Model } {
     var g = geometry;
     var repaired = Repairs{};
-    defer allocator.free(repaired.marked);
+    defer repaired.deinit();
     g.repairs = &repaired;
     const bits = try value(raw, 258, null);
     if (bits < 8 or bits > 16) return error.UnsupportedBitDepth;
@@ -1528,6 +1605,13 @@ test "DNG constant defects use the active CFA even when the optional opcode disa
         blue[6 * 8 + 6] = 3000;
         try std.testing.expectEqualSlices(u16, &blue, &raw);
     }
+}
+
+fn badPixels(data: []const u8, g: Geometry, red: usize, samples: []u16) !void {
+    var defects = Defects{};
+    defer allocator.free(defects.sites);
+    try defects.add(.{ .id = 5, .data = data, .optional = false }, g, red, false);
+    try defects.apply(g, red, samples, 0);
 }
 
 test "bad points and rectangles exclude masked borders and each other without discarding real zeros" {
@@ -2275,18 +2359,19 @@ test "DNG Noise cleans the filled mosaic without measuring replacements" {
         std.mem.writeInt(u32, bytes[10 + 12 * f[0] + 8 ..][0..4], f[1], .little);
     @memset(bytes[320..328], 0);
     @memcpy(bytes[328..336], "\x00\x00\x00\x00\x40\x00\x40\x00");
-    appendField(&bytes, 51008, 7, 28, 480);
-    for ([_]u32{ 1, 4, 0x01030000, 1, 8, 0, 0 }, 0..) |v, i|
+    appendField(&bytes, 51008, 7, 40, 480);
+    for ([_]u32{ 1, 5, 0x01030000, 1, 20, 0, 1, 0, 30, 30 }, 0..) |v, i|
         std.mem.writeInt(u32, bytes[480 + 4 * i ..][0..4], v, .big);
-    // Every noise patch overlaps a repair. Its model must come from the
-    // request, even though the filled mosaic alone gives a good fit.
+    // Every noise patch overlaps the listed point. Its model must come
+    // from the request even though the filled mosaic alone gives a good fit.
     var raw: [w * w]u16 = undefined;
+    const point = 30 * w + 30;
     var gen = std.Random.DefaultPrng.init(210);
     for (&raw, 0..) |*v, i| {
-        v.* = if (i % w % 8 < 2 and i / w % 8 < 2) 0 else gen.random().intRangeAtMost(u16, 8000, 9000);
+        v.* = if (i == point) 0 else gen.random().intRangeAtMost(u16, 8000, 9000);
         std.mem.writeInt(u16, bytes[640 + 2 * i ..][0..2], v.*, .little);
     }
-    try @import("q3_render.zig").repairDefects(std.testing.allocator, &raw, w);
+    raw[point] = (raw[point - 2] + raw[point + 2] + 1) / 2;
     const clean = @import("clean.zig");
     const known = noise.Model{ .a = @splat(0.01), .b = @splat(0.0001) };
     var request = clean.Request{ .body = .dng, .iso = 0, .noise = known };
@@ -2300,4 +2385,61 @@ test "DNG Noise cleans the filled mosaic without measuring replacements" {
     defer allocator.free(expected);
     try @import("bayer.zig").rggb(.of(&raw, w, w, 0, 65535, frame.neutral), expected);
     try std.testing.expectEqualSlices(Camera, expected, frame.colour.storage);
+}
+
+test "DNG constant and list share only original neighbours in either order" {
+    var bytes = bayerFixture();
+    appendField(&bytes, 51008, 7, 64, 480);
+    const constant = [_]u32{ 4, 0x01030000, 0, 8, 0, 0 };
+    const list = [_]u32{ 5, 0x01030000, 1, 20, 0, 1, 0, 4, 6 };
+    var estimated = false;
+    const w = 12;
+    const g = Geometry{ .estimated = &estimated, .width = w, .height = w, .left = 0, .top = 0, .w = w, .h = w, .x = 0, .y = 0, .cols = w, .rows = w };
+    for ([_][16]u32{ [_]u32{2} ++ constant ++ list, [_]u32{2} ++ list ++ constant }) |words| {
+        for (words, 0..) |v, i| std.mem.writeInt(u32, bytes[480 + 4 * i ..][0..4], v, .big);
+        var raw: [w * w]u16 = @splat(1000);
+        raw[4 * w + 4] = 0;
+        raw[4 * w + 6] = 61000;
+        raw[4 * w + 8] = 4000;
+        try mosaicCorrections(try Ifd.root(&bytes), 51008, g, 0, &raw);
+        try std.testing.expectEqual(1000, raw[4 * w + 4]);
+        try std.testing.expectEqual(3000, raw[4 * w + 6]);
+    }
+}
+
+test "DNG vertical interpolation never uses a horizontal replacement" {
+    var estimated = false;
+    const w = 12;
+    const g = Geometry{ .estimated = &estimated, .width = w, .height = w, .left = 0, .top = 0, .w = w, .h = w, .x = 0, .y = 0, .cols = w, .rows = w };
+    var raw: [w * w]u16 = @splat(1000);
+    raw[2 * w + 2] = 9000;
+    raw[2 * w + 6] = 9000;
+    raw[2 * w + 4] = 65535;
+    @memset(raw[4 * w .. 5 * w], 65535);
+    var list: [36]u8 = undefined;
+    for ([_]u32{ 0, 1, 1, 2, 4, 4, 0, 5, w }, 0..) |v, i| std.mem.writeInt(u32, list[4 * i ..][0..4], v, .big);
+    try badPixels(&list, g, 0, &raw);
+    try std.testing.expectEqual(9000, raw[2 * w + 4]);
+    try std.testing.expectEqual(1000, raw[4 * w + 4]);
+}
+
+test "DNG empty and invalid optional repairs leave pixels and noise alone" {
+    var bytes = bayerFixture();
+    var estimated = false;
+    var repairs = Repairs{};
+    defer repairs.deinit();
+    var g = try Geometry.read(try Ifd.root(&bytes), &estimated);
+    g.repairs = &repairs;
+    appendField(&bytes, 51008, 7, 32, 480);
+    var raw: [64]u16 = @splat(1000);
+    raw[3 * 8 + 3] = 0;
+    const original = raw;
+    for ([_][8]u32{ .{ 1, 5, 0x01030000, 1, 12, 3, 0, 0 }, .{ 1, 5, 0x01030000, 1, 12, 3, 1, 0 }, .{ 1, 4, 0x01030000, 1, 8, 0, 99, 0 } }) |words| {
+        if (words[1] == 4) dng.field(&bytes, 10 + 12 * @as(usize, bytes[8] - 1), .little, 51008, 7, 28, 480);
+        for (words, 0..) |v, i| std.mem.writeInt(u32, bytes[480 + 4 * i ..][0..4], v, .big);
+        try mosaicCorrections(try Ifd.root(&bytes), 51008, g, 0, &raw);
+        try std.testing.expect(!estimated);
+        try std.testing.expectEqualSlices(u16, &original, &raw);
+        try std.testing.expectEqual(0, repairs.marked.len);
+    }
 }
