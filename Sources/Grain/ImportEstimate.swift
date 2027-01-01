@@ -109,8 +109,11 @@ package actor ImportEstimate {
         }
     }
 
-    private func compare(_ source: URL, size: Int64, to target: URL, digests: inout [FileStamp: String]) async -> Match {
-        guard let stamp = try? FileStamp(target) else { return .absent }
+    private func compare(_ source: URL, size: Int64, to place: URL, project: [FileStamp.Identity: URL],
+                         digests: inout [FileStamp: String]) async -> Match {
+        guard let stamp = try? FileStamp(place) else { return .absent }
+        // The card can spell a name differently. The listing knows an original only by the project’s own path.
+        let target = project[stamp.identity] ?? place
         guard !stamp.placeholder, stamp.size == size else { return .different }
         if source.pathExtension.lowercased() == "xmp" {
             return FileManager.default.contentsEqual(atPath: source.path, andPath: target.path) ? .same : .different
@@ -151,12 +154,13 @@ package actor ImportEstimate {
         var info = stat()
         let device = stat(first.path, &info) == 0 ? info.st_dev : nil
         let selectedAgain = Set(known.values.map(\.url))
-        var onCard = [URL: Bool]()
+        var onCard = [URL: Bool](), project = [FileStamp.Identity: URL]()
         for photo in library where photo.virtualCopy == nil && !photo.needsDetails {
             try Task.checkCancellation()
             let url = photo.url, folder = url.deletingLastPathComponent()
             guard Imaging.unnumbered(url.deletingPathExtension().lastPathComponent.lowercased()).contains(where: stems.contains),
                   let stamp = try? FileStamp(url) else { continue }
+            project[stamp.identity] = url
             if onCard[folder] == nil { onCard[folder] = CardImport.removable(containing: folder) != nil }
             if onCard[folder] == true { continue }
             if selectedAgain.contains(url), let seen = originals[url.path], seen.intact == true, seen.stamp == stamp {
@@ -182,7 +186,7 @@ package actor ImportEstimate {
                 var matches = [Match]()
                 for (file, size) in zip(files, sizes) {
                     let target = base.appendingPathExtension(file.pathExtension)
-                    matches.append(await compare(file, size: size, to: target, digests: &digests))
+                    matches.append(await compare(file, size: size, to: target, project: project, digests: &digests))
                 }
                 let copy = Copy(inside: base.deletingLastPathComponent().path == targets[backup ? 1 : 0].path, matches: matches)
                 if backup { shot.second.append(copy) } else { shot.first.append(copy) }
