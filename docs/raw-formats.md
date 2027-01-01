@@ -19,7 +19,7 @@
 
 RW2, ORF and PEF keep the file’s white for scaling. For 12-bit and 14-bit photos, highlight rebuilding can use a lower clipping point when at least three Bayer positions show a sharp peak at nearly the same level, with almost no brighter samples. V8 tiles may include four extra encoded rows. Check those against the bit count without adding them to the picture.
 
-For RW2, ORF and PEF, Develop warns under **Profile** if 64 consecutive sites in a cropped row fall below half their black level, or a V4 sample exceeds 4098. The photo still opens. A flipped bit in V4 or V6 RW2 or compressed ORF can change pixels without leaving a detectable error.
+For RW2, ORF and PEF, Develop warns under **Profile** if 64 consecutive sites in a cropped row fall below half their black level, or a V4 sample exceeds 4098. With a black level of zero, genuine shadows can reach zero, so the warning needs 256 consecutive zeros. The photo still opens. A flipped bit in V4 or V6 RW2 or compressed ORF can change pixels without leaving a detectable error.
 
 When a DNG links several exposures, Develop shows the first and says so under **Profile**. A linked preview alone does not trigger the notice.
 

@@ -322,21 +322,22 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor
 
     // Detect clipping in the original codes. Only rebuilding uses this
     // threshold. Keep the file's scale and all unclipped detail intact.
+    const minimum_black = std.mem.min(u16, &camera.black);
     if (sensor) |grid| {
-        const black = std.mem.min(u16, &camera.black);
         const stop = @import("raw_clip.zig").sharedLevel(allocator, .{
             .raw = samples[top * camera.width + left ..],
             .stride = camera.width,
             .width = w,
             .height = h,
-        }, black, camera.white) catch return 5;
-        if (stop < camera.white) grid.stop = normalise(stop, black, camera.white);
+        }, minimum_black, camera.white) catch return 5;
+        if (stop < camera.white) grid.stop = normalise(stop, minimum_black, camera.white);
     }
 
     // Keep the original Bayer phase through the crop. Normalise each site
     // before reflection so unequal black levels follow the right colour.
-    // Allow slight overshoot in V4. Healthy packets can
-    // reach 4097. V6 has a wider predictor range.
+    // With no pedestal, genuine shadows can reach zero. Require a longer gap.
+    const gap: usize = if (minimum_black == 0) 256 else 64;
+    // Healthy V4 predictions can reach 4097. V6 has a wider range.
     const ceiling: u16 = if (@TypeOf(camera.*) == @import("rw2.zig").Input and camera.layout == .packets) 4098 else 65535;
     const active = samples[0 .. w * h];
     for (0..h) |y| {
@@ -344,8 +345,9 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor
         const start = (top + y) * camera.width + left;
         for (samples[start..][0..w], 0..) |value, x| {
             const black = camera.black[2 * ((y + top) & 1) + ((x + left) & 1)];
-            low = if (2 * @as(u32, value) < black) low + 1 else 0;
-            if (low == 64 or value > ceiling) frame.partial_damage = true;
+            const missing = if (minimum_black == 0) value == 0 else 2 * @as(u32, value) < black;
+            low = if (missing) low + 1 else 0;
+            if (low == gap or value > ceiling) frame.partial_damage = true;
             active[y * w + x] = normalise(value, black, camera.white);
         }
     }
@@ -4141,28 +4143,32 @@ test "CR3 estimated colour protects saturated colours without shifting skin at c
     }
 }
 
-test "RAW damage warns on 64 consecutive low sites within one row and keeps the photo" {
-    var data: [128 * 16 * 2]u8 = @splat(0);
-    const camera = @import("orf.zig").Input{
-        .width = 128,
-        .height = 16,
-        .crop = .{ 0, 0, 128, 16 },
-        .rotation = .none,
-        .cfa = .{ 0, 1, 1, 2 },
-        .black = @splat(256),
-        .white = 4095,
-        .neutral = @splat(1),
-        .iso = 0,
-        .stream = &data,
-        .layout = .words,
-    };
-    for (0..data.len / 2) |i| data[2 * i + 1] = 8; // Exactly half black.
-    @memset(data[2 * 65 .. 2 * 191], 0); // 63 sites on either side of a row boundary.
-    for ([_]bool{ false, true }) |warn| {
-        if (warn) data[2 * 64 + 1] = 0;
-        var frame: Prepared = undefined;
-        try std.testing.expectEqual(0, prepareBayer(&camera, &frame, .{ .built_in = true }, null));
-        defer allocator.free(frame.colour.storage);
-        try std.testing.expectEqual(warn, frame.partial_damage);
+test "RAW damage warns only for a gap within one row and keeps the photo" {
+    const width = 512;
+    for ([_]u16{ 256, 0 }, [_]usize{ 64, 256 }) |black, gap| {
+        var data: [width * 16 * 2]u8 = @splat(0);
+        const camera = @import("orf.zig").Input{
+            .width = width,
+            .height = 16,
+            .crop = .{ 0, 0, width, 16 },
+            .rotation = .none,
+            .cfa = .{ 0, 1, 1, 2 },
+            .black = @splat(black),
+            .white = 4095,
+            .neutral = @splat(1),
+            .iso = 0,
+            .stream = &data,
+            .layout = .words,
+        };
+        for (0..data.len / 2) |i| data[2 * i + 1] = 8; // 128, exactly half the positive pedestal.
+        // One short on each side of the row boundary.
+        @memset(data[2 * (width - gap + 1) .. 2 * (width + gap - 1)], 0);
+        for ([_]bool{ false, true }) |warn| {
+            if (warn) data[2 * (width - gap) + 1] = 0;
+            var frame: Prepared = undefined;
+            try std.testing.expectEqual(0, prepareBayer(&camera, &frame, .{ .built_in = true }, null));
+            defer allocator.free(frame.colour.storage);
+            try std.testing.expectEqual(warn, frame.partial_damage);
+        }
     }
 }
