@@ -678,6 +678,13 @@ pub export fn sg_merged_kind(start: [*]const u8, len: usize) c_int {
     return if (file.record(start[0..len])) |record| @backingInt(record.kind) else 0;
 }
 
+/// Inside `start`, or null for a file that flowstate didn't merge.
+pub export fn sg_merged_record(start: [*]const u8, len: usize, size: *usize) ?[*]const u8 {
+    const record = file.record(start[0..len]) orelse return null;
+    size.* = record.json.len;
+    return record.json.ptr;
+}
+
 pub export fn sg_merged_noise_reduced(start: [*]const u8, len: usize) bool {
     return file.noiseReduced(start[0..len]);
 }

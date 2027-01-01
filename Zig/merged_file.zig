@@ -494,13 +494,18 @@ pub const Writer = struct {
     fd: c_int,
     /// Where a check pretends that the drive is full.
     room: usize,
+    /// What went to the drive, to compare with what it gives back.
+    sums: []u64,
+    start: []const u8 = &.{},
 
     pub fn init(header: Header, fd: c_int, room: usize) !Writer {
+        const sums = try header.root.arena.alloc(u64, header.starts.len);
         try reserve(fd, header.size + header.starts.len * tile_bytes);
-        return .{ .header = header, .fd = fd, .room = room };
+        return .{ .header = header, .fd = fd, .room = room, .sums = sums };
     }
 
     pub fn put(self: *const Writer, bytes: []const u8, tile: usize) !void {
+        self.sums[tile] = std.hash.XxHash3.hash(0, bytes);
         try self.write(bytes, self.header.starts[tile]);
     }
 
@@ -509,7 +514,21 @@ pub const Writer = struct {
     }
 
     pub fn finish(self: *Writer) !void {
-        try self.write(try self.header.write(), 0);
+        self.start = try self.header.write();
+        try self.write(self.start, 0);
+    }
+
+    /// Reads the finished file again, once it's flushed. True if nothing in it has changed.
+    pub fn intact(self: *const Writer) !bool {
+        const bytes = try std.heap.page_allocator.alloc(u8, @max(self.start.len, tile_bytes));
+        defer std.heap.page_allocator.free(bytes);
+        try transfer(std.c.pread, self.fd, bytes[0..self.start.len], 0);
+        if (self.start.len == 0 or !std.mem.eql(u8, bytes[0..self.start.len], self.start)) return false;
+        for (self.sums, 0..) |sum, tile| {
+            try self.get(bytes[0..tile_bytes], tile);
+            if (std.hash.XxHash3.hash(0, bytes[0..tile_bytes]) != sum) return false;
+        }
+        return true;
     }
 
     fn write(self: *const Writer, bytes: []const u8, at: usize) !void {

@@ -309,10 +309,76 @@ private func hasDevelopEdits(_ url: URL) -> Bool {
     }
 }
 
-private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
-                     with temporary: URL, stamp: FileStamp, file: FileHandle, digest: String,
-                     parent: DestinationDirectory, reserved: Set<String>, originals: OriginalFiles, journal: Project.Journal?, trash: (URL) throws -> Void) async throws -> (FileStamp, Delivery.PreviousFile) {
+/// A file that may make room for a new one. `replace` takes nothing else, so Export
+/// and Update both ask `isProtected`, the last time right before the files change places.
+struct Replaceable: Sendable {
+    private enum Reason {
+        /// An earlier export. No original of the project.
+        case export(OriginalFiles, Project.Journal?)
+        /// A double exposure that is made again. An original, but of no other photo in the project.
+        case doubleExposure(others: [String])
+    }
+    let url: URL, digest: String
+    let stamp: FileStamp
+    private let reason: Reason
+    /// Names that its numbered neighbours can't have.
+    let reserved: Set<String>
+
+    fileprivate init(export url: URL, _ digest: String, _ stamp: FileStamp, _ originals: OriginalFiles, _ journal: Project.Journal?, reserved: Set<String>) {
+        (self.url, self.digest, self.stamp, self.reason, self.reserved) = (url, digest, stamp, .export(originals, journal), reserved)
+    }
+
+    /// Reads the whole file, which has to be the one that the project knows.
+    @concurrent init(_ photo: Photo, project: [Photo]) async throws {
+        url = photo.url.resolvingSymlinksInPath()
+        digest = photo.digest
+        let others = Set(project.map(\.url.path)).subtracting([photo.url.path]).sorted()
+        reason = .doubleExposure(others: others)
+        stamp = try await FileStamp.requireOriginal(url)
+        let start = try await PhotoBudget.reading(url) { [url] in try FileHandle(forReadingFrom: url).read(upToCount: 128 << 10) }
+        guard photo.recipe != nil, let start, MergedFile.recipe(start) == photo.recipe,
+              try await stamp.originalDigest(url) == digest else { throw Failure.changedOriginal }
+        reserved = try await Self.originals(others, beside: url).names
+        let opened = stamp.identity
+        guard try await !isProtected(opened) else { throw Self.refusal }
+    }
+
+    fileprivate static let refusal = Failure("Original photo protected.")
+
+    /// Whether the project needs this file, under any of its names.
+    fileprivate func isProtected(_ opened: FileStamp.Identity) async throws -> Bool {
+        switch reason {
+        case .export(_, let journal?): return try await journal.isOriginal(url, replacing: opened)
+        case .export(let originals, nil): return try await originals.refreshed(protecting: opened).names.contains(OriginalFiles.fold(url.lastPathComponent))
+        case .doubleExposure(let others):
+            return try await Self.originals(others, beside: url).refreshed(protecting: opened).names.contains(OriginalFiles.fold(url.lastPathComponent))
+        }
+    }
+
+    fileprivate func isTaken(_ neighbour: URL) async throws -> Bool {
+        guard case .export(_, let journal?) = reason else { return false }
+        return try await journal.isOriginal(neighbour)
+    }
+
+    // A folder that isn't there can't lead to this file.
+    @concurrent private static func originals(_ paths: [String], beside url: URL) async throws -> OriginalFiles {
+        var known = [String: Bool]()
+        let found = paths.filter { path in
+            let folder = (path as NSString).deletingLastPathComponent
+            if let known = known[folder] { return known }
+            var info = stat()
+            let gone = stat(folder, &info) != 0 && [ENOENT, ENOTDIR].contains(errno)
+            known[folder] = !gone
+            return !gone
+        }
+        return try await OriginalFiles(in: url.deletingLastPathComponent()).checking(found, replacing: true)
+    }
+}
+
+func replace(_ old: Replaceable, with temporary: URL, stamp: FileStamp, file: FileHandle, digest: String,
+             parent: DestinationDirectory, trash: (URL) throws -> Void) async throws -> (FileStamp, Delivery.PreviousFile) {
     let directory = parent.fileDescriptor
+    let url = old.url, previousDigest = old.digest, reserved = old.reserved, confirmed = old.stamp
     let stem = url.deletingPathExtension().lastPathComponent
     var number = 2
     let previous = try FolderDiscovery.openLocal(url)
@@ -320,14 +386,11 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
     var prior = confirmed
     func checkConfirmed(requireDigest: Bool = false) async throws {
         let opened = try FileStamp(descriptor: previous.fileDescriptor).identity
-        let protected: Bool
-        if let journal { protected = try await journal.isOriginal(url, replacing: opened) }
-        else { protected = try await originals.refreshed(protecting: opened).names.contains(OriginalFiles.fold(url.lastPathComponent)) }
-        if protected { throw Failure("Original photo protected.") }
+        if try await old.isProtected(opened) { throw Replaceable.refusal }
         var info = stat()
         try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
         guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw Failure("File changed since confirmation.") }
-        guard info.st_nlink == 1 else { throw Failure("Original photo protected.") }
+        guard info.st_nlink == 1 else { throw Replaceable.refusal }
         guard let current = try prior.refreshed(url, digest: previousDigest, file: previous, requireDigest: requireDigest)
         else { throw Failure("File changed since confirmation.") }
         prior = current
@@ -338,7 +401,7 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
             number += 1
             if reserved.contains(OriginalFiles.fold(name)) { continue }
             let destination = url.deletingLastPathComponent().appending(path: name)
-            if try await journal?.isOriginal(destination) == true { continue }
+            if try await old.isTaken(destination) { continue }
             if source == url { try await checkConfirmed() }
             else {
                 try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
@@ -1080,8 +1143,8 @@ extension Imaging {
                 batch.plans[i].outputs[j].replacesEdits = try await PhotoBudget.reading(url) { hasDevelopEdits(url) }
             }
             batch.plans[i].outputs[j].replacing = { temporary, finished, file, expected, parent, journal in
-                try await replace(url, confirmed: stamp, previousDigest: digest, with: temporary,
-                                  stamp: finished, file: file, digest: expected, parent: parent, reserved: reserved, originals: originals, journal: journal, trash: trash)
+                try await replace(Replaceable(export: url, digest, stamp, originals, journal, reserved: reserved), with: temporary,
+                                  stamp: finished, file: file, digest: expected, parent: parent, trash: trash)
             }
         }
         return batch

@@ -104,6 +104,37 @@ package struct DoubleExposure: Sendable {
         return try EngineFrame(joined: frame, width: width, height: height, original: first.size).image(.rawDefaults, edge: 0, geometryOnly: false)
     }
 
+    /// How one was made, as its file and the project say it.
+    package struct Recipe: Codable, Equatable, Sendable {
+        struct Part: Codable, Equatable, Sendable { let sha256, name: String, turns: Int }
+        let amount, x, y, size: Double
+        let sandwich: Bool
+        let photos: [Part]
+
+        package var kind: Kind { sandwich ? .sandwich : .double }
+        /// Without what 0.55 loses on its way to 55.
+        package var share: Double { (amount * 1e9).rounded() / 1e7 }
+        package var place: Place { Place(x: x, y: y, size: size) }
+
+        /// Its two photos the way up that they had, the frame's first.
+        package func find(in project: [Photo]) throws -> [Photo] {
+            var found = try photos.map { part in
+                let all = project.filter { $0.digest == part.sha256 || $0.dngDigest == part.sha256 }
+                guard var photo = all.first(where: { $0.virtualCopy == nil }) ?? all.first else {
+                    if project.contains(where: { $0.recipe != nil && $0.name == part.name }) { throw Failure("\(part.name) has changed since. Merge the two photos again.") }
+                    throw Failure("\(part.name) isn’t in this project any more. Add it again to change this \(sandwich ? "sandwich" : "double exposure").")
+                }
+                photo.edits = photo.initialEdits
+                photo.edits.turns = part.turns
+                return photo
+            }
+            // A photo over its own virtual copy. They need two names here.
+            if found.count == 2, found[0].id == found[1].id { found[1] = found[1].copyVersion() }
+            guard found.count == 2 else { throw Failure("Could not read how this double exposure was made.") }
+            return found
+        }
+    }
+
     /// Both names, the frame's first. Together they still have to fit a file name.
     var stem: String {
         var names = photos.map { $0.url.deletingPathExtension().lastPathComponent }
@@ -115,6 +146,8 @@ package struct DoubleExposure: Sendable {
 /// A double exposure on its way into a file.
 private final class Exposing {
     private var handle: OpaquePointer?
+    /// Once it's finished, whether the drive gives back what was written.
+    var intact: Bool { handle.map { sg_double_intact($0) } ?? false }
     let double: DoubleExposure
     init(_ double: DoubleExposure) { self.double = double }
     deinit { sg_double_release(handle) }
@@ -127,7 +160,8 @@ private final class Exposing {
                 return try MergedFile.check(sg_double_finish(handle, bytes.baseAddress, bytes.count, frame.handle) { Task.isCancelled }, name)
             }
             var mix = double.mix()
-            try photos[0].digest.withCString { one in try photos[1].digest.withCString { two in
+            // Another app may change what a DNG says without touching its picture.
+            try (photos[0].dngDigest ?? photos[0].digest).withCString { one in try (photos[1].dngDigest ?? photos[1].digest).withCString { two in
                 try photos[0].name.withCString { first in try photos[1].name.withCString { second in
                     let named = [sg_double_photo(sha256: one, name: first, turns: Int32(photos[0].edits.turns)),
                                  sg_double_photo(sha256: two, name: second, turns: Int32(photos[1].edits.turns))]
@@ -226,6 +260,33 @@ extension Imaging {
         let exposing = Exposing(double)
         return try await saveMerged(double.photos, as: double.stem, avoiding: taken, open: exposed) { index, frame, original, fd in
             try exposing.add(frame, at: index, original: shotData(double.photos[index], original), to: fd)
+        }
+    }
+
+    /// Writes a double exposure again under its name. `note` has to save the new file's
+    /// checksum before the two change places, as only that tells them apart after a
+    /// crash. Then the old one goes to the Trash. Returns its name if it can't.
+    @concurrent package nonisolated func update(_ photo: Photo, with double: DoubleExposure, in project: [Photo], note: (String) async throws -> Void) async throws -> String? {
+        try await Self.findOriginals([photo])
+        let old = try await Replaceable(photo, project: project), folder = old.url.deletingLastPathComponent(), exposing = Exposing(double)
+        return try await writeMerged(double.photos, in: folder, open: exposed) { index, frame, original, fd in
+            try exposing.add(frame, at: index, original: shotData(double.photos[index], original), to: fd)
+        } publish: { temporary, parent, fd in
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: false), staged = folder.appending(path: temporary)
+            try file.seek(toOffset: 0)
+            let digest = try Self.digest(file)
+            guard exposing.intact, let stamp = try FileStamp(staged), try FileStamp(descriptor: fd) == stamp else { throw Failure("The new file can’t be read back. Nothing has changed.") }
+            MergedFile.reach(.written)
+            try await note(digest)
+            MergedFile.reach(.noted)
+            let (_, previous) = try await replace(old, with: staged, stamp: stamp, file: file, digest: digest, parent: parent) {
+                MergedFile.reach(.swapped)
+                try Self.flush(parent.fileDescriptor)
+                MergedFile.reach(.flushed)
+                try MergedFile.trash.withLock { $0 }($0)
+            }
+            if case .kept(let name) = previous { return name }
+            return nil
         }
     }
 }

@@ -237,7 +237,7 @@ extension PhotoModel {
             case edits([Edits])
             case photos([(Photo, Bool)])
         }
-        fileprivate let values: Values
+        fileprivate var values: Values
 
         fileprivate init(_ ids: [UInt64], _ values: Values) {
             self.ids = ids
@@ -249,6 +249,17 @@ extension PhotoModel {
         let ids = slots.map { sg_model_identity(model, $0) }
         if editsOnly { return Inverse(ids, .edits(slots.map { photos[$0].edits })) }
         return Inverse(ids, .photos(zip(slots, changes).map { (photos[$0], photos[$0].edits != $1.edits) }))
+    }
+
+    /// After Update, for what Undo and History can bring back. Photos in `inverses` know their own size.
+    package func fit(at slot: Int, from old: CGSize, to new: CGSize, inverses: [Inverse]) {
+        let id = sg_model_identity(model, slot)
+        recent[id] = recent[id]?.map { $0.fitted(from: old, to: new) }
+        for inverse in inverses {
+            guard case .edits(var edits) = inverse.values else { continue }
+            for i in edits.indices where inverse.ids[i] == id { edits[i] = edits[i].fitted(from: old, to: new) }
+            inverse.values = .edits(edits)
+        }
     }
 
     package func discard(_ slots: [Int], from inverse: Inverse) -> Bool {

@@ -4,7 +4,7 @@ import os
 
 package struct Failure: LocalizedError {
     static let unreadableOriginal = Failure("Can’t read the original. Reconnect the drive or locate the original in Library.")
-    static let changedOriginal = Failure("Original changed since import. Locate the original file in Library.")
+    package static let changedOriginal = Failure("Original changed since import. Locate the original file in Library.")
     package let errorDescription: String?
     package init(_ message: String) { errorDescription = message }
 }
@@ -194,6 +194,9 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         var nefWarpChecked: Bool?
         /// The file's photos had their colour noise reduced before they were merged.
         var noiseReduced: Bool?
+        var recipe: DoubleExposure.Recipe?
+        /// The checksum of the file that Update is about to put in this one's place.
+        var updating: String?
         var edits = Edits()
         // Nil in projects from before versions existed. Read renderingVersion.
         var rendering: Rendering?
@@ -251,7 +254,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
 
     package func rejoining(_ original: Photo) -> Photo {
         precondition(original.virtualCopy == nil)
-        var copy = self
+        var copy = caughtUp(with: original)
         copy.url = original.url
         copy.digest = original.digest
         copy.dngDigest = original.dngDigest
@@ -304,6 +307,14 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     package var requiresLensWarp: Bool? { get { record[0].requiresLensWarp } set { record[0].requiresLensWarp = newValue } }
     var nefWarpChecked: Bool? { get { record[0].nefWarpChecked } set { record[0].nefWarpChecked = newValue } }
     var noiseReduced: Bool? { get { record[0].noiseReduced } set { record[0].noiseReduced = newValue } }
+    /// How a double exposure was made.
+    package internal(set) var recipe: DoubleExposure.Recipe? { get { record[0].recipe } set { record[0].recipe = newValue } }
+    package private(set) var updating: String? { get { record[0].updating } set { record[0].updating = newValue } }
+    package func noting(_ digest: String?) -> Photo {
+        var photo = self
+        photo.updating = digest
+        return photo
+    }
     package var edits: Edits { get { record[0].edits } set { record[0].edits = newValue } }
     package internal(set) var rendering: Rendering? { get { record[0].rendering } set { record[0].rendering = newValue } }
     package typealias Mark = (rating: Int, flag: Flag)
@@ -340,34 +351,52 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
             // Keep all edits from the snapshot. Only the source details can
             // have become known between a provisional edit and its Undo.
             restored.pending = pending
-            restored.width = width
-            restored.height = height
-            restored.camera = camera
-            restored.lens = lens
-            restored.capture = capture
-            restored.settings = settings
-            restored.exif = exif
+            restored.takeDetails(from: self)
             if snapshot.pending?.credit == "", snapshot.photographer.isEmpty, let artist = exif?.artist {
                 restored.photographer = artist
             }
-            restored.correctable = correctable
-            restored.requiresLensWarp = requiresLensWarp
-            restored.nefWarpChecked = nefWarpChecked
-            restored.noiseReduced = noiseReduced
             // Where its Colour Noise starts only shows once the file is read.
             if restored.edits.finishing == snapshot.initialEdits.finishing { restored.edits.finishing = initialEdits.finishing }
-            restored.picture = picture
             restored.rendering = rendering
         } else {
             precondition(virtualCopy == snapshot.virtualCopy)
+            restored = snapshot.caughtUp(with: self)
         }
         restored.exifOrientation = exifOrientation
         restored.orientationRead = orientationRead
         restored.url = url
         restored.digest = digest
         restored.dngDigest = dngDigest
+        restored.updating = updating
         return restored
     }
+
+    /// What only the file says.
+    private mutating func takeDetails(from other: Photo) {
+        (width, height, camera, lens) = (other.width, other.height, other.camera, other.lens)
+        (capture, settings, exif, picture) = (other.capture, other.settings, other.exif, other.picture)
+        (correctable, requiresLensWarp, nefWarpChecked) = (other.correctable, other.requiresLensWarp, other.nefWarpChecked)
+        (noiseReduced, recipe) = (other.noiseReduced, other.recipe)
+    }
+
+    /// The same photo with the file that Update put in its place. Its edits stay.
+    package func updated(from file: Photo) -> Photo {
+        var photo = self
+        let size = uprightSize
+        photo.takeDetails(from: file)
+        (photo.digest, photo.dngDigest, photo.updating) = (file.digest, file.dngDigest, nil)
+        (photo.exifOrientation, photo.orientationRead) = (file.exifOrientation, file.orientationRead)
+        photo.edits = edits.fitted(from: size, to: photo.uprightSize)
+        photo.snapshots = snapshots?.map { snapshot in
+            var next = snapshot
+            next.edits = snapshot.edits.fitted(from: size, to: photo.uprightSize)
+            return next
+        }
+        return photo
+    }
+
+    // Undo can bring back a photo from before Update wrote its file again.
+    private func caughtUp(with now: Photo) -> Photo { now.recipe != nil && !now.sameOriginal(as: self) ? updated(from: now) : self }
 
     package func matches(_ query: String) -> Bool {
         PhotoModel.matches(self, filter: SavedFilter(name: "", search: query))

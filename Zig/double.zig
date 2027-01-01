@@ -904,6 +904,10 @@ pub export fn sg_double_finish(self: *Double, original: [*]const u8, len: usize,
     return @backingInt(self.finish(original[0..len], frame, cancelled) catch |err| return failed(err));
 }
 
+pub export fn sg_double_intact(self: *const Double) bool {
+    return self.writer.intact() catch false;
+}
+
 pub export fn sg_double_release(double: ?*Double) void {
     const self = double orelse return;
     self.arena.deinit();
@@ -983,6 +987,17 @@ fn testFile(frames: *const [2]Prepared, small: [2]*const Copy, turns: [2]c_int, 
     try t.expectEqual(0, sg_double_begin(&mix, &photos, small[0], small[1], "", 0, &frames[0], temporary.stdio.fileno(out), std.math.maxInt(usize), null, &double));
     try t.expectEqual(0, sg_double_finish(double.?, "", 0, &frames[1], null));
     const writer = &double.?.writer;
+    // One bit anywhere gives it away, in the start as well as in a tile.
+    try t.expect(sg_double_intact(double.?));
+    for ([_]usize{ 4, writer.header.size + 7, writer.header.size + writer.header.starts.len * file.tile_bytes - 1 }) |at| {
+        var byte: [1]u8 = undefined;
+        try file.transfer(std.c.pread, writer.fd, &byte, at);
+        byte[0] ^= 1;
+        try file.transfer(std.c.pwrite, writer.fd, &byte, at);
+        try t.expect(!sg_double_intact(double.?));
+        byte[0] ^= 1;
+        try file.transfer(std.c.pwrite, writer.fd, &byte, at);
+    }
     const data = try t.allocator.alloc(u8, writer.header.size + writer.header.starts.len * file.tile_bytes);
     errdefer t.allocator.free(data);
     try file.transfer(std.c.pread, writer.fd, data, 0);
@@ -1214,6 +1229,9 @@ test "a lamp at night leaves no black specks in a sandwich" {
         const one: f32 = @floatCast(65535 * @exp2(-over.headroom.?));
         for (over.colour.averages) |pixel| for (@as([3]f32, pixel / all(one)), least) |v, l| try t.expect(v >= l * 0.999);
     };
+    // Nor does a pixel without any light in a photo that hardly counts.
+    const faint = Blend.init(.{ .amount = 0.9, .x = 0, .y = 0, .size = 1, .sandwich = true });
+    try t.expect(faint.at(all(0.3), all(0), 1)[1] > 0.3 * faint.at(all(0.3), all(night), 1)[1]);
 }
 
 test "a second photo on black shows no frame, in the window and in the file" {

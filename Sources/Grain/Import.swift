@@ -408,6 +408,7 @@ extension Imaging {
                                  width: image.width, height: image.height)
         photo.dngDigest = Self.dngDigest(input, bytes)
         if noiseReduced { photo.startWithoutNoise() }
+        if ext == "dng" { photo.recipe = MergedFile.recipe(bytes) }
         photo.picture = Picture(image)?.signature
         let preview = !useEmbedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         try PhotoBudget.checkReader()

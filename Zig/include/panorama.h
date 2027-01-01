@@ -26,6 +26,9 @@ enum {
 // 128 KB are enough.
 enum { SG_MERGED_PANORAMA = 1, SG_MERGED_DOUBLE = 2 };
 int32_t sg_merged_kind(const uint8_t *start, size_t length);
+// What it says about how it was made: JSON inside `start`, with the `recipe` of a
+// double exposure. Null for any other file.
+const uint8_t *sg_merged_record(const uint8_t *start, size_t length, size_t *size);
 // Whether the photos in it had their colour noise reduced one by one. Other
 // apps' files never count, whatever they say.
 bool sg_merged_noise_reduced(const uint8_t *start, size_t length);

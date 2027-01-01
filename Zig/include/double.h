@@ -68,6 +68,8 @@ int32_t sg_double_begin(const sg_double_mix *mix, const sg_double_photo photos[2
 // Then the second photo over it. Now the file can be opened.
 int32_t sg_double_finish(sg_double *result, const uint8_t *original, size_t length,
                          const sg_raw_frame *frame, bool (*cancelled)(void));
+// Reads a finished file from the drive again. False if it isn't what was written.
+bool sg_double_intact(const sg_double *result);
 void sg_double_release(sg_double *result);
 
 // The window for them, in points. `width` and `height` are without the margin.

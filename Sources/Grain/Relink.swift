@@ -237,7 +237,10 @@ package struct VerifiedMove: Sendable {
                 var details = Imaging.details(url, properties: properties, digest: hash, photographer: pending.credit,
                                               correctable: Imaging.supportsLensCorrection(url), width: width, height: height)
                 details.resolveLensWarp()
-                if photo.format == "DNG", let start = try FileHandle(forReadingFrom: url).read(upToCount: 128 << 10), MergedFile.noiseReduced(start) { details.startWithoutNoise() }
+                if photo.format == "DNG", let start = try FileHandle(forReadingFrom: url).read(upToCount: 128 << 10) {
+                    if MergedFile.noiseReduced(start) { details.startWithoutNoise() }
+                    details.recipe = MergedFile.recipe(start)
+                }
                 return details
             } : nil
             let match = try await details == nil ? after.identity(url, of: photo, digest: hash) : .same
