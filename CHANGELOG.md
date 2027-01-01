@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Saturation** keeps skin closer to its original colour in warm light, across the photo or inside a mask. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same.
 - Projects move to rendering version 11. **After update** lists photos with Saturation adjustments, including those in masks and snapshots. If you’re updating from before 0.16.0, it also lists every RAW except RAF because a project can’t tell which photos have clipped highlights.
 - Export can work on several photos at once even when a batch includes a large RAW. It allows extra memory for JPEGs with edits such as Texture and Sharpening.
+- A batch exports faster while you drag sliders or paint with a brush.
 
 ### Fixed
 

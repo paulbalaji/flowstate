@@ -143,7 +143,7 @@ From 24 GiB, a RAW that queued behind the first group can use the three JPEG rea
 
 On smaller Macs and under memory pressure, Grid prepares one original at a time.
 
-Export sets the journal snapshot before returning to Grid, so file delivery can start while the side panels redraw. Navigator and the histogram take screen priority while drawing. Develop holds new background starts until 200 ms after the last slider, brush or detail draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle, because a second worker on the same batch can delay the next draw. Grid and Add share one check per pending original.
+Export takes the journal snapshot before returning to Grid. Navigator and the histogram take priority while drawing. Running jobs continue during a drag. Until 200 ms after the last interactive draw or a return to Grid, new Grid, import, export and preview jobs take turns between draws, oldest first. After a draw over 25 ms, leave at least 0.7 s between starts. To avoid redraws, new rows wait up to a second for release, copied RAWs up to ten. Grid and Add share one check per pending original.
 
 When a RAW is open and there is no memory pressure, one cold thumbnail can decode and reduce away from the queue serving zoomed drags.
 
