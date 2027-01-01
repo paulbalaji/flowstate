@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The first count was 17 out of 32. What had the test missed?">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-01T06:37:00Z">
+  <meta property="article:modified_time" content="2027-01-01T06:27:00Z">
+  <meta property="article:section" content="How we test">
+  <meta property="article:tag" content="0.16.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/a-test-for-stale-pixels/">
+  <meta property="og:title" content="We broke the drawing code to test for stale pixels · flowstate">
+  <meta property="og:description" content="The first count was 17 out of 32. What had the test missed?">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/a-test-for-stale-pixels/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="We broke the drawing code to test for stale pixels, Testing. The first count was 17 out of 32. What had the test missed?. A landscape of pixels. The sun has moved on, its old pixels are still there in red">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="The first count was 17 out of 32. What had the test missed?">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>We broke the drawing code to test for stale pixels · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/a-test-for-stale-pixels/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2027-01-01T06:37:00Z">1 January 2027</time>, <a href="/blog/0-16-0/">0.16.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#draw-the-same-edit-twice">Draw the same edit twice</a></li>
+            <li><a href="#which-edits-ever-get-that-far">Which edits ever get that far?</a></li>
+            <li><a href="#the-same-slot-in-the-next-strip">The same slot in the next strip</a></li>
+            <li><a href="#what-passed-with-the-guard-missing">What passed with the guard missing?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>We broke the drawing code to test for stale pixels</h1>
+        <p class="line">The first count was 17 out of 32. What had the test missed?</p>
+      </div>
+      <!-- story -->
+<p>We took out the check that tells flowstate it’s drawing a different photo. The test opened a JPEG after a RAW and found two values 255 apart. Quite good going for eight bits.</p>
+<p>We counted 93 cases like that across the app and the drawing code. The tests noticed 80. Three pairs of cases covered the same guard, so each pair shares a result. Our first count, just for the drawing code, was 17 out of 32.</p>
+<h2 id="draw-the-same-edit-twice">Draw the same edit twice</h2>
+<p>If you move a point on the tone curve, there’s no reason to correct the lens again. We keep the results of earlier steps and work out how far back we need to go. Get that wrong in one direction and the slider’s slow. In the other you might see the right picture only after you close it and open it again.</p>
+<p>So we open a fresh preview of the same photo in memory. At Fit, where you see the whole photo, we give the preview you’ve been editing and a new one exactly the same settings. The first can keep everything it normally would between edits. The second has to draw it from the same input without any of the first preview’s results.</p>
+<figure class="code" data-file="Zig/stale.zig" data-lines="436-444" data-commit="d35e0ef178f6894a48f8733e464f0cf8acc2d492">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d35e0ef178f6894a48f8733e464f0cf8acc2d492/Zig/stale.zig#L436-L444">Zig/stale.zig</a> <span>Lines 436 to 444</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">const</span> drawn = self<wbr>.kept<wbr>.render(<wbr>options, <b>&amp;seconds,</b> <span class="k">null</span>, <span class="k">if</span> (<wbr>stroke) <b>&amp;patch</b> <span class="k">else</span> <span class="k">null</span>);
+</span><span class="l"><mark><span class="k">const</span> fresh = <span class="k">try</span> self.open();</mark>
+</span><span class="l"><span class="k">defer</span> preview<wbr>.sg_preview_release(<wbr>fresh);
+</span><span class="l"><b class="w">fresh<wbr>.render(<wbr>options, <b>&amp;seconds,</b> <span class="k">null</span>, <span class="k">null</span>)</b> <span class="k">catch</span> <span class="k">return</span> <span class="k">if</span> (<wbr>drawn) <b>|_|</b> .{ .what = <span class="s">"only a fresh preview refuses these edits"</span> } <span class="k">else</span> <b>|_|</b> <span class="k">error</span><wbr>.Refused;
+</span><span class="l">…
+</span><span class="l"><span class="k">if</span> <b>(patch.right &gt; patch.x)</b> <span class="k">if</span> (<wbr>compare(<wbr>.patch, self<wbr>.kept<wbr>.output[<span class="n"><wbr>0</span>..n], fresh<wbr>.output[<span class="n"><wbr>0</span>..n], <span class="n">0</span>)) <b>|fault|</b> <span class="k">return</span> fault;
+</span><span class="l"><span class="k">return</span> compare(<wbr>.fit, self<wbr>.kept<wbr>.output[<span class="n"><wbr>0</span>..n], fresh<wbr>.output[<span class="n"><wbr>0</span>..n], <span class="n">0</span>);</span></code></pre>
+<figcaption>The last argument to <code>compare</code> is how far apart two values can be. Even if a brush stroke only redraws a patch we compare the entire output.</figcaption>
+</figure>
+<p>The patch is a good reason to do this. Get the rectangle round a brush stroke a pixel too small and the part we drew could be entirely right. We’d have to look outside it to see the bit we missed.</p>
+<p>At 100% we can keep the part of the original you’ve scrolled to as well as the work we’ve done on it. We draw a third version that stays in the same place but forgets the results. If that one’s wrong too, we’ve got a reason to look at how we chose the part to read.</p>
+<h2 id="which-edits-ever-get-that-far">Which edits ever get that far?</h2>
+<p>We started with random edits. We could get through a thousand of them without a difference at Fit. How many times had we drawn from a map we’d prepared while the slider was idle? We hadn’t counted.</p>
+<p>While you drag a slider we can use a map of what the control does at each pixel. To test whether we’ll use an old one, we need to give the first edit time to make one, change something it depends on and try to use it again. Keep changing everything and we might never have one to get wrong.</p>
+<p>We’ve <a href="/blog/five-safeguards-no-test-noticed/">taken safeguards out before</a> to see which tests notice. This time we put switches in a test build and turned one off at a time. We’d missed whole sequences, including letting go after a drag. We added short, fixed sequences before the random ones. Here are three where we know exactly which edit ought to make us go back.</p>
+<figure class="toggle">
+<div><p>Move a gradient</p>
+<svg height="42" role="img" aria-label="Largest difference, 15,055 out of 65,535"><rect class="fill" width="100%" height="24" y="9"/><rect class="box on" x="1" y="9" width="22.97246%" height="24"/></svg>
+<p>Keep Texture at 40. Move the area that gets an extra stop of Exposure. Ignore the change to the mask when deciding where to start again.</p>
+<p><strong>15,055 apart</strong> at Fit on the second step.</p></div>
+<div><p>Move a point</p>
+<svg height="42" role="img" aria-label="Largest difference, 14,129 out of 65,535"><rect class="fill" width="100%" height="24" y="9"/><rect class="box on" x="1" y="9" width="21.55947%" height="24"/></svg>
+<p>Move a point on the curve from 0.4 to 0.6 in the same piece of memory. Skip the comparison of the points themselves.</p>
+<p><strong>14,129 apart</strong> at Fit on the second step.</p></div>
+<div><p>Change Exposure</p>
+<svg height="42" role="img" aria-label="Largest difference, 10,883 out of 65,535"><rect class="fill" width="100%" height="24" y="9"/><rect class="box on" x="1" y="9" width="16.60639%" height="24"/></svg>
+<p>Keep Texture at 40 and take Exposure from 0 to +0.7. Skip the comparison of Exposure and white balance.</p>
+<p><strong>10,883 apart</strong> at Fit on the second step.</p></div>
+<figcaption>Recorded failures on the same synthetic picture, seed 1. The red outline shows how far apart the two versions got. Each number is the largest difference in a channel on a scale of 0 to 65,535. <span class="play">Choose the edit to see what we broke.</span></figcaption>
+</figure>
+<p>We clear the counts after the fixed steps. If the random ones never make a particular comparison, the test fails. Otherwise that one carefully chosen brush stroke could be the only one we ever checked.</p>
+<p>When a random sequence fails we keep the seed and the step and try leaving out half the edits. If it still fails we keep the shorter version. We try smaller chunks down to individual edits and give ourselves ten seconds, checking the clock before each try. The test needs to give us something we can reproduce before we start fixing it.</p>
+<h2 id="the-same-slot-in-the-next-strip">The same slot in the next strip</h2>
+<p>We had a real mistake to try it on. We’d sped up Texture, which brings out detail, by keeping rows of intermediate results. In a preview we could use the slot holding the input colours to tell us whether we could keep those rows. Export draws a large photo in strips. It uses the same slot for the next strip.</p>
+<p>Two existing tests on rotated pictures caught that before we shipped it. We restricted the reuse to previews with stable input. Put the original change back on its own and the new test fails on its first step, 600 out of 65,535 apart.</p>
+<p>Why allow any difference there? We compare the strips drawn on the graphics chip with the entire picture drawn on the processor. They round differently. We allow 128, about half a step in an eight-bit picture. In one long run with the guards in place the largest difference across 1,000 exports was 91.</p>
+<figure class="code" data-language="shell">
+<pre><code><span class="l"><b>FLOWSTATE_STALE=<span class="n">5000</span></b> <b>Scripts/zig.sh</b> <b>test-core</b> <b>-Dtest-filter=<span class="s">"random</span></b><span class="s"> edits"</span></span></code></pre>
+<figcaption>On a Mac with Metal. We ask for a fifth as many whole pictures because those take longer. Check the counts in the output. Without Metal the local test skips those comparisons.</figcaption>
+</figure>
+<p>In that run all 5,000 edits at Fit gave us identical pictures. At 100% we tried 5,000 too. All the previews refused 226 of them, leaving 4,774 comparisons of the section on screen.</p>
+<h2 id="what-passed-with-the-guard-missing">What passed with the guard missing?</h2>
+<p>Of the 80 cases we noticed, 77 made a check fail, one of them in a separate test for the mask overlay. Three crashed the test build. Of the 13 that passed, two never reached the changed line. In another we let a drag use a map with grain turned on. It drew that way 376 times and the biggest difference was one in 65,535.</p>
+<p>There’s another way to pass. We added a red lamp with a white centre to the made-up photos to exercise light above sensor white. When we started keeping a map of where we’d rebuilt that light, we could leave the map empty and get through the comparisons. Both pictures had lost the same light. We drew the lamp again with every value above white cut back to white. With the map empty, that test failed. We’ve kept it. At Exposure −2 we now insist on a difference of more than 5,000 in 65,535 at Fit and in both ways of drawing the same section at 100%.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/unknown-is-not-equal/" rel="prev"><span>Previous</span> <strong>Unknown is not equal to unknown</strong></a>
+      <a class="next" href="/blog/four-whites-in-sixteen-bits/" rel="next"><span>Next</span> <strong>Four times white in sixteen bits</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
