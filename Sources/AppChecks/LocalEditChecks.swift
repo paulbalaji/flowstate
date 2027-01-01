@@ -900,24 +900,46 @@ private let drawingSize = CGSize(width: 480, height: 320)
         try waitFor("Exposure or Fit missing before \(ending)") {
             try stage.spoken.frame("Exposure").width > 0 && mainSurface(stage.spoken.host)?.captureTexture() != nil
         }
+        guard let surface = mainSurface(stage.spoken.host), let initial = surface.ready?.generation else {
+            throw Failure("No Fit generation before \(ending)")
+        }
         let box = window.convertFromScreen(stage.spoken.frame("Exposure"))
         let from = CGPoint(x: box.midX, y: box.midY)
         let to = CGPoint(x: box.midX + (first.edits.exposure == 0 ? 24 : -24), y: box.midY)
         window.passDoubleClickTime()
-        try window.send(.leftMouseDown, at: from)
+        try window.send(.leftMouseDown, at: ending == .escape ? to : from)
         try window.send(.leftMouseDragged, at: to)
         guard let held = lib.draft, held.edits != first.edits else { throw Failure("Exposure did not move before \(ending)") }
-        guard mainSurface(stage.spoken.host)?.drawing == held.edits else {
+        guard surface.drawing == held.edits else {
             throw Failure("Fit still has the previous Exposure request before \(ending)")
         }
         switch ending {
         case .release: break
         case .undo: try stage.sendKey(6, "z", .command)
-        case .escape: try stage.sendKey(53, "\u{1b}")
+        case .escape:
+            try stage.sendKey(53, "\u{1b}")
+            guard surface.drawing != held.edits else { throw Failure("Escape left the held Fit request running") }
         case .focus: NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
         case .photo: lib.select(second)
         }
         try window.send(.leftMouseUp, at: to)
+        if ending == .escape {
+            // A new press at the same position can arrive before SwiftUI
+            // has submitted the cancelled gesture's replacement.
+            window.passDoubleClickTime()
+            try window.send(.leftMouseDown, at: to)
+            try window.send(.leftMouseDragged, at: to)
+            guard lib.draft?.edits == held.edits else { throw Failure("Re-press did not reach the same Exposure") }
+            guard surface.drawing == held.edits else {
+                throw Failure("Fit reused the cancelled Exposure request")
+            }
+            try waitFor("Re-press showed the previous gesture") {
+                guard let drawn = surface.ready, drawn.request.scrubbing else { return false }
+                return drawn.generation > initial && drawn.request.picture.edits == held.edits
+            }
+            try stage.sendKey(53, "\u{1b}")
+            try window.send(.leftMouseUp, at: to)
+        }
         let expected = ending == .photo ? second : ending == .release ? held : first
         guard lib.active?.id == expected.id, lib.active?.edits == expected.edits, lib.draft == nil else {
             throw Failure("Wrong selection or edits after \(ending)")

@@ -91,7 +91,15 @@ package final class PhotoSurface: NSView {
     private var clipping = false
     private var live: CanvasFrame?
     private var edits: Edits?
-    private var pending: (request: PhotoCanvas, settling: Bool)?
+    private struct Rendered: Sendable {
+        let frame: CanvasFrame
+        var stamp: FileStamp?
+        var tile: CanvasFrame?
+    }
+    private typealias Completion = @MainActor @Sendable () -> Void
+    private typealias Draw = @Sendable () async -> Completion
+    private var pending: AsyncStream<Draw>.Continuation?
+    private var latest = 0
     private(set) var settlingFit = false
     private var fadingFit: CanvasFrame?
     private var detailOpacity: Float = 1
@@ -123,13 +131,11 @@ package final class PhotoSurface: NSView {
         saved = nil
         opening?.cancel()
         warming?.cancel()
-        rendering?.cancel()
-        rendering = nil
+        cancelDrawing()
         cancelRefinement()
         if let view, view.canPan { Task { await view.engine.engine.endPan() } }
         view = nil
         detail = nil
-        pending = nil
     }
 
     // Start Fit from the pointer event. SwiftUI will supply any geometry
@@ -138,10 +144,9 @@ package final class PhotoSurface: NSView {
         guard var next = view, next.library === library, next.main, next.developing, next.zoom == 0 else { return }
         guard let photo else {
             if next.scrubbing {
+                edits = nil
                 generation.withLock { $0 += 1 }
-                rendering?.cancel()
-                rendering = nil
-                pending = nil
+                cancelDrawing()
             }
             return
         }
@@ -226,13 +231,13 @@ package final class PhotoSurface: NSView {
         // During a drag keep feeding the display between pointer samples.
         cancelRefinement()
         edits = request.picture.edits
-        if refresh || !request.scrubbing || leaving { generation.withLock { $0 += 1 } }
+        if refresh || !request.scrubbing || leaving || starting { generation.withLock { $0 += 1 } }
         if leaving {
             // Moving away must not wait behind a slow preset, even at 100%.
             defer { saved = nil }
             if let saved, !saved.picture.request.scrubbing, saved.picture.request.revision == request.revision,
                saved.picture.request.picture.edits == edits {
-                pending = nil
+                cancelDrawing()
                 let restored = Picture(frame: saved.picture.frame, request: request,
                                        generation: generation.withLock { $0 }, settled: saved.picture.settled)
                 ready = restored
@@ -258,71 +263,125 @@ package final class PhotoSurface: NSView {
         if starting {
             // A native draw checks cancellation between stages. Never
             // queue a fresh drag behind the previous release.
-            rendering?.cancel()
-            rendering = nil
+            cancelDrawing()
         }
-        pending = (request, (leaving || released) && detail == nil)
-        guard rendering == nil else { return }
-        rendering = Task(priority: .userInitiated) {
-            defer { if !Task.isCancelled { rendering = nil } }
-            while let (next, settling) = pending, !Task.isCancelled {
-                pending = nil
-                let batch = generation.withLock { $0 }
-                #if TIMING
-                let start = CACurrentMediaTime()
-                defer { if next.main { WindowTiming.waited(.canvas, start, CACurrentMediaTime()) } }
-                #endif
-                do {
-                    // Reuse the slider path while the preview fits the same
-                    // viewport. A new crop needs its own dimensions first.
-                    let native = next.previewing && next.zoom > 0 ? await next.engine.nativeSize(next.picture) : nil
-                    if next.scrubbing || native == next.canvas, next.zoom > 0, opening == nil, let base = ready, base.request.revision == next.revision,
-                       let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base.frame) {
-                        guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
-                        ready = Picture(frame: base.frame, request: next, generation: batch, settled: false)
-                        detail = (live, next.viewport, next.picture.edits, false)
-                        #if TIMING
-                        if next.main {
-                            answer = WindowTiming.Update(area: .canvas, photo: next.picture.id.value, input: next.input,
-                                                         requested: start, complete: true)
+        enqueue(request, settling: (leaving || released) && detail == nil)
+    }
+
+    private func cancelDrawing() {
+        pending?.finish()
+        pending = nil
+        rendering?.cancel()
+        rendering = nil
+    }
+
+    // One draw in flight, one replaceable request. The next draw can start
+    // even while the main thread is laying out the last frame's controls.
+    private func startDrawing() {
+        let (draws, input) = AsyncStream<Draw>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        pending = input
+        rendering = Task.detached(priority: .userInitiated) {
+            // Do not queue textures behind a busy main thread either.
+            let delivery = OSAllocatedUnfairLock<Completion?>(initialState: nil)
+            for await draw in draws {
+                guard !Task.isCancelled else { return }
+                let completed = await draw()
+                guard !Task.isCancelled else { return }
+                let first = delivery.withLock { slot in
+                    let empty = slot == nil
+                    slot = completed
+                    return empty
+                }
+                if first {
+                    DispatchQueue.main.async {
+                        let show = delivery.withLock { slot in
+                            defer { slot = nil }
+                            return slot
                         }
-                        #endif
-                        redraw()
-                        continue
+                        show?()
                     }
-                    let (frame, stamp) = try await next.engine.canvas(next.picture, revision: next.revision, scrubbing: next.scrubbing, onScreen: true)
-                    try Task.checkCancellation()
-                    guard generation.withLock({ $0 == batch }) else { continue }
-                    // A first drag may have changed the thumbnail during
-                    // decode. Don't flash the unedited RAW over that change.
-                    if ready == nil, !next.scrubbing, pending != nil { continue }
-                    #if TIMING
-                    if next.main {
-                        answer = WindowTiming.Update(area: .canvas, photo: next.picture.id.value, input: next.input,
-                                                     requested: start, complete: true)
-                    }
-                    #endif
-                    if let stamp, checking == nil {
-                        checking = Task { [weak self] in
-                            let current = try? await next.engine.stillCurrent(next.picture, stamp: stamp)
-                            guard let self, !Task.isCancelled else { return }
-                            checking = nil
-                            guard current == false, let view, view.picture.renderID == next.picture.renderID else { return }
-                            stop()
-                            self.request(view)
-                        }
-                    }
-                    let picture = Picture(frame: frame, request: next, generation: batch, settled: false)
-                    ready = picture
-                    next.prepared(picture, next.picture.needsDetails ? nil : frame.nativeSize)
-                    refine(settling: settling)
-                    if surface.device == nil { surface.device = frame.texture.device }
-                    redraw()
-                } catch {
-                    if !Task.isCancelled && pending == nil && generation.withLock({ $0 == batch }) { next.changed(.failure(error)) }
                 }
             }
         }
+    }
+
+    private func enqueue(_ next: PhotoCanvas, settling: Bool) {
+        if pending == nil { startDrawing() }
+        latest += 1
+        let number = latest
+        let batch = generation.withLock { $0 }
+        #if TIMING
+        let start = CACurrentMediaTime()
+        #endif
+        let finish: @MainActor @Sendable (Result<Rendered, Error>) -> Void = { [self] result in
+            #if TIMING
+            if next.main { WindowTiming.waited(.canvas, start, CACurrentMediaTime()) }
+            #endif
+            guard generation.withLock({ $0 == batch }) else { return }
+            if number == latest {
+                pending?.finish()
+                pending = nil
+                rendering = nil
+            }
+            do {
+                let rendered = try result.get(), frame = rendered.frame
+                // A first drag may have changed the thumbnail during
+                // decode. Don't flash the unedited RAW over that change.
+                if ready == nil, !next.scrubbing, pending != nil { return }
+                #if TIMING
+                if next.main {
+                    answer = WindowTiming.Update(area: .canvas, photo: next.picture.id.value, input: next.input,
+                                                 requested: start, complete: true)
+                }
+                #endif
+                if let stamp = rendered.stamp, checking == nil {
+                    checking = Task { [weak self] in
+                        let current = try? await next.engine.stillCurrent(next.picture, stamp: stamp)
+                        guard let self, !Task.isCancelled else { return }
+                        checking = nil
+                        guard current == false, let view, view.picture.renderID == next.picture.renderID else { return }
+                        stop()
+                        self.request(view)
+                    }
+                }
+                let picture = Picture(frame: frame, request: next, generation: batch, settled: false)
+                ready = picture
+                if let tile = rendered.tile {
+                    detail = (tile, next.viewport, next.picture.edits, false)
+                } else {
+                    next.prepared(picture, next.picture.needsDetails ? nil : frame.nativeSize)
+                    refine(settling: settling)
+                    if surface.device == nil { surface.device = frame.texture.device }
+                }
+                redraw()
+            } catch {
+                if pending == nil { next.changed(.failure(error)) }
+            }
+        }
+        let engine = next.engine, photo = next.picture, revision = next.revision, scrubbing = next.scrubbing
+        pending?.yield {
+            do {
+                if next.zoom > 0, let detail = try await self.drawDetail(next) {
+                    return { finish(.success(detail)) }
+                }
+                try Task.checkCancellation()
+                let (frame, stamp) = try await engine.canvas(photo, revision: revision, scrubbing: scrubbing, onScreen: true)
+                return { finish(.success(Rendered(frame: frame, stamp: stamp))) }
+            } catch {
+                return { finish(.failure(error)) }
+            }
+        }
+    }
+
+    private func drawDetail(_ next: PhotoCanvas) async throws -> Rendered? {
+        // Reuse the slider path while the preview fits the same
+        // viewport. A new crop needs its own dimensions first.
+        let native = next.previewing ? await next.engine.nativeSize(next.picture) : nil
+        if next.scrubbing || native == next.canvas, opening == nil, let base = ready, base.request.revision == next.revision,
+           let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base.frame) {
+            return Rendered(frame: base.frame, tile: live)
+        }
+        return nil
     }
 
     private func cancelRefinement() {
@@ -579,6 +638,7 @@ package final class PhotoSurface: NSView {
             Logger().error("Presentation failed: \(error.localizedDescription)")
             generation.withLock { $0 += 1 }
             self.ready = nil
+            cancelDrawing()
             cancelRefinement()
             ready.request.changed(.failure(Failure("Could not display this photo.")))
         }

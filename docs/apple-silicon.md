@@ -153,7 +153,7 @@ The panels and current photo’s rim keep their light until the new preview arri
 
 ### Moving a slider at Fit
 
-The Develop canvas starts the draft from the pointer event, so drawing can overlap the panel update. SwiftUI sends the same request with the latest layout. The canvas keeps one draw in flight and the newest pending edit. Each finished frame carries its photo, edits and generation through presentation. Ending the drag invalidates the old generation, including when Undo or a change of focus cancels the draft.
+The Develop canvas starts the draft from the pointer event, so drawing can overlap the panel update. SwiftUI sends the same request with the latest layout. A single worker takes the newest pending edit as soon as it finishes a draw. It leaves at most one completed result waiting for the main thread, so a busy layout cannot build up a queue of textures. Fit, zoomed detail and errors all use that delivery. Each finished frame carries its photo, edits and generation through presentation. Ending the drag invalidates the old generation, including when Undo or a change of focus cancels the draft.
 
 ### Releasing a slider
 
