@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
-- Lay two RAWs over each other like two exposures on one frame of film with **Photo → Merge to Double Exposure…**. Choose how much each one counts, move and size the second photo, and edit the result like any other RAW.
+- Lay two RAWs over each other like two exposures on one frame of film, or like two negatives in one enlarger, with **Photo → Merge to Double Exposure…**. Choose how much each one counts, move and size the second photo, and edit the result like any other RAW.
 - Open larger uncompressed, tiled linear DNGs when memory allows.
 
 ### Fixed

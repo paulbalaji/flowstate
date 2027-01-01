@@ -306,6 +306,8 @@ If a photo doesn’t fit the others, or the result would be too large for this M
 
 This isn’t in a release yet. Select two RAWs, or a few to choose from, and choose **Photo → Merge to Double Exposure…**, or right-click the selection. The current photo gives the frame and the next one lies over it. Set how much each one counts with the slider, from 90 to 10 to the reverse. Drag the second photo to move it, scroll or pinch to size it, and double-click to fill the frame again. Every pair keeps its place until you close the window.
 
+Choose between two kinds. **Double Exposure** adds the light of both photos, so bright parts win. **Sandwich** works like two negatives in one enlarger: light multiplies, so dark parts stay. It starts about as bright as the double exposure of the same two. Beyond the edge of a small second photo the first one goes on.
+
 | Key | |
 | --- | --- |
 | **←** **→** | Another photo over the same frame |
@@ -313,7 +315,7 @@ This isn’t in a release yet. Select two RAWs, or a few to choose from, and cho
 | **Return** | Merge |
 | **Esc** | Close and write nothing |
 
-The two photos may come from different cameras. Their light adds up as on film, so bright parts show and dark parts let the other photo through. The result is one DNG next to the photo that gives the frame, named after both, such as `Couple-Cove.dng`, and joins the same project. It has the size and capture time of the frame photo and starts without edits. Edits of the two photos don’t count, but photos you turned by 90° stay turned. Colour noise is reduced in each photo by the usual amount before they mix. The originals don’t change.
+The two photos may come from different cameras. The result is one DNG next to the photo that gives the frame, named after both, such as `Couple-Cove.dng`, and joins the same project. It has the size and capture time of the frame photo and starts without edits. Edits of the two photos don’t count, but photos you turned by 90° stay turned. Colour noise is reduced in each photo by the usual amount before they mix, so **Colour Noise** starts at 0 in the result. The originals don’t change.
 
 JPEGs, HEICs, TIFFs and ProRAW photos can’t be used yet.
 
