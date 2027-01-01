@@ -696,6 +696,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
     let to = CGPoint(x: from.x + 32, y: from.y)
     try window.send(.leftMouseDown, at: from)
+    // An original check can finish between the press and the first motion.
+    lib.showOriginalIssues([:])
     try window.send(.leftMouseDragged, at: to)
     try waitFor("The held Exposure never reached the close-up") { try lib.drafting && sample() > initial + 8 }
     try window.send(.leftMouseUp, at: to)

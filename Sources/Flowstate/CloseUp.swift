@@ -31,7 +31,7 @@ struct CloseUp: View {
         let scrubbing: Bool
 
         func sameSpot(as other: Request) -> Bool {
-            source == other.source && revision == other.revision && spot == other.spot
+            source == other.source && spot == other.spot
         }
     }
 
@@ -71,8 +71,12 @@ struct CloseUp: View {
         // Draw a matching read-ahead immediately. Never show the previous photo
         // while the task for the current selection gets its first turn.
         let cached = ahead?.0 == request ? ahead?.1 : nil
-        let ready = result.map { key, _ in
-            key == request || ((request.scrubbing || settling) && key.sameSpot(as: request))
+        // A new original check restarts the task. Keep the verified pixels
+        // for this digest and spot until the refresh or held edit arrives.
+        let ready = result.map { key, image in
+            if key == request { return true }
+            guard image != nil, key.sameSpot(as: request) else { return false }
+            return request.scrubbing || settling || key.edits == request.edits
         } ?? false
         return ZStack {
             if let image = cached ?? (ready ? result?.1 : nil) {
