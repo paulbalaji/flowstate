@@ -44,7 +44,7 @@ final class Projects {
             return lstat(file.path, &info) != 0 && errno == ENOENT
         }
         // 0.1.0 had another name and folder. Up to 0.6.0 each start made a catalogue, and since 0.7.0 there is a list.
-        let files = [home.deletingLastPathComponent().appending(path: "Silvergrain/Catalogue.sqlite"), home.appending(path: "Projects")]
+        let files = [home.deletingLastPathComponent().appending(path: "Silvergrain").appending(path: EarlierProject.name), home.appending(path: "Projects")]
         // Each start since 0.9.0 that wasn't a first one has set the second.
         let settings = [ChosenAppearance.setting, AfterExport.converted]
         return recents.isEmpty && !EarlierProject.exists(in: home) && files.allSatisfy(missing)
