@@ -9,7 +9,7 @@ enum DoubleRun: String, CaseIterable {
     case pictures = "Double pictures", update = "Double update", refusals = "Double refusals"
     case sliversInFront = "Double slivers in front", sliversBehind = "Double slivers behind"
     case removal = "Double removal", follows = "Double follows", balance = "Double balance"
-    case resolvedBalance = "Double resolved balance", crash = "Double crash"
+    case resolvedBalance = "Double resolved balance", quit = "Double quit", crash = "Double crash"
 }
 
 @MainActor private let doubleFixtures = Result {
@@ -79,6 +79,7 @@ private let sliverShapes = [1, 2, 13, 40].flatMap { short in
     case .follows: try followIt(shoot)
     case .balance: try followIt(shoot, balance: .afterUpdate)
     case .resolvedBalance: try followIt(shoot, balance: .beforeUpdate)
+    case .quit: try quitWhileUpdating(shoot)
     case .crash: try crash(shoot, environment["DOUBLE_STEP"] ?? "")
     }
 }

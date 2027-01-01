@@ -483,6 +483,7 @@ private let longerChecks = [
     check("Copied settings, a held slider and exports follow a double exposure to the file that Update writes") { try checkDoubles(root, .follows) }
     check("Update holds Exposure while the copy’s balance is pending") { try checkDoubles(root, .balance) }
     check("Update keeps held Exposure after As Shot resolves") { try checkDoubles(root, .resolvedBalance) }
+    check("Quit during Update keeps the photo and its edits, with the earlier file until the project is saved and the new one from then on") { try checkDoubles(root, .quit) }
     check("A crash right before or after Update saves leaves a whole double exposure, and no folder offers the other file") { try checkDoubles(root, .crash) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
