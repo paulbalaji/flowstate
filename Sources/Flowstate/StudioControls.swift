@@ -255,6 +255,7 @@ struct StudioPicker<T: Hashable>: View {
     @Environment(\.isEnabled) private var enabled
     @ViewState private var showing = false
     @ViewState private var hovering = false
+    @Environment(\.workspaceAppearance) private var appearance
     @ViewState private var cursor = 0
     @ViewState private var controlWidth: CGFloat = 0
     @FocusState private var navigating: Bool
