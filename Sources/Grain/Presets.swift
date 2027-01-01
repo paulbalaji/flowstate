@@ -6,7 +6,7 @@ package func skippedPhotoNames(_ photos: [String]) -> String {
     return photos.count > 3 ? names + " and \((photos.count - 3).formatted()) more" : names
 }
 
-private extension Profile {
+extension Profile {
     // A preset that brings a film replaces the whole profile. A treatment
     // alone can uncover a colour film that V put behind Monochrome.
     func applyingPreset(_ incoming: Profile) -> Profile {

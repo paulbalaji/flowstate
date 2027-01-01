@@ -172,6 +172,9 @@ extension Edits {
         if previous == nil {
             for i in photos.indices {
                 let own = photos[i].edits
+                if preset && groups.contains(.profile) {
+                    values[i].profile = own.profile.applyingPreset(profile)
+                }
                 if groups.contains(.heal) {
                     values[i].repairs = try repairs.map { try $0.adding(to: own.repairs) } ?? own.repairs
                 }

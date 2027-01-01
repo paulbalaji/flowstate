@@ -444,7 +444,13 @@ extension Checks {
             for (start, expected) in cases {
                 var result = Edits()
                 result.profile = start
+                var recipient = photo
+                recipient.edits = result
+                guard let stored = preset.saved else { throw Failure("Missing saved preset") }
+                let applied = try stored.edits.applying(to: [recipient], fromRaw: stored.raw, groups: stored.groups,
+                                                        previous: nil, preset: true).changes[0].edits
                 preset.apply(to: &result)
+                try expect(applied.profile == result.profile, "Applying preset \(i) matches hover on \(start)")
                 try expect(result.profile == expected[i] && result.profile.toggled == expected[i].toggled,
                            "Preset \(i) on \(start.rawValue) showing \(start.title) preserves the right film")
             }
