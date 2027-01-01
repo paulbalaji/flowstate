@@ -459,14 +459,8 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try shoot.menu("Create Virtual Copy")
     guard let copy = lib.active, copy.virtualCopy != nil else { throw Failure("No virtual copy") }
     if pendingBalance {
-        // Exports can leave As Shot cached. Start the copy cold and let the
-        // gated Update, rather than the audit, decide when its read finishes.
         try stage.key(5, "g")
         lib.stopMonitoring()
-        try shoot.finished("The RAW frame was not evicted") { await lib.viewer.trimCaches(keeping: nil) }
-        guard lib.engineFrame(copy) == nil else { throw Failure("The RAW frame is still cached") }
-        lib.change([copy.id], editsOnly: true) { $0.edits.warmth = 200 }
-        guard lib.active?.pendingBalance == true else { throw Failure("The virtual copy did not start with a pending balance") }
     }
 
     // Exposure is held on the copy while the frame changes from wide to upright.
@@ -474,11 +468,6 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try stage.key(7, "x")
     try shoot.settled()
     try shoot.allowed()
-    if pendingBalance {
-        guard let undo = lib.undo else { throw Failure("No Undo for the held Exposure") }
-        // The check runs inside one app event, including creation of the virtual copy.
-        while undo.groupingLevel > 0 { undo.endUndoGrouping() }
-    }
     var early = 0.0
     try shoot.holding(0, of: next) { gate, held in
         try stage.click("Update")
@@ -486,6 +475,21 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         let oldRead = pendingBalance ? HeldOriginalRead(copy.url) : nil
         defer { oldRead?.resume() }
         _ = lib.select([copy.id])
+        if pendingBalance {
+            // The Update preview can warm the old photo. Stage the pending
+            // balance after that preview, with both originals behind gates.
+            try shoot.finished("The RAW frame was not evicted") { await lib.viewer.trimCaches(keeping: nil) }
+            guard lib.engineFrame(copy) == nil, let undo = lib.undo else { throw Failure("The copy did not start cold with Undo available") }
+            while undo.groupingLevel > 0 { undo.endUndoGrouping() }
+            undo.groupsByEvent = false
+            undo.beginUndoGrouping()
+            lib.change([copy.id], editsOnly: true) { $0.edits.warmth = 200 }
+            undo.endUndoGrouping()
+            undo.groupsByEvent = true
+            guard lib.active?.id == copy.id, lib.active?.pendingBalance == true else {
+                throw Failure("The selected virtual copy did not start with a pending balance")
+            }
+        }
         try stage.click("Develop")
         try waitFor("No sliders") { stage.spoken.contains("Exposure") }
         let title = try shoot.place("Exposure"), rows = lib.keyboard.rows.allObjects.filter { $0.window != nil }.map { $0.convert($0.bounds, to: nil) }
@@ -493,7 +497,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         let size = SliderScale.row, thumb = CGPoint(x: row.midX + (size.label_width - size.field_width) / 2, y: row.midY)
         try shoot.drag(from: thumb, [CGSize(width: 12, height: 0), CGSize(width: 12, height: 0)]) {
             guard let draft = lib.draft, draft.id == copy.id, draft.edits.exposure != 0, !pendingBalance || draft.pendingBalance else {
-                throw Failure("Exposure isn’t held with the expected balance: \(lib.draft?.edits.exposure ?? 0)")
+                throw Failure("Held Exposure \(lib.draft?.edits.exposure ?? 0), selected copy \(lib.draft?.id == copy.id), pending \(lib.draft?.pendingBalance == true), old read held \(oldRead?.asked == true)")
             }
             early = draft.edits.exposure
             gate.signal()
