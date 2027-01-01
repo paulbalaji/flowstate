@@ -19,7 +19,7 @@ const allocator = std.heap.page_allocator;
 // Only the file-driven DNG frame keeps the original rotation here.
 // Some checked readers turn the sensor samples during preparation.
 pub export fn sg_dng_orientation(frame: *const develop.Prepared) u16 {
-    return if (frame.model == .dng) frame.rotation.tag() else 0;
+    return if (frame.model == .dng or frame.model == .bayer) frame.rotation.tag() else 0;
 }
 
 fn integers(ifd: Ifd, tag: u16, comptime n: usize) ![n]usize {
@@ -1104,16 +1104,6 @@ fn crop(raw: Ifd, g: Geometry, camera: []Camera) ![]Camera {
     return out;
 }
 
-// Reflect even dimensions to put red at the origin for the shared RGGB
-// interpolator. Undo the reflection before lens corrections and cropping.
-fn reflect(comptime T: type, pixels: []T, w: usize, red: usize) void {
-    const h = pixels.len / w;
-    if (red & 2 != 0) for (0..h / 2) |y| {
-        for (0..w) |x| std.mem.swap(T, &pixels[y * w + x], &pixels[(h - 1 - y) * w + x]);
-    };
-    if (red & 1 != 0) for (0..h) |y| std.mem.reverse(T, pixels[y * w ..][0..w]);
-}
-
 fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
     const bits = try value(raw, 258, null);
     if (bits < 8 or bits > 16) return error.UnsupportedBitDepth;
@@ -1144,10 +1134,10 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
             }
         }
         try mosaicCorrections(raw, 51009, g, red, active);
-        reflect(u16, active, g.w, red);
+        @import("bayer.zig").reflect(u16, active, g.w, red);
         try @import("bayer.zig").rggb(active, g.w, g.h, camera, neutral, 0, 65535);
     }
-    reflect(Camera, camera, g.w, red);
+    @import("bayer.zig").reflect(Camera, camera, g.w, red);
     return crop(raw, g, camera);
 }
 
@@ -1284,9 +1274,9 @@ test "Bayer phase preserves each measured colour through reflection" {
         var samples: [8 * 6]u16 = undefined;
         for (&samples, 0..) |*v, i| v.* = rgb[pattern[(i / 8 % 2) * 2 + i % 2]];
         var pixels: [48]Camera = undefined;
-        reflect(u16, &samples, 8, red);
+        @import("bayer.zig").reflect(u16, &samples, 8, red);
         try @import("bayer.zig").rggb(&samples, 8, 6, &pixels, .{ 0.5, 1, 0.7 }, 0, 65535);
-        reflect(Camera, &pixels, 8, red);
+        @import("bayer.zig").reflect(Camera, &pixels, 8, red);
         for (pixels, 0..) |pixel, i| {
             const c = pattern[(i / 8 % 2) * 2 + i % 2];
             try expect(rgb[c], pixel[c]);

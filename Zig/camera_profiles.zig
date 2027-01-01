@@ -107,7 +107,7 @@ const zr_donor = Profile{
     .illuminant2 = 21,
 };
 
-pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng, arw, nef, cr2, cr3, raf };
+pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng, arw, nef, cr2, cr3, raf, bayer };
 
 pub const Calibration = struct {
     // Project identity is a shortlist, never proof a file can be read.
@@ -146,6 +146,7 @@ pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
         .sony = .{ .matrices = a7_donor, .base_iso = 100, .red = .{ 0.05, -0.15 } },
     },
     .raf = .{ .noise_curve = true },
+    .bayer = .{ .noise_curve = true, .matrices = all_sensors },
     .dng = .{ .noise_curve = true, .estimate_floor = false },
     .q3 = .{
         .model = "Leica Q3",

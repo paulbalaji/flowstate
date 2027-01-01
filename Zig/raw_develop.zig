@@ -66,6 +66,7 @@ const Model = union(measured.Body) {
     cr2,
     cr3: struct { headroom_ev: f64 },
     raf,
+    bayer,
 };
 
 pub const Prepared = struct {
@@ -235,6 +236,48 @@ test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
     try std.testing.expectEqual(5, sg_raw_check(&file, file.len));
 }
 
+fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input) c_int {
+    if (!options.built_in or options.imported or options.detail) return 8;
+    if (camera.width * camera.height > 100_000_000) return @import("raw_support.zig").too_large;
+    const frame = destination orelse return 0;
+    const left, const top, const w, const h = camera.crop;
+    const width, const height = camera.rotation.size(w, h);
+    frame.* = .{
+        .model = .bayer,
+        .estimated_profile = true,
+        .lens_warning = true,
+        .iso = camera.iso,
+        .rotation = camera.rotation,
+        .width = width,
+        .height = height,
+        .neutral = camera.neutral,
+        .baseline = 0,
+    };
+    const samples = allocator.alloc(u16, camera.width * camera.height) catch return 5;
+    defer allocator.free(samples);
+    camera.decode(allocator, samples) catch |err| return cameraFailure(err, 17);
+
+    // Keep the original Bayer phase through the crop. Normalise each site
+    // before reflection so unequal black levels follow the right colour.
+    const active = samples[0 .. w * h];
+    for (0..h) |y| {
+        const start = (top + y) * camera.width + left;
+        for (samples[start..][0..w], 0..) |value, x| {
+            const black = camera.black[2 * ((y + top) & 1) + ((x + left) & 1)];
+            const span: u32 = camera.white - black;
+            active[y * w + x] = @intCast((@as(u32, @min(value, camera.white) -| black) * 65535 + span / 2) / span);
+        }
+    }
+    const red = (std.mem.indexOfScalar(u8, &camera.cfa, 0) orelse return 17) ^ (left & 1) ^ ((top & 1) << 1);
+    bayer.reflect(u16, active, w, red);
+    const pixels = allocator.alloc(Camera, active.len) catch return 5;
+    frame.colour.storage = pixels;
+    bayer.rggb(active, w, h, pixels, camera.neutral, 0, 65535) catch |err| return cameraFailure(err, 5);
+    frame.noise = if (camera.iso >= raw_noise.minimum_measured_iso) raw_noise.measure(active, pixels, w, 0, 65535) else raw_noise.estimate(active, w, 0, 65535);
+    bayer.reflect(Camera, pixels, w, red);
+    return 0;
+}
+
 fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     // Before the cameras, whose name a panorama keeps.
     const panorama = @import("panorama_file.zig");
@@ -243,6 +286,11 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         const frame = destination orelse return 0;
         frame.* = panorama.read(data, record) catch |reason| return @import("raw_support.zig").dngStatus(reason);
         return 0;
+    }
+    const rw2 = @import("rw2.zig");
+    if (rw2.recognises(data)) {
+        const camera = rw2.parse(data) catch |err| return if (err == error.DamagedFile) 17 else @import("raw_support.zig").rw2_layout;
+        return prepareBayer(camera, destination, options);
     }
     if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
         if (!options.built_in or options.imported or options.detail) return 8;
@@ -691,7 +739,7 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
                 .iphone => |phone| phone.bayer,
                 .dng => |layout| layout == .bayer,
                 .arw, .a7iv, .canon5d4, .cr2, .nef => !frame.reduced_raw,
-                .zr, .r6, .cr3, .gr3, .q3 => true,
+                .zr, .r6, .cr3, .gr3, .q3, .bayer => true,
             };
             if (is_bayer) {
                 const ratios = @import("bayer_colour.zig");
@@ -1405,7 +1453,7 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const p = try @import("dcp.zig").parse(data);
     const model = measured.cameras.get(frame.model).model;
     const supported = switch (frame.model) {
-        .cr2, .cr3, .dng, .raf => false,
+        .cr2, .cr3, .dng, .raf, .bayer => false,
         .r6 => |meta| std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name) and std.mem.eql(u8, p.calibration_signature, meta.cal.signature),
         .nef => false,
         .canon5d4, .zr => std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name),
@@ -1528,7 +1576,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         return sdr.finishHe(job.rgba, job.width, frame.he_iso, frame.input.imported);
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
-        .raf => {},
+        .raf, .bayer => {},
         .r6, .canon5d4, .cr2, .cr3, .dng, .arw => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .nef => unreachable,
@@ -1814,7 +1862,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
             } else if (ricoh_mono and !plus) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
             .nef => unreachable,
             .zr => .{ .zr = patch },
-            .arw, .raf => return 4,
+            .arw, .raf, .bayer => return 4,
             .a7iv => .{ .a7iv = patch },
             .iphone => .{ .iphone = if (!phone or edits.monochrome) null else profile.Phone.init(capture, @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)), p.look, treatment, &storage) },
         },
@@ -2194,7 +2242,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
     const profiles = [_]Treatment{ .standard, .colour, .monochrome, .embedded };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const name: []const u8 = switch (model) {
-            .cr2, .cr3, .dng, .raf => unreachable,
+            .cr2, .cr3, .dng, .raf, .bayer => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2279,7 +2327,7 @@ test "Monochrome gives an even patch the same grey in the preview and at full si
     defer allocator.free(out);
     for ([_]Model{ canon_5d, .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const p = testProfile(switch (model) {
-            .cr2, .cr3, .dng, .raf => unreachable,
+            .cr2, .cr3, .dng, .raf, .bayer => unreachable,
             .r6 => unreachable, // The next test, because its full size is fixed.
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2738,7 +2786,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
     const size = @sizeOf(@TypeOf(out));
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, phone }, 0..) |model, i| {
         const name: []const u8 = switch (model) {
-            .cr2, .cr3, .dng, .raf => unreachable,
+            .cr2, .cr3, .dng, .raf, .bayer => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -3216,7 +3264,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
     const settings = Settings{ .exposure_ev = 1, .develop = &.{ .contrast = 20 } };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, five, six }) |model| {
         const p = testProfile(switch (model) {
-            .cr2, .cr3, .dng, .raf => unreachable,
+            .cr2, .cr3, .dng, .raf, .bayer => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",

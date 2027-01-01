@@ -86,6 +86,16 @@ pub fn zrRelativeWithDirections(raw: []const u16, width: usize, height: usize, o
     return interpolate(.{ .black = zr_levels.black, .relative = true }, raw, width, height, output, neutral, .{ .directions = directions });
 }
 
+// Reflect even dimensions to put red at the origin for the shared RGGB
+// interpolator. Undo the reflection before lens corrections and cropping.
+pub fn reflect(comptime T: type, pixels: []T, w: usize, red: usize) void {
+    const h = pixels.len / w;
+    if (red & 2 != 0) for (0..h / 2) |y| {
+        for (0..w) |x| std.mem.swap(T, &pixels[y * w + x], &pixels[(h - 1 - y) * w + x]);
+    };
+    if (red & 1 != 0) for (0..h) |y| std.mem.reverse(T, pixels[y * w ..][0..w]);
+}
+
 pub fn rggb(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, black: u16, white: u16) !void {
     // These uncorrected strips have no bad-pixel opcode. Preserve zero as
     // a below-black code in the same way as other shadow samples.

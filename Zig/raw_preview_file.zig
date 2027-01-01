@@ -200,11 +200,11 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
     const end = @sizeOf(Header) + 6 * h.width * h.height;
     if (len < end) return null;
     const body = std.enums.fromInt(measured.Body, h.body) orelse return null;
-    if (body == .dng or body == .nef or body == .cr2 or body == .cr3 or body == .raf) return null;
+    if (body == .dng or body == .nef or body == .cr2 or body == .cr3 or body == .raf or body == .bayer) return null;
     const f = allocator.create(raw.Prepared) catch return null;
     f.* = .{
         .model = switch (body) {
-            .dng, .cr2, .cr3, .raf => unreachable,
+            .dng, .cr2, .cr3, .raf, .bayer => unreachable,
             .q3 => .q3,
             .gr3 => .gr3,
             .nef => unreachable,

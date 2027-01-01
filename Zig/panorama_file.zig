@@ -56,7 +56,7 @@ const Camera = struct {
             },
             .iphone => |m| self.phone = m.model,
             .dng => |layout| self.lift = layout == .bayer,
-            .canon5d4, .q3, .gr3, .a7iv, .zr, .cr2, .raf => {},
+            .canon5d4, .q3, .gr3, .a7iv, .zr, .cr2, .raf, .bayer => {},
         }
         return self;
     }
@@ -93,6 +93,7 @@ const Camera = struct {
             .cr2 => .cr2,
             .cr3 => .{ .cr3 = .{ .headroom_ev = self.ev } },
             .raf => .raf,
+            .bayer => .bayer,
         };
         p.exposure_offset = self.exposure_offset;
         frame.baseline = self.baseline;
@@ -454,7 +455,7 @@ fn testFrame(pixels: *[edge * edge][3]u16, body: measured.Body) Prepared {
             .arw => .{ .arw = .{ .red = .{ 0.05, -0.15 } } },
             .nef => .{ .nef = .{ .ev = 0.3, .lift_shadows = true } },
             .cr3 => .{ .cr3 = .{ .headroom_ev = 0.1 } },
-            inline .q3, .gr3, .zr, .cr2, .raf => |plain| plain,
+            inline .q3, .gr3, .zr, .cr2, .raf, .bayer => |plain| plain,
         },
         .camera_profile = blk: {
             var own = p;
@@ -462,7 +463,7 @@ fn testFrame(pixels: *[edge * edge][3]u16, body: measured.Body) Prepared {
             if (body == .arw) own.exposure_offset = 0.25;
             break :blk own;
         },
-        .estimated_profile = body == .arw or body == .cr3 or body == .raf or body == .nef,
+        .estimated_profile = body == .arw or body == .cr3 or body == .raf or body == .bayer or body == .nef,
         .input = .{ .built_in = true },
         .width = edge,
         .height = edge,

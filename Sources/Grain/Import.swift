@@ -324,6 +324,7 @@ extension Imaging {
 
     // ImageIO can report just a thumbnail for an unfamiliar DNG.
     static func needsDevelopedSize(_ ext: String, _ metadata: [CFString: Any]?) -> Bool {
+        if ext == "rw2" { return true }
         guard let metadata else { return true }
         // A readable RAF need not have a usable camera JPEG.
         if ext == "raf" {
@@ -342,11 +343,18 @@ extension Imaging {
         let source = CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input))
         let metadata = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
         let ext = input.pathExtension.lowercased()
-        guard metadata != nil || ext == "dng" || ext == "arw" || ext == "raf" else {
+        guard metadata != nil || ext == "dng" || ext == "arw" || ext == "raf" || ext == "rw2" else {
             if Self.raw.contains(ext) { try EngineFrame.checkDamage(bytes) }
             throw Failure("Invalid or unsupported image.")
         }
         var properties = metadata ?? [:]
+        if ext == "rw2" {
+            var exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+            if exif[kCGImagePropertyExifDateTimeOriginal] == nil {
+                for (key, value) in Photo.rawTime(bytes) { exif[key] = value }
+                properties[kCGImagePropertyExifDictionary] = exif
+            }
+        }
         let developedSize = Self.needsDevelopedSize(ext, metadata)
         let useEmbedded = embedded && !developedSize
         var corrections: sg_lens_corrections?
