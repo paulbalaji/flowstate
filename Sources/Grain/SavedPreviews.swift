@@ -10,7 +10,12 @@ package final class SavedPreviews: Sendable {
     private let isAlone: @Sendable () -> Bool
     // Names by original, with the photo and virtual copies that show each.
     private let drawn = OSAllocatedUnfairLock(initialState: [String: [String: Set<Photo.ID>]]())
-    private let turns = OSAllocatedUnfairLock(initialState: [Photo.ID: Int]())
+    private struct Tile: Equatable {
+        let url: URL
+        let turn = UUID()
+        var saving = false
+    }
+    private let requested = OSAllocatedUnfairLock(initialState: [Photo.ID: Tile]())
     private let queue = DispatchQueue(label: "com.paulbalaji.flowstate.tiles", qos: .utility)
     package let writing = DispatchGroup()
 
@@ -40,21 +45,44 @@ package final class SavedPreviews: Sendable {
         remove(replaced.filter { $0 != name })
     }
 
-    // A slider leaves only the picture it stops at. One at a time and behind everything
-    // else, so a slow or full disk holds nothing up. A picture that isn't saved is drawn again.
-    func keep(_ tile: CGImage, at url: URL, for photo: Photo, drawn: Bool, encode: @escaping @Sendable (CGImage) throws -> Data) {
-        let turn = turns.withLock { turns in
-            turns[photo.id, default: 0] += 1
-            return turns[photo.id]
+    func request(_ url: URL?, for id: Photo.ID) {
+        requested.withLock {
+            if $0[id]?.url != url { $0[id] = url.map { Tile(url: $0) } }
         }
+    }
+
+    // A new render replaces the file. Undo and virtual copies restore only
+    // missing files, reusing the exact JPEG when the tile already has one.
+    func keep(_ tile: Imaging.Preview, at url: URL, for photo: Photo, encode: @escaping @Sendable (CGImage) throws -> Data) {
+        guard let jpeg = tile.jpeg else { return }
+        let drawn = tile.finish == .drawn
+        let turn = requested.withLock { tiles -> Tile? in
+            guard var turn = tiles[photo.id], turn.url == url, !turn.saving else { return nil }
+            turn.saving = drawn
+            tiles[photo.id] = turn
+            return turn
+        }
+        guard let turn else { return }
         writing.enter()
-        queue.asyncAfter(deadline: .now() + .milliseconds(600)) { [self] in
+        let delay = jpeg.withLock { $0 == nil ? 600 : 0 }
+        queue.asyncAfter(deadline: .now() + .milliseconds(delay)) { [self] in
             defer { writing.leave() }
-            guard turns.withLock({ $0[photo.id] == turn }) else { return }
+            func current() -> Bool { requested.withLock { $0[photo.id] == turn } }
+            guard current() else { return }
+            defer {
+                if drawn {
+                    requested.withLock { if $0[photo.id] == turn { $0[photo.id]?.saving = false } }
+                }
+            }
             autoreleasepool {
-                let new = drawn || !FileManager.default.fileExists(atPath: url.path)
-                guard !new || (try? write(encode(tile), to: url)) != nil else { return }
-                show(url, for: photo, new: new)
+                let bytes = jpeg.withLock { $0 }
+                let new = (drawn && bytes == nil) || !Imaging.exists(url)
+                if new {
+                    guard let data = bytes ?? (try? encode(tile.image)), current(),
+                          (try? write(data, to: url)) != nil else { return }
+                    jpeg.withLock { $0 = data }
+                }
+                if current() { show(url, for: photo, new: new) }
             }
         }
     }

@@ -422,8 +422,8 @@ extension Checks {
         let plan = try await audit.plan([a])
         let checked = try await audit.copy(plan.items[0], second: nil)
         try bytesB.write(to: photo.url, options: .atomic)
-        let changedCopies = await audit.recheck()
-        try expect(checked.failures.isEmpty && changedCopies == [photo.url],
+        let changedCopies = await audit.recheck(added: [photo.url])
+        try expect(checked.failures.isEmpty && changedCopies.changed == [photo.url] && changedCopies.receipts.isEmpty,
                    "a replaced duplicate cannot count as a copy at the end of import")
         try bytesA.write(to: photo.url, options: .atomic)
 

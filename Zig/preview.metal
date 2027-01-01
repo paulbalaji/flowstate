@@ -38,7 +38,7 @@ struct GainMap {
 };
 struct Tables {
     float delivery[4097];
-    RGB destination[3], cameraMatrix[3], neutral;
+    RGB cameraMatrix[3], neutral;
     float red[2];
     uint softenGreen, sonyHues, estimatedCr3, knee;
     RGB nikonBlue;
@@ -199,7 +199,7 @@ float3 vibrance(float3 v, float amount) {
     return v + ((v - peak) * boost + shift);
 }
 
-// D50 Lab rays shared by the profile and final destination mapping.
+// D50 Lab rays shared by the profile and delivery.
 // Store f(X), f(Y), f(Z) directly to avoid cancelling the offsets at black.
 float3 labTransfer(float3 xyz) {
     const float d = 6.f / 29;
@@ -222,37 +222,29 @@ float whiteDrop(float3 f) {
     float knee = min(2.f, .25f * length(float2(500 * (f.x - f.y), 200 * (f.y - f.z))));
     return gap >= knee ? 0 : (knee * knee / (2 * knee - gap) - gap) / 116;
 }
-float3 convertToTarget(float3 rgb, device const Tables &t) {
-    if (!(features & (1 << 27))) return rgb;
-    return float3(dot(float3(t.destination[0]), rgb), dot(float3(t.destination[1]), rgb),
-                  dot(float3(t.destination[2]), rgb));
-}
-template <bool output> bool fits(float3 rgb, device const Tables &t) {
-    if (output) {
-        float3 v = convertToTarget(rgb, t);
-        return low(v) >= 0 && high(v) <= 1;
-    }
+template <bool output> bool fits(float3 rgb) {
+    if (output) return low(rgb) >= 0 && high(rgb) <= 1;
     float r = rgb.r, g = rgb.g, b = rgb.b;
     return r >= 0 && g >= .0001f * r && b >= .008f * g && .63f * r + .44f * g >= .09f * b
            && .82f * r + .27f * g >= .103f * b && .20f * r + .81f * b >= .041f * g
            && .05f * r + .96f * b >= .025f * g;
 }
 // Intersect the chord of the last Lab interval with all six faces of
-// the destination cube. Taking the first exit also handles cusps.
+// the ProPhoto cube. Taking the first exit also handles cusps.
 float exitFraction(float3 a, float3 b) {
     float3 distance = select(a, 1 - a, b > a);
     return saturate(low(distance / max(abs(b - a), 1e-20f)));
 }
 
-float boundary(float origin, float3 ray, device const Tables &t) {
+float boundary(float origin, float3 ray) {
     // Bound the interval on a coarse grid before the closed-form
     // intersection. Keep the two sampled endpoints for the chord.
     float lower = 0, upper = 1.25f;
-    float3 a = fromLab(origin), b = convertToTarget(fromLab(origin + ray * upper), t);
+    float3 a = fromLab(origin), b = fromLab(origin + ray * upper);
     for (uint i = 0; i < 8; ++i) {
         float mid = (lower + upper) * .5f;
-        float3 sample = convertToTarget(fromLab(origin + ray * mid), t);
-        if (low(sample) >= 0 && high(sample) <= 1) {
+        float3 sample = fromLab(origin + ray * mid);
+        if (fits<true>(sample)) {
             lower = mid;
             a = sample;
         } else {
@@ -262,24 +254,24 @@ float boundary(float origin, float3 ray, device const Tables &t) {
     }
     float f = exitFraction(a, b);
     float x = lower + (upper - lower) * f;
-    float3 c = convertToTarget(fromLab(origin + ray * x), t);
-    if (low(c) >= 0 && high(c) <= 1) return x + (upper - x) * exitFraction(c, b);
+    float3 c = fromLab(origin + ray * x);
+    if (fits<true>(c)) return x + (upper - x) * exitFraction(c, b);
     return lower + (x - lower) * exitFraction(a, c);
 }
-template <bool output> float3 compress(float3 rgb, device const Tables &t) {
+template <bool output> float3 compress(float3 rgb) {
     float3 lab = labPoint(rgb);
     float origin = lab.y - (output ? whiteDrop(lab) : 0);
     float3 ray = lab - origin;
     float knee = output ? .8f : .96f;
     float hi = 1 / knee;
-    if (fits<output>(rgb, t) && fits<output>(fromLab(origin + ray * hi), t)) return rgb;
+    if (fits<output>(rgb) && fits<output>(fromLab(origin + ray * hi))) return rgb;
     float lo = 0;
     if (output)
-        lo = boundary(origin, ray, t);
+        lo = boundary(origin, ray);
     else
         for (uint i = 0; i < 22; ++i) {
             float mid = (lo + hi) * .5f;
-            if (fits<output>(fromLab(origin + ray * mid), t))
+            if (fits<output>(fromLab(origin + ray * mid)))
                 lo = mid;
             else
                 hi = mid;
@@ -287,15 +279,14 @@ template <bool output> float3 compress(float3 rgb, device const Tables &t) {
     float excess = 1 - lo * knee, room = lo * (1 - knee);
     return fromLab(origin + ray * (lo * knee + room * excess / (room + excess)));
 }
-float3 deliverColour(float3 rgb, device const Tables &t) {
+float3 deliverColour(float3 rgb) {
     if (grey(rgb) <= 0) return 0;
     if (low(rgb) == high(rgb)) return min(rgb, 1.f);
-    return saturate(convertToTarget(compress<true>(rgb, t), t));
+    return saturate(compress<true>(rgb));
 }
 ushort4 encode(float3 v, device const Tables &t) {
     if (features & (1u << 31)) v = saturate(v);
-    else v = deliverColour(v, t);
-    if (features & (1 << 27)) return ushort4(ushort3(round(v * 65535)), 65535);
+    else v = deliverColour(v);
     float3 x = sqrt(v) * 4096;
     return ushort4(
         ushort3(round(float3(linear(t.delivery, x.r), linear(t.delivery, x.g), linear(t.delivery, x.b)))), 65535);
@@ -498,7 +489,7 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         toned = mix(toned, softenWhite(scene, scene * (value / peak), 0), t.dngWeight);
     }
     float3 colour = holdHue(scene, toned);
-    if (high(colour) != low(colour)) colour = compress<false>(colour, t);
+    if (high(colour) != low(colour)) colour = compress<false>(colour);
     if (t.softenGreen && colour.g > 0.25f && colour.g > max(colour.r, colour.b)) {
         float excess = colour.g - max(colour.r, colour.b);
         float amount = excess * smoothstep(0.f, colour.g / 8, excess) * smoothstep(0.25f, 0.75f, colour.g);
@@ -701,6 +692,16 @@ float localContrast(float x, float ev, float s) {
     return pow(saturate(.5f + (t - .5f) * gain), ev);
 }
 
+// Same warm midtone correction as saturation.zig, after combining masks.
+float3 saturateColour(float3 rgb, float y, float factor) {
+    float3 out = y + (rgb - y) * factor;
+    if (!(rgb.r > rgb.g && rgb.g > rgb.b && rgb.b > 0)) return out;
+    float gaps = (rgb.r - rgb.g) * ((rgb.g - rgb.b) / rgb.r);
+    float weight = clamp(out.b + .5f * rgb.b, 0.f, rgb.b) / rgb.r;
+    float offset = factor * (factor - 1) * gaps * weight;
+    return out + offset * float3(1, -.40473642435f, 1);
+}
+
 kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
@@ -797,7 +798,7 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
     if (features & 8192) {
         float y = grey(v);
         float factor = clamp(p.saturation + edits.value[Saturation] / 100, 0.f, 2.f);
-        if (factor != 1) v = y + (v - y) * factor;
+        if (factor != 1) v = saturateColour(v, y, factor);
     }
     if (features & 16384)
         for (uint c = 0; c < 3; ++c) {
@@ -1718,6 +1719,7 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
     else dst[p.pitch ? pos.y * p.pitch + pos.x : i] = encode(v, t);
 }
 
+// Files reach sRGB and Display P3 only here. Each channel is clipped.
 // D50 ICC primaries, inverse(destination) * working. Both destinations
 // use the sRGB transfer curve. Only JPEG puts transparency on white.
 kernel void exportRGB(device const ushort4 *src [[buffer(0)]], device uchar4 *dst [[buffer(1)]],
@@ -3111,7 +3113,7 @@ kernel void cameraJoint(device const RGB *ratios [[buffer(0)]], device const RGB
     out[i] = mix(original, pooled / total, a.w);
 }
 
-inline Stored restored(device const Stored *src, device const RGB *cells, constant cameraNoise::Filter &f, uint2 p, bool highISO, device const float4 *table) {
+inline Stored restored(float3 value, device const RGB *cells, constant cameraNoise::Filter &f, uint2 p, bool highISO, device const float4 *table) {
     using namespace cameraNoise;
     uint2 grid = (uint2(f.width, f.height) + 7) / 8;
     uint2 q = (p + 4) / 8;
@@ -3121,8 +3123,6 @@ inline Stored restored(device const Stored *src, device const RGB *cells, consta
     float3 left = mix(float3(top[lo.x]), float3(bottom[lo.x]), t.y);
     float3 right = mix(float3(top[hi.x]), float3(bottom[hi.x]), t.y);
     float3 ratio = mix(left, right, t.x);
-    uint i = (p.y + f.top) * f.stride + p.x + f.left;
-    float3 value = float3(open(src[i], f.knee));
     float most = brightest(f.knee);
     float y = max(0.f, luminance(value, f));
     float3 noise = f.shot * value + float3(f.read);
@@ -3163,10 +3163,69 @@ inline Stored restored(device const Stored *src, device const RGB *cells, consta
     return close(int3(clamp(colour + .5f, 0.f, most)), f.knee);
 }
 
+// See clean_mix.zig. Use the cleaned samples before pooling to tell the
+// two sides of a colour edge apart. Keep the light of the mixed pixel.
+inline float3 edgeColour(device const Stored *clean, constant cameraNoise::Filter &f,
+                         uint i, float3 centre, float3 colour, float left) {
+    float3 light = f.weights;
+    float y = dot(centre, light);
+    float3 sum = centre, product = centre * y;
+    float low = y, high = y;
+    for (uint k = 0; k < 4; ++k) {
+        uint d = (k < 2 ? 1 : f.stride) * ((k & 1) ? 7 : 4);
+        float3 a = float3(open(clean[i - d], f.knee));
+        float3 b = float3(open(clean[i + d], f.knee));
+        float u = dot(a, light), v = dot(b, light);
+        low = min(low, min(u, v));
+        high = max(high, max(u, v));
+        sum += a + b;
+        product += a * u + b * v;
+    }
+    float span = high - low, level = dot(colour, light);
+    if (low <= .08f * high || span <= .28f * high || level <= 0) return colour;
+
+    float3 mean = sum / 9;
+    // Match clean_mix.edgeColour. A blue lamp can have very little Y.
+    float3 balanced = mean * float3(f.gain);
+    float red = smoothstep(0.f, .1f, 1 - max(balanced.g, balanced.b) / max(1.f, balanced.r));
+    if (red == 0) return colour;
+    float m = dot(mean, light);
+    float3 cov = product - sum * m;
+    float3 slope = cov / max(1.f, dot(cov, light));
+    float3 same = mean + (y - m) * slope;
+    float3 target = same * (level / max(1.f, dot(same, light)));
+    float edge = smoothstep(.28f, .60f, span / high);
+    float support = smoothstep(2.f, 5.f, span * rsqrt(1.f + f.read[1] + f.shot[1] * high));
+    float3 d = (mean - m * slope) * float3(f.gain) * (span / (high * low));
+    float trust = smoothstep(.08f, .23f, low / high) * smoothstep(.15f, .7f, dot(d, d));
+    // Only the all-clean end of Fit's parabola has left == 0.
+    float weight = left == 0 ? 8.f / 9 : saturate(2.1f * (1 - left));
+    float amount = weight * f.strength * edge * support * trust * red;
+
+    // Stronger colour may only grow along the existing hue.
+    float3 axis = colour - level * float3(f.neutral);
+    float gain = dot(target - colour, axis) / max(1.f, dot(axis, axis));
+    if (gain > 0) {
+        float signal = level * rsqrt(1.f + f.read[1] + f.shot[1] * level);
+        target = colour + axis * min(gain, 1.f) * (1 - smoothstep(6.f, 8.f, signal));
+    } else if (y < m || gain < -1) target = colour + axis * max(-1.f, gain);
+    if (any(target > brightest(f.knee)) || any(target < 0)) return colour;
+    return mix(colour, target, amount);
+}
+
 kernel void cameraRestore(device const Stored *src [[buffer(0)]], device const RGB *cells [[buffer(1)]],
                           device Stored *dst [[buffer(2)]], device const float4 *table [[buffer(4)]], constant cameraNoise::Filter &f [[buffer(5)]],
                           constant uint2 &origin [[buffer(7)]], uint2 p [[thread_position_in_grid]]) {
-    dst[p.y*f.width + p.x] = restored(src, cells, f, p + origin, features, table);
+    uint2 q = p + origin;
+    uint i = (q.y + f.top) * f.stride + q.x + f.left;
+    float3 value = float3(open(src[i], f.knee));
+    Stored result = restored(value, cells, f, q, features & 1, table);
+    // The all-clean end of Fit's interpolation, before reducing the band.
+    if ((features & 2) && all(q >= 7) && all(q + 7 < uint2(f.width, f.height))) {
+        float3 colour = edgeColour(src, f, i, value, float3(open(result, f.knee)), 0);
+        result = close(int3(clamp(colour + .5f, 0.f, brightest(f.knee))), f.knee);
+    }
+    dst[p.y*f.width + p.x] = result;
 }
 
 // See clean_mix.zig. A plane can lie turned, masks belong to the upright photo.
@@ -3185,7 +3244,7 @@ struct Upright {
         return shares[low] + (shares[low + 1] - shares[low]) * (place - low);
     }
 };
-struct MixCodes { cameraNoise::Filter filter; Upright upright; };
+struct MixCodes { cameraNoise::Filter filter; Upright upright; uint rows; };
 
 kernel void mixCamera(device const Stored *clean [[buffer(0)]], device Stored *out [[buffer(1)]],
                       device const RGB *cells [[buffer(2)]], device const float4 *table [[buffer(4)]],
@@ -3196,10 +3255,15 @@ kernel void mixCamera(device const Stored *clean [[buffer(0)]], device Stored *o
     if (left == 1) return;
     constant cameraNoise::Filter &f = m.filter;
     uint i = p.y * f.width + p.x;
-    Stored quiet = (features & 2) ? restored(clean, cells, f, p, features & 1, table)
-                                  : clean[(p.y + f.top) * f.stride + p.x + f.left];
-    float3 root = left * sqrt(float3(open(out[i], f.knee))) + (1 - left) * sqrt(float3(open(quiet, f.knee)));
-    out[i] = close(int3(clamp(root * root + .5f, 0.f, brightest(f.knee))), f.knee);
+    uint2 q = p + uint2(f.left, f.top);
+    uint j = q.y * f.stride + q.x;
+    float3 centre = float3(open(clean[j], f.knee));
+    float3 quiet = (features & 2) ? float3(open(restored(centre, cells, f, p, features & 1, table), f.knee)) : centre;
+    float3 root = left * sqrt(float3(open(out[i], f.knee))) + (1 - left) * sqrt(quiet);
+    float3 colour = root * root;
+    if ((features & 3) == 3 && all(q >= 7) && all(q + 7 < uint2(f.stride, m.rows)))
+        colour = edgeColour(clean, f, j, centre, colour, left);
+    out[i] = close(int3(clamp(colour + .5f, 0.f, brightest(f.knee))), f.knee);
 }
 
 struct MixStages { uint width, count; float middle; Upright upright; };

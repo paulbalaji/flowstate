@@ -189,6 +189,10 @@ The [Nikon D5600](https://rawdb.dnglab.org/sets/Nikon/D5600) at ISO 12800 and [F
 
 For the branches, use [MaySeikatsu’s Nikon ZR FX L](https://rawdb.dnglab.org/sets/Nikon/ZR) at ISO 400 (CC0). From each 6048 × 4032 import, take the same 64 × 45 pixels at (5522, 1418), enlarge them eight times without smoothing and save an sRGB PNG. Use 0.12.0 for the first picture and 0.13.0 for the second.
 
+### 0.16.0
+
+Both comparisons use Colour, As Shot and Exposure −2. For the [Nikon photo by nonophuran](https://discuss.pixls.us/t/55262), take 898 × 798 pixels at (1001, 1950). For the [Canon EOS 700D sunset by dqpcoxeas](https://discuss.pixls.us/t/60662), take 228 × 130 pixels at (2242, 1700) and enlarge three times without smoothing. The Releases page shows a wider comparison of the Nikon photo. The originals and all these crops are [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 ### Pictures on the roadmap and releases pages
 
 `orientation` is 796 × 332 at (452, 784) of `screenshots/library`.

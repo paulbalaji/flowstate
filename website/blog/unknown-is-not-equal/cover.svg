@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>Two missing fields do not make the files equal</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+<path d="M34 360V40H174L230 96V360ZM370 360V40H510L566 96V360Z" fill="#333"/>
+<path d="M174 40V96H230ZM510 40V96H566Z" fill="#8f8f8f"/>
+<g font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-weight="600" font-size="216" letter-spacing="-10" fill="#cfcfcf" text-anchor="middle"><text x="126" y="280">?</text><text x="462" y="280">?</text></g>
+<path d="M249 177H351M249 225H351M267 275L333 127" fill="none" stroke="#f01d10" stroke-width="20"/>
+</svg>

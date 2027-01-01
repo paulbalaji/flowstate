@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Check how much stack the engine can need to open a photo and to clean it of noise.
+"""Check how much stack the engine needs to prepare RAW photos.
 
     Scripts/stack.py PROGRAM [KB]
 
 Photos are read on worker threads, which macOS gives 512 KB, and a frame that
 is too large ends the app. Tests only reach the paths of the files they have.
-This adds up the frames of every path under sg_raw_prepare and sg_raw_clean in
+This adds up the frames under each RAW entry point listed below in
 the machine code of a linked program, so it knows all cameras. Calls into macOS
 count as nothing.
 """
@@ -14,7 +14,9 @@ import subprocess
 import sys
 
 LIMIT = 128
-ROOTS = {"_sg_raw_prepare": "Opening a photo", "_sg_raw_clean": "Cleaning it of noise"}
+ROOTS = {"_sg_raw_prepare": "Opening a photo", "_sg_raw_clean": "Cleaning it of noise",
+         "_sg_raw_restore": "Restoring a preview", "_sg_raw_colour": "Reducing colour noise",
+         "_sg_raw_reduce": "Reducing a photo"}
 
 
 def run(*command):

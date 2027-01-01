@@ -347,6 +347,9 @@ td:last-child { color: var(--bright) }
 .measured p + p, .measured h2 + p { margin-top: var(--step) }
 .measured th span { display: block; font-size: .875rem }
 .measured td { white-space: nowrap }
+.measured td small { display: block; color: var(--text); font-size: .8125rem }
+.prose .fixes td { text-align: left; color: var(--text) }
+.prose .fixes th { width: 25%; color: var(--bright) }
 .measured td:last-child { width: 8.5rem }
 .measured .fine { font-size: .875rem }
 p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) }
@@ -527,6 +530,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   :is(.prose, .steps, .measured) > :is(h2, ol, .times), :is(.prose, .measured) > div > :first-child { margin-top: calc((1cap - 1lh) / 2) }
   .measured > figure > p:first-child, .measured .path p { margin-top: calc((1cap - 1lh) / 2) }
   .measured thead :is(th, td) { padding-top: 0 }
+  .prose > .fixes { margin-top: calc((1cap - 1lh) / 2 - .5rem) }
 }
 @media (min-width: 75.01rem) {
   .facts > :is(h2, ul), #install > h1, #install > div > :first-child { margin-top: calc((1cap - 1lh) / 2) }

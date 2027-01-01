@@ -162,6 +162,11 @@ export fn sweep_resident_bytes() usize {
 
 const raw = @import("raw_develop.zig");
 
+// A finished picture's Metal preview brings colours into ProPhoto as the camera's does.
+export fn sweep_deliver(pixels: [*][3]f32, count: usize) void {
+    for (pixels[0..count]) |*pixel| pixel.* = @import("gamut.zig").deliver(pixel.*);
+}
+
 pub export fn sweep_profile(frame: *const raw.Prepared, pixels: [*][4]u16, w: usize, h: usize, options: *const raw.Settings) c_int {
     return raw.sg_raw_profile(frame, if (options.monochrome) 2 else 1, pixels, w, h, options);
 }

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 392 323" width="392" height="323" font-family="system-ui, sans-serif" font-size="16" fill="#e8e8e8" text-anchor="middle">
+  <title>Where Copy finishes for RAW photos in 0.15.0 and 0.16.0</title>
+  <defs>
+    <path id="arrow" d="M0 0v23m-5-5 5 5 5-5" stroke="#aaa" stroke-width="2" fill="none"/>
+    <g id="finish"><rect width="182" height="40" rx="6" fill="#ed4639"/><text x="91" y="26" fill="#080808" font-weight="600">Copy finishes</text></g>
+  </defs>
+  <text x="91" y="16" font-weight="600">0.15.0</text><text x="301" y="16" font-weight="600">0.16.0</text>
+  <rect y="30" width="392" height="41" rx="6" fill="#292929"/>
+  <text x="196" y="56">Copy each file and check the copy</text>
+  <use href="#arrow" x="91" y="76"/><use href="#arrow" x="301" y="76"/>
+  <rect y="104" width="182" height="60" rx="6" fill="#424242"/>
+  <text x="91" y="128">Read RAW pixels</text><text x="91" y="150">for Grid</text>
+  <rect x="210" y="104" width="182" height="60" rx="6" fill="#292929"/>
+  <text x="301" y="128">Use the camera</text><text x="301" y="150">preview in Grid</text>
+  <use href="#arrow" x="91" y="169"/><use href="#arrow" x="301" y="169"/>
+  <use href="#finish" y="197"/><use href="#finish" x="210" y="197"/>
+  <use href="#arrow" x="301" y="242"/>
+  <rect x="210" y="270" width="182" height="52" rx="6" fill="#424242"/>
+  <text x="301" y="290">Read RAW pixels</text><text x="301" y="311">in the background</text>
+</svg>

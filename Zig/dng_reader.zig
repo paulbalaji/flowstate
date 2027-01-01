@@ -1954,7 +1954,7 @@ test "a tiny positive DNG baseline preserves sky colour across zero" {
         }
         if (!preview.sg_metal_available()) continue;
         var input: [*]f32 = undefined;
-        const canvas = preview.sg_preview_prepare(w, h, 768, &.{ .frame = reduced }, &input) orelse return error.Metal;
+        const canvas = preview.sg_preview_prepare(w, h, 768, reduced, &input) orelse return error.Metal;
         defer preview.sg_preview_release(canvas);
         var elapsed: f64 = 0;
         const drawn = preview.sg_preview_render(canvas, &.{}, &elapsed) orelse return error.Metal;

@@ -146,11 +146,15 @@
 <figcaption>We replaced <code>quiet(late, v)</code> with <code>v</code>. The two checks below it still pass. They test which setting we pick.</figcaption>
 </figure>
 <p>Would the comparison look worse? We haven’t rendered an ISO 320 GR III file both ways to check. The tests that compare real camera files with references don’t run in CI and we didn’t run them here.</p>
+<aside>
+<p><strong>Since then, 1 January, 0.16.0.</strong> We wrote <a href="/blog/a-test-for-stale-pixels/">a test for stale pixels</a> and took the safeguards out one at a time to see what it missed.</p>
+</aside>
       <!-- /story -->
       </article>
     </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/one-sentence-three-days-later/" rel="prev"><span>Previous</span> <strong>I said one sentence. It was still working three days later</strong></a>
+      <a class="next" href="/blog/unknown-is-not-equal/" rel="next"><span>Next</span> <strong>Unknown is not equal to unknown</strong></a>
     </nav>
   </main>
 

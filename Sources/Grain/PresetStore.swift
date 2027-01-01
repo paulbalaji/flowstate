@@ -191,7 +191,7 @@ package struct PresetStore: Sendable {
         let file = removed.appending(path: UUID().uuidString + ".fspreset", directoryHint: .notDirectory)
         try Imaging.publishExclusive(preset.id.path, to: file.path)
         Task.detached(priority: .utility) {
-            do { try FileManager.default.trashItem(at: file, resultingItemURL: nil) }
+            do { try Imaging.moveToTrash(file) }
             catch { await retained("Could not move “\(preset.name)” to the Trash. Kept at \(file.path).") }
         }
     }

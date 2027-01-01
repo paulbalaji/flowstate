@@ -27,6 +27,12 @@ if [[ $action == library && $3 == FlowstateMac ]]; then
         }
         END { if (bad) exit 1 }
     ' Sources/Flowstate/*.swift >&2
+    # Only Imaging.moveToTrash knows that a check has a Trash of its own.
+    if [[ $(cat Sources/{Flowstate,Grain}/*.swift | grep -c trashItem) != 1 ]]; then
+        grep -n trashItem Sources/{Flowstate,Grain}/*.swift >&2
+        echo "Use Imaging.moveToTrash" >&2
+        exit 1
+    fi
 fi
 build=(swift build -c release)
 unset FLOWSTATE_TIMING
@@ -158,7 +164,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>LSItemContentTypes</key><array><string>com.paulbalaji.flowstate.project</string></array>
   </dict></array>
   <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.15.0</string>
+  <key>CFBundleShortVersionString</key><string>0.16.0</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSRemovableVolumesUsageDescription</key><string>Import photographs from a memory card you choose.</string>

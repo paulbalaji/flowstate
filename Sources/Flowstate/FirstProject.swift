@@ -13,6 +13,10 @@ struct FirstProject: View {
         let hint = "Create a project or drop photos, a folder or a card here."
         Button { projects.choose(create: true) } label: {
             VStack(spacing: layout.spacing) {
+                HStack(spacing: 10) {
+                    LogoMark(height: 24)
+                    Wordmark(height: 22)
+                }.foregroundStyle(Color.active).padding(.bottom, 2 * layout.spacing)
                 FlatButtonBody(look: ControlLook(hovering: hovering, focused: focused), primary: true) {
                     Text("New Project…").font(.system(size: Style.body, weight: .medium)).padding(.horizontal, 11)
                 }

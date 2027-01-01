@@ -60,7 +60,56 @@ package struct Delivery: Sendable {
             }
         }
     }
-    package enum Kind: String, Sendable { case jpeg = "JPEG", tiff = "TIFF", original = "RAW" }
+    package enum Kind: String, Sendable {
+        case jpeg = "JPEG", tiff = "TIFF", original = "RAW"
+
+        // The encoder and its charge use the same output kind. Develop still
+        // sees the original dimensions even when the last step is a resize.
+        func reservation(for photo: Photo) -> UInt64 {
+            let pixels = Double(photo.width) * Double(photo.height)
+            func bytes(_ rate: Double, plus overhead: Double = 64e6) -> UInt64 {
+                UInt64(min(12e9, max(64e6, pixels * rate + overhead)))
+            }
+            // Until Add reads the header, startPhoto owns the final estimate.
+            guard !photo.needsDetails else { return bytes(Imaging.bytesPerPixel) }
+            switch self {
+            case .original:
+                return bytes(Imaging.bytesPerPixel)
+            case .jpeg, .tiff:
+                switch photo.format {
+                case "DNG", "CR2", "CR3", "ARW", "NEF", "RAF":
+                    // Metal bands still need the sensor, colour noise and
+                    // RGBA16 output. Follow Edges can keep full mask planes.
+                    if photo.edits.masks?.needsPlane == true {
+                        // The full rate already covers the fixed costs on
+                        // large RAWs. Keep three 60 MP brushes within 12 GB.
+                        return max(128_000_000, bytes(Imaging.bytesPerPixel, plus: 0))
+                    }
+                    // The cleaned frame is released before sharpening. Allow for
+                    // its fixed cost once, including when Noise is used alone.
+                    if self == .tiff { return bytes(36) }
+                    return bytes(24, plus: photo.format != "RAF" && photo.edits.cameraNoise.mixed ? 80e6 : 64e6)
+                case "JPG", "JPEG", "HEIC", "TIF", "TIFF", "PNG":
+                    // Finished photos also hold a float RGB plane. Mask
+                    // workspaces can exceed 64 bytes/pixel on small photos.
+                    if photo.edits.masks != nil { return bytes(Imaging.bytesPerPixel, plus: 512e6) }
+                    if photo.isJPEG {
+                        // Neighbour filters need extra planes. Texture keeps
+                        // the whole guide through 4096 × 2048 before banding.
+                        let basic = photo.edits.basic ?? BasicEdits()
+                        let detail = photo.edits.finishing ?? FinishingEdits()
+                        let neighbours = basic.texture != 0 || basic.clarity != 0 || basic.dehaze != 0
+                            || detail.sharpen > 0 || detail.luminance > 0 || detail.chroma > 0
+                            || photo.edits.glow?.active == true || photo.edits.repairs != nil
+                        return neighbours ? bytes(52, plus: 224e6) : bytes(44, plus: 128e6)
+                    }
+                    return bytes(Imaging.bytesPerPixel)
+                default:
+                    return bytes(Imaging.bytesPerPixel)
+                }
+            }
+        }
+    }
 
     // Only consecutive rendered copies can borrow the same verified RAW.
     // A brush must bind to the unfiltered original before colour noise reduction.
@@ -879,11 +928,15 @@ package struct DeliveryBatch: Sendable {
     package var count: Int { plans.count }
     package var photoIDs: [Photo.ID] { plans.flatMap(\.photoIDs) }
     package func workers(memory: UInt64) -> Int {
+        workers(in: plans.indices, memory: memory)
+    }
+
+    fileprivate func workers(in order: some Sequence<Int>, memory: UInt64) -> Int {
         // Stop after a confirmed replacement before touching the next file.
         guard replacements.isEmpty else { return 1 }
-        // Resizing happens after Develop. Account for full originals.
-        let largest = plans.flatMap(\.outputs).map { Double($0.source.width) * Double($0.source.height) }.max() ?? 0
-        return min(count, PhotoBudget.exportWorkers(largest, memory: memory))
+        // Partners in one delivery run in series on the same actor.
+        let charges = order.map { plans[$0].outputs.map { $0.kind.reservation(for: $0.source) }.max() ?? 0 }
+        return PhotoBudget.exportWorkers(charges, memory: memory)
     }
 }
 
@@ -1031,7 +1084,7 @@ extension Imaging {
     // permission to another file which appears while a batch is running.
     @concurrent package nonisolated func prepareExport(_ selection: [Photo], project: [Photo], folder: URL, options: ExportOptions,
                                journal: Project.Journal? = nil,
-                               trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) async throws -> DeliveryBatch {
+                               trash: @escaping @Sendable (URL) throws -> Void = Imaging.moveToTrash) async throws -> DeliveryBatch {
         let folder = try await PhotoBudget.reading(folder) { folder.standardizedFileURL.resolvingSymlinksInPath() }
         let replaces = options.conflict == .replace
         let snapshot = try await OriginalFiles(in: folder).checking(project.map(\.url.path) + selection.map(\.url.path), replacing: replaces)
@@ -1172,7 +1225,10 @@ extension Imaging {
                 report.skip(output, skip)
                 continue
             }
-            let turn = await startPhoto(output.source, .export, bytesPerPixel: Int(Self.bytesPerPixel))
+            // Unfinished Add records still need the original header and file stamp.
+            let turn = output.source.needsDetails
+                ? await startPhoto(output.source, .export, bytesPerPixel: Int(Self.bytesPerPixel))
+                : await PhotoBudget.start(.export, bytes: output.kind.reservation(for: output.source), memory: memory)
             var release: PhotoBudget.Turn? = turn
             defer { release?() }
             await journal?.started(output.name)
@@ -1271,6 +1327,11 @@ actor ExportRender {
 private actor ExportOriginal {
     private var frame: EngineFrame?
     private var saved: (stamp: FileStamp, data: Data)?
+    // Copies can wait between turns. Keep the shared RGB16 frame and
+    // verified file charged until the last copy releases this actor.
+    private var retained: UInt64 = 0
+
+    deinit { PhotoBudget.detail(from: retained, to: 0) }
 
     func open(_ photo: Photo, imaging: Imaging) async throws -> (Data, EngineFrame) {
         try Task.checkCancellation()
@@ -1279,11 +1340,16 @@ private actor ExportOriginal {
         if let saved, let frame, saved.stamp == stamp, !saved.stamp.coarseTimes {
             return (saved.data, frame)
         }
-        let data = try await Imaging.verifiedOriginal(photo)
+        let data = try await imaging.engine.read(photo)
         // Other copies can enter while we recheck the stamp. Those that
         // verified the same digest can already use the decoded frame.
         let frame = try self.frame ?? EngineFrame.forExport(data, edits: photo.edits, imaging: imaging).0
         self.frame = frame
+        defer {
+            let bytes = UInt64(frame.width * frame.height * 6 + (saved?.data.count ?? 0))
+            PhotoBudget.detail(from: retained, to: bytes)
+            retained = bytes
+        }
         if let stamp, try await FileStamp.read(photo.url) == stamp { saved = (stamp, data) }
         return (data, frame)
     }
@@ -1306,7 +1372,6 @@ extension Imaging {
         if memory < 16 << 30, options.format != .raw {
             await releaseNativeSamples()
         }
-        let workers = batch.workers(memory: memory)
         let parent = batch.parent.reconnected(at: batch.location)
         let hold = parent.hold()
         defer { try? hold?.close() }
@@ -1321,6 +1386,7 @@ extension Imaging {
         if !deferred.isEmpty {
             order.sort { !batch.plans[$0].outputs.contains(where: waits) && batch.plans[$1].outputs.contains(where: waits) }
         }
+        let workers = batch.workers(in: order, memory: memory)
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
             var results = batch.plans.map(DeliveryReport.init)
             var queue = JobQueue(count: batch.count, workers: workers)

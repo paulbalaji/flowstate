@@ -48,7 +48,7 @@ struct PanoramaSheet: View {
             }
         }
         .font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())
-        .padding(Style.margin).frame(maxWidth: 1200, maxHeight: 640).dialogueSurface().padding(16)
+        .frame(idealHeight: 640, maxHeight: 640).dialogue(.wide)
         .task {
             do {
                 let first = try await lib.viewer.sketch(shots)

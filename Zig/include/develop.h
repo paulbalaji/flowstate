@@ -193,14 +193,6 @@ enum { SG_REPAIR_ADD, SG_REPAIR_UPDATE, SG_REPAIR_DELETE, SG_REPAIR_FIT };
 int32_t sg_spots_edit(struct sg_spots *, const sg_spot_view *, uint32_t action,
                       size_t index, sg_repair, const sg_spot_point *path, size_t count);
 
-// Row-major linear ProPhoto to output RGB, with white mapped to (1,1,1).
-// For display, supply the screen's own matrix in the same convention.
-// Map in place after Develop, before the output transfer function.
-// count is width * height * 3 floats. Result is linear destination RGB.
-// 0 success, 1 null argument, 2 invalid layout or matrix, 7 processing error.
-int32_t sg_deliver(float *pixels, size_t count, size_t width, size_t height,
-                   const double matrix[9]);
-
 #ifdef __cplusplus
 }
 #endif

@@ -1556,7 +1556,7 @@ const Encoding = struct {
 };
 
 pub fn deliveryCodes(pixel: Linear, built_in: bool) [4]u16 {
-    const rgb = if (built_in and !interior(pixel)) gamut.deliver(gamut.prophoto, pixel) else pixel;
+    const rgb = if (built_in and !interior(pixel)) gamut.deliver(pixel) else pixel;
     const transfer = &tables().encoding;
     return .{ transfer.encode(rgb[0]), transfer.encode(rgb[1]), transfer.encode(rgb[2]), 65535 };
 }
@@ -1569,7 +1569,7 @@ test "native delivery agrees with the profile at every half code and inside the 
     }
     for (0..16) |i| for (0..16) |j| for (0..16) |k| {
         const pixel = Linear{ @as(f32, @floatFromInt(i)) / 25, @as(f32, @floatFromInt(j)) / 25, @as(f32, @floatFromInt(k)) / 25 };
-        const rgb = gamut.deliver(gamut.prophoto, pixel);
+        const rgb = gamut.deliver(pixel);
         const codes = deliveryCodes(pixel, true);
         for (rgb, codes[0..3]) |x, v| try std.testing.expectEqual(proPhoto(x), v);
     };

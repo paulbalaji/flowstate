@@ -60,9 +60,14 @@ pub export fn sg_masks_active(set: ?*const m.Set) bool {
     return false;
 }
 
+pub export fn sg_masks_change_saturation(set: ?*const m.Set) bool {
+    const masks = set orelse return false;
+    return masks.changesSlider("saturation", false);
+}
+
 pub export fn sg_masks_change_exposure(set: ?*const m.Set, lower_only: bool) bool {
     const masks = set orelse return false;
-    if (lower_only) return masks.lowersExposure();
+    if (lower_only) return masks.changesSlider("exposure", true);
     for (masks.masks) |mask| if (mask.active() and mask.edits.exposure != 0) return true;
     return false;
 }

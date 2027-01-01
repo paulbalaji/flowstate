@@ -187,8 +187,9 @@ const Roll = struct {
             const r = ((u - right / 2) * (u - right / 2) + (v - bottom / 2) * (v - bottom / 2)) * corner;
             const gain: f32 = @floatCast(self.source.gain * @exp(self.shade * r));
             const code = bilinear(self.half, self.cols, cu, cv);
-            self.layer.cut[i] = cutBy(code);
-            self.layer.pixels[i] = panorama.recovered(code, self.neutral) * @as(RGB, @splat(gain));
+            const sample = self.source.highlight(code, self.neutral);
+            self.layer.cut[i] = sample.cut;
+            self.layer.pixels[i] = sample.value * @as(RGB, @splat(gain));
         };
     }
 };

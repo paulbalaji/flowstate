@@ -80,6 +80,97 @@ pub const Mix = extern struct {
     }
 };
 
+const RGB = @Vector(3, f32);
+
+fn dot(a: RGB, b: RGB) f32 {
+    return @reduce(.Add, a * b);
+}
+
+fn splat(x: f32) RGB {
+    return @splat(x);
+}
+
+fn rise(low: f32, high: f32, x: f32) f32 {
+    return @import("raw_shadows.zig").smooth((x - low) / (high - low));
+}
+
+/// The colour of an 8 x 8 cell can spread over a sharp edge. Fit each
+/// channel to light on the cleaned mosaic's two axes, half a cell and
+/// nearly a cell away. Include the centre so thin lines have a vote.
+/// Keep the mixed light, including its grain. See edgeColour in Metal.
+fn edgeColour(clean: []const Camera, scale: sample.Scale, f: *const chroma.Filter, i: usize, colour: RGB, left: f32) RGB {
+    const centre: RGB = @floatFromInt(scale.openRgb(clean[i]));
+    const y = dot(centre, f.weights);
+    var sum = centre;
+    var product = centre * splat(y);
+    var low = y;
+    var high = y;
+    for ([_]usize{ 4, 7, 4 * f.stride, 7 * f.stride }) |d| {
+        const a: RGB = @floatFromInt(scale.openRgb(clean[i - d]));
+        const b: RGB = @floatFromInt(scale.openRgb(clean[i + d]));
+        const u = dot(a, f.weights);
+        const v = dot(b, f.weights);
+        low = @min(low, u, v);
+        high = @max(high, u, v);
+        sum += a + b;
+        product += a * splat(u) + b * splat(v);
+    }
+    const span = high - low;
+    const level = dot(colour, f.weights);
+    if (low <= 0.08 * high or span <= 0.28 * high or level <= 0) return colour;
+
+    const mean = sum / splat(9);
+    // A blue light can have very little camera Y. The fit then pulls
+    // individual pixels to grey. Fade in only on red edges, using the
+    // whole neighbourhood so white lettering gets the same correction.
+    const balanced = mean * @as(RGB, f.gain);
+    const red = rise(0, 0.1, 1 - @max(balanced[1], balanced[2]) / @max(1, balanced[0]));
+    if (red == 0) return colour;
+    const m = dot(mean, f.weights);
+    const cov = product - sum * splat(m);
+    const slope = cov / splat(@max(1, dot(cov, f.weights)));
+    const same = mean + splat(y - m) * slope;
+    var target = same * splat(level / @max(1, dot(same, f.weights)));
+
+    // The predicted colours at opposite ends must differ even after
+    // dividing out the light. Ignore deep blacks and steps within noise.
+    const edge = rise(0.28, 0.60, span / high);
+    const support = rise(2, 5, span / @sqrt(1 + f.read[1] + f.shot[1] * high));
+    const d = (mean - splat(m) * slope) * @as(RGB, f.gain) * splat(span / (high * low));
+    const trust = rise(0.08, 0.23, low / high) * rise(0.15, 0.7, dot(d, d));
+    // Zero untouched light occurs only at Fit's extrapolated endpoint.
+    // Three samples of a saturating correction (0, 1, 1) give a parabola
+    // peaking at 9/8. Scale down that endpoint to limit the overshoot.
+    const weight = if (left == 0) @as(f32, 8.0 / 9.0) else @min(1, 2.1 * (1 - left));
+    const amount = weight * f.strength * edge * support * trust * red;
+
+    // Only grow along the existing hue. Otherwise dark reds turn purple.
+    const axis = colour - splat(level) * @as(RGB, f.neutral);
+    const gain = dot(target - colour, axis) / @max(1, dot(axis, axis));
+    if (gain > 0) {
+        // At a high signal to noise ratio the measured colour is reliable.
+        // Boosting it here leaves coloured specks beside highlights.
+        const signal = level / @sqrt(1 + f.read[1] + f.shot[1] * level);
+        target = colour + axis * splat(@min(gain, 1) * (1 - rise(6, 8, signal)));
+    } else if (y < m or gain < -1) {
+        // Stop at neutral. Crossing grey leaves a green rim beside red.
+        target = colour + axis * splat(@max(-1, gain));
+    }
+    if (@reduce(.Max, target) > @as(f32, @floatFromInt(scale.limit())) or @reduce(.Min, target) < 0) return colour;
+    return colour + (target - colour) * splat(amount);
+}
+
+/// The all-clean end of the three stages. The middle uses the ordinary mix.
+pub fn cleanEdges(frame: *const raw.Prepared, pixels: []Camera, f: chroma.Filter) void {
+    if (f.width <= 14 or f.height <= 14) return;
+    const scale = frame.colour.scale;
+    for (7..f.height - 7) |y| for (7..f.width - 7) |x| {
+        const i = y * f.stride + x;
+        const colour = edgeColour(frame.colour.storage, scale, &f, i, @floatFromInt(scale.openRgb(pixels[i])), 0);
+        inline for (0..3) |c| pixels[i][c] = scale.round(colour[c]);
+    };
+}
+
 const Codes = struct {
     mix: Mix,
     frame: *const raw.Prepared,
@@ -90,6 +181,9 @@ const Codes = struct {
 
     fn rows(self: *const Codes, first: usize, end: usize) void {
         const scale = self.frame.colour.scale;
+        const quiet = self.mix.clean.?;
+        const filter = if (quiet.chroma_calibration != null and quiet.chroma_calibration.?.high) self.mix.filter(self.frame) else null;
+        const height = self.frame.width * self.frame.height / self.stride;
         for (first..end) |y| for (0..self.area.w) |x| {
             const col = x + self.area.x;
             const row = y + self.area.y;
@@ -101,8 +195,15 @@ const Codes = struct {
             const left = share(noise);
             if (left == 1) continue;
             const pixel = &self.pixels[y * self.area.w + x];
-            for (pixel, self.clean[row * self.stride + col]) |*v, quiet|
-                v.* = scale.round(mix(@floatFromInt(scale.open(v.*)), @floatFromInt(scale.open(quiet)), left));
+            const i = row * self.stride + col;
+            var colour: RGB = undefined;
+            inline for (pixel, self.clean[i], 0..) |v, q, c|
+                colour[c] = mix(@floatFromInt(scale.open(v)), @floatFromInt(scale.open(q)), left);
+            if (filter) |*f| {
+                if (col >= 7 and row >= 7 and col + 7 < self.stride and row + 7 < height)
+                    colour = edgeColour(quiet.colour.storage, scale, f, i, colour, left);
+            }
+            inline for (pixel, 0..) |*v, c| v.* = scale.round(colour[c]);
         };
     }
 };
@@ -117,7 +218,7 @@ pub const Copy = struct {
 
 /// Three reduced frames, one after the other: Noise 0, the first of the
 /// voted settings, and nothing left of the untouched frame. A mean of mixes
-/// is a parabola in the share, so three points give every other one.
+/// is a parabola in the share before the small correction at colour edges.
 pub const Stages = struct {
     /// The setting in the middle.
     pub const middle = 25;
@@ -248,4 +349,26 @@ test "the first step of Noise can't be seen at ISO 102,400" {
     }
     std.mem.sort(f64, &seen, {}, std.sort.asc(f64));
     try testing.expect(seen[seen.len * 999 / 1000] < 1);
+}
+
+test "removing a red fringe from a dark pixel stops at grey" {
+    const cal = chroma.Calibration.init(.{ .a = @splat(0.001), .b = @splat(0.00001) }, @splat(1.0 / 3.0), @splat(1), 6400).?;
+    const filter = cal.parameters(15, 15, &.{ .chroma = 25 }).?;
+    const scale = sample.Scale{};
+    var clean: [15 * 15]Camera = undefined;
+    for (&clean, 0..) |*pixel, i|
+        pixel.* = scale.closeRgb(if (i % 15 < 8) .{ 3000, 7500, 7500 } else .{ 36000, 12000, 12000 });
+    const colour = edgeColour(&clean, scale, &filter, 7 * 15 + 7, .{ 8000, 5000, 5000 }, share(50));
+    try std.testing.expect(colour[0] >= colour[1] and colour[0] - colour[1] < 100);
+}
+
+test "the red edge correction leaves a blue light alone" {
+    const cal = chroma.Calibration.init(.{ .a = @splat(0.001), .b = @splat(0.00001) }, @splat(1.0 / 3.0), @splat(1), 6400).?;
+    const filter = cal.parameters(15, 15, &.{ .chroma = 25 }).?;
+    const scale = sample.Scale{};
+    var clean: [15 * 15]Camera = undefined;
+    for (&clean, 0..) |*pixel, i|
+        pixel.* = scale.closeRgb(if (i % 15 < 8) .{ 6000, 6000, 6000 } else .{ 12000, 12000, 36000 });
+    const blue = RGB{ 5000, 5000, 8000 };
+    try std.testing.expectEqual(blue, edgeColour(&clean, scale, &filter, 7 * 15 + 7, blue, share(50)));
 }
