@@ -3,6 +3,23 @@ import Foundation
 import os
 
 extension Checks {
+    // Run alone. Another photo arriving or leaving would also wake the queue.
+    @MainActor static func photoBudgetWakeCheck() async throws {
+        let finish = await PhotoBudget.start(.export, bytes: 1, memory: 8 << 30)
+        PhotoBudget.drew(ObjectIdentifier(Self.self), interactive: true, since: .now() - .milliseconds(26))
+        finish()
+        var started = false
+        let next = Task {
+            let release = await PhotoBudget.start(.export, bytes: 1, memory: 8 << 30)
+            started = !Task.isCancelled
+            release()
+        }
+        for _ in 0..<400 where !started { try await Task.sleep(for: .milliseconds(5)) }
+        next.cancel()
+        await next.value
+        try expect(started, "the end of the draw pause wakes an export without another queue change")
+    }
+
     @MainActor static func photoBudgetChecks(_ viewer: Imaging, photo: Photo) async throws {
         // Pressure leaves exactly one slot. Hold it until the visible
         // request has started, then hold the visible request alone.
@@ -33,81 +50,62 @@ extension Checks {
         screen?()
         screen = nil
         PhotoBudget.memoryPressure(false)
-        try await editingChecks(viewer)
+        try orderChecks(viewer)
     }
 
-    /// While somebody edits, background photos run one after another, on every Mac.
-    /// The next one starts as soon as the last one is done, and the oldest goes first.
-    @MainActor private static func editingChecks(_ viewer: Imaging) async throws {
-        // A picture of a drag every few milliseconds, as from a held slider.
-        let drag = Task {
-            while !Task.isCancelled {
-                PhotoBudget.drew(ObjectIdentifier(viewer), interactive: true)
-                try? await Task.sleep(for: .milliseconds(20))
+    /// One place even after the draw pause. Every photo occupies it for 250 ms.
+    private static func orderChecks(_ viewer: Imaging) throws {
+        let limit = PhotoBudget.limit(8 << 30)
+        // First request, draw duration, redraw interval (nil returns to Grid after one tile), time between starts (ms), tiles before each other start.
+        let cases: [(Int, Int, Int?, Int, [Int])] = [
+            (0, 25, 100, 250, [1, 1, 1, 1, 1]),
+            (0, 30, 100, 700, [1, 1, 1, 1, 1]), // Slow draws cost one place, even when that takes 700 ms.
+            (0, 25, 250, 250, [1, 1, 1, 1, 1]), // The pause expires while the tile runs.
+            (220, 25, 250, 250, [1, 1, 1, 1, 1]), // A new queue between draws.
+            (0, 25, 0, 250, [1, 1, 16, 16, 16]), // Still scrolling a second after the edit.
+            (749, 25, 0, 250, [1, 16, 16, 16, 16]), // The first export starts at 999 ms.
+            (1000, 25, 0, 250, [16, 16, 16, 16, 16]),
+            (0, 25, nil, 250, [17, 16, 16, 16, 16]),
+            (220, 25, nil, 250, [17, 16, 16, 16, 16]),
+        ]
+        for (age, frame, redraw, interval, tiles) in cases {
+            var queue = PhotoBudget()
+            func at(_ ms: Int) -> DispatchTime { DispatchTime(uptimeNanoseconds: 5_000_000_000) + .milliseconds(ms) }
+            func draw(_ ms: Int) {
+                _ = queue.drew(ObjectIdentifier(viewer), interactive: true, since: at(ms - frame), at: at(ms))
+            }
+            func ask(_ work: PhotoBudget.Work) {
+                let id = UUID()
+                queue.waiting.append(.init(id: id, ticket: id, work: work, bytes: limit, limit: limit, turn: { _ in }))
+            }
+            draw(0)
+            if age >= 200 { _ = queue.admit(at: at(200)) }
+            let others: [PhotoBudget.Work] = [.export, .export, .export, .preview, .importing]
+            for work in others { ask(work) }
+            ask(.grid)
+            var now = age
+            for (other, count) in zip(others, tiles) {
+                for expected in Array(repeating: PhotoBudget.Work.grid, count: count) + [other] {
+                    let start = queue.admit(at: at(now))
+                    guard start.ready.map(\.work) == [expected] else {
+                        throw Failure("FAIL queue at \(age) ms, redraw \(String(describing: redraw)), expected \(expected) at \(now) ms, got \(start.ready.map(\.work))")
+                    }
+                    if interval == 700, start.wake != at(now + 700) { throw Failure("FAIL slow draw wake") }
+                    if expected == .grid { ask(.grid) }
+                    if redraw == nil, now == age { queue.returnToGrid(viewer) }
+                    for elapsed in 1...interval {
+                        let time = now + elapsed
+                        if elapsed == 250 { queue.release(start.ready[0].id, finishing: true) }
+                        if elapsed == 200 || elapsed == interval - 1 {
+                            guard queue.admit(at: at(time)).ready.isEmpty else { throw Failure("FAIL early start at \(time) ms") }
+                        }
+                        if let redraw, redraw > 0, (time - age).isMultiple(of: redraw) { draw(time) }
+                    }
+                    now += interval
+                }
             }
         }
-        defer {
-            drag.cancel()
-            PhotoBudget.returnToGrid(viewer)
-        }
-        for gigabytes: UInt64 in [8, 16, 24, 48] {
-            var problem: String?
-            // A stopped or busy Mac can end the drag once, hardly three times.
-            for _ in 0..<3 {
-                problem = await photosDuringDrag(gigabytes << 30)
-                if problem == nil { break }
-            }
-            if let problem { throw Failure("FAIL during a drag at \(gigabytes) GB, \(problem)") }
-        }
-        print("PASS background photos follow one another during a drag, on every Mac")
-
-        // Three short photos beside a brush that takes 40 ms for each picture. A lower limit, so a stopped Mac can't spoil it.
-        let brush = Task {
-            while !Task.isCancelled {
-                PhotoBudget.drew(ObjectIdentifier(viewer), interactive: true, since: .now() - .milliseconds(40))
-                try? await Task.sleep(for: .milliseconds(5))
-            }
-        }
-        defer { brush.cancel() }
-        try? await Task.sleep(for: .milliseconds(20))
-        var starts = [ContinuousClock.Instant]()
-        for _ in 0..<3 {
-            let release = await PhotoBudget.start(.export, bytes: 64_000_000, memory: 48 << 30)
-            starts.append(.now)
-            try? await Task.sleep(for: .milliseconds(30))
-            release()
-        }
-        let gaps = zip(starts, starts.dropFirst()).map { $1 - $0 }
-        guard gaps.allSatisfy({ $0 > .milliseconds(650) }) else { throw Failure("FAIL photos follow a slow brush stroke after \(gaps)") }
-        print("PASS a photo leaves a gap after slow pictures of a drag")
-    }
-
-    @MainActor private static func photosDuringDrag(_ memory: UInt64) async -> String? {
-        var order = [String](), together = 0, most = 0
-        let first = await PhotoBudget.start(.export, bytes: 64_000_000, memory: memory)
-        var jobs = [Task<Void, Never>]()
-        for (name, work) in [("export", PhotoBudget.Work.export), ("export", .export), ("preview", .preview), ("tile", .grid)] {
-            jobs.append(Task {
-                let release = await PhotoBudget.start(work, bytes: 64_000_000, memory: memory)
-                defer { release() }
-                order.append(name)
-                together += 1
-                most = max(most, together)
-                try? await Task.sleep(for: .milliseconds(30))
-                together -= 1
-            })
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        try? await Task.sleep(for: .milliseconds(60))
-        let early = order.count
-        let time = await ContinuousClock().measure {
-            first()
-            for job in jobs { await job.value }
-        }
-        guard early == 0, most == 1, order == ["export", "export", "preview", "tile"], time < .milliseconds(900) else {
-            return "\(order) took \(time), \(most) at once and \(early) beside an export"
-        }
-        return nil
+        print("PASS Grid leaves room for exports during and after edits")
     }
 
     @MainActor static func savedTileOrder(_ photo: Photo, quick: Imaging.Preview, in folder: URL, writer: Imaging) async throws {

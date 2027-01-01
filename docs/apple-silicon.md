@@ -141,7 +141,7 @@ Budget six Grid jobs before choosing sources. Even saved previews may need origi
 
 Finish full-size rendering outside the preparation queue. Keep the photo reservation through resizing.
 
-Export takes the journal snapshot before returning to Grid. Navigator and the histogram take priority while drawing. Running jobs continue during a drag. Until 200 ms after the last interactive draw or a return to Grid, new Grid, import, export and preview jobs take turns between draws, oldest first. After a draw over 25 ms, leave at least 0.7 s between starts. To avoid redraws, new rows wait up to a second for release, copied RAWs up to ten. Grid and Add share one check per pending original.
+Export records its journal snapshot before Grid redraws. Navigator and the histogram take priority. Running jobs continue. Until 200 ms after a slider, brush or detail draw, new jobs share one place. After a draw over 25 ms, starts are at least 700 ms apart while paused. Previews, imports and exports share one queue, oldest first. Thumbnails take turns with that queue while editing and for one second afterwards. Returning to Grid ends both limits and restarts the count. Once alternation ends, up to 16 thumbnails can start before the next waiting job. To avoid redraws, new rows wait up to a second for release, copied RAWs up to ten. Grid and Add share one check per pending original.
 
 When a RAW is open and there is no memory pressure, one cold thumbnail can decode and reduce away from the queue serving zoomed drags.
 

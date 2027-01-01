@@ -260,14 +260,27 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         if scene.name == "Glow" { lib.change([first.id]) { $0.edits.glow = setup.glow } }
         try scene.open()
         var moved = [Control]()
-        for up in [false, true, true] {
-            for slider in try sliders() where slider.row?.enabled == true && !moved.contains(where: { $0.name == slider.name }) {
-                let start = slider.value()
+        // Some amounts start at their lower limit. Try up after down, once the parent has enabled its rows.
+        for up in [false, true] {
+            for slider in try sliders() where !moved.contains(where: { $0.name == slider.name }) {
+                _ = try lib.project.afterSaves()
+                if !up && slider.row?.enabled != true { continue }
+                try waitFor("\(slider.name) disabled at \(slider.value())") { slider.row?.enabled == true }
+                let start = slider.value(), before = lib.active?.edits
                 slider.voice?(up)
+                let deadline = ContinuousClock.now + .milliseconds(500)
                 try update()
-                if slider.value() != start { moved.append(slider) }
+                try waitFor(slider.name) {
+                    (lib.active?.edits != before && slider.value() != start) || .now >= deadline
+                }
+                if lib.active?.edits != before && slider.value() != start {
+                    moved.append(slider)
+                } else if up || lib.active?.edits != before {
+                    throw Failure("\(slider.name) did not move from \(start), enabled \(slider.row?.enabled == true), now \(slider.value())")
+                }
             }
         }
+        _ = try lib.project.afterSaves()
         let missed = Set(try sliders().map(\.name)).subtracting(moved.map(\.name))
         guard missed.isEmpty else { throw Failure("Never moved: \(missed)") }
         guard moved.isEmpty || lib.active?.developed == true else { throw Failure("Missing Develop mark for \(scene.name)") }
