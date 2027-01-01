@@ -1272,6 +1272,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     // The preview shares one area-averaged plane across treatments.
     dst.raw = &.{};
     dst.mosaic = &.{};
+    dst.sensor = &.{};
     if (dst.model == .canon5d4) dst.model.canon5d4.shadows.storage = null;
     dst.colour.storage = &.{};
     dst.colour.buffer = null;
@@ -1323,6 +1324,7 @@ pub fn joined(src: *const Prepared, w: usize, h: usize, full: usize, headroom: f
     const dst = try allocator.create(Prepared);
     errdefer allocator.destroy(dst);
     dst.* = src.*;
+    dst.sensor = &.{};
     dst.width = w;
     dst.height = h;
     dst.rotation = .none;

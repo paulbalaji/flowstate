@@ -116,6 +116,13 @@ test "a frame that kept its sensor is cleaned without unpacking the file again" 
     const frame = try open(&photo.bytes, true);
     defer raw.sg_raw_release(frame);
     try t.expectEqualSlices(Camera, plain.colour.storage, frame.colour.storage);
+    var small: ?*raw.Prepared = null;
+    try t.expectEqual(0, raw.sg_raw_reduce(frame, w / 2, h / 2, &small));
+    defer raw.sg_raw_release(small);
+    const wide = try raw.joined(small.?, w / 2, h / 2, w, 1);
+    defer raw.sg_raw_release(wide);
+    // Only the frame itself may free them.
+    for ([_]*raw.Prepared{ small.?, wide }) |copy| try t.expectEqual(0, copy.sensor.len);
     // Nobody reads the samples in the file any more.
     @memset(photo.bytes[photo.bytes.len - 2 * w * h ..], 0);
     const pair = try clean(frame, &photo.bytes);
