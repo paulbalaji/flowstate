@@ -301,6 +301,34 @@ test "three reduced stages give every setting of Noise that the whole frame give
     }
 }
 
+test "Metal makes the three stages in one go, with the bytes of three frames" {
+    if (metals().len < 2) return error.SkipZigTest;
+    for ([_]@import("raw_rotation.zig").Rotation{ .none, .right, .half }) |rotation| for ([_]f32{ 0, 25, 70 }) |colour| {
+        const pair = try Pair.init(true, rotation);
+        defer pair.deinit();
+        // A third, to the nearest pixel, so that outputs share sites.
+        const cols = (pair.frame.width + 1) / 3;
+        const rows = (pair.frame.height + 1) / 3;
+        var held: ?*raw.Prepared = null;
+        try t.expectEqual(0, raw.sg_raw_reduce_stages(pair.frame, cols, rows, &.{ .clean = pair.quiet, .amount = 40, .colour = colour }, &held));
+        defer raw.sg_raw_release(held);
+        const middle = try pair.whole(.{ .clean = pair.quiet, .amount = clean_mix.Stages.middle, .colour = colour });
+        defer raw.sg_raw_release(middle);
+        // Without Colour Noise it has lost the buffer that keeps it in Metal.
+        if (middle.colour.buffer == null) _ = try gpu.meterCamera(&middle.colour.buffer, middle.colour.storage, middle.colour.scale, w, 65535);
+        for ([_]*const raw.Prepared{ pair.frame, middle, pair.quiet }, 0..) |frame, stage| {
+            var one: ?*raw.Prepared = null;
+            try t.expectEqual(0, if (stage == 1) raw.sg_raw_reduce(frame, cols, rows, &one) else raw.colourReduce(frame, cols, rows, .{ .chroma = colour }, &one));
+            defer raw.sg_raw_release(one);
+            const expected = std.mem.sliceAsBytes(one.?.colour.averages);
+            errdefer std.debug.print("{t}, Colour Noise {d}, stage {d}\n", .{ rotation, colour, stage });
+            try t.expectEqualSlices(u8, expected, std.mem.sliceAsBytes(held.?.stages.?.averages[stage * cols * rows ..][0 .. cols * rows]));
+            if (stage == 0) try t.expectEqualSlices(u8, expected, std.mem.sliceAsBytes(held.?.colour.averages));
+            if (one.?.noise_curve) |curve| try t.expectEqual(curve.*, held.?.stages.?.curves[stage]);
+        }
+    };
+}
+
 test "a mask's Noise has its own key" {
     const base = masks.Mask{ .name = "Sky", .components = &.{half(0.2, 0.7)}, .edits = .{ .noise = 40, .exposure = 1 } };
     var other = base;

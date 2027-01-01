@@ -848,6 +848,9 @@ pub export fn sg_raw_reduce_stages(src: *const Prepared, w: usize, h: usize, mix
     const clean = mix.clean orelse return 2;
     if (src.source != null) return 2;
     if (!mix.valid()) return 8;
+    if (comptime @import("builtin").os.tag == .macos) {
+        if (!@import("builtin").is_test or clean.colour.buffer != null) return reduce(src, w, h, out, false, mix.filter(src), clean);
+    }
     var frames: [3]?*Prepared = @splat(null);
     defer for (frames) |frame| sg_raw_release(frame);
     var status = colourReduce(src, w, h, mix.settings(), &frames[0]);
@@ -864,7 +867,12 @@ pub export fn sg_raw_reduce_stages(src: *const Prepared, w: usize, h: usize, mix
     }
     if (status != 0) return status;
     const dst = frames[0].?;
-    dst.stages = clean_mix.Stages.init(allocator, .{ dst.*, frames[1].?.*, frames[2].?.* }) catch return 5;
+    const held = clean_mix.Stages.init(allocator, dst.colour.averages.len) catch return 5;
+    dst.stages = held;
+    for (frames, &held.curves, 0..) |frame, *curve, i| {
+        @memcpy(held.averages[i * dst.colour.averages.len ..][0..dst.colour.averages.len], frame.?.colour.averages);
+        if (frame.?.noise_curve) |found| curve.* = found.*;
+    }
     frames[0] = null;
     out.* = dst;
     return 0;
@@ -890,7 +898,7 @@ pub export fn sg_raw_stage(src: *const Prepared, amount: f32, masks: ?*@import("
         sg_raw_release(dst);
         return cameraFailure(err, 5);
     };
-    dst.noise_curve = held.curve(allocator, amount) catch {
+    if (src.noise_curve != null) dst.noise_curve = held.curve(allocator, amount) catch {
         sg_raw_release(dst);
         return 5;
     };
@@ -1118,14 +1126,14 @@ fn Reduction(comptime Element: type) type {
         src: *const Prepared,
         dst: *const Prepared,
 
-        fn apply(src: *const Prepared, dst: *Prepared, input: []const Element, output: []Linear, filter: ?chroma.Filter) !void {
+        fn apply(src: *const Prepared, dst: *Prepared, input: []const Element, output: []Linear, filter: ?chroma.Filter, clean: ?*const Prepared) !void {
             const native = if (src.noise) |m| m.scaled(@splat(65535), 1) else null;
             const calibration = measured.cameras.get(src.model);
             const noisy = Element == Camera and native != null and !src.input.imported;
             const adjust = calibration.noise_curve and (src.iso == 0 or src.iso >= raw_noise.minimum_measured_iso);
             if (comptime Element == Camera and @import("builtin").os.tag == .macos) {
                 if (dst.cube == null and (!@import("builtin").is_test or src.colour.buffer != null))
-                    return @import("preview.zig").reduceCamera(src, dst, wrap(bare(input)), if (noisy and adjust) native else null, filter);
+                    return onMetal(src, dst, output, if (noisy and adjust) native else null, filter, clean);
             }
             const covariance: [][6]f32 = if (noisy and (adjust or (calibration.sample_noise and dst.cube != null))) try allocator.alloc([6]f32, output.len) else &.{};
             defer allocator.free(covariance);
@@ -1139,6 +1147,21 @@ fn Reduction(comptime Element: type) type {
                 for (output, covariance) |pixel, cov| curve.add(pixel, cov);
                 dst.noise_curve = curve;
             }
+        }
+
+        fn onMetal(src: *const Prepared, dst: *Prepared, output: []Linear, noise: ?raw_noise.Model, filter: ?chroma.Filter, clean: ?*const Prepared) !void {
+            if (noise != null) {
+                dst.noise_curve = try allocator.create(preview.Curve);
+                dst.noise_curve.?.* = .{};
+            }
+            const gpu = @import("preview.zig");
+            if (clean == null) return gpu.reduceCamera(src, null, dst, output, if (dst.noise_curve) |curve| &.{curve} else &.{}, noise, filter);
+            const held = try clean_mix.Stages.init(allocator, output.len);
+            dst.stages = held;
+            const curves = [3]*preview.Curve{ &held.curves[0], &held.curves[1], &held.curves[2] };
+            try gpu.reduceCamera(src, clean, dst, held.averages, if (noise != null) &curves else &.{}, noise, filter);
+            @memcpy(output, held.averages[0..output.len]);
+            if (dst.noise_curve) |curve| curve.* = held.curves[0];
         }
 
         fn rows(self: *const Self, first: usize, end: usize) void {
@@ -1181,7 +1204,7 @@ fn Reduction(comptime Element: type) type {
 }
 
 pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared) c_int {
-    return reduce(source, w, h, out, false, null);
+    return reduce(source, w, h, out, false, null, null);
 }
 
 // At Fit, restore and reduce in bands so neighbouring pixels share rounded samples.
@@ -1191,7 +1214,7 @@ pub export fn sg_raw_colour_reduce(src: *const Prepared, w: usize, h: usize, amo
     return colourReduce(src, w, h, .{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness }, out);
 }
 
-fn colourReduce(src: *const Prepared, w: usize, h: usize, settings: stages.Settings, out: *?*Prepared) c_int {
+pub fn colourReduce(src: *const Prepared, w: usize, h: usize, settings: stages.Settings, out: *?*Prepared) c_int {
     const width, const height = src.rotation.size(src.width, src.height);
     if (@import("builtin").os.tag != .macos or (@import("builtin").is_test and src.colour.buffer == null)) {
         var filtered = src.*;
@@ -1200,16 +1223,16 @@ fn colourReduce(src: *const Prepared, w: usize, h: usize, settings: stages.Setti
         if (plane) |own| filtered.colour.storage = own;
         return sg_raw_reduce(&filtered, w, h, out);
     }
-    return reduce(src, w, h, out, false, if (src.chroma_calibration) |*cal| cal.parameters(width, height, &settings) else null);
+    return reduce(src, w, h, out, false, if (src.chroma_calibration) |*cal| cal.parameters(width, height, &settings) else null, null);
 }
 
 // Cache the external profile transform for repeated preview and metering requests.
 pub export fn sg_raw_reference_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared) c_int {
     if (source) |frame| if (frame.colour.scale.headroom() != 1) return 8;
-    return reduce(source, w, h, out, true, null);
+    return reduce(source, w, h, out, true, null, null);
 }
 
-fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, reference: bool, filter: ?chroma.Filter) c_int {
+fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, reference: bool, filter: ?chroma.Filter, clean: ?*const Prepared) c_int {
     const src = source orelse return 1;
     if (out == null) return 1;
     // Small originals still need the Fit plane at their native size.
@@ -1268,9 +1291,9 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         };
     }
     const result = if (src.colour.averages.len != 0)
-        Reduction(Linear).apply(src, dst, src.colour.averages, dst.colour.averages, null)
+        Reduction(Linear).apply(src, dst, src.colour.averages, dst.colour.averages, null, null)
     else
-        Reduction(Camera).apply(src, dst, src.pixels(src.colour), dst.colour.averages, filter);
+        Reduction(Camera).apply(src, dst, src.pixels(src.colour), dst.colour.averages, filter, clean);
     result catch |err| {
         sg_raw_release(dst);
         return cameraFailure(err, 5);

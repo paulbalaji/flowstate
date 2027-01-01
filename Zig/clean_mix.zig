@@ -123,17 +123,13 @@ pub const Stages = struct {
     pub const middle = 25;
     const half = shares[1];
     averages: []Linear,
-    curves: [3]?Curve,
+    curves: [3]Curve,
 
-    pub fn init(gpa: std.mem.Allocator, frames: [3]raw.Prepared) !*Stages {
-        const count = frames[0].colour.averages.len;
+    /// Room for three frames of `count` pixels.
+    pub fn init(gpa: std.mem.Allocator, count: usize) !*Stages {
         const self = try gpa.create(Stages);
         errdefer gpa.destroy(self);
         self.averages = try pages.buffer(gpa, Linear, 3 * count);
-        for (frames, &self.curves, 0..) |frame, *curve_, i| {
-            @memcpy(self.averages[i * count ..][0..count], frame.colour.averages);
-            curve_.* = if (frame.noise_curve) |found| found.* else null;
-        }
         return self;
     }
 
@@ -177,12 +173,11 @@ pub const Stages = struct {
     }
 
     /// The spread left at this setting follows the same parabola closely.
-    pub fn curve(self: *const Stages, gpa: std.mem.Allocator, amount: f32) !?*Curve {
+    pub fn curve(self: *const Stages, gpa: std.mem.Allocator, amount: f32) !*Curve {
         const part = weights(share(amount));
-        for (self.curves) |found| if (found == null) return null;
         const result = try gpa.create(Curve);
-        result.* = self.curves[0].?;
-        for (&result.buckets, self.curves[1].?.buckets, self.curves[2].?.buckets) |*a, b, c| {
+        result.* = self.curves[0];
+        for (&result.buckets, self.curves[1].buckets, self.curves[2].buckets) |*a, b, c| {
             const count = a.count;
             var sum: @TypeOf(a.cov) = @splat(0);
             for ([3]@TypeOf(b){ a.*, b, c }, part) |bucket, weight| {

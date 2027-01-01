@@ -7,7 +7,7 @@
 // dimensions and byte counts are for tightly packed buffers.
 typedef struct {
     const char *name;
-    uint32_t features, width, height, slots[4], secondOffset;
+    uint32_t features, width, height, slots[4], secondOffset, table;
     uint32_t parameters[64], origin[2], extent[2];
 } Pass;
 
@@ -138,7 +138,7 @@ bool sg_metal_warm(void) {
             {"cleanRead"}, {"cleanSearch"}, {"cleanBorder"}, {"cleanClear"}, {"cleanDetail"}, {"cleanAdd"},
             {"cleanDown"}, {"cleanBlur"}, {"cleanGreens"}, {"cleanWrite"},
             {"mixCamera"}, {"mixCamera", 2}, {"mixCamera", 3}, {"mixCamera", 4}, {"mixCamera", 6}, {"mixCamera", 7},
-            {"mixStages"}, {"mixStages", 4},
+            {"mixStages"}, {"mixStages", 4}, {"mixBand"}, {"mixBand", 2}, {"mixBand", 3}, {"mixBand", unbent}, {"mixBand", unbent | 2}, {"mixBand", unbent | 3},
             {"glowSource"}, {"glowGate"}, {"glowGate", 1}, {"glowGate", 2}, {"glowGate", 3}, {"glowReduce"}, {"glowExpand"},
             {"glowTrail"}, {"glowTrail", 1}, {"glowTrail", 2}, {"glowTrail", 3}, {"glowTrail", 4}, {"glowTrail", 5},
             {"glowRestore"}, {"glowRestore", 1}, {"glowAccumulate"}, {"glowAccumulate", 1}, {"glowFinish"}, {"glowFinish", 1},
@@ -521,7 +521,6 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             const uint32_t empty[5 + 17 + 2] = {0};
             [encoder setBytes:empty length:sizeof(empty) atIndex:6];
         }
-        [encoder setBuffer:picture->buffers[2] offset:0 atIndex:4];
         for (size_t i = 0; i < count; ++i) {
             const Pass *pass = &passes[i];
             id<MTLComputePipelineState> state = pipeline(pass);
@@ -535,6 +534,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             [encoder setComputePipelineState:state];
             for (unsigned j = 0; j < 4; ++j)
                 [encoder setBuffer:picture->buffers[pass->slots[j]] offset:(j == 1 ? pass->secondOffset : 0) atIndex:j];
+            [encoder setBuffer:picture->buffers[2] offset:pass->table atIndex:4];
             [encoder setBytes:pass->parameters length:sizeof(pass->parameters) atIndex:5];
             [encoder setBytes:pass->origin length:sizeof(pass->origin) atIndex:7];
             [encoder dispatchThreads:MTLSizeMake(pass->extent[0], pass->extent[1], 1)
@@ -559,6 +559,14 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
 // The light of the whole photo, for a section of it.
 void sg_metal_lend(void *handle, void *whole) {
     ((__bridge SGPreview *)handle)->buffers[11] = ((__bridge SGPreview *)whole)->buffers[8];
+}
+
+// The photo's cleaned frame beside its own, with its means.
+void sg_metal_pair(void *handle, void *clean) {
+    SGPreview *picture = (__bridge SGPreview *)handle;
+    SGCamera *camera = (__bridge SGCamera *)clean;
+    picture->buffers[12] = camera->samples;
+    picture->buffers[13] = camera->means;
 }
 
 // Keep the 8 × 8 means from metering for changes to colour noise.

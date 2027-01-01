@@ -196,6 +196,16 @@ extension Checks {
             try expect(warm.1 == cold.1, "The saved copy shows \(change)")
         }
 
+        // A held Colour Noise slider makes the stages of Noise anew on every step. Each step is the
+        // same picture, whatever came before it.
+        let holding = try start()
+        for (name, photo) in [("Colour Noise", set(40, chroma: 45)), ("more of it", set(40, chroma: 70)), ("Noise after it", set(70, chroma: 70)), ("Noise back", set(40, chroma: 70)),
+                              ("a mask", set(40, chroma: 45, [(0.4, 0.5, 50)])), ("Undo", set(40, chroma: 45)), ("another photo", quiet), ("the first photo again", set(40, chroma: 60))] {
+            let shown = try await pixels(holding.canvas(photo, revision: 0, scrubbing: true))
+            try expect(holding.engine.ready(photo)?.staged == true, "a drag holds the stages of Noise with \(name)")
+            try expect(try await shown == pixels(start().canvas(photo, revision: 0, scrubbing: true)), "a held slider shows \(name)")
+        }
+
         // A tile may show the filter after the profile first. Develop must not take that frame over.
         let grid = try start(), edited = set(60)
         let quick = try await grid.thumbnail(edited)
