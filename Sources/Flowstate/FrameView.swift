@@ -529,7 +529,7 @@ private struct Thumbnail: View {
             // Bytes can arrive between a failed read and its error handler.
             let stamp = failed != nil && ready == nil ? try? await photo.askStamp() : nil
             guard !Task.isCancelled else { return }
-            if let failed, failed.retried, stamp == nil || stamp == failed.stamp { return }
+            if let failed, failed.retried, ready == nil, stamp == nil || stamp == failed.stamp { return }
             loading = nil
             #if TIMING
             let requested = CACurrentMediaTime()

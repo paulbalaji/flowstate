@@ -7390,9 +7390,15 @@ private enum GridRead: String { case late, interrupted, both }
         try run("Checking an absent drive") { try await Task.sleep(for: .milliseconds(100)) }
     }
     try jpeg.write(to: source)
+    // Another version can have drawn the same edits while this tile still shows the failure.
+    let returned = lost.copyVersion(), spoken = SpokenView(reading: window)
+    try run("The copy did not draw the reconnected JPEG") { _ = try await engine.thumbnail(returned) }
+    guard engine.cachedThumbnail(lost) != nil, !engine.canEdit(lost, issue: nil) else { throw Failure("Expected a shared tile after a failed read") }
     host.rootView = tile(3)
     host.layoutSubtreeIfNeeded()
-    try waitFor("The tile of a JPEG stays unavailable after the drive is back") { engine.cachedPreview(lost, edge: 640) != nil }
+    try waitFor("Grid kept the failure after another copy supplied the picture") {
+        engine.canEdit(lost, issue: nil) && !spoken.contains("Preview unavailable") && !spoken.texts.contains("Preview unavailable")
+    }
 
     // The grid saves that tile, one for each edit it stops at, and a copy keeps its own.
     let previews = folder.appending(path: "Shared")
