@@ -4,7 +4,7 @@ Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-b
 
 **[Download 0.16.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.16.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-[0.16.0](https://flowstate.rocks/blog/0-16-0/) keeps more colour around bright lights in RAWs. Copy shows the next photo sooner and finishes before the last full preview is ready.
+[0.16.0](https://flowstate.rocks/blog/0-16-0/) keeps more colour around bright lights in most RAWs. Copy shows the next photo sooner and finishes before the last full preview is ready.
 
 **Updating from 0.15.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your edits stay, but some RAW photos can look different. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
 
