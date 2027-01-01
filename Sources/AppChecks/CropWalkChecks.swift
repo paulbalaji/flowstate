@@ -2,6 +2,7 @@ import AppKit
 @testable import Flowstate
 @testable import Grain
 import SQLite3
+import os
 
 /// What becomes of a crop when something else happens to it or its photos.
 @MainActor struct CropWalks {
@@ -449,6 +450,55 @@ import SQLite3
         }
         try waitFor("No result") { result != nil }
         try result?.get()
+    }
+
+    func replacedRAW() throws -> Bool {
+        let project = try Project.fixture(at: root.appending(path: "Swapped"))
+        let url = root.appending(path: "Changed.dng"), bytes = try greyDNG(4000), other = try greyDNG(8000)
+        let photo = try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
+        try project.save([photo])
+        let lib = try Library(project: project)
+        let reads = OSAllocatedUnfairLock(initialState: 0), previous = PhotoBudget.transferred
+        defer { PhotoBudget.transferred = previous }
+        PhotoBudget.transferred = { if $0 == other.count { reads.withLock { $0 += 1 } } }
+        try other.write(to: url)
+        try run {
+            let viewer = Imaging(previews: project.previews)
+            for _ in 0..<6 { _ = try? await viewer.thumbnail(photo) }
+        }
+        let grid = reads.withLock { $0 }
+        try other.write(to: url, options: .atomic)
+        try run {
+            for _ in 0..<6 {
+                guard try await lib.viewer.prepareEngine(photo) == .failed(Failure.changedOriginal.localizedDescription)
+                else { throw Failure("Develop missed the replacement") }
+            }
+        }
+        let develop = reads.withLock { $0 } - grid
+        let editable = lib.viewer.canEdit(photo, issue: nil)
+        guard let key = Imaging.key(photo, "embedded").file else { throw Failure("No thumbnail key") }
+        try workspaceJPEG().write(to: project.previews.appending(path: key))
+        lib.select(photo)
+        let stage = try Stage(lib)
+        defer { stage.close() }
+        try stage.key(2, "d")
+        try waitFor("No Exposure") { stage.spoken.frame("Exposure").width > 0 }
+        let box = stage.window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+        let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+        let to = CGPoint(x: from.x + 42, y: from.y)
+        try stage.window.send(.leftMouseDown, at: from)
+        try stage.window.send(.leftMouseDragged, at: to)
+        try stage.window.send(.leftMouseUp, at: to)
+        let saved = try project.afterSaves().savedPhotos().first?.edits.exposure
+        guard grid == 2, develop == 2, !editable, saved == 0, lib.status.contains("Skipped") else {
+            throw Failure("Grid read \(grid), Develop \(develop), editable \(editable), Exposure \(saved ?? -10), \(lib.status)")
+        }
+        try bytes.write(to: url, options: .atomic)
+        try run {
+            guard try await lib.viewer.prepareEngine(photo) == .ready, lib.viewer.canEdit(photo, issue: nil)
+            else { throw Failure("The original came back but the refusal stayed") }
+        }
+        return true
     }
 
     enum LocateEdit { case cancel, source, recipient, syncLater, typing }

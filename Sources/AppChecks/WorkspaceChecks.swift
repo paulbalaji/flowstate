@@ -323,6 +323,7 @@ private let longerChecks = [
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a queued crop keeps Undo and Redo through refusal and retry") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
+        check("A replaced RAW stops repeated reads and skips Exposure") { try walks.replacedRAW() }
         check("Locate Original leaves another photo’s crop cancellable") { try walks.locateDuring(.cancel) }
         check("Locate Original closes Crop on the Auto Sync source") { try walks.locateDuring(.source) }
         check("Locate Original closes Crop when an Auto Sync recipient moves") { try walks.locateDuring(.recipient) }

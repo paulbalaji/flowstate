@@ -1250,7 +1250,7 @@ package actor Imaging {
         // Until the audit reports a problem, an upgraded RAW can take project
         // edits without waiting for its original or its first thumbnail.
         if photo.isRaw, photo.rendering?.earlier != nil, issue != nil { return false }
-        return engineFailure(photo) == nil && !photo.pendingBalance &&
+        return issue != .changed && engine.readFailure(photo) == nil && engineFailure(photo) == nil && !photo.pendingBalance &&
             !unreadable.withLock { $0.contains(photo.id) }
     }
 
@@ -1265,7 +1265,8 @@ package actor Imaging {
             return result
         } catch {
             if !(error is CancellationError) && !Task.isCancelled {
-                unreadable.withLock { _ = $0.insert(photo.id) }
+                // The stamp already owns this failure. A successful retry must clear it in one place.
+                if engine.readFailure(photo) == nil { unreadable.withLock { _ = $0.insert(photo.id) } }
                 // The new decoder can refuse an online original the old app could read, and
                 // a brush on a JPEG needs an original that may be away.
                 // Keep its last picture for browsing only, never for editing or export.
@@ -1341,7 +1342,7 @@ package actor Imaging {
         // Reserve space for the filmstrip and two recent Navigator and Develop
         // frames each. Metering and arbitrary sizes never enter the display cache.
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)
-        if let reason = engineFailure(photo) { throw Failure(reason) }
+        if let reason = engineFailure(photo) ?? engine.readFailure(photo) { throw Failure(reason) }
         if photo.pendingBalance {
             if let frame = prepared ?? engine.frame(photo) {
                 photo.resolveBalance(frame.asShotWhite)

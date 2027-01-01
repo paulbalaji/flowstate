@@ -374,6 +374,7 @@ package actor EngineQueue {
         // The reduced frame as decoded, and its latest repairs.
         var frames = [(digest: String, frame: EngineFrame, repaired: EngineFrame?)]()
         var failures = [String: String]()
+        var failedReads = [URL: (digest: String, stamp: FileStamp, reason: String, retried: Bool)]()
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
@@ -721,6 +722,12 @@ package actor EngineQueue {
     }
 
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
+    nonisolated func readFailure(_ photo: Photo) -> String? {
+        cache.withLock {
+            guard let failed = $0.failedReads[photo.url], failed.digest == photo.digest else { return nil }
+            return failed.reason
+        }
+    }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
     func prepare(_ photo: Photo, memory: UInt64) async throws -> EngineState {
@@ -795,6 +802,13 @@ package actor EngineQueue {
         if frame(photo) != nil { return (.ready, nil) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
         guard let stamp = try await Self.stamp(photo) else { return (.offline, nil) }
+        // Grid, filmstrip and Develop share one retry. A verified move has a different URL.
+        if let reason = cache.withLock({ cache -> String? in
+            guard let failed = cache.failedReads[photo.url], failed.digest == photo.digest, failed.stamp == stamp else { return nil }
+            if failed.retried { return failed.reason }
+            cache.failedReads[photo.url]?.retried = true
+            return nil
+        }) { return (.failed(reason), nil) }
         var verified = false
         do {
             let full: EngineFrame?
@@ -860,6 +874,7 @@ package actor EngineQueue {
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
                 cache.failures[photo.digest] = nil
+                cache.failedReads[photo.url] = nil
                 if cache.frames.count == Self.limit { cache.frames.removeFirst() }
                 cache.frames.append((photo.digest, frame, nil))
             }
@@ -868,10 +883,15 @@ package actor EngineQueue {
         catch {
             try Task.checkCancellation()
             // A read or verification error describes this path, not the RAW at its new location.
-            if verified {
-                cache.withLock {
+            cache.withLock { [verified] in
+                if verified {
                     $0.failures[photo.digest] = error.localizedDescription
                     if error is UnsupportedByEngine { $0.unsupported.insert(photo.digest) }
+                } else {
+                    let previous = $0.failedReads[photo.url]
+                    if previous?.stamp != stamp || previous?.digest != photo.digest {
+                        $0.failedReads[photo.url] = (photo.digest, stamp, error.localizedDescription, false)
+                    }
                 }
             }
             return (.failed(error.localizedDescription), nil)
