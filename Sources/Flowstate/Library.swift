@@ -56,11 +56,14 @@ final class Library {
     // Selecting the same photo again is still a choice made during import.
     @ObservationIgnored private var selectionRevision = 0
     private(set) var selectedRange = false
-    var selected = Set<Photo.ID>() {
-        willSet {
+    private var selectedIDs = Set<Photo.ID>()
+    var selected: Set<Photo.ID> {
+        get { selectedIDs }
+        set {
             selectedRange = false
             selectionRevision += 1
-            if newValue != selected { finishTyping() }
+            if newValue != selectedIDs { finishTyping() }
+            selectedIDs = newValue
         }
     }
     @ObservationIgnored var appliedPreset: AppliedPreset?
@@ -352,10 +355,31 @@ final class Library {
     /// Before leaving the project or quitting.
     func keepEverything() -> Bool {
         if canRetryGesture { retryGesture() }
+        return keepCurrentEdit()
+    }
+
+    private func keepCurrentEdit() -> Bool {
         // A number counts even if another app has the key window.
         if let entry = keyboard.entry, entry.currentEditor() != nil, entry.window?.makeFirstResponder(nil) != true { return false }
         guard !canRetryGesture else { return false }
         return keepTool()
+    }
+
+    private func keepBeforeRelink(_ moving: Set<Photo.ID>) -> Bool {
+        if !moving.isDisjoint(with: waitingEdits.keys) {
+            retryGesture()
+            guard !canRetryGesture else { return false }
+        }
+        guard let active else { return true }
+        if !moving.contains(active.id) {
+            // Crop keeps the selection it will save to. Heal never syncs repairs.
+            let targets = pendingCrop?.selection ?? selected
+            guard !healing, canEdit(active), sg_sync_selection(workspace, targets.contains(active.id)),
+                  model.positions(moving.intersection(targets)).contains(where: { canEdit(photos[$0]) }) else { return true }
+        }
+        guard keepCurrentEdit() else { return false }
+        if cropTool { endTools() }
+        return true
     }
 
     private func cropped(_ photo: Photo, with pending: Edits) -> Edits? {
@@ -646,7 +670,7 @@ final class Library {
     struct SliderDrag {
         let id = UUID()
         let before: Bool
-        let crop: PendingCrop?
+        var crop: PendingCrop?
         let repair: sg_repair, threshold: Double
         let brush: (size: Double, feather: Double, flow: Double)
         var cancelled = false
@@ -1335,6 +1359,10 @@ final class Library {
             filter = position.filter
         }
         photos = loaded
+        project.saves.beforeRelink = { [weak self] moving in
+            guard let self else { return }
+            guard keepBeforeRelink(moving) else { throw Failure(error ?? "Finish the current edit before reconnecting.") }
+        }
         project.saves.refused = { [weak self] in
             guard let self else { return }
             errorButton = nil
@@ -2514,7 +2542,8 @@ final class Library {
             status = "Verifying \(file.lastPathComponent)…"
             let family = try await project.relinkInWorkspace(photo, to: file)
             applyRelinks([photo.url: family])
-            status = "Reconnected \(file.lastPathComponent)"
+            if statusIsAboutEdit { edited() }
+            status = (statusIsAboutEdit ? status + " " : "") + "Reconnected \(file.lastPathComponent)"
         }
     }
 
@@ -2545,7 +2574,6 @@ final class Library {
             if let source = copied?.source, source.id == old.id, source.digest == updated.digest {
                 copied?.source = updated.restoringChanges(from: source)
             }
-            if selected.remove(old.id) != nil { selected.insert(updated.id) }
             if lastDevelopID == old.id { lastDevelopID = updated.id }
             if previousDevelopID == old.id { previousDevelopID = updated.id }
             if current == old.id { current = updated.id }
@@ -2556,6 +2584,14 @@ final class Library {
             moveUnread(old, to: updated)
             photos[i] = updated
         }
+        // The same photos are selected. Keep typing, and keep hidden crop
+        // targets too, including the crop restored by cancelling a slider.
+        func remap(_ ids: Set<Photo.ID>) -> Set<Photo.ID> {
+            Set(ids.map { relinked[$0]?.id ?? $0 })
+        }
+        selectedIDs = remap(selectedIDs)
+        if let ids = pendingCrop?.selection { pendingCrop?.selection = remap(ids) }
+        if let ids = keyboard.drag?.crop?.selection { keyboard.drag?.crop?.selection = remap(ids) }
         func snapshot(_ photo: Photo) -> Photo { relinked[photo.id]?.restoringChanges(from: photo) ?? photo }
         whenOpened.photos = whenOpened.photos.map(snapshot)
         whenOpened.source = whenOpened.source.map(snapshot)

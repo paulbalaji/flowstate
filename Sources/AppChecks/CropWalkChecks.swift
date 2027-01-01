@@ -451,6 +451,127 @@ import SQLite3
         try result?.get()
     }
 
+    enum LocateEdit { case cancel, source, recipient, syncLater, typing }
+
+    func locateDuring(_ edit: LocateEdit) throws -> Bool {
+        let folder = root.appending(path: "Locate \(edit)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let photos = try ["A", "B", "C"].map { name in
+            let url = folder.appending(path: "\(name).jpg"), bytes = try jpeg(1) + Data(name.utf8)
+            try bytes.write(to: url)
+            return try workspacePhoto(url, bytes: bytes, width: 480, height: 320)
+        }
+        let project = try Project.fixture(at: folder.appending(path: "Catalogue"))
+        try project.save(photos)
+        let lib = try Library(project: project), undo = UndoManager()
+        lib.select(photos[0])
+        let stage = try Stage(lib)
+        defer { stage.close() }
+        lib.undo = undo
+        try stage.key(2, "d")
+        let stepRight = edit != .source
+        if stepRight { try stage.key(124, "\u{f703}") }
+        if edit != .cancel {
+            lib.selected = [photos[0].id, photos[1].id]
+            lib.autoSync = edit == .source || edit == .recipient
+        }
+        if edit == .typing {
+            try waitFor("No Exposure") { stage.spoken.frame("Exposure").width > 0 }
+            try nextTurn("The panel did not follow")
+            let row = stage.window.convertFromScreen(stage.spoken.frame("Exposure"))
+            try stage.window.click(CGPoint(x: row.maxX - 18, y: row.midY))
+            try waitFor("No number field") { stage.window.firstResponder is NSTextView }
+            try stage.key(19, "2")
+            try stage.key(47, ".")
+        } else {
+            try stage.key(15, "r")
+            try waitFor("Crop did not open") { stage.spoken.contains("Rotate right") }
+            try stage.click("Rotate right")
+            guard lib.active?.id == photos[stepRight ? 1 : 0].id, lib.cropEdits.turns == 1 else {
+                throw Failure("No pending turn on the intended photo")
+            }
+        }
+        let photo = photos[0], file = photo.url.deletingLastPathComponent().appending(path: "Moved.jpg")
+        try FileManager.default.moveItem(at: photo.url, to: file)
+        try jpeg(1).write(to: photo.url)
+        let family = try lib.project.relinkForCheck(photo, to: file)
+        lib.applyRelinks([photo.url: family])
+        if edit == .typing {
+            try stage.key(23, "5")
+            try stage.key(36, "\r")
+            let saved = try lib.project.afterSaves().savedPhotos()
+            guard saved.map(\.edits.exposure) == [0, 2.5, 0], saved.allSatisfy({ $0.rating == 0 }) else {
+                throw Failure("Locate interrupted Exposure: \(saved.map(\.edits.exposure)), stars \(saved.map(\.rating))")
+            }
+            return true
+        }
+        if edit == .syncLater {
+            guard lib.cropTool else { throw Failure("Locate closed the other crop") }
+            try stage.key(0, "A", [.option, .shift, .command])
+            guard lib.autoSync else { throw Failure("Auto Sync did not turn on") }
+            try stage.key(36, "\r")
+        }
+        if edit != .cancel {
+            let turns = try lib.project.afterSaves().savedPhotos().map(\.edits.turns)
+            guard turns == [1, 1, 0] else { throw Failure("Unexpected synced turns \(turns)") }
+            guard !lib.cropTool else { throw Failure("Locate left Crop open after saving both turns") }
+            undo.undo()
+        } else {
+            guard lib.cropTool, lib.cropEdits.turns == 1 else { throw Failure("Locate interrupted the other crop") }
+            try stage.click("Cancel")
+        }
+        let saved = try lib.project.afterSaves().savedPhotos()
+        guard saved[0].url == file, saved.map(\.edits) == photos.map(\.edits) else {
+            throw Failure("Locate kept the turn after \(edit == .cancel ? "Cancel" : "Undo")")
+        }
+        return true
+    }
+
+    func locateDuringEdit(crop: Bool) throws -> Bool {
+        let tool = crop ? "Crop" : "Exposure"
+        let (lib, photo) = try legacy("Locate during \(tool)")
+        lib.select(photo)
+        let stage = try Stage(lib), undo = UndoManager()
+        defer { stage.close() }
+        lib.undo = undo
+        try stage.key(2, "d")
+        let expected: Edits
+        if crop {
+            try stage.key(15, "r")
+            try waitFor("Crop did not open") { stage.spoken.contains("Rotate right") }
+            try stage.click("Rotate right")
+            try stage.key(7, "x")
+            expected = lib.cropEdits
+            guard expected.turns == 1, expected.framing != nil else { throw Failure("No pending crop") }
+        } else {
+            try waitFor("No Exposure") { stage.spoken.frame("Exposure").width > 0 }
+            try nextTurn("The panel did not follow")
+            let box = stage.window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+            let thumb = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+            try stage.window.send(.leftMouseDown, at: thumb)
+            try stage.window.send(.leftMouseDragged, at: CGPoint(x: thumb.x + 24, y: thumb.y))
+            guard lib.holdingDrag, let draft = lib.draft, draft.edits.exposure != 0 else { throw Failure("No held Exposure") }
+            expected = draft.edits
+        }
+
+        let file = root.appending(path: "Located \(tool).jpg")
+        try FileManager.default.moveItem(at: photo.url, to: file)
+        try jpeg(1).write(to: photo.url)
+        let family = try lib.project.relinkForCheck(photo, to: file)
+        lib.applyRelinks([photo.url: family])
+        guard !lib.cropTool else { throw Failure("Cancel is still offered for a saved crop") }
+        if !crop { try stage.window.send(.leftMouseUp, at: stage.window.mouse) }
+        guard lib.active?.url == file, lib.active?.edits == expected, lib.error == nil,
+              try lib.project.afterSaves().savedPhotos().map(\.edits) == [expected, photo.edits] else {
+            throw Failure("Locate lost \(tool) or changed the virtual copy: \(lib.error ?? lib.status)")
+        }
+        undo.undo()
+        guard lib.active?.url == file, try lib.project.afterSaves().savedPhotos().allSatisfy({ $0.edits == photo.edits }) else {
+            throw Failure("One Undo should remove the whole edit and keep the new path")
+        }
+        return true
+    }
+
     func movedCrop() throws -> Bool {
         let (lib, photo) = try legacy("Moved crop")
         lib.select(photo)
