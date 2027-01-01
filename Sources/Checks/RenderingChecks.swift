@@ -324,7 +324,8 @@ extension Checks {
         add(10, raw, "Colour Noise", false, finish([\.chroma: 100]))
         add(10, raw, "Exposure in a mask", false, mask(#""exposure":1"#))
         add(10, raw, "ISO 100,000 on a Leica Q3", true, q3: 100_000)
-        add(10, raw, "ISO 12,500 on a Leica Q3", false, q3: 12_500)
+        add(10, raw, "ISO 12,500 on a Leica Q3", true, q3: 12_500)
+        add(10, raw, "ISO 8,000 on a Leica Q3", false, q3: 8_000)
         add(10, jpeg, "Noise", false, finish([\.luminance: 10]))
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {

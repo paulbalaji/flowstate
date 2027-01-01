@@ -18,9 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - At the highest ISOs of the Leica Q3, such as 100,000, yellow and green keep more of their colour, and blacks get darker and less violet. flowstate used to take part of the noise for dead pixels and put brighter ones in their place.
 - Very dark areas at high ISO can get darker once you use Noise Reduction, because noise no longer lifts them.
 - Dark greens can look less strong than before with Noise Reduction. flowstate drew them too strong on some cameras, such as the Canon EOS 90D.
-- Projects move to rendering version 11. **After update** lists RAWs with Noise Reduction or with Noise in a mask, and Leica Q3 photos above ISO 25,000. RAF photos aren’t listed. Your adjustments stay the same.
+- Projects move to rendering version 11. **After update** lists RAWs with Noise Reduction or with Noise in a mask, and Leica Q3 photos above ISO 8,000. RAF photos aren’t listed. Your adjustments stay the same.
 - **Detail** and **Contrast** no longer show under Noise Reduction for RAW photos that use the new one. Their values stay in your photos, presets and copied settings.
-- The first time you use Noise on a photo, flowstate reads the original again. If its drive is away, the photo stays on screen and a label says that Noise is approximate or still the earlier one. If the photo can’t follow the slider at all, the slider goes back and nothing is saved.
+- The first time you use Noise on a photo, flowstate reads the original again. If its drive is away, the photo stays on screen and a label says that Noise is approximate or still the earlier one. If the photo can’t follow while you hold the slider, the slider goes back to the last value you saw. A quick release keeps the new value, and the label says **Showing the earlier Noise** until the drive is back.
 
 ### Fixed
 
