@@ -81,6 +81,15 @@ private extension Shoot {
     /// The picture comes from every pixel of both originals.
     func settled() throws { try waitFor("The picture never settles") { try session.finished } }
 
+    /// Return, as soon as Merge or Update is on in the window.
+    func confirm() throws {
+        let names = ["Merge", "Update"]
+        try waitFor("Merge stays off: \(stage.spoken.texts)") {
+            try session.ready && stage.spoken.all().contains { names.contains(stage.spoken.label($0)) && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
+        }
+        try stage.key(36, "\r")
+    }
+
     func closed(_ step: String) throws { try waitFor("\(step) left the window open") { lib.sheet == nil && lib.double == nil } }
 
     func place(_ name: String) throws -> CGRect {
@@ -231,7 +240,7 @@ private extension Shoot {
     try shoot.settled()
     try waitFor("The largest second photo has no picture: \(session.failure)") { session.shown.map { $0.edge.width > 5 } ?? false }
     try stage.click("Fill Frame")
-    try waitFor("Merge stays off after Fill Frame: \(session.failure)") { session.shown.map { $0.edge.width < 2 } ?? false && session.failure.isEmpty }
+    try waitFor("Merge stays off after Fill Frame: \(session.failure)") { session.shown.map { abs($0.edge.width - session.extent.width) < 0.001 } ?? false && session.failure.isEmpty }
 
     // Escape and a click beside the window write nothing.
     try stage.key(53, "\u{1b}")
@@ -256,7 +265,7 @@ private extension Shoot {
         try shoot.settled()
         guard let shown = now.shown?.image else { throw Failure("No picture: \(now.failure)") }
         let start = ContinuousClock.now
-        try stage.key(36, "\r")
+        try shoot.confirm()
         try shoot.closed("Return")
         try waitFor("The merge did not end: \(lib.status)") { lib.job == nil }
         menuStep("Merged after \(start.duration(to: .now))")
@@ -395,7 +404,7 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     let stage = shoot.stage, lib = shoot.lib, pair = ["Couple.dng", "Cove.dng"], name = "Couple-Cove.dng"
     func merge(_ names: [String]) throws -> Photo {
         try shoot.double(names)
-        try stage.key(36, "\r")
+        try shoot.confirm()
         try waitFor("The merge did not end: \(lib.status)") { lib.sheet == nil && lib.job == nil }
         guard let made = lib.active, lib.error == nil, !names.contains(made.name) else { throw Failure("Merge says \(lib.error ?? lib.status)") }
         return made
@@ -471,7 +480,7 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     try nextTurn("The menu follows the selection")
     try shoot.menu("Merge to Double Exposure…")
     try waitFor("No picture with a virtual copy: \(stage.spoken.texts)") { stage.spoken.contains("Preview of the double exposure") }
-    try stage.key(36, "\r")
+    try shoot.confirm()
     try waitFor("The merge did not end: \(lib.status)") { lib.sheet == nil && lib.job == nil }
     guard lib.active?.name == "Couple-Couple.dng", lib.error == nil else { throw Failure("A photo over itself says \(lib.error ?? lib.status)") }
 
@@ -485,7 +494,7 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
 @MainActor private func usePictures(_ shoot: Shoot) throws {
     let stage = shoot.stage, lib = shoot.lib
     func merge(_ name: String) throws -> Photo {
-        try stage.key(36, "\r")
+        try shoot.confirm()
         try waitFor("The merge did not end: \(lib.status)") { lib.sheet == nil && lib.job == nil }
         guard let made = lib.active, made.name == name, lib.error == nil else { throw Failure("\(name) says \(lib.error ?? lib.status)") }
         return made
@@ -512,9 +521,8 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
           over.edits.turns == 0, over.cameraSettings.iso == nil else { throw Failure("\(over.width) × \(over.height), \(over.capture), \(over.cameraSettings)") }
     try shoot.double(["Couple.dng", "Night.heic", "Print.tif"])
     guard try shoot.session.second.name == "Night.heic" else { throw Failure("\(try shoot.session.second.name) comes first") }
-    try stage.key(124, "\u{f703}")
-    let session = try shoot.session
-    try waitFor("No picture with the TIFF: \(session.failure)") { session.second.name == "Print.tif" && session.ready }
+    _ = try stage.sendKey(124, "\u{f703}")
+    guard try shoot.session.second.name == "Print.tif", try !shoot.session.ready else { throw Failure("The arrow key chose \(try shoot.session.second.name)") }
     _ = try merge("Couple-Print.dng")
     try shoot.double(["Night.heic", "Couple.dng"])
     _ = try merge("Night-Couple.dng")
