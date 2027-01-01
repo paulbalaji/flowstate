@@ -198,6 +198,32 @@ import SwiftUI
     return true
 }
 
+@MainActor func checkExportPrefix(_ root: URL) throws -> Bool {
+    let lib = try localLibrary(root.appending(path: "Export prefix"))
+    lib.show(.library)
+    let stage = try Stage(lib, whole: true)
+    defer { stage.close() }
+    try nextTurn("No Library")
+    try stage.sendKey(14, "e", [.command, .shift])
+    stage.window.contentView?.layoutSubtreeIfNeeded()
+    // Aim now. Looking up the field again after Export asks for the keyboard
+    // would give SwiftUI a chance to finish moving focus before the click.
+    try stage.aimField("Filename prefix")
+    var click: Result<Void, Error>?
+    DispatchQueue.main.async {
+        click = Result {
+            try stage.clickAimedField()
+            try stage.sendKey(13, "w")
+        }
+    }
+    try waitFor("No click in the prefix") { click != nil }
+    try click?.get()
+    try nextTurn("No redraw")
+    stage.window.contentView?.layoutSubtreeIfNeeded()
+    guard stage.typed == "w" else { throw Failure("Export lost the first letter or the cursor: \(stage.state)") }
+    return true
+}
+
 /// Type before SwiftUI can give the new field a turn to take the keyboard.
 @MainActor func checkExportName(_ root: URL) throws -> Bool {
     let lib = try localLibrary(root.appending(path: "Export name"))
