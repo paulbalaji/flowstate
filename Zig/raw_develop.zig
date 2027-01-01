@@ -128,6 +128,9 @@ pub const Prepared = struct {
     // The decoders finished its photos before they were joined.
     headroom: ?f64 = null,
     noise: ?raw_noise.Model = null,
+    // A decoder can find no usable patches. Don't try again after
+    // losing the positions of the sites it excluded.
+    noise_sampled: bool = false,
     chroma_calibration: ?chroma.Calibration = null,
     spread: ?*preview.Spread = null,
     noise_curve: ?*preview.Curve = null,
@@ -199,9 +202,15 @@ pub const Prepared = struct {
     }
 
     // Where the decoder leaves the noise it finds in the mosaic. A
-    // profile in the file comes first. Below ISO 1600 nothing is measured.
+    // profile in the file comes first. Below ISO 1600 we normally wait
+    // for camera RGB, unless the decoder needs a repair mask.
     fn unmeasured(self: *Prepared) ?*?raw_noise.Model {
         return if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) &self.noise else null;
+    }
+
+    fn cameraNoise(self: *const Prepared) ?raw_noise.Model {
+        if (self.noise_sampled) return null;
+        return raw_noise.estimateCamera(self.pixels(self.colour), self.sensorWidth(), self.colour.scale);
     }
 };
 
@@ -290,7 +299,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
     if (panorama.record(data)) |record| {
         if (!options.built_in or options.imported or options.detail) return 8;
         const frame = destination orelse return 0;
-        frame.* = panorama.read(data, record) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+        panorama.read(data, record, frame) catch |reason| return @import("raw_support.zig").dngStatus(reason);
         return 0;
     }
     if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
@@ -594,6 +603,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         if (options.detail and (!options.imported or (!(iso >= 100 and iso <= 500) and !@import("q3_import_noise.zig").supported(iso)))) return 9;
         frame.* = .{
             .model = .q3,
+            .estimated_start = cal.estimated,
             .lens_warning = grid.lens_warning,
             .iso_warning = if (reading) |_| null else |err| switch (err) {
                 error.MissingTag => .missing,
@@ -602,6 +612,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             },
             .camera_profile = cal.profile,
             .noise = cal.noise,
+            .noise_sampled = cal.has_list,
             .rotation = rotation,
             .width = w,
             .height = h,
@@ -610,13 +621,13 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .iso = if (iso == 0) raw_noise.q3Iso(cal.noise) else iso,
         };
         const infer = iso == 0 and cal.noise == null;
-        const model = if (infer) &frame.noise else frame.unmeasured();
+        const model = if (infer or (cal.has_list and cal.noise == null)) &frame.noise else frame.unmeasured();
         const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else frame.iso, true);
         frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, model, sensor) catch |err| return cameraFailure(err, 5);
         if (infer) {
             frame.iso = raw_noise.q3Iso(frame.noise);
             // Use the same low-gain noise treatment as a tagged picture.
-            if (frame.iso < raw_noise.minimum_measured_iso) frame.noise = null;
+            if (frame.iso < raw_noise.minimum_measured_iso and !cal.has_list) frame.noise = null;
         }
         if (options.imported or options.srgb) return 0;
         if (!(frame.iso >= 100 and frame.iso <= 500) and bayer.isoStrength(frame.iso) == 0) return 0;
@@ -677,7 +688,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
             else => true,
         };
         if (frame.iso == 0 and calibration.noise_curve) {
-            frame.noise = raw_noise.estimateCamera(frame.pixels(frame.colour), frame.sensorWidth(), frame.colour.scale);
+            frame.noise = frame.cameraNoise();
         } else if (calibrated) frame.noise = raw_noise.measured(frame.model, frame.iso);
     }
     if (calibration.matrices) |p| {
@@ -713,7 +724,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
 }
 
 pub fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
-    const model = frame.noise orelse raw_noise.estimateCamera(frame.pixels(frame.colour), frame.sensorWidth(), frame.colour.scale) orelse return null;
+    const model = frame.noise orelse frame.cameraNoise() orelse return null;
     // Filtering comes before profile choice and is shared by virtual copies.
     const t = try cameraTransform(frame, .{});
     var weights: [3]f32 = undefined;
@@ -848,6 +859,8 @@ pub export fn sg_raw_reduce_stages(src: *const Prepared, w: usize, h: usize, mix
     const clean = mix.clean orelse return 2;
     if (src.source != null) return 2;
     if (!mix.valid()) return 8;
+    // A photo with an edge under 8 pixels is never metered, so it has no buffers.
+    if (src.colour.buffer != null and clean.colour.buffer != null) return reduce(src, w, h, out, false, mix.filter(src), clean);
     var frames: [3]?*Prepared = @splat(null);
     defer for (frames) |frame| sg_raw_release(frame);
     var status = colourReduce(src, w, h, mix.settings(), &frames[0]);
@@ -864,7 +877,12 @@ pub export fn sg_raw_reduce_stages(src: *const Prepared, w: usize, h: usize, mix
     }
     if (status != 0) return status;
     const dst = frames[0].?;
-    dst.stages = clean_mix.Stages.init(allocator, .{ dst.*, frames[1].?.*, frames[2].?.* }) catch return 5;
+    const held = clean_mix.Stages.init(allocator, dst.colour.averages.len) catch return 5;
+    dst.stages = held;
+    for (frames, &held.curves, 0..) |frame, *curve, i| {
+        @memcpy(held.averages[i * dst.colour.averages.len ..][0..dst.colour.averages.len], frame.?.colour.averages);
+        if (frame.?.noise_curve) |found| curve.* = found.*;
+    }
     frames[0] = null;
     out.* = dst;
     return 0;
@@ -890,7 +908,7 @@ pub export fn sg_raw_stage(src: *const Prepared, amount: f32, masks: ?*@import("
         sg_raw_release(dst);
         return cameraFailure(err, 5);
     };
-    dst.noise_curve = held.curve(allocator, amount) catch {
+    if (src.noise_curve != null) dst.noise_curve = held.curve(allocator, amount) catch {
         sg_raw_release(dst);
         return 5;
     };
@@ -1118,14 +1136,14 @@ fn Reduction(comptime Element: type) type {
         src: *const Prepared,
         dst: *const Prepared,
 
-        fn apply(src: *const Prepared, dst: *Prepared, input: []const Element, output: []Linear, filter: ?chroma.Filter) !void {
+        fn apply(src: *const Prepared, dst: *Prepared, input: []const Element, output: []Linear, filter: ?chroma.Filter, clean: ?*const Prepared) !void {
             const native = if (src.noise) |m| m.scaled(@splat(65535), 1) else null;
             const calibration = measured.cameras.get(src.model);
             const noisy = Element == Camera and native != null and !src.input.imported;
             const adjust = calibration.noise_curve and (src.iso == 0 or src.iso >= raw_noise.minimum_measured_iso);
             if (comptime Element == Camera and @import("builtin").os.tag == .macos) {
                 if (dst.cube == null and (!@import("builtin").is_test or src.colour.buffer != null))
-                    return @import("preview.zig").reduceCamera(src, dst, wrap(bare(input)), if (noisy and adjust) native else null, filter);
+                    return onMetal(src, dst, output, if (noisy and adjust) native else null, filter, clean);
             }
             const covariance: [][6]f32 = if (noisy and (adjust or (calibration.sample_noise and dst.cube != null))) try allocator.alloc([6]f32, output.len) else &.{};
             defer allocator.free(covariance);
@@ -1139,6 +1157,21 @@ fn Reduction(comptime Element: type) type {
                 for (output, covariance) |pixel, cov| curve.add(pixel, cov);
                 dst.noise_curve = curve;
             }
+        }
+
+        fn onMetal(src: *const Prepared, dst: *Prepared, output: []Linear, noise: ?raw_noise.Model, filter: ?chroma.Filter, clean: ?*const Prepared) !void {
+            if (noise != null) {
+                dst.noise_curve = try allocator.create(preview.Curve);
+                dst.noise_curve.?.* = .{};
+            }
+            const gpu = @import("preview.zig");
+            if (clean == null) return gpu.reduceCamera(src, null, dst, output, if (dst.noise_curve) |curve| &.{curve} else &.{}, noise, filter);
+            const held = try clean_mix.Stages.init(allocator, output.len);
+            dst.stages = held;
+            const curves = [3]*preview.Curve{ &held.curves[0], &held.curves[1], &held.curves[2] };
+            try gpu.reduceCamera(src, clean, dst, held.averages, if (noise != null) &curves else &.{}, noise, filter);
+            @memcpy(output, held.averages[0..output.len]);
+            if (dst.noise_curve) |curve| curve.* = held.curves[0];
         }
 
         fn rows(self: *const Self, first: usize, end: usize) void {
@@ -1181,7 +1214,7 @@ fn Reduction(comptime Element: type) type {
 }
 
 pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared) c_int {
-    return reduce(source, w, h, out, false, null);
+    return reduce(source, w, h, out, false, null, null);
 }
 
 // At Fit, restore and reduce in bands so neighbouring pixels share rounded samples.
@@ -1191,7 +1224,7 @@ pub export fn sg_raw_colour_reduce(src: *const Prepared, w: usize, h: usize, amo
     return colourReduce(src, w, h, .{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness }, out);
 }
 
-fn colourReduce(src: *const Prepared, w: usize, h: usize, settings: stages.Settings, out: *?*Prepared) c_int {
+pub fn colourReduce(src: *const Prepared, w: usize, h: usize, settings: stages.Settings, out: *?*Prepared) c_int {
     const width, const height = src.rotation.size(src.width, src.height);
     if (@import("builtin").os.tag != .macos or (@import("builtin").is_test and src.colour.buffer == null)) {
         var filtered = src.*;
@@ -1200,16 +1233,16 @@ fn colourReduce(src: *const Prepared, w: usize, h: usize, settings: stages.Setti
         if (plane) |own| filtered.colour.storage = own;
         return sg_raw_reduce(&filtered, w, h, out);
     }
-    return reduce(src, w, h, out, false, if (src.chroma_calibration) |*cal| cal.parameters(width, height, &settings) else null);
+    return reduce(src, w, h, out, false, if (src.chroma_calibration) |*cal| cal.parameters(width, height, &settings) else null, null);
 }
 
 // Cache the external profile transform for repeated preview and metering requests.
 pub export fn sg_raw_reference_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared) c_int {
     if (source) |frame| if (frame.colour.scale.headroom() != 1) return 8;
-    return reduce(source, w, h, out, true, null);
+    return reduce(source, w, h, out, true, null, null);
 }
 
-fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, reference: bool, filter: ?chroma.Filter) c_int {
+fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, reference: bool, filter: ?chroma.Filter, clean: ?*const Prepared) c_int {
     const src = source orelse return 1;
     if (out == null) return 1;
     // Small originals still need the Fit plane at their native size.
@@ -1268,9 +1301,9 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         };
     }
     const result = if (src.colour.averages.len != 0)
-        Reduction(Linear).apply(src, dst, src.colour.averages, dst.colour.averages, null)
+        Reduction(Linear).apply(src, dst, src.colour.averages, dst.colour.averages, null, null)
     else
-        Reduction(Camera).apply(src, dst, src.pixels(src.colour), dst.colour.averages, filter);
+        Reduction(Camera).apply(src, dst, src.pixels(src.colour), dst.colour.averages, filter, clean);
     result catch |err| {
         sg_raw_release(dst);
         return cameraFailure(err, 5);

@@ -39,14 +39,12 @@ import UniformTypeIdentifiers
         guard CGImageDestinationFinalize(destination) else { throw Failure("Fixture creation failed") }
     }
 
-    static func run() async throws {
+    static func run(home: URL) async throws {
         let manager = FileManager.default
-        let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
-        let card = root.appending(path: "DCIM")
+        // Classic and the recursive scan share the same DCIM folder, separate from this run's Trash.
+        let root = home.appending(path: "Files"), card = root.appending(path: "DCIM")
         let out = root.appending(path: "Output")
         for dir in [card, out] { try manager.createDirectory(at: dir, withIntermediateDirectories: true) }
-        defer { try? manager.removeItem(at: root) }
-        setenv("FLOWSTATE_HOME", root.path, 1)
         let library = try Project.fixture(at: root.appending(path: ".library"))
         let engine = Imaging(previews: library.previews)
         let input = card.appending(path: "sample.JPG")
@@ -103,7 +101,7 @@ import UniformTypeIdentifiers
         try await previewIdentityChecks(root: root)
         try await comparisonTIFFChecks(photo, engine: engine, root: root)
         try await exportFailureChecks(engine: engine, root: root)
-        try await panoramaChecks(root)
+        try await panoramaChecks(home)
         try await engineChecks(photo, root: root)
         try await savedTileChecks(root)
         try await canvasChecks(root)
@@ -628,39 +626,50 @@ import UniformTypeIdentifiers
     }
 
     /// Some checks take long and share nothing, so they run beside others, each with a folder and an engine of its own.
-    static func apart(_ checks: @Sendable (URL, Imaging) async throws -> Void) async throws {
+    static func apart(file: StaticString = #fileID, line: Int = #line, _ checks: @Sendable (URL, Imaging) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        let start = ContinuousClock.now
         try await checks(root, Imaging(previews: try Project.fixture(at: root.appending(path: ".library")).previews))
+        // A group can include a whole editing session, notably cameraNoiseChecks. Report it even then.
+        let took = start.duration(to: .now)
+        if took > .seconds(30) { print("SLOW \(took.components.seconds) s · \(file):\(line)") }
     }
 
     static func pictureChecks() async throws {
         async let crops: Void = apart { try await CropChecks.run($0, engine: $1) }
-        // Not pictures alone, but the pictures take 15 s in CI and the files take minutes.
+        async let noise: Void = apart { root, _ in try await cameraNoiseChecks(root) }
         async let versions: Void = apart { root, _ in try await renderingChecks(root: root) }
         async let stale: Void = staleChecks()
         try await subjectChecks()
         try await brushChecks()
-        try await apart { root, _ in try await cameraNoiseChecks(root) }
         try await maskPlaceCheck()
         try await maskTurnCheck()
         try await maskGuardOnPicture()
-        _ = try await (crops, versions, stale)
+        _ = try await (crops, versions, stale, noise)
     }
 
-    static func fileChecks() async throws {
+    static func fileChecks(root: URL) async throws {
         async let settings: Void = apart { root, _ in try await editSettingsChecks(root: root) }
         // Pictures, but the file checks leave a core to spare for them.
         async let tools: Void = apart { try await EditToolChecks.run($0, engine: $1) }
-        try await run()
+        try await run(home: root)
         _ = try await (settings, tools)
     }
 
     static func main() async {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        // Only the earlier-project child needs the home its parent prepared.
+        let child = CommandLine.arguments.dropFirst().first == "--move-earlier"
+        guard child ? ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]?.isEmpty == false : setenv("FLOWSTATE_HOME", root.path, 1) == 0 else {
+            print("FAIL Cannot give the checks a private home")
+            exit(1)
+        }
         reportCrashesHere()
         setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time.
         do {
+            defer { try? FileManager.default.removeItem(at: root) }
             if CommandLine.arguments.dropFirst().first == "--export-memory" { return try await exportMemory() }
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
@@ -671,6 +680,7 @@ import UniformTypeIdentifiers
                 return try await subjectFiles()
             }
             if CommandLine.arguments.dropFirst().first == "--noise-only" { return try await apart { root, _ in try await cameraNoiseChecks(root) } }
+            if CommandLine.arguments.dropFirst().first == "--small-only" { return try await apart { root, _ in try await smallNoiseChecks(root) } }
             if CommandLine.arguments.dropFirst().first == "--brush-only" {
                 try await subjectChecks()
                 return try await brushChecks()
@@ -681,19 +691,22 @@ import UniformTypeIdentifiers
             if part != "0/2" {
                 try await photoBudgetWakeCheck()
                 try await silentReadChecks()
+                // The time of the last edit belongs to the whole process. No other slider may move yet.
+                try await apart { _, engine in try await waitsForEdits(engine) }
             }
             // Memory counts for the whole process, so nothing else may run yet.
             if part != "1/2" {
                 try await gridMemoryChecks()
                 try await exportMemoryChecks()
+                try await apart { root, _ in try await smallNoiseChecks(root) }
             }
             switch part {
             case nil:
                 async let pictures: Void = pictureChecks()
-                try await fileChecks()
+                try await fileChecks(root: root)
                 try await pictures
             case "0/2": try await pictureChecks()
-            case "1/2": try await fileChecks()
+            case "1/2": try await fileChecks(root: root)
             case let part?: throw Failure("FLOWSTATE_PART is \(part), not 0/2 or 1/2")
             }
         }

@@ -71,6 +71,7 @@ extern fn sg_metal_camera(*Metal, bool) *CameraBuffer;
 extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables, ?*CameraBuffer) ?*Metal;
 extern fn sg_metal_render(*Metal, *const [19]usize, [*]const Pass, usize, [*]const u8, usize, [*]const *anyopaque, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_lend(*Metal, *const Metal) void;
+extern fn sg_metal_pair(*Metal, *const CameraBuffer) void;
 extern fn sg_metal_release(*Metal) void;
 comptime {
     if (@import("builtin").os.tag != .macos) _ = @import("metal_absent.zig");
@@ -84,6 +85,7 @@ const Pass = extern struct {
     height: u32,
     slots: [4]u32,
     second_offset: u32 = 0,
+    table_offset: u32 = 0,
     parameters: [64]u32 = @splat(0),
     origin: [2]u32 = .{ 0, 0 },
     extent: [2]u32,
@@ -116,6 +118,7 @@ const Section = struct {
 
 const Plan = struct {
     section: ?Section = null,
+    detail_floor: ?f32 = null,
     // A native scene has one linear plane (slot 1). Slider previews
     // keep the colour result separate for the next edit.
     native: bool = false,
@@ -128,7 +131,7 @@ const Plan = struct {
     // 11 is the light lent by the whole photo to a section.
     // 12..14 hold the measured surrounds across export submissions,
     // 15 the tone pyramid and 16 the unmasked scene key.
-    // 17 retains scattered light, 18 the noise floor while Grain reuses 7.
+    // 17 retains scattered light, 18 the measured noise windows.
     sizes: [19]usize = @splat(0),
     overwrites_source: bool = false,
     // Five distinct glows can each add 24 passes.
@@ -164,6 +167,7 @@ const Plan = struct {
         const clarity = s.clarity != 0 or a.clarity != 0;
         const haze = s.dehaze != 0 or a.dehaze != 0;
         const noise = s.luminance != 0 or a.noise != 0 or s.chroma != 0;
+        const floor = noise or s.sharpen != 0 or a.sharpness != 0;
         // These all reuse slots 7 and 8. Two signs of Clarity do too.
         if (@as(u32, @intFromBool(pyramid)) + @intFromBool(clarity) + @intFromBool(haze) + @intFromBool(noise) > 1) return;
         const stage = @backingInt(first);
@@ -176,7 +180,8 @@ const Plan = struct {
                 ((s.clarity < 0 or signs & 1 != 0) and (s.clarity > 0 or signs & 2 != 0))) return;
         }
         if (haze and stage < @backingInt(restart.Stage.dehaze)) return;
-        if (noise and (s.chroma != 0 or s.texture != 0 or stage < @backingInt(restart.Stage.luminance))) return;
+        if (floor and (s.chroma != 0 or s.texture != 0)) return;
+        if (noise and stage < @backingInt(restart.Stage.luminance)) return;
         self.dirty = r;
     }
 
@@ -434,7 +439,7 @@ const Plan = struct {
             else => 8,
         };
 
-        const noise: u32 = if (kind == 1 or kind == 4) self.noiseSlot() else 0;
+        const noise: u32 = if (kind == 1 or kind == 4) noise_windows else 0;
         // Coarse grain follows framing. Reuse the local maps without
         // overwriting the cached spatial result or geometry.
         const dst: u32 = if (output) 1 else if (kind == 3) (if (src == 7) 8 else 7) else next(src);
@@ -555,18 +560,15 @@ const Plan = struct {
         self.limit();
     }
 
-    // Coarse grain overwrites slot 7 between bands. The scene key is
-    // still in use, so keep the measured windows in their own slot.
-    fn noiseSlot(self: *const Plan) u32 {
-        return if (self.banded) 18 else 7;
-    }
+    // Keep these across strokes. Slot 7 still holds the tone pyramid or
+    // a Clarity or Dehaze guide, and Grain reuses it between export bands.
+    const noise_windows = 18;
 
     fn noiseFloor(self: *Plan, src: u32, w: usize, h: usize, scale: f32, s: d.Settings) !void {
         if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
         const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
-        const slot = self.noiseSlot();
-        self.sizes[slot] = @max(self.sizes[slot], 2 * 9 * 4);
-        self.add("noiseFloor", @intFromBool(self.section != null), 32, 4, .{ src, slot, 0, 0 }, Noise{
+        self.sizes[noise_windows] = 2 * 9 * 4;
+        self.add("noiseFloor", @intFromBool(self.section != null or self.detail_floor != null), 32, 4, .{ src, noise_windows, 0, 0 }, Noise{
             .width = @intCast(w),
             .height = @intCast(h),
             .scale = scale,
@@ -576,7 +578,7 @@ const Plan = struct {
             .luma = s.luminance,
             .luma_detail = s.luma_detail,
             .contrast = s.luma_contrast,
-            .floor = if (self.section) |tile| tile.floor else 0,
+            .floor = if (self.section) |tile| tile.floor else self.detail_floor orelse 0,
         });
     }
 
@@ -619,7 +621,9 @@ const Plan = struct {
         }
         src = self.surrounds(src, w, h, s, stages, null, .output);
         if (self.native) return src;
-        if (stages.noise()) try self.noiseFloor(src, w, h, scale, s);
+        // A patch must use the same sharpening threshold as its neighbours.
+        // The next full draw and export measure again.
+        if (stages.noise() or (stages.has(.sharpen) and self.dirty == null)) try self.noiseFloor(src, w, h, scale, s);
         if (stages.has(.chroma)) {
             self.window(src, w, h, 1, 0, 0, 0, 0);
             src = next(src);
@@ -642,17 +646,17 @@ const Plan = struct {
             const dst = if (self.native) src else next(src);
             self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
             if (self.section) |tile| if (tile.guides.reuse.sharpen) {
-                self.add("sharpenColumns", 1, w, h, .{ src, 0, dst, 0 }, data);
+                self.add("sharpenColumns", 1, w, h, .{ src, 0, dst, noise_windows }, data);
                 self.bind(tile.guides.sharpen);
                 return dst;
             };
-            self.sizes[6] = @max(self.sizes[6], w * h * 12);
+            self.sizes[6] = @max(self.sizes[6], w * h * 16);
             const radius: u32 = @intFromFloat(@ceil(2 * data.parameters.spacing));
             if (self.dirty) |r| self.dirty = r.grow(radius);
             self.texture_rows = false;
             self.add("sharpenRows", 0, w, h, .{ src, 6, 0, 0 }, data);
             if (self.dirty) |r| self.passes[self.count - 1].limit(r.grow(radius), 1, 1);
-            self.add("sharpenColumns", 0, w, h, .{ src, 6, dst, 0 }, data);
+            self.add("sharpenColumns", 0, w, h, .{ src, 6, dst, noise_windows }, data);
             self.limit();
             return dst;
         }
@@ -770,7 +774,7 @@ pub fn colourCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scal
     var plan = Plan{};
     var settings = whole;
     settings.knee = scale.knee;
-    const cells = colourCells(&plan, camera.*, settings, cal.high);
+    const cells = colourCells(&plan, camera.* != null, settings, cal.high, 3);
     plan.add("cameraRestore", @intFromBool(cal.high) | unbent(scale.knee), settings.width, settings.height, .{ 0, cells, 1, 0 }, settings);
     var table: chroma.Calibration.Table = undefined;
     _ = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), std.mem.sliceAsBytes(destination), cal.table(&table));
@@ -825,7 +829,7 @@ pub fn mixCamera(mix: clean_mix.Mix, clean: *const raw.Prepared, frame: raw.Prep
     var camera = if (whole) clean.colour.buffer else null;
     if (filter.strength > 0) {
         const cal = &clean.chroma_calibration.?;
-        cells = colourCells(&plan, camera, filter, cal.high);
+        cells = colourCells(&plan, camera != null, filter, cal.high, 3);
         clips = cal.table(&table);
         flags |= @as(u32, 2) | @intFromBool(cal.high);
     }
@@ -852,110 +856,136 @@ pub fn mixStages(held: *const clean_mix.Stages, frame: raw.Prepared, amount: f32
 
 const CameraCells = extern struct { width: u32, height: u32, stride: u32, first: u32, knee: u32, most: u32 = 65535 };
 
-fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, high: bool) u32 {
+/// Uses four slots from `first`. The cells are in the one it returns.
+fn colourCells(plan: *Plan, metered: bool, settings: chroma.Filter, high: bool, first: u32) u32 {
     const w = settings.width;
     const h = settings.height;
     const cols = (w + 7) / 8;
     const rows = (h + 7) / 8;
     const count = @as(usize, cols) * rows;
-    plan.sizes[3] = count * 12;
-    plan.sizes[4] = count * 12;
-    // Slot 11 borrows the immutable cell means from the original.
-    const means: u32 = if (camera != null) 11 else 7;
+    const detail = first;
+    const ratios = first + 1;
+    const rest = first + 2;
+    const guide = first + 3;
+    plan.sizes[detail] = count * 12;
+    plan.sizes[ratios] = count * 12;
+    // Slot 11 borrows the immutable cell means from the original, 13 from its cleaned frame.
+    const means: u32 = if (!metered) 7 else if (first == 3) 11 else 13;
     if (means == 7) {
         plan.sizes[7] = count * 12;
         plan.add("cameraMeans", unbent(settings.knee), cols, rows, .{ 0, 7, 0, 0 }, CameraCells{ .width = w, .height = h, .stride = settings.stride, .first = settings.top * settings.stride + settings.left, .knee = settings.knee });
     }
-    plan.add("cameraRatios", @intFromBool(high), cols, rows, .{ means, 4, 0, 0 }, settings);
+    plan.add("cameraRatios", @intFromBool(high), cols, rows, .{ means, ratios, 0, 0 }, settings);
     if (high) {
-        plan.sizes[5] = count * 16;
-        plan.sizes[6] = count * 16;
-        plan.add("cameraResidual", 0, cols, rows, .{ means, 4, 5, 6 }, settings);
-        plan.add("cameraDetail", 0, cols, rows, .{ 4, 5, 6, 3 }, settings);
+        plan.sizes[rest] = count * 16;
+        plan.sizes[guide] = count * 16;
+        plan.add("cameraResidual", 0, cols, rows, .{ means, ratios, rest, guide }, settings);
+        plan.add("cameraDetail", 0, cols, rows, .{ ratios, rest, guide, detail }, settings);
         if (settings.joint > 0) {
-            // The residuals in slot 5 are no longer needed.
-            plan.add("cameraJoint", 0, cols, rows, .{ 4, 3, 6, 5 }, settings);
-            return 5;
+            // The residuals are no longer needed.
+            plan.add("cameraJoint", 0, cols, rows, .{ ratios, detail, guide, rest }, settings);
+            return rest;
         }
     } else {
-        plan.add("cameraCoarse", 0, cols, rows, .{ means, 4, 3, 0 }, settings);
+        plan.add("cameraCoarse", 0, cols, rows, .{ means, ratios, detail, 0 }, settings);
     }
-    return 3;
+    return detail;
 }
 
 const Curve = @import("raw_preview.zig").Curve;
-const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32, rows: u32, knee: u32 };
+const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32, rows: u32, knee: u32, band: u32, count: u32 };
 const CameraSpread = extern struct { cov: [6]f32, count: f32 };
 
-pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []const Camera, model: ?@import("raw_noise.zig").Model, whole: ?chroma.Filter) !void {
+/// Averages of this frame, or with `clean` those of three stages of Noise.
+/// `averages` and `spreads` then hold one after the other.
+pub fn reduceCamera(src: *const raw.Prepared, clean: ?*const raw.Prepared, dst: *const raw.Prepared, averages: []sdr.Linear, spreads: []const *Curve, model: ?@import("raw_noise.zig").Model, whole: ?chroma.Filter) !void {
     const width, const height = src.rotation.size(src.width, src.height);
     const cols, const rows = src.rotation.size(dst.width, dst.height);
-    const area = CameraArea{
+    const count: u32 = if (clean != null) 3 else 1;
+    const noisy = spreads.len != 0;
+    const knee = src.colour.scale.knee;
+    var area = CameraArea{
         .width = @intCast(width),
         .height = @intCast(height),
         .turn = @backingInt(src.rotation),
         .rows = @intCast(rows),
-        .knee = src.colour.scale.knee,
+        .knee = knee,
         .shot = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.a))) else @splat(0),
         .read = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.b))) else @splat(0),
+        .band = undefined,
+        .count = undefined,
     };
-    const count = cols * rows;
     var plan = Plan{};
-    var table: chroma.Calibration.Table = undefined;
-    var clips: []const u8 = &.{};
-    const bit = unbent(src.colour.scale.knee);
-    const flags = @intFromBool(model != null) | bit;
-    var cells: u32 = 0;
-    var filter = whole;
-    if (filter) |*settings| {
-        settings.knee = src.colour.scale.knee;
-        const cal = &src.chroma_calibration.?;
-        cells = colourCells(&plan, src.colour.buffer, settings.*, cal.high);
-        clips = cal.table(&table);
-    }
-    if (model != null) {
+    var tables: [2]chroma.Calibration.Table = undefined;
+    var clips: [2][]const u8 = .{ &.{}, &.{} };
+    const bit = unbent(knee);
+    var cells: [2]u32 = @splat(0);
+    var filter = whole orelse std.mem.zeroes(chroma.Filter);
+    filter.width = @intCast(width);
+    filter.height = @intCast(height);
+    filter.knee = knee;
+    const high = @intFromBool(whole != null and src.chroma_calibration.?.high);
+    if (whole != null) for ([_]?*const raw.Prepared{ src, clean }, 0..) |one, i| {
+        const frame = one orelse continue;
+        const start = plan.count;
+        cells[i] = colourCells(&plan, frame.colour.buffer != null, filter, high == 1, if (i == 0) 3 else 7);
+        clips[i] = frame.chroma_calibration.?.table(&tables[i]);
+        if (i == 1) for (plan.passes[start..plan.count]) |*pass| {
+            pass.table_offset = @intCast(clips[0].len);
+        };
+    };
+    if (noisy) {
         // Six pairs of words and a count per shard, independent of Fit size.
-        const words = 256 * 256 * 13;
-        plan.sizes[8] = words * @sizeOf(u32);
+        const words = 256 * 256 * 13 * count;
+        plan.sizes[8] = @max(plan.sizes[8], words * @sizeOf(u32));
         plan.add("clearMeter", 0, words, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
     }
     // Each native site can feed four neighbouring Fit pixels. Restore a band
     // once, reusing the space that held the ratios. Only the boundary row
-    // can be shared by consecutive bands. At most 64 pairs of passes.
-    const step = if (filter == null) rows else (rows + 63) / 64;
+    // can be shared by consecutive bands. At most 64 bands of passes.
+    const banded = whole != null or clean != null;
+    const step = if (banded) (rows + 63) / 64 else rows;
+    const span = ((step * height + rows - 1) / rows + 1) * width;
+    if (banded) plan.sizes[4] = @max(plan.sizes[4], count * span * @sizeOf(Camera));
+    area.count = @intCast(span);
     var y: usize = 0;
     while (y < rows) : (y += step) {
         const end = @min(y + step, rows);
         const top = y * height / rows;
-        if (filter) |settings| {
-            const span = (end * height + rows - 1) / rows - top;
-            plan.sizes[4] = @max(plan.sizes[4], span * width * @sizeOf(Camera));
-            plan.add("cameraRestore", @intFromBool(src.chroma_calibration.?.high) | bit, width, span, .{ 0, cells, 4, 0 }, settings);
+        const lines = (end * height + rows - 1) / rows - top;
+        if (whole != null) {
+            plan.add("cameraRestore", high | bit, width, lines, .{ 0, cells[0], 4, 0 }, filter);
             plan.passes[plan.count - 1].origin[1] = @intCast(top);
         }
-        plan.add("cameraReduce", flags, cols, end - y, .{ if (filter == null) 0 else 4, 1, if (model != null) 8 else 0, 0 }, area);
+        if (clean != null) {
+            const Parameters = extern struct { filter: chroma.Filter, middle: f32, count: u32 };
+            plan.add("mixBand", bit | high | if (whole != null) @as(u32, 2) else 0, width, lines, .{ 12, cells[1], 4, 0 }, Parameters{ .filter = filter, .middle = clean_mix.shares[1], .count = area.count });
+            plan.passes[plan.count - 1].origin[1] = @intCast(top);
+            plan.passes[plan.count - 1].table_offset = @intCast(clips[0].len);
+        }
+        area.band = @intCast(end - y);
+        plan.add("cameraReduce", @intFromBool(noisy) | bit, cols, count * (end - y), .{ if (banded) 4 else 0, 1, if (noisy) 8 else 0, 0 }, area);
         plan.passes[plan.count - 1].origin = .{ @intCast(top), @intCast(y) };
     }
-    if (model != null) plan.add("cameraCurve", 0, 256, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
-    const samples = std.mem.sliceAsBytes(pixels);
+    if (noisy) plan.add("cameraCurve", 0, 256 * count, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
+    const samples = std.mem.sliceAsBytes(src.pixels(src.colour));
     var input: [*]f32 = undefined;
     var output: [*]Pixel = undefined;
     var data: *Tables = undefined;
-    const metal = sg_metal_prepare(count * @sizeOf(sdr.Linear), @max(clips.len, 256 * @sizeOf(CameraSpread)), @constCast(samples.ptr), samples.len, dst.colour.averages.ptr, &input, &output, &data, src.colour.buffer) orelse return error.Metal;
+    const metal = sg_metal_prepare(std.mem.sliceAsBytes(averages).len, @max(clips[0].len + clips[1].len, 256 * count * @sizeOf(CameraSpread)), @constCast(samples.ptr), samples.len, averages.ptr, &input, &output, &data, src.colour.buffer) orelse return error.Metal;
     defer sg_metal_release(metal);
+    if (clean) |frame| sg_metal_pair(metal, frame.colour.buffer.?);
     var seconds: f64 = 0;
     for (0..2) |_| {
-        if (clips.len != 0) @memcpy(@as([*]u8, @ptrCast(data))[0..clips.len], clips);
+        const bytes: [*]u8 = @ptrCast(data);
+        @memcpy(bytes[0..clips[0].len], clips[0]);
+        @memcpy(bytes[clips[0].len..][0..clips[1].len], clips[1]);
         if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) continue;
-        if (model != null) {
-            const curve = try allocator.create(Curve);
-            const bins: *const [256]CameraSpread = @ptrCast(data);
-            for (&curve.buckets, bins) |*bucket, bin| {
-                bucket.cov = @floatCast(@as(@Vector(6, f32), bin.cov));
-                bucket.count = bin.count;
-            }
-            dst.noise_curve = curve;
-        }
+        const bins: [*]const CameraSpread = @ptrCast(@alignCast(data));
+        for (spreads, 0..) |curve, stage| for (&curve.buckets, bins[256 * stage ..][0..256]) |*bucket, bin| {
+            bucket.cov = @floatCast(@as(@Vector(6, f32), bin.cov));
+            bucket.count = bin.count;
+        };
         return;
     }
     return error.Metal;
@@ -1559,6 +1589,16 @@ pub const Preview = struct {
             try self.borrow(options, s, canvas);
             try self.colour(&plan, options, s, 4, false);
         } else plan.texture_rows = self.texture_rows;
+        if (stages.has(.sharpen)) {
+            // The mix has consumed local Noise. Local Sharpening comes
+            // after the measurement, so neither belongs on the sample grid.
+            var colour_edits = s;
+            colour_edits.masks = null;
+            var measured = options;
+            measured.develop = &colour_edits;
+            const original = region.Original{ .camera = .{ .frame = frame, .settings = measured } };
+            plan.detail_floor = try original.liveFloor(canvas, colour_edits, if (self.noise) |*mix| mix else null, null);
+        }
         var input = lens(&plan, s, try plan.spatial(self.width, self.height, self.edge, s), self.source, canvas, false);
         if (moved) {
             project(&plan, g, canvas, self.source, target_rect, input);
@@ -1732,12 +1772,16 @@ pub fn piece(shown: *const raw.Prepared, noise: ?*const clean_mix.Mix, source: r
 pub export fn sg_preview_local(s: *const d.Settings) bool {
     const stages = Stages.init(s.*, &.{}, false, 0);
     if (stages.wide() or stages.noise()) return false;
+    // Sharpening needs the original's colour grid. Noise already mixed
+    // on the sensor and Sharpening itself do not change the colour passes.
+    if (s.glow.on() and (s.sharpen != 0 or s.masks != null)) return false;
     if (s.masks) |masks| {
-        // The light borrowed from Fit has no mask coverage.
-        if (s.glow.on()) return false;
-        inline for (.{ restart.Stage.highlights, restart.Stage.clarity, restart.Stage.dehaze }) |stage|
-            if (masks.changes[@backingInt(stage)] != 0) return false;
-        if (!s.noise_done and masks.changes[@backingInt(restart.Stage.luminance)] != 0) return false;
+        const sharp = s.sharpen != 0 or masks.changes[@backingInt(restart.Stage.sharpen)] != 0;
+        for (masks.changes, std.enums.values(restart.Stage)) |change, stage| {
+            if (change == 0 or (stage == .luminance and s.noise_done)) continue;
+            if (stage == .luminance or stage == .highlights or stage == .clarity or stage == .dehaze) return false;
+            if (sharp and stage != .sharpen) return false;
+        }
     }
     return true;
 }
@@ -1795,7 +1839,7 @@ pub const Stages = struct {
             .dehaze = .{ .enabled = s.dehaze != 0 or active.dehaze != 0, .measure = true },
             .chroma = .{ .enabled = s.chroma != 0, .radius = 43, .blocked = true, .measure = true },
             .luminance = .{ .enabled = luma, .radius = 6, .blocked = true, .measure = s.chroma == 0 },
-            .sharpen = .{ .enabled = s.sharpen != 0 or active.sharpness != 0, .radius = @import("sharpen.zig").support(s.radius) },
+            .sharpen = .{ .enabled = s.sharpen != 0 or active.sharpness != 0, .radius = @import("sharpen.zig").support(s.radius), .measure = !luma and s.chroma == 0 },
             .lens = .{ .enabled = s.lens_amount != 0 },
             .geometry = .{ .enabled = moved },
             .vignette = .{ .enabled = s.vignette != 0 },
@@ -1810,6 +1854,10 @@ pub const Stages = struct {
 
     pub fn surrounds(self: *const Stages) bool {
         return self.has(.soften) or self.has(.enhance) or self.has(.dehaze);
+    }
+
+    pub fn needsFloor(self: *const Stages) bool {
+        return self.noise() or self.has(.sharpen);
     }
 
     pub fn noise(self: *const Stages) bool {
@@ -1912,6 +1960,10 @@ const Bands = struct {
         }
     };
 
+    fn measuresNoise(stage: Measure) bool {
+        return stage == .chroma or stage == .luminance or stage == .sharpen;
+    }
+
     fn run(b: *Bands) !void {
         const plan = b.plan;
         const w, const h = b.size;
@@ -1936,7 +1988,7 @@ const Bands = struct {
                 plan.sizes[7] = cols * rows * 12;
                 plan.scene(cols, rows, true, true);
             }
-            if (row.measure and (key == .chroma or key == .luminance) and !spatial) {
+            if (row.measure and measuresNoise(key) and !spatial) {
                 plan.passes[0] = b.profile;
                 plan.passes[0].noiseGrid();
                 plan.count = 1;
@@ -1958,13 +2010,13 @@ const Bands = struct {
         const reduction = @max(1, @as(usize, @intFromFloat(@ceil(@max(g.step[0], g.step[1])))));
         const rows = switch (stage) {
             .output => @max(1, @as(usize, if (b.stages.has(.texture) or b.stages.has(.chroma)) texture_rows else if (b.stages.has(.luminance)) 64 else 256) / reduction),
-            .chroma, .luminance, .tone => 256,
+            .chroma, .luminance, .sharpen, .tone => 256,
             else => @max(1, 256 / step) * step,
         };
         const plan = b.plan;
         // The noise floor only reads two rows per diagonal pair.
         // On a short image those windows overlap, so traverse it once.
-        const sparse = (stage == .chroma or stage == .luminance) and h >= 2048;
+        const sparse = measuresNoise(stage) and h >= 2048;
         // Start the Texture map with one cell. Its first submission
         // also sets up the picture and should yield promptly for Stop.
         const first = if (b.cache != null and !b.cache.?.ready) @min(h, step) else @min(h, rows);
@@ -2090,7 +2142,7 @@ const Bands = struct {
         var src = try b.prepare(stage, r, source, row) orelse return;
         src = plan.surrounds(src, w, h, s, b.stages, .{ .size = b.size, .source = source, .measure = r }, stage);
         if (stage == .soften or stage == .enhance or stage == .dehaze) return;
-        if (stage == .chroma or stage == .luminance) {
+        if (measuresNoise(stage)) {
             plan.sizes[10] = 64 * 64 * 12;
             plan.add("collectNoise", 0, 64, 64, .{ src, 10, 0, 0 }, [5]u32{ @intCast(w), @intCast(b.size[1]), @intCast(source.y), @intCast(r.y), @intCast(r.y + r.height) });
             if (final) try plan.noiseFloor(10, 64, 64, 1, s);
@@ -2186,8 +2238,13 @@ pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !restart
     const src = try plan.spatial(w, h, @max(w, h), s);
     // Only a local section already has its final margin. Whole scenes
     // can still be cropped, cached or denoised before sharpening.
-    const sharpen = pic.canvas != null and s.sharpen != 0 and s.masks == null and sg_preview_local(&s);
-    if (sharpen) _ = try plan.sharpen(src, w, h, 1, s);
+    const sharpen = pic.canvas != null and s.sharpen != 0 and s.texture == 0 and s.masks == null and sg_preview_local(&s);
+    if (sharpen) {
+        const original = region.Original{ .camera = source orelse return error.Invalidated };
+        plan.detail_floor = try original.floor(pic.canvas.?, s);
+        try plan.noiseFloor(src, w, h, 1, s);
+        _ = try plan.sharpen(src, w, h, 1, s);
+    }
     if (plan.count != 0) {
         if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
         try picture.submit(&plan, &seconds, null);

@@ -88,7 +88,11 @@ iPhone 18 Pro ProRAW photos use the phone’s tone curve and half its local brig
 
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips unreadable lens corrections and keeps the usable ones. Front camera files and colour accuracy on the newer file types remain unverified.
 
-The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
+**Sony ARWs** use the camera’s colour fringing correction when enabled, including the shorter table found in some original α7 files. If the correction would shift a colour too far or sample beyond the sensor, flowstate skips it and keeps any usable distortion correction.
+
+The **R6 Mark III** uses the colour fringing correction in the CR3 when the samples are complete, their distances from the centre increase and any duplicate tables agree. A neutral table leaves the colours in place.
+
+For these files, **Develop** warns when it skips an unusable correction. **Lens Corrections → Profile** shows which corrections were applied.
 
 **Other DNGs (experimental).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The original α7 calibration applies to ARW only. A DNG made from that camera uses the calibration in the file.
 
@@ -100,12 +104,13 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 
 - A RAW photo can take a few seconds to open. If a saved preview matches your profile and RAW settings, you can see slider changes on it while you wait. At 100%, the preview stays enlarged until fine detail is ready. Temp and Tint wait unless you have already set them.
 - **Auto** white balance measures the whole photo, even after you crop, straighten or turn it.
-- The eyedropper (W) sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
+- The eyedropper (W) sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing. Undo and Redo put the eyedropper away.
 - **Auto** exposure measures the area inside the crop. It aims for a mid-tone average and holds back when highlights would clip. It changes only Exposure, while Lightroom’s Auto also moves other sliders.
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
 - New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. The Colour slider stays visible in Detail even at zero. Reset restores these defaults. On most RAWs **Noise Reduction → Amount** works on the sensor’s own data. The first use reads the original again. Existing photos keep their settings. At the same Amount you’ll see less noise, even some colour noise with Colour at 0. Check very dark areas at high ISO. They can get darker because noise used to lift them. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
+- **Sharpening** measures noise across the photo, even with Noise Reduction off. It adds less contrast to grainy areas and eases off near the lightest and darkest pixels of an edge. Raise **Edge mask** to sharpen only stronger edges. Film grain comes afterwards.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
 - When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. **Preview out of date** on Projects means the saved picture doesn’t yet show your edits. Grid and the filmstrip mark camera previews until your RAW colours are ready.
@@ -322,13 +327,13 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v11 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
-0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists photos with Saturation changes, RAWs other than RAF with Noise Reduction, and Leica Q3 photos above ISO 8,000. Active masks and snapshots count too. Each virtual copy counts separately.
+0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists every DNG and Sony ARW. Without the originals, a project can’t tell which DNGs mark dead pixels or which ARWs need the revised lens correction. It also lists photos with sharpening or Saturation changes and RAWs other than RAF with Noise Reduction, an ISO above 400 or no recorded ISO. Active masks and snapshots count too. Each virtual copy counts separately.
 
 0.13.0, 0.14.0 and 0.15.0 all use rendering version 9. 0.16.0 uses version 10, because clipped highlights get their colour back. Your saved adjustments stay the same. When updating from before 0.16.0, **After update** also lists every RAW except RAF, including offline photos. Some won’t look different. The project can’t always tell which files have a Bayer pattern without opening the originals. [Changes in earlier versions](https://flowstate.rocks/blog/0-11-0/#different)
 
 If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. If the notice itself is damaged, the project opens without it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
-**After update** also lists iPhone ProRAW photos that used the previous Colour profile, including those with a snapshot that used it. Projects from before 0.10.0 can include Bayer DNGs in this list because they didn’t record the difference. To see the old colours, open a copy of the backup in your previous version of flowstate.
+iPhone ProRAW photos and snapshots that used the previous Colour profile can also look different. To see the old colours, open a copy of the backup in your previous version of flowstate.
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the project or quit flowstate. For offline and unsupported RAW photos, flowstate shows a saved preview with a warning when it can. If an iPhone ProRAW preview still uses the previous Colour profile, you may see only an approximation until the original is back. For an offline JPEG with brush strokes, Loupe can also show the smaller saved picture from Grid. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 

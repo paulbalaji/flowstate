@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreImage
+import CryptoKit
 import Foundation
 @testable import Grain
 import GrainZig
@@ -8,6 +9,96 @@ import GrainZig
 // each keep something made from that frame. After every step what they show has to
 // be what a viewer that never saw another step shows.
 extension Checks {
+    /// Light is metered in cells of 8 pixels, cleaning needs 40 and noise is measured in patches of 34. A crop or
+    /// a small file can have less. So every edge up to 40 is held, left alone and exported once, and no two may differ.
+    static func smallNoiseChecks(_ root: URL) async throws {
+        struct Small { let width, height: Int; let cropped, known: Bool }
+        var sizes = [Small]()
+        for edge in 1...40 {
+            // The cut-offs depend on the shorter edge. Rotate the shapes and alternate which file supplies a profile.
+            let shapes = [(edge, 97), (97, edge), (edge, edge)]
+            for cropped in [false, true] {
+                let (width, height) = shapes[(edge + (cropped ? 1 : 0)) % shapes.count]
+                sizes.append(Small(width: width, height: height, cropped: cropped, known: edge.isMultiple(of: 2) == cropped))
+            }
+        }
+        sizes.append(Small(width: 40, height: 40, cropped: false, known: true))
+        // Fit makes these smaller. Straddle the metering, measurement and cleaning cut-offs in both directions.
+        for edge in [1, 2, 7, 8, 33, 34, 39, 40] {
+            for (width, height) in [(edge, 2999), (2999, edge)] { sizes.append(Small(width: width, height: height, cropped: false, known: false)) }
+        }
+        let all = sizes, lanes = 8
+        @Sendable func off(_ a: [UInt8], _ b: [UInt8]) -> Int { a.count == b.count ? zip(a, b).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) } : 255 }
+        let wrong = try await withThrowingTaskGroup(of: [String].self) { group in
+            for lane in 0..<lanes { group.addTask {
+                let files = FileManager.default, folder = root.appending(path: "Small \(lane)"), previews = folder.appending(path: "Previews")
+                try files.createDirectory(at: previews, withIntermediateDirectories: true)
+                let app = Imaging(previews: previews)
+                var wrong = [String]()
+                for i in stride(from: lane, to: all.count, by: lanes) {
+                    let size = all[i], name = "\(size.width) x \(size.height)\(size.cropped ? " of a larger sensor" : "")\(size.known ? " with a noise profile" : "")"
+                    let url = folder.appending(path: "\(i).dng")
+                    try syntheticDNG(model: "Small", at: url, width: size.cropped ? 128 : size.width, height: size.cropped ? 128 : size.height,
+                                     crop: size.cropped ? (size.width, size.height) : nil, noise: size.known ? (1e-4, 1e-6) : nil, grain: 600)
+                    guard var photo = try? await app.ingest(url) else {
+                        // No camera leaves a single row or column.
+                        if size.cropped || min(size.width, size.height) > 1 { wrong.append("\(name) doesn't open") }
+                        continue
+                    }
+                    photo.edits.finishing = photo.edits.finishing ?? FinishingEdits()
+                    func drag(_ noise: Double, _ chroma: Double) async throws -> CanvasFrame {
+                        photo.edits.finishing?.luminance = noise
+                        photo.edits.finishing?.chroma = chroma
+                        return try await app.canvas(photo, revision: 0, scrubbing: true)
+                    }
+                    _ = try await drag(50, 25)
+                    let first = try await pixels(drag(50, 45)), held = try await drag(80, 70)
+                    let rest = try await app.canvas(photo, revision: 0)
+                    let settled = try await pixels(app.settledCanvas(photo, over: rest, main: true) ?? rest)
+                    let moved = off(try await pixels(held), settled)
+                    // Hard edges in Fit of a longer photo move after any drag, without Noise too.
+                    if max(size.width, size.height) < 2048, moved > 3 { wrong.append("\(name) moves by \(moved) after a drag") }
+                    if size.cropped, first == settled { wrong.append("\(name) never changes") }
+                    let file = try await app.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: Imaging.proPhotoSpace() ?? Imaging.rgb).image
+                    let exported = off(try await pixels(CanvasFrame(renderer: held.renderer, context: held.context, image: CIImage(cgImage: file))), settled)
+                    if exported > 1 { wrong.append("\(name) is off by \(exported) in the file") }
+                    await app.engine.retainOnly(nil)
+                    try files.removeItem(at: url)
+                }
+                return wrong
+            } }
+            return try await group.reduce(into: []) { $0 += $1 }
+        }
+        try expect(wrong.isEmpty, "all \(all.count) photos with an edge from 1 to 40 pixels look the same held, at rest and exported with Noise\(wrong.isEmpty ? "" : ": \(wrong.count) don't, like " + wrong.prefix(5).joined(separator: ", "))")
+    }
+
+    // Public Fotopolis Q3 at ISO 100,000, opcode 4 only. Hash the same
+    // 64 × 64 lamp crop with constant repair alone as the reference.
+    private static func checkQ3Noise(_ original: Photo, engine: Imaging) async throws {
+        guard original.digest == "9d446623824dc6719e349d72d67bbce572ca00bdc4a588835dc10f99e088acab" else { return }
+        var options = ExportOptions()
+        options.format = .tiff
+        options.space = .proPhoto
+        options.longEdge = 0
+        for (level, digest) in [
+            (0, "4a52095c5c523cdc1f54fc44ccafbe707275d7f3a4fb025cc990b2c8987b9f53"),
+            (50, "3361accf78cbcab07e97ce66a94beff80f20b2b48db4b18b6468733387d8ae02")
+        ] {
+            var photo = original
+            photo.edits.finishing?.luminance = Double(level)
+            let image = try await engine.exportPreview(photo, options: options)
+            guard image.width == 9520, image.height == 6336, image.bitsPerPixel == 64,
+                  let data = image.dataProvider?.data else { throw Failure("Missing Q3 export") }
+            var crop = Data()
+            let pixels = data as Data
+            for y in 1920..<1984 {
+                let start = y * image.bytesPerRow + 7976 * 8
+                crop.append(pixels[start..<start + 64 * 8])
+            }
+            try expect(PreviewKey.hex(SHA256.hash(data: crop)) == digest, "Q3 clipped zeros preserve the lamp at Noise \(level)")
+        }
+    }
+
     static func cameraNoiseChecks(_ root: URL) async throws {
         let files = FileManager.default, folder = root.appending(path: "Noise " + UUID().uuidString)
         let drive = folder.appending(path: "Drive"), source = drive.appending(path: "noise.dng")
@@ -18,6 +109,10 @@ extension Checks {
             let previews = folder.appending(path: UUID().uuidString)
             try files.createDirectory(at: previews, withIntermediateDirectories: false)
             return Imaging(previews: previews, memory: memory)
+        }
+        if let path = ProcessInfo.processInfo.environment["Q3_NOISY_DNG"] {
+            let camera = try start()
+            try await checkQ3Noise(camera.ingest(URL(fileURLWithPath: path)), engine: camera)
         }
         let app = try start()
         let batch = try await ImportBatch(engine: app, destination: nil, photographer: "", library: [])
@@ -196,6 +291,16 @@ extension Checks {
             try expect(warm.1 == cold.1, "The saved copy shows \(change)")
         }
 
+        // A held Colour Noise slider makes the stages of Noise anew on every step. Each step is the
+        // same picture, whatever came before it.
+        let holding = try start()
+        for (name, photo) in [("Colour Noise", set(40, chroma: 45)), ("more of it", set(40, chroma: 70)), ("Noise after it", set(70, chroma: 70)), ("Noise back", set(40, chroma: 70)),
+                              ("a mask", set(40, chroma: 45, [(0.4, 0.5, 50)])), ("Undo", set(40, chroma: 45)), ("another photo", quiet), ("the first photo again", set(40, chroma: 60))] {
+            let shown = try await pixels(holding.canvas(photo, revision: 0, scrubbing: true))
+            try expect(holding.engine.ready(photo)?.staged == true, "a drag holds the stages of Noise with \(name)")
+            try expect(try await shown == pixels(start().canvas(photo, revision: 0, scrubbing: true)), "a held slider shows \(name)")
+        }
+
         // A tile may show the filter after the profile first. Develop must not take that frame over.
         let grid = try start(), edited = set(60)
         let quick = try await grid.thumbnail(edited)
@@ -265,6 +370,15 @@ extension Checks {
             let kept = try await closed.canvas(set(noise), revision: 0), stays = try await pixels(kept)
             try expect(kept.source == .earlierNoise && stays == fifty, "nothing in memory without Noise, so the photo stays at 50 and says so")
         }
+        // With only its sibling's reduction available the copy can show earlier Noise
+        // in Develop. Grid must not keep that picture as the copy's finished tile.
+        let copy = set(0).copyVersion()
+        let temporary = try await closed.canvas(copy, revision: 0)
+        guard temporary.source == .earlierNoise, try await pixels(temporary) == fifty,
+              let file = try closed.file(closed.gridKey(copy)) else { throw Failure("Missing offline stand-in for the copy") }
+        let offlineTile = try? await closed.thumbnail(copy)
+        await closed.tilesSaved()
+        try expect(offlineTile?.settled != true && !Imaging.exists(file), "Grid never saves another copy's Noise while the drive is away")
         let missing = try await cold.canvas(set(50), revision: 0), other100 = try await cold.canvas(set(100), revision: 0)
         try expect(missing.source == .approximateNoise && missing.nativeSize != nil, "without its original the photo stays, but never as finished")
         try expect(try await pixels(missing) != pixels(other100), "an approximate Noise still moves with its slider")

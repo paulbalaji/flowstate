@@ -12,7 +12,7 @@ private actor Painter {
 
     func draw(_ points: [CGPoint?], size: CGSize, start: BrushTip?, erase: Bool,
               edge: Int, adjusted: Bool, colour: [Float]?) throws -> (CanvasFrame?, CGImage?, BrushGuide?) {
-        if let start { try brush.down(start, erase: erase) }
+        if let start { try brush.down(start, erase: erase, previewEdge: adjusted ? edge : nil) }
         for point in points { try brush.input(point, in: size) }
         let image = adjusted ? try brush.preview(edge: edge) : nil
         return (image, colour.flatMap { brush.overlay(edge: 768, colour: $0) }, brush.edgeGuide)

@@ -402,13 +402,6 @@ fn q3Layout(data: []const u8) !Q3 {
         !try raw.matches(50720, &.{ 9520, 6336 }) or !try raw.unit(50718, &.{ 1, 1 }) or
         !try raw.unit(50780, &.{1}) or
         raw.find(50710) != null or raw.find(51009) != null) return error.UnsupportedDng;
-    if (raw.find(51008) != null) {
-        const first = try raw.read(51008, 7, 28);
-        // The only companion opcode observed is FixBadPixelsConstant.
-        if (word(first, .big) != 1 or word(first[4..], .big) != 4 or word(first[8..], .big) != 0x01030000 or
-            word(first[12..], .big) != 0 or word(first[16..], .big) != 8)
-            return error.UnsupportedDng;
-    }
     return .{ .root = main, .raw = raw, .orientation = (Rotation.fromImage(main, raw) catch return error.UnsupportedDng).tag(), .crop = try q3Crop(raw) };
 }
 
@@ -427,9 +420,13 @@ pub fn q3Preview(data: []const u8) ![]const u8 {
     return region(data, try jpeg.scalar(273), try jpeg.scalar(279));
 }
 
+pub fn q3Raw(data: []const u8) !Ifd {
+    return (try q3Layout(data)).raw;
+}
+
 // Original sensor order, before defect correction, black subtraction or crop.
 pub fn q3Strip(data: []const u8) ![]const u8 {
-    const raw = (try q3Layout(data)).raw;
+    const raw = try q3Raw(data);
     if (!try raw.matches(258, &.{14}) or !try raw.matches(259, &.{7}) or
         try raw.scalar(278) < 6344 or
         raw.find(324) != null or raw.find(325) != null or
@@ -503,6 +500,8 @@ pub fn exifSensitivity(exif: Ifd) !u32 {
 }
 
 pub const Q3Calibration = struct {
+    estimated: bool,
+    has_list: bool,
     noise: ?@import("raw_noise.zig").Model = null,
     profile: dcp.Profile,
     neutral: [3]f64,
@@ -532,8 +531,6 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
         !try raw.matches(50714, &.{ 512, 512, 512, 512 }) or
         word(try raw.read(50717, 4, 1), order) != 16383 or
         (raw.find(50733) != null and word(try raw.read(50733, 4, 1), order) != 0)) return error.UnsupportedDng;
-    const op = try raw.read(51008, 7, 28);
-    if (word(op[20..], .big) != 0 or word(op[24..], .big) != 0) return error.UnsupportedDng;
 
     try root.reject(&.{50727}); // AnalogBalance
     const light1 = short(try root.read(50778, 3, 1), order);
@@ -553,6 +550,7 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
         if (value.* < 0.001) return error.UnsupportedDng;
     }
     if (neutral[1] != 1) return error.UnsupportedDng;
+    const defects = try @import("dng_reader.zig").q3Defects(raw, 9536, 6344, null, null);
     return .{
         .noise = @import("raw_noise.zig").fromDng(raw) catch null,
         .profile = .{
@@ -561,6 +559,8 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
             .illuminant1 = light1,
             .illuminant2 = light2,
         },
+        .estimated = defects.estimated,
+        .has_list = defects.has_list,
         .neutral = neutral,
     };
 }
@@ -1436,10 +1436,10 @@ test "Q3 calibration reads signed matrices and unsigned as-shot neutral" {
     try std.testing.expectError(error.InvalidOffset, q3Calibration(b[0 .. b.len - 1]));
 }
 
-test "Q3 calibration refuses unsupported levels, phase, lighting and adjustments" {
+test "Q3 calibration refuses unsupported levels, lighting and adjustments" {
     const original = q3CalibrationFixture();
-    // CFA layout, repeat dimensions, a black site, white, bad value and Bayer phase.
-    for ([_]usize{ 774, 786, 886, 810, 911, 915, 650, 662, 1084 }) |i| {
+    // CFA layout, repeat dimensions, a black site, white, lighting and baseline.
+    for ([_]usize{ 774, 786, 886, 810, 650, 662, 1084 }) |i| {
         var b = original;
         b[i] ^= 1;
         try std.testing.expectError(error.UnsupportedDng, q3Calibration(&b));

@@ -4,6 +4,44 @@ const std = @import("std");
 const Scale = @import("sample.zig").Scale;
 const Grid = @import("raw_shadows.zig").Grid;
 
+/// One bit per listed site. An adjacent unlisted zero can be sensor noise.
+pub const Repairs = struct {
+    marked: []u8 = &.{},
+    stride: usize = 0,
+    red: usize = 0,
+    width: usize = 0,
+
+    pub fn init(w: usize, h: usize, red: usize) !Repairs {
+        const stride = (w + 7) / 8;
+        const marked = try std.heap.page_allocator.alloc(u8, stride * h);
+        @memset(marked, 0);
+        return .{ .marked = marked, .stride = stride, .red = red, .width = w };
+    }
+
+    pub fn deinit(self: Repairs) void {
+        std.heap.page_allocator.free(self.marked);
+    }
+
+    fn bit(x: usize) u8 {
+        return @as(u8, 1) << @truncate(x);
+    }
+
+    pub fn mark(self: Repairs, x: usize, y: usize) void {
+        // Same reflection as the samples on the way to RGGB.
+        const col = if (self.red & 1 != 0) self.width - 1 - x else x;
+        const row = if (self.red & 2 != 0) self.marked.len / self.stride - 1 - y else y;
+        self.marked[row * self.stride + col / 8] |= bit(col);
+    }
+
+    pub fn overlaps(self: Repairs, x: usize, y: usize, side: usize) bool {
+        for (y..y + side) |row| {
+            const base = row * self.stride;
+            for (x..x + side) |col| if (self.marked[base + col / 8] & bit(col) != 0) return true;
+        }
+        return false;
+    }
+};
+
 pub const Mosaic = struct {
     /// RGGB with one black level, capped at white.
     samples: []const u16,
@@ -18,16 +56,26 @@ pub const Mosaic = struct {
     neutral: [3]f64,
     /// The codes of these samples and of the frame made from them.
     scale: Scale = .{},
+    /// The green adjustment needs the original noise estimate, even
+    /// when rebuilding clipped colours changes the fit used later.
+    original: ?struct { noise: ?@import("raw_noise.zig").Model } = null,
+    repairs: ?*const Repairs = null,
 
     /// What every decoder calls on the way to its frame. Rebuilds clipped
     /// colours in place and tells the rest of the app through `found`.
     /// Reference renders pass none.
     pub fn init(allocator: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, neutral: [3]f64, found: ?*Grid) !Mosaic {
+        return prepare(allocator, samples, width, height, black, white, neutral, found, null);
+    }
+
+    pub fn prepare(allocator: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, neutral: [3]f64, found: ?*Grid, repairs: ?*const Repairs) !Mosaic {
         var mosaic = of(samples, width, height, black, white, neutral);
+        mosaic.repairs = repairs;
         const grid = found orelse return mosaic;
         if (grid.stop) |code| mosaic.stop = code;
         // Rebuilt light says nothing about noise any more, so ask before.
         const noise = if (grid.cleaning) |request| try request.measure(mosaic) else null;
+        if (grid.cleaning == null) mosaic.original = .{ .noise = try @import("raw_noise.zig").estimateMosaic(mosaic) };
         // A core levelled for a guessed white would take on a tint.
         if (!grid.guessed_white) {
             grid.most = (@as(u32, mosaic.stop - black) * 65535 + (white - black) / 2) / (white - black);

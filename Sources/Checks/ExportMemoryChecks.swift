@@ -15,6 +15,12 @@ extension Checks {
         }
         var brushed = Photo(url: URL(filePath: "/example.dng"), digest: "", width: 9520, height: 6336,
                             camera: "", lens: "", capture: "", settings: "", correctable: false)
+        var noisy = brushed
+        noisy.edits.finishing = FinishingEdits()
+        noisy.edits.finishing?.luminance = 50
+        let copies = Array(repeating: Delivery.Kind.jpeg.reservation(for: noisy), count: 3)
+        try expect(PhotoBudget.exportWorkers(copies, memory: 16 << 30) == 3,
+                   "three 60 MP copies with Noise still fit together at 16 GB")
         brushed.edits.masks = try paintedMask(brushed, follow: true)
         let charge = Delivery.Kind.jpeg.reservation(for: brushed)
         try expect(charge >= 64 * 9520 * 6336 && PhotoBudget.exportWorkers([charge, charge, charge], memory: 48 << 30) == 3,

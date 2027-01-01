@@ -2,6 +2,14 @@ import CryptoKit
 import Foundation
 import GrainZig
 
+extension Edits {
+    var sharpens: Bool {
+        if (finishing?.sharpen ?? 0) > 0 { return true }
+        guard let masks, let set = try? MaskSet(masks) else { return false }
+        return withExtendedLifetime(set) { sg_masks_sharpen(set.handle) }
+    }
+}
+
 // Which renderer a photo's edits were made with. Version numbers are saved in
 // projects, so never reuse one.
 package struct Rendering: Codable, Hashable, Sendable {
@@ -54,12 +62,15 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 10, in 0.16.0. Clipped colours are rebuilt on every Bayer mosaic.
         // A project cannot tell offline whether anything in a photo clipped.
         { photo, _ in photo.isRaw && photo.format != "RAF" },
-        // 11, in 0.17.0. Warm colours, mosaic Noise and the Q3 black level at high ISO.
+        // 11, in 0.17.0. Sharpening, warm colours, mosaic Noise and measured greens in noisy photos.
         { photo, _ in
+            // Offline a project cannot tell which Sony lens tables apply or which DNGs list dead pixels.
+            if photo.format == "ARW" || photo.format == "DNG" { return true }
             let mosaic = photo.isRaw && photo.format != "RAF"
-            if mosaic && photo.displayCamera == "Leica Q3" && (photo.cameraSettings.iso ?? 0) > 8_000 { return true }
+            // ISO is a guide. Offline we can't measure noise.
+            if mosaic, photo.cameraSettings.iso.map({ $0 > 400 }) ?? true { return true }
             func affected(_ edits: Edits) -> Bool {
-                (mosaic && edits.cameraNoise.mixed) ||
+                edits.sharpens || (mosaic && edits.cameraNoise.mixed) ||
                     (!edits.profile.isMonochrome && (edits.saturation != 1 || edits.masks?.changesSaturation == true))
             }
             return affected(photo.edits) || photo.snapshots?.contains { affected($0.edits) } == true

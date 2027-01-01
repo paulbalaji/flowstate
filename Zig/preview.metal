@@ -1009,7 +1009,7 @@ kernel void noiseFloor(device const Selection *masks [[buffer(6)]], device const
     float high = saturate(60 * (noise - .003f));
     float sigma = (.027f + .00032f * p.chroma + 7 * noise + .16f * high) * (1.64f - .0128f * p.detail);
     float radius = (3.9f + .046f * p.smoothness) * (1 + 100 * noise);
-    windows[0] = noiseWindow(p, radius, 1 - exp(-p.chroma / (8 - 3 * high)), sigma * sigma, 0);
+    windows[0] = noiseWindow(p, radius, 1 - exp(-p.chroma / (8 - 3 * high)), sigma * sigma, noise);
     float amount = p.luma / 100;
     float measured = (.01f + 2 * noise + .055f * high) * (.65f + amount);
     sigma = max(measured, .022f + .006f * amount) * (1.4f - .008f * p.lumaDetail);
@@ -1279,38 +1279,42 @@ kernel void down(device RGB *dst [[buffer(2)]], device packed_float3 *rgb [[buff
 
 struct Sharp {
     uint width, height;
-    float spacing, fine, broad, boost, balance, suppress, mask;
+    float spacing, fine, broad, boost, amount, suppress, mask;
 };
-template <bool vertical> float3 sharpSample(device const RGB *src, uint i) {
-    if (vertical) return src[i];
+float3 sharpSample(device const float4 *src, uint i) {
+    return src[i].xyz;
+}
+float3 sharpSample(device const RGB *src, uint i) {
     float y = sqrt(max(0.f, light(src[i])));
     return float3(y, y, y * y);
 }
-template <bool vertical> float3 sharpTap(device const RGB *src, int i, int last, int stride, float distance) {
+template <class T> float3 sharpTap(device const T *src, int i, int last, int stride, float distance) {
     int step = distance < 0 ? -1 : 1;
     int start = clamp(i + int(distance), 0, last);
-    float3 a = sharpSample<vertical>(src, start * stride);
+    float3 a = sharpSample(src, start * stride);
     float f = fract(abs(distance));
     if (f == 0) return a;
-    return a + (sharpSample<vertical>(src, clamp(start + step, 0, last) * stride) - a) * f;
+    return a + (sharpSample(src, clamp(start + step, 0, last) * stride) - a) * f;
 }
-template <bool vertical> float3 sharpBlur(device const RGB *src, uint2 pos, constant Sharp &p) {
+template <bool vertical, class T> float3 sharpBlur(device const T *src, uint2 pos, constant Sharp &p) {
     int i = vertical ? pos.y : pos.x, last = (vertical ? p.height : p.width) - 1;
     int stride = vertical ? p.width : 1;
     src += vertical ? pos.x : pos.y * p.width;
-    float3 c = sharpSample<vertical>(src, i * stride);
+    float3 c = sharpSample(src, i * stride);
     float3 inner =
-        sharpTap<vertical>(src, i, last, stride, -p.spacing) + sharpTap<vertical>(src, i, last, stride, p.spacing);
-    float3 outer = sharpTap<vertical>(src, i, last, stride, -2 * p.spacing)
-                   + sharpTap<vertical>(src, i, last, stride, 2 * p.spacing);
+        sharpTap(src, i, last, stride, -p.spacing) + sharpTap(src, i, last, stride, p.spacing);
+    float3 outer = sharpTap(src, i, last, stride, -2 * p.spacing)
+                   + sharpTap(src, i, last, stride, 2 * p.spacing);
     return float3((inner.x + 2 * c.x) / 4, (outer.yz + inner.yz * 4 + c.yz * 6) / 16);
 }
-kernel void sharpenRows(device const RGB *src [[buffer(0)]], device RGB *rows [[buffer(1)]],
+kernel void sharpenRows(device const RGB *src [[buffer(0)]], device float4 *rows [[buffer(1)]],
                         constant Sharp &p [[buffer(5)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
     pos += origin;
-    rows[pos.y * p.width + pos.x] = sharpBlur<false>(src, pos, p);
+    uint i = pos.y * p.width + pos.x;
+    rows[i] = float4(sharpBlur<false>(src, pos, p), sharpSample(src, i).x);
 }
-kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const RGB *rows [[buffer(1)]],
+kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const float4 *rows [[buffer(1)]],
+                           device const Window *windows [[buffer(3)]],
                            device RGB *dst [[buffer(2)]], constant Sharp &p [[buffer(5)]],
                            device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
     pos += origin;
@@ -1319,28 +1323,40 @@ kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const RGB
     float root = sqrt(max(0.f, light(rgb)));
     if (root > .038f && root < 1) {
         float3 mean;
-        if (features) mean = ((device const float3 *)rows)[i];
+        if (features) mean = rows[i].xyz;
         else mean = sharpBlur<true>(rows, pos, p);
         float variance = max(0.f, mean.z - mean.y * mean.y);
         float square = variance * variance;
         float edge = p.mask > 0 ? square / (square + p.mask * p.mask) : 1;
         float contrast = 1 + .65f * variance * (variance - .004f) / (square + .000009f);
         float small = root - mean.x, large = mean.x - mean.y;
-        float fine = p.fine, broad = p.broad, boost = p.boost, balance = p.balance, suppress = p.suppress;
+        float fine = p.fine, broad = p.broad, boost = p.boost, a = p.amount, suppress = p.suppress;
         if (varies(masks, Sharpness)) {
             float v = clamp(masks[0].values[13] + localChanges(masks, pos, 1u << Sharpness).value[Sharpness], 0.f, 150.f);
-            float a = v / 50;
+            a = v / 50;
             fine *= a;
             broad *= a;
             boost *= pow(a, 2.79f);
-            balance = .067f + .32f * a;
             suppress = 41 * a * a;
         }
-        float extra = boost * (small - balance * large);
+        float extra = boost * (small - (.067f + .32f * a) * large);
         float change = contrast * (fine * small + broad * large + extra / sqrt(1 + suppress * variance + 300 * extra * extra));
         float fade = saturate(min((root - .038f) / .267f, (1 - root) / .234f));
         float lift = fade * fade * (3 - 2 * fade) * edge * change / sqrt(1 + 41 * change * change);
-        float gain = max(0.f, 1 + lift / root);
+        // The colour window leaves its final field for the whole-photo noise level.
+        float power = 3 * windows[0].extra;
+        power *= power;
+        float signal = power > 0 ? square / (square + max(1.e-12f, power * power)) : 1.f;
+        float room = 0;
+        for (int y = max(0, int(pos.y)-1); y <= min(int(pos.y)+1, int(p.height)-1); ++y)
+            for (int x = max(0, int(pos.x)-1); x <= min(int(pos.x)+1, int(p.width)-1); ++x) {
+                float delta = rows[y*p.width+x].w - root;
+                room = max(room, lift < 0 ? -delta : delta);
+            }
+        float strength = .217f + .058f * clamp(a - .5f, 0.f, .5f) +
+            .041f * saturate(a - 1) + .019f * max(0.f, a - 2);
+        float soft = .8f + strength * room / (room + .25f * abs(lift) + 1.e-20f);
+        float gain = max(0.f, 1 + lift * signal * soft / root);
         rgb *= gain * gain;
     }
     dst[i] = rgb;
@@ -2453,6 +2469,8 @@ struct Sensor {
     float red, blue, iso, strength, chroma;
     uint shared, low, knee;
     int top;
+    float shot, readNoise, weight;
+    int nearClip;
 };
 
 inline int sample(device const Sample *raw, int i, constant Sensor &s) { return open(raw[i], s.knee); }
@@ -2520,6 +2538,22 @@ inline float4 direction(device const Sample *raw, int i, int y, constant Sensor 
 
 inline int voteIndex(int x, int y, constant Sensor &s) { return y * ((s.width + 1) / 2) + x / 2; }
 inline int margin(int x, int y, constant Sensor &s) { return min(min(x, y), min(s.width-1-x, s.height-1-y)); }
+
+// See Green.pull in bayer.zig. Two of the four diagonal greens are
+// already in the vertical pair of the red or blue site beside this one.
+inline int measuredGreen(device const Sample *raw, int x, int y, int2 vertical, constant Sensor &s) {
+    int i = y * s.width + x;
+    int c = sample(raw, i, s), g = scaled(16 * c, s);
+    if (s.weight == 0 || c >= s.nearClip || margin(x, y, s) < 1) return g;
+    int other = i + (x & 1 ? 1 : -1);
+    int4 v(vertical, sample(raw, other - s.width, s), sample(raw, other + s.width, s));
+    if (any(v >= s.nearClip)) return g;
+    float4 d = float4(v - c);
+    float4 variance = 2 * s.readNoise + s.shot * float4(max(int4(0), v + c - 2 * s.black));
+    float4 weights = saturate((25 - d * d / variance) / 9);
+    float base = c < s.black ? float(c - s.black) * 65535 / (s.white - s.black) : float(g);
+    return quant(base + s.weight * dot(d, weights), 65535);
+}
 }
 
 kernel void bayerVotes(device const Sample *raw [[buffer(0)]], device float *votes [[buffer(3)]],
@@ -2537,8 +2571,10 @@ kernel void bayerGreen(device const Sample *raw [[buffer(0)]], device Sample *gr
     // Each thread fills a measured green and its red or blue neighbour.
     int y = pos.y, x = 2 * pos.x + (y & 1);
     int i = y * s.width + x, adjacent = y * s.width + (x ^ 1);
-    if ((x ^ 1) < s.width) green[adjacent] = close(scaled(16 * sample(raw, adjacent, s), s), s.knee);
-    if (x >= s.width) return;
+    if (x >= s.width) {
+        green[adjacent] = close(scaled(16 * sample(raw, adjacent, s), s), s.knee);
+        return;
+    }
     int c = sample(raw, i, s), measured = scaled(16 * c, s), most = brightest(s.knee);
     int4 h, v;
     for (int j = 0; j < 4; ++j) {
@@ -2546,6 +2582,7 @@ kernel void bayerGreen(device const Sample *raw [[buffer(0)]], device Sample *gr
         h[j] = sample(raw, y * s.width + mirror(x + offset, s.width), s);
         v[j] = sample(raw, mirror(y + offset, s.height) * s.width + x, s);
     }
+    if ((x ^ 1) < s.width) green[adjacent] = close(measuredGreen(raw, x ^ 1, y, v.xy, s), s.knee);
     if (h.x + h.y + v.x + v.y == 4 * s.top) { green[i] = close(most, s.knee); return; }
     int edge = margin(x, y, s);
     float n = y & 1 ? s.blue : s.red;
@@ -3140,7 +3177,7 @@ inline Stored restored(device const Stored *src, device const RGB *cells, consta
         // Preserve the light of the same bounded pixel as the ordinary filter.
         // Keep bright points and lamps that fall inside a dark cell.
         colour = clamp(colour, 0.f, most);
-        float light = total(colour * f.weights);
+        float light = luminance(colour, f);
         float3 power = fast::divide(value * value, noise + 1.f);
         float fade = 1 - smoothstep(9.f, 25.f, max(max(power.x, power.y), power.z));
         float3 corrected = colour + strength * fade * (light * shadow.xyz - shadow.w * colour);
@@ -3173,6 +3210,11 @@ struct Upright {
 };
 struct MixCodes { cameraNoise::Filter filter; Upright upright; };
 
+inline Stored mixed(Stored noisy, Stored quiet, float left, uint knee) {
+    float3 root = left * sqrt(float3(open(noisy, knee))) + (1 - left) * sqrt(float3(open(quiet, knee)));
+    return close(int3(clamp(root * root + .5f, 0.f, brightest(knee))), knee);
+}
+
 kernel void mixCamera(device const Stored *clean [[buffer(0)]], device Stored *out [[buffer(1)]],
                       device const RGB *cells [[buffer(2)]], device const float4 *table [[buffer(4)]],
                       constant MixCodes &m [[buffer(5)]], device const Selection *masks [[buffer(6)]],
@@ -3184,8 +3226,22 @@ kernel void mixCamera(device const Stored *clean [[buffer(0)]], device Stored *o
     uint i = p.y * f.width + p.x;
     Stored quiet = (features & 2) ? restored(clean, cells, f, p, features & 1, table)
                                   : clean[(p.y + f.top) * f.stride + p.x + f.left];
-    float3 root = left * sqrt(float3(open(out[i], f.knee))) + (1 - left) * sqrt(float3(open(quiet, f.knee)));
-    out[i] = close(int3(clamp(root * root + .5f, 0.f, brightest(f.knee))), f.knee);
+    out[i] = mixed(out[i], quiet, left, f.knee);
+}
+
+// Three stages of Noise for one band of Fit, one after the other. The first
+// is there already, unless Colour Noise is off.
+struct MixBand { cameraNoise::Filter filter; float middle; uint count; };
+
+kernel void mixBand(device const Stored *clean [[buffer(0)]], device const RGB *cells [[buffer(1)]], device Stored *band [[buffer(2)]],
+                    device const Stored *src [[buffer(3)]], device const float4 *table [[buffer(4)]], constant MixBand &m [[buffer(5)]],
+                    constant uint2 &origin [[buffer(7)]], uint2 p [[thread_position_in_grid]]) {
+    constant cameraNoise::Filter &f = m.filter;
+    uint i = p.y * f.width + p.x, j = i + origin.y * f.width;
+    if (!(features & 2)) band[i] = src[j];
+    Stored quiet = (features & 2) ? restored(clean, cells, f, p + origin, features & 1, table) : clean[j];
+    band[m.count + i] = mixed(band[i], quiet, m.middle, f.knee);
+    band[2 * m.count + i] = quiet;
 }
 
 struct MixStages { uint width, count; float middle; Upright upright; };
@@ -3205,7 +3261,7 @@ kernel void mixStages(device const RGB *in [[buffer(0)]], device RGB *out [[buff
 struct CameraArea {
     uint width, height, turn;
     RGB shot, read;
-    uint rows, knee;
+    uint rows, knee, band, count;
 };
 struct CameraSpread {
     RGB diagonal, pairs;
@@ -3227,7 +3283,12 @@ kernel void cameraReduce(device const Stored *src [[buffer(0)]],
                          constant CameraArea &a [[buffer(5)]], constant uint2 &origin [[buffer(7)]],
                          uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
     // origin stores the first sensor row and first output row of this band.
-    p.y += origin.y;
+    // The stages of Noise lie below each other, here and in what goes in and out.
+    uint stage = p.y / a.band;
+    src += stage * a.count;
+    out += stage * size.x * a.rows;
+    spread += stage * 13 * 65536;
+    p.y = p.y % a.band + origin.y;
     size.y = a.rows;
     uint2 sensor(a.width, a.height);
     uint2 lo = p * sensor, hi = lo + sensor;

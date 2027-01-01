@@ -598,9 +598,10 @@ import os
 
     enum LocateEdit { case cancel, source, recipient, syncLater, typing }
 
-    func locateDuring(_ edit: LocateEdit, raw: Bool = false, junk: Bool = false) throws -> Bool {
+    func locateDuring(_ edit: LocateEdit, raw: Bool = false, junk: Bool = false, leavingFolder: Bool = false) throws -> Bool {
         let ext = raw ? "dng" : "jpg"
-        let folder = root.appending(path: "Locate \(edit) \(ext) \(junk)")
+        let base = root.appending(path: "Locate \(edit) \(ext) \(junk) \(leavingFolder)")
+        let folder = base.appending(path: "Originals")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let photos = try ["A", "B", "C"].map { name in
             if raw && name == "A" {
@@ -612,13 +613,14 @@ import os
             try bytes.write(to: url)
             return try workspacePhoto(url, bytes: bytes, width: 480, height: 320)
         }
-        let photo = photos[0], file = folder.appending(path: "Moved.\(ext)")
+        let photo = photos[0], file = (leavingFolder ? base : folder).appending(path: "Moved.\(ext)")
         try FileManager.default.moveItem(at: photo.url, to: file)
         let replacement = try junk ? Data([1, 2, 3]) : raw ? greyDNG(8000) : jpeg(6)
         try replacement.write(to: photo.url)
         let project = try Project.fixture(at: folder.appending(path: "Catalogue"))
         try project.save(photos)
         let lib = try Library(project: project), undo = UndoManager()
+        if leavingFolder { lib.scope = .folder(folder.path) }
         lib.select(photos[0])
         let stage = try Stage(lib)
         defer { stage.close() }
@@ -662,6 +664,7 @@ import os
         let family = try lib.project.relinkForCheck(photo, to: file)
         lib.applyRelinks([photo.url: family])
         if edit == .typing {
+            if leavingFolder, lib.selected != [photos[1].id] { throw Failure("The moved photo stayed selected") }
             try stage.key(23, "5")
             try stage.key(36, "\r")
             let saved = try lib.project.afterSaves().savedPhotos()

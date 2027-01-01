@@ -901,7 +901,7 @@ package actor EngineQueue {
         if let match = fits.last(where: { $0.source == photo.renderID && $0.edits == photo.edits }) {
             return match.image
         }
-        guard photo.isRaw || photo.needsCropFit, let stamp = try await Self.stamp(photo) else { return nil }
+        guard photo.isRaw || photo.needsCropFit || (!grid && photo.needsSharpFit), let stamp = try await Self.stamp(photo) else { return nil }
         let image: CGImage
         if photo.isRaw {
             let frame: EngineFrame
@@ -1331,11 +1331,9 @@ extension Imaging {
 
     package nonisolated func needsFit(_ photo: Photo, prepared: EngineFrame? = nil, canvas: Bool = false) -> Bool {
         guard photo.edits.masks?.needsOriginal != true, !photo.needsDetails, !photo.pendingBalance else { return false }
-        if photo.needsCropFit { return true }
+        // Only the resting canvas and its histogram need the original for sharpening.
+        if photo.needsCropFit || (canvas && photo.needsSharpFit) { return true }
         guard photo.isRaw else { return false }
-        // Sharpening after reduction misses edges that affect the average even at Fit.
-        // Only the resting canvas and its histogram need the original for this.
-        if canvas, max(photo.width, photo.height) > 2048, (photo.edits.finishing?.sharpen ?? 0) > 0 { return true }
         if let frame = prepared ?? engine.frame(photo) { return frame.needsFit || !frame.holds(photo.edits) }
         return sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0) || photo.format != "RAF" && photo.edits.cameraNoise.mix != nil
     }

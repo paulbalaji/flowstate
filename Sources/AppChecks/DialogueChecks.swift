@@ -227,6 +227,12 @@ extension DialogueTour {
             let inside = CGRect(x: frame.minX, y: window.height - frame.maxY, width: frame.width, height: frame.height)
             if inside.isEmpty || !place.insetBy(dx: -1, dy: -1).contains(inside) { faults.append("\(name) cuts off \(title)") }
         }
+        if stop.name == "Find Originals" {
+            let labels = stage.spoken.labels
+            if !labels.contains("Go to folder") || !labels.contains(where: { $0.hasPrefix("Select current folder, ") }) {
+                faults.append("Find Originals has the wrong folder labels")
+            }
+        }
         if stop.name == "Replace existing files", !stage.spoken.texts.contains(much ? "40 in" : "1 in") {
             faults.append("\(name) does not show the count separately from the folder")
         }
