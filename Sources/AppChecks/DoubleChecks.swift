@@ -367,6 +367,20 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     try waitFor("Stop left \((try? shoot.extra()) ?? [])") { try shoot.extra().isEmpty && lib.job == nil }
     guard lib.status == "Cancelled", lib.error == nil else { throw Failure("Stop says \(lib.error ?? lib.status)") }
     try clean("Stop")
+    // Once it's finished somebody puts another file in its place. That one stays, and Stop says so.
+    let name = "Couple-Cove.dng", file = shoot.folder.appending(path: name), other = Data("somebody’s".utf8)
+    try shoot.double(pair)
+    try shoot.holding(0, of: name) { gate, held in
+        try stage.click("Merge")
+        try waitFor("Nobody read the finished double exposure: \(lib.status)") { held() }
+        try other.write(to: file, options: .atomic)
+        try stage.click("Stop")
+        gate.signal()
+        try waitFor("Stop did not end the merge") { lib.job == nil }
+    }
+    guard lib.status == "Cancelled. \(name) was left in the folder.", lib.error == nil, try Data(contentsOf: file) == other else { throw Failure("With another file in its place Stop says \(lib.error ?? lib.status)") }
+    try manager.removeItem(at: file)
+    try clean("Stop with another file in place")
     var answer: Bool?
     try hold {
         quitting.ask = { _ in true }
