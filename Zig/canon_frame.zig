@@ -120,7 +120,8 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         grid.setArea(allocator, try grid.area.turned(allocator, .left));
     }
     const upright = try pages.buffer(allocator, Camera, cr2.width * cr2.height);
-    crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
+    errdefer pages.discard(allocator, upright);
+    try @import("warp_probe.zig").turnCrop(allocator, active, upright, cr2.active_width, cr2.crop_x, cr2.crop_y, cr2.width, cr2.height);
     return .{ .pixels = upright, .high_pedestal = high_pedestal, .noise = noise };
 }
 

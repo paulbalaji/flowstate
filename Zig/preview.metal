@@ -2727,7 +2727,7 @@ kernel void bayerColour(device const Sample *raw [[buffer(0)]], device Stored *r
 struct Rectilinear {
     int width, height, stride, first, left, top;
     float cx, cy, invRadiusSq;
-    uint rotated, knee;
+    uint rotated, knee, turnLeft;
     float coefficients[3][4];
     float weights[33][4];
 };
@@ -2765,7 +2765,8 @@ kernel void cameraCrop(device const Stored *source [[buffer(0)]], device Stored 
         }
         rgb.c[c] = close(int(rint(clamp(value, 0.f, float(brightest(p.knee))))), p.knee);
     }
-    target[pos.y * size.x + pos.x] = rgb;
+    const uint index = p.turnLeft ? (size.x - 1 - pos.x) * size.y + pos.y : pos.y * size.x + pos.x;
+    target[index] = rgb;
 }
 
 // Keep in step with bayer_colour.zig.
