@@ -1037,6 +1037,7 @@ private extension Stage {
     try waitFor("No second RAW") { lib.viewer.hasEngineFrame(photos[1]) }
     // The previous photo can still be on screen when the second frame is ready.
     try matches(photos[1], "before disconnecting the drive")
+    guard let surface = mainSurface(stage.spoken.host) else { throw Failure("No Fit canvas for the second RAW") }
     // With just the reduced frame left, a quick drag loses the drive after the slider moves.
     try result("Closing the original") { await lib.viewer.engine.retainOnly(nil) }
     var held: Edits?
@@ -1049,8 +1050,14 @@ private extension Stage {
     try waitFor("Nothing says that Noise is approximate") { lib.engineState?.state == .offline && lib.engineState?.cleaning == true || lib.originalOffline }
     guard lib.active?.edits.cameraNoise.mixed == true else { throw Failure("Noise lost the edit when the drive left during a drag") }
     guard lib.active?.edits.profile == photos[1].edits.profile else { throw Failure("Noise lost the film when the drive left during a drag") }
-    guard try shown() != nil else { throw Failure("Noise lost the picture when the drive left during a drag") }
     guard let held, try saved(photos[1]) == held else { throw Failure("The saved Noise isn't what the slider showed") }
+    // The offline notice can arrive before Fit prepares the saved edit. The
+    // same canvas must stay in place and receive that edit's picture.
+    try waitFor("Fit did not show the saved Noise after the drive went away") {
+        guard mainSurface(stage.spoken.host) === surface else { throw Failure("The offline RAW lost its Fit canvas") }
+        guard let fit = surface.ready else { return false }
+        return !fit.request.scrubbing && fit.request.picture.id == photos[1].id && fit.request.picture.edits == held
+    }
 
     // Opened with Noise, and nothing without it is in memory. The slider can't change the photo, so nothing is saved.
     for (photo, distance) in [(photos[4], 20.0), (photos[5], -200)] {
