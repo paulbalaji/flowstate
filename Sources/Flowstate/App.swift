@@ -734,6 +734,7 @@ struct Workspace: View {
                             if lib.canInspect {
                                 Button { lib.send(.closeUp) } label: { Image(systemName: "viewfinder") }
                                     .buttonStyle(HeadingButtonStyle(shown: true)).help("Close-up (N)").accessibilityLabel("Close-up")
+                                    .padding(.trailing, 6)
                             }
                         }
                     }
@@ -1035,8 +1036,8 @@ struct Workspace: View {
                     }
                     .onChange(of: state.zoom) { previous, zoom in
                         guard zoom > 0 else { return }
-                        if previous == 0, state.close_up, state.sidebar, lib.canInspect, let point = lib.closeUpPoint {
-                            centre = point
+                        if previous == 0, state.close_up, state.sidebar, lib.canInspect {
+                            centre = closeUp(inspectedPhoto(photo), height: navigatorHeight)?.point
                             return
                         }
                         guard centre == nil else { return }
