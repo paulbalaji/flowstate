@@ -1326,6 +1326,10 @@ final class Library {
             filter = position.filter
         }
         photos = loaded
+        project.saves.beforeRelink = { [weak self] in
+            guard let self else { return }
+            guard keepEverything() else { throw Failure(error ?? "Finish the current edit before reconnecting.") }
+        }
         project.saves.refused = { [weak self] in
             guard let self else { return }
             errorButton = nil

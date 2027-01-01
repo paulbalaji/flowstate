@@ -53,6 +53,7 @@ extension Project {
         package private(set) var revision = 0
         package private(set) var failure: String?
         package var refused: (() -> Void)?
+        package var beforeRelink: (() throws -> Void)?
         package var sealed = false
 
         init(_ project: Project) { self.project = project }

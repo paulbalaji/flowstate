@@ -954,9 +954,12 @@ package final class Project {
             try await Self.checkFiles(moves, relocation: relocation)
             try Task.checkCancellation()
             try await saves.drain()
-            if revision == sg_project_changes(db) {
-                return try writeRelinks(moves, records: records, relocation: relocation)
-            }
+            guard revision == sg_project_changes(db) else { continue }
+            // A gesture can start during verification. Finish it under the old
+            // keys, then read the saved families again if it submitted an edit.
+            if !moves.isEmpty { try saves.beforeRelink?() }
+            if saves.hasPendingChanges { continue }
+            return try writeRelinks(moves, records: records, relocation: relocation)
         }
     }
 
