@@ -494,6 +494,14 @@ import SQLite3
         let photo = photos[0], file = photo.url.deletingLastPathComponent().appending(path: "Moved.jpg")
         try FileManager.default.moveItem(at: photo.url, to: file)
         try jpeg(1).write(to: photo.url)
+        if edit == .source || edit == .recipient {
+            // A late Develop read sees the replacement before Locate finishes.
+            try run {
+                do { _ = try await lib.viewer.load(photo, edge: 2048, geometryOnly: true) }
+                catch where error.localizedDescription == Failure.changedOriginal.localizedDescription { return }
+                throw Failure("The preview accepted the replacement")
+            }
+        }
         let family = try lib.project.relinkForCheck(photo, to: file)
         lib.applyRelinks([photo.url: family])
         if edit == .typing {
