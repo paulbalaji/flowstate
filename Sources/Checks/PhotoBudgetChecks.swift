@@ -50,108 +50,59 @@ extension Checks {
         screen?()
         screen = nil
         PhotoBudget.memoryPressure(false)
-        try editingChecks(viewer)
-        for gb in [8, 16, 24, 48] {
-            for gap in [50, 150, 199, 201, 250, 600] {
-                for tile in [20, 250, 400] { try turns(viewer, gb: gb, gap: gap, tile: tile) }
-            }
-        }
-        print("PASS thumbnails and exports take turns across the 200 ms draw deadline")
+        try orderChecks(viewer)
     }
 
-    /// Drive a private queue between draws. Picture checks use the shared one at the same time.
-    private static func editingChecks(_ viewer: Imaging) throws {
-        var queue = PhotoBudget(), now = DispatchTime(uptimeNanoseconds: 1_000_000_000)
-        let limit = PhotoBudget.limit(16 << 30), bytes: UInt64 = 64_000_000
-        func draw(_ milliseconds: Int) {
-            _ = queue.drew(ObjectIdentifier(viewer), interactive: true, since: now - .milliseconds(milliseconds), at: now)
-        }
-        @discardableResult func ask(_ work: PhotoBudget.Work) -> UUID {
-            let id = UUID()
-            queue.waiting.append(.init(id: id, ticket: id, work: work, bytes: bytes, limit: limit, turn: { _ in }))
-            return id
-        }
-        func start(_ expected: UUID) throws {
-            guard let work = queue.waiting.first(where: { $0.id == expected })?.work else { throw Failure("FAIL lost queued photo") }
-            let admission = queue.admit(at: now)
-            guard admission.ready.map(\.id) == [expected] else {
-                throw Failure("FAIL during drag expected \(work), started \(admission.ready.map(\.work))")
+    /// One place even after the draw pause. Every photo occupies it for 250 ms.
+    private static func orderChecks(_ viewer: Imaging) throws {
+        let limit = PhotoBudget.limit(8 << 30)
+        // First request, draw duration, redraw interval, time between starts (ms), tiles before each other start.
+        let cases = [
+            (0, 25, 100, 250, [1, 1, 1, 1, 1]),
+            (0, 30, 100, 700, [1, 1, 1, 1, 1]), // Slow draws cost one place, even when that takes 700 ms.
+            (0, 25, 250, 250, [1, 1, 1, 1, 1]), // The pause expires while the tile runs.
+            (220, 25, 250, 250, [1, 1, 1, 1, 1]), // A new queue between draws.
+            (0, 25, 0, 250, [1, 1, 16, 16, 16]), // Still scrolling a second after the edit.
+            (749, 25, 0, 250, [1, 16, 16, 16, 16]), // The first export starts at 999 ms.
+            (1000, 25, 0, 250, [16, 16, 16, 16, 16]),
+        ]
+        for (age, frame, redraw, interval, tiles) in cases {
+            var queue = PhotoBudget()
+            func at(_ ms: Int) -> DispatchTime { DispatchTime(uptimeNanoseconds: 5_000_000_000) + .milliseconds(ms) }
+            func draw(_ ms: Int) {
+                _ = queue.drew(ObjectIdentifier(viewer), interactive: true, since: at(ms - frame), at: at(ms))
             }
-            guard admission.wake == now + .milliseconds(700) else { throw Failure("FAIL drag wake is not 700 ms after start") }
-        }
-
-        // Three exports started before the drag. Even a visible tile waits until they all finish.
-        let running = [UUID(), UUID(), UUID()]
-        for id in running { queue.take(id, .init(work: .export, limit: limit, cost: bytes), at: now) }
-        let exports = [ask(.export), ask(.export), ask(.export)]
-        let tile = ask(.grid)
-        for id in running {
-            now = now + .milliseconds(100)
-            draw(25)
-            guard queue.admit(at: now).ready.isEmpty else { throw Failure("FAIL two photos admitted during drag") }
-            queue.release(id, finishing: true)
-        }
-        try start(tile)
-        print("PASS the visible tile starts ahead of three waiting exports during a drag")
-
-        // A slow picture while the tile runs, then ordinary ones. Only the first start has to wait.
-        now = now + .milliseconds(26)
-        draw(26)
-        queue.release(tile, finishing: true)
-        guard queue.admit(at: now).ready.isEmpty else { throw Failure("FAIL ignored a slow picture") }
-        for _ in 0..<6 { now = now + .milliseconds(100); draw(25) }
-        now = now + .milliseconds(73)
-        guard queue.admit(at: now).ready.isEmpty else { throw Failure("FAIL started before 700 ms after a slow picture") }
-        now = now + .milliseconds(1)
-        try start(exports[0])
-        print("PASS after a slow picture the next photo starts at 700 ms")
-
-        // Both queues stay full for a minute. Copy and previews keep their place among the exports.
-        let preview = ask(.preview), copy = ask(.importing)
-        var previous = exports[0], others = [exports[1], exports[2], preview, copy], grid = ask(.grid)
-        for _ in 0..<300 {
-            for id in [grid, others.removeFirst()] {
-                now = now + .milliseconds(100)
-                draw(25)
-                queue.release(previous, finishing: true)
-                try start(id)
-                previous = id
-                if id == grid { grid = ask(.grid) } else { others.append(ask(.export)) }
+            func ask(_ work: PhotoBudget.Work) {
+                let id = UUID()
+                queue.waiting.append(.init(id: id, ticket: id, work: work, bytes: limit, limit: limit, turn: { _ in }))
+            }
+            draw(0)
+            if age >= 200 { _ = queue.admit(at: at(200)) }
+            let others: [PhotoBudget.Work] = [.export, .export, .export, .preview, .importing]
+            for work in others { ask(work) }
+            ask(.grid)
+            var now = age
+            for (other, count) in zip(others, tiles) {
+                for expected in Array(repeating: PhotoBudget.Work.grid, count: count) + [other] {
+                    let start = queue.admit(at: at(now))
+                    guard start.ready.map(\.work) == [expected] else {
+                        throw Failure("FAIL queue at \(age) ms, draws every \(redraw) ms, expected \(expected) at \(now) ms, got \(start.ready.map(\.work))")
+                    }
+                    if interval == 700, start.wake != at(now + 700) { throw Failure("FAIL slow draw wake") }
+                    if expected == .grid { ask(.grid) }
+                    for elapsed in 1...interval {
+                        let time = now + elapsed
+                        if elapsed == 250 { queue.release(start.ready[0].id, finishing: true) }
+                        if elapsed == 200 || elapsed == interval - 1 {
+                            guard queue.admit(at: at(time)).ready.isEmpty else { throw Failure("FAIL early start at \(time) ms") }
+                        }
+                        if redraw > 0, (time - age).isMultiple(of: redraw) { draw(time) }
+                    }
+                    now += interval
+                }
             }
         }
-        queue.release(previous, finishing: true)
-        print("PASS tiles alternate with the oldest other photo for a minute of scrolling during a drag")
-    }
-
-    // One place even between drags. Ten exports are queued before the first thumbnail.
-    private static func turns(_ viewer: Imaging, gb: Int, gap: Int, tile: Int) throws {
-        var queue = PhotoBudget()
-        let limit = PhotoBudget.limit(UInt64(gb) << 30)
-        func ask(_ work: PhotoBudget.Work) {
-            let id = UUID()
-            queue.waiting.append(.init(id: id, ticket: id, work: work, bytes: limit, limit: limit, turn: { _ in }))
-        }
-        for _ in 0..<10 { ask(.export) }
-        ask(.grid)
-        var now = DispatchTime(uptimeNanoseconds: 1_000_000_000)
-        _ = queue.drew(ObjectIdentifier(viewer), interactive: true, since: now, at: now)
-        var draw = now + .milliseconds(gap)
-        for turn in 0..<20 {
-            let expected: PhotoBudget.Work = turn.isMultiple(of: 2) ? .grid : .export
-            let ready = queue.admit(at: now).ready
-            guard ready.map(\.work) == [expected] else {
-                throw Failure("FAIL \(gb) GB, draws \(gap) ms, tiles \(tile) ms, turn \(turn + 1) expected \(expected), got \(ready.map(\.work))")
-            }
-            if expected == .grid { ask(.grid) }
-            now = now + .milliseconds(expected == .grid ? tile : 250)
-            while draw <= now {
-                // The timer can fire while a photo still owns the place.
-                guard queue.admit(at: draw).ready.isEmpty else { throw Failure("FAIL extra start") }
-                _ = queue.drew(ObjectIdentifier(viewer), interactive: true, since: draw, at: draw)
-                draw = draw + .milliseconds(gap)
-            }
-            queue.release(ready[0].id, finishing: true)
-        }
+        print("PASS Grid leaves room for exports during and after edits")
     }
 
     /// Stop the file call itself. Keep every blocked thread until the healthy project has finished.

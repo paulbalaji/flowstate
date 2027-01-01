@@ -7,15 +7,6 @@ import os
 package struct PhotoBudget {
     package enum Work {
         case screen, grid, importing, export, preview
-
-        var priority: Int {
-            switch self {
-            case .screen: 0
-            case .grid: 1
-            case .importing, .export: 2
-            case .preview: 3
-            }
-        }
     }
 
     private static let headroom: UInt64 = 400_000_000
@@ -51,7 +42,7 @@ package struct PhotoBudget {
         return lock
     }()
     var waiting = [Request]()
-    private var lastWasGrid: Bool?
+    private var gridStarts = 0
     private var running = [Work: Int]()
     private var reserved: UInt64 = 0
     private var pressure = false
@@ -100,7 +91,9 @@ package struct PhotoBudget {
     }
 
     /// Nobody has edited for that long.
-    private func quiet(for pause: DispatchTimeInterval) -> Bool { editing.isEmpty && lastEdit + pause <= .now() }
+    private func quiet(for pause: DispatchTimeInterval, at now: DispatchTime = .now()) -> Bool {
+        editing.isEmpty && lastEdit + pause <= now
+    }
 
     /// Give way to somebody who edits, until `pause` after the last change. After `limit` it’s this work’s turn anyway,
     /// also if the end of a drag got lost.
@@ -178,20 +171,13 @@ package struct PhotoBudget {
 
     // Every Grid source needs a place, including a saved proxy that
     // turns out to need the original for a mask or a refinement.
-    private func nextRequest() -> Int? {
-        let gridFull = running[.grid, default: 0] >= EngineQueue.limit
-        let eligible = waiting.indices.lazy.filter { !gridFull || self.waiting[$0].work != .grid }
-        // Thumbnails take turns with the oldest other job until the queue empties,
-        // even if the drag ends or the next draw takes more than 200 ms.
-        if let lastWasGrid {
-            return eligible.first { (waiting[$0].work == .grid) != lastWasGrid } ?? eligible.first
-        }
-        return eligible.min { waiting[$0].work.priority < waiting[$1].work.priority }
+    private func nextRequest(gridLimit: Int) -> Int? {
+        if running[.grid, default: 0] >= EngineQueue.limit { return waiting.firstIndex { $0.work != .grid } }
+        let preferGrid = gridStarts < gridLimit
+        return waiting.firstIndex { ($0.work == .grid) == preferGrid } ?? waiting.indices.first
     }
 
     mutating func admit(at now: DispatchTime) -> (ready: [Request], wake: DispatchTime?) {
-        defer { if waiting.isEmpty { lastWasGrid = nil } }
-        if pause != nil, lastWasGrid == nil { lastWasGrid = false }
         if let pause, pause.until <= now { self.pause = nil }
         guard screens.isEmpty, !waiting.isEmpty, pause == nil || !slow || lastStart + Self.slowGap <= now else { return ([], nil) }
         var ready = [Request]()
@@ -203,14 +189,16 @@ package struct PhotoBudget {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
         var count = running.values.reduce(0, +)
-        while count < slots, let index = nextRequest() {
+        // Count starts across gaps between draws. Scrolling alone gets a longer run of thumbnails.
+        let gridLimit = pause == nil && quiet(for: .seconds(1), at: now) ? 16 : 1
+        while count < slots, let index = nextRequest(gridLimit: gridLimit) {
             let next = waiting[index]
             // A cache or silent drive can hold bytes indefinitely. Let
             // one photo run alone even when its reservation won't fit.
             let extra = places[next.id].map { $0.cost - $0.charge } ?? next.bytes
             if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit { break }
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes), at: now)
-            if lastWasGrid != nil { lastWasGrid = next.work == .grid }
+            gridStarts = next.work == .grid ? gridStarts + 1 : 0
             count += 1
             // Sibling reads can finish together. Reacquire their one
             // photo place once, even when pressure permits only one.
