@@ -64,6 +64,7 @@ package struct PublishedFile: Sendable {
     /// To the Trash and never deleted, as another app may have changed it since in a way
     /// that only its bytes show. What is clearly another file stays.
     @concurrent package nonisolated func takeBack() async -> Place {
+        PhotoBudget.asking(url)
         var info = stat()
         if lstat(url.path, &info) == 0, let stamp, case let found = FileStamp(info), found.identity == stamp.identity, found.size == stamp.size,
            abs(found.seconds - stamp.seconds) <= 2, (try? Imaging.moveToTrash(url)) != nil { return .trashed }
