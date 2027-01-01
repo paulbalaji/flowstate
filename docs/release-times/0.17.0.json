@@ -6048,10 +6048,10 @@
       ]
     },
     {
-      "name": "Q3 at Fit, 8 GB",
+      "name": "Q3 at Fit, 8 GB limit, medians",
       "rows": [
         {
-          "name": "Colour",
+          "name": "Colour Noise with Noise at 0",
           "id": "heldQ3at8row0",
           "metric": "ms",
           "samples": [
@@ -6133,7 +6133,6 @@
               "max": 18.543083
             }
           ],
-          "hidden": true,
           "commits": [
             "1d0088b226083acdbb142b837af4f433806cafbd",
             "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
