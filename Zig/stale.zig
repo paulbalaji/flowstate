@@ -935,6 +935,11 @@ const fit_rows = [_]Row{
     .{ .name = "a stroke that removes noise", .makes = .patch, .states = &strokes(.{ .noise = 90 }, .{}) },
     .{ .name = "a stroke in a small picture", .makes = .patch, .states = &strokes(.{ .texture = 60 }, .{ .edge = 80 }) },
     .{ .name = "a stroke under Sharpening", .makes = .patch, .states = &strokes(.{ .exposure = 1 }, .{ .sharpen = 90, .radius = 3 }) },
+    .{ .name = "Fit remeasures Sharpening after painting Exposure", .makes = .fit, .states = &.{
+        painted(6, .{ .exposure = -1.6 }, .{ .sharpen = 93 }),
+        painted(7, .{ .exposure = -1.6 }, .{ .sharpen = 93 }),
+        painted(7, .{ .exposure = -1.6 }, .{ .sharpen = 93 }),
+    } },
     // These redraw the whole picture.
     .{ .name = "a stroke on a cropped photo", .makes = .fit, .states = &strokes(.{ .texture = 60 }, .{ .crop = .{ 0.4, 0.3, 1, 1 } }) },
     .{ .name = "a stroke under Glow", .makes = .fit, .states = &strokes(.{ .exposure = 1 }, .{ .glow = some_glow }) },

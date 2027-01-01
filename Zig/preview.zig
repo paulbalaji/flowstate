@@ -1603,7 +1603,9 @@ pub const Preview = struct {
         const same = !noise_changed and self.previous != null and std.meta.eql(camera_settings, self.previous.?) and
             std.meta.eql(s.film, self.edits.settings.film) and
             std.meta.eql(s.calibration, self.edits.settings.calibration);
-        const first = if (same) self.edits.changed(s) else restart.Stage.calibration;
+        var first = if (same) self.edits.changed(s) else restart.Stage.calibration;
+        // Even a change after Sharpening must settle the previous brush patch.
+        if (self.edits.stage == .sharpen and @backingInt(first) > @backingInt(restart.Stage.sharpen)) first = .sharpen;
         errdefer {
             self.previous = null;
             self.grain_keys = .{ null, null };
@@ -1634,9 +1636,12 @@ pub const Preview = struct {
             try self.colour(&plan, options, s, 4, false);
         } else plan.texture_rows = self.texture_rows;
         if (@backingInt(first) < @backingInt(restart.Stage.distortion)) self.spatial_slot = try plan.spatial(w, h, self.edge, s);
+        // A stroke borrows the threshold measured before painting. Measure
+        // again on the next full draw, even if the sliders have not moved.
+        const borrowed = plan.dirty != null and (s.sharpen != 0 or plan.masks.active.sharpness != 0);
         try self.finish(&plan, s, self.spatial_slot, first);
         try self.submit(&plan, seconds, target);
-        try self.remember(options, s, .grain);
+        try self.remember(options, s, if (borrowed) .sharpen else .grain);
     }
 
     fn remember(self: *Preview, options: raw.Settings, s: d.Settings, stage: restart.Stage) !void {
