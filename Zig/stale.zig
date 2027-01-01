@@ -832,7 +832,10 @@ test "brush pairs keep the corner identical to a fresh draw" {
     const Effect = enum { shadows, highlights, clarity, dehaze, texture, noise, sharpening, glow, local };
     const effects = std.enums.values(Effect);
     var failed = false;
-    for (effects, 0..) |first, i| for (effects[i + 1 ..]) |second| {
+    for (effects, 0..) |first, i| for (effects, 0..) |second, j| {
+        // Also paint Sharpness over an existing surround map at the corner.
+        const sharp_mask = first == .sharpening and (second == .clarity or second == .dehaze);
+        if (j <= i and !sharp_mask) continue;
         errdefer std.debug.print("brush {s} + {s}\n", .{ @tagName(first), @tagName(second) });
         const stroke: masks.Edits = switch (first) {
             .shadows => .{ .shadows = 95 },
@@ -841,7 +844,7 @@ test "brush pairs keep the corner identical to a fresh draw" {
             .dehaze => .{ .dehaze = 80 },
             .texture => .{ .texture = 70 },
             .noise => .{ .noise = 80 },
-            .sharpening => .{ .sharpness = 90 },
+            .sharpening => .{ .sharpness = if (sharp_mask) 50 else 90 },
             .glow => .{ .exposure = 1 },
             .local => unreachable,
         };
@@ -858,6 +861,7 @@ test "brush pairs keep the corner identical to a fresh draw" {
             .local => state.masks[1] = gradient,
         }
         if (first == .glow) state.s.glow = some_glow;
+        if (sharp_mask) state.s.sharpen = 50;
         var edits = Edits{ .width = w, .height = h };
         defer edits.deinit();
         const options = try edits.apply(state);
@@ -873,7 +877,7 @@ test "brush pairs keep the corner identical to a fresh draw" {
         var patch: brush.Region = .{};
         try live.render(options, &seconds, null, &patch);
         // A full redraw would hide an overwritten guide.
-        if (second == .sharpening) try std.testing.expect(patch.right > 0 and patch.right < w);
+        if (second == .sharpening or sharp_mask) try std.testing.expect(patch.right > 0 and patch.right < w);
         const worst = furthest(whole, live.output[0 .. w * h]);
         if (worst != 0) {
             std.debug.print("brush {s} + {s} patch {any} max16 {d}\n", .{ @tagName(first), @tagName(second), patch, worst });
