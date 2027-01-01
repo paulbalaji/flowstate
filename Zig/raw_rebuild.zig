@@ -27,6 +27,11 @@ const clip = 0.987;
 const nearly = 0.96;
 const scale = Scale.rebuilt;
 
+/// A site has to gain more than a thirty-second of the sensor range to keep its colour.
+pub fn gainThreshold(black: u16, stop: u16) u16 {
+    return scale.close(@as(u32, stop) + (stop - black) / 32).stored;
+}
+
 fn share(m: Mosaic, part: f32) u16 {
     return m.black + @as(u16, @intFromFloat(@ceil(part * @as(f32, @floatFromInt(m.stop - m.black)))));
 }
@@ -310,8 +315,7 @@ const Estimate = struct {
         // One level for all three, where the weakest colour stops,
         // but never more than every colour can hold.
         const most = @min(1 / weakest, headroom / strongest);
-        // Less than a thirty-second more is no colour to keep.
-        const gained = scale.close(@as(u32, m.stop) + (m.stop - m.black) / 32).stored;
+        const gained = gainThreshold(m.black, m.stop);
         for (start..end) |row| for (0..p.cols) |col| {
             const i = row * p.cols + col;
             if (!p.marked[i]) continue;

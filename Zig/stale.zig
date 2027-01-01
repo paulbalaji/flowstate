@@ -354,6 +354,7 @@ fn light(rng: std.Random, x: f32, y: f32, above: bool) [3]f32 {
 }
 
 const Plane = @FieldType(raw.Prepared, "colour");
+const lampThreshold = @import("raw_rebuild.zig").gainThreshold(0, sample.white);
 
 // Where a photo with rebuilt highlights holds them, found from its stored pixels as in raw_rebuild.zig.
 fn lamps(plane: *const Plane, width: usize) !*const area.Area {
@@ -361,13 +362,20 @@ fn lamps(plane: *const Plane, width: usize) !*const area.Area {
     const n = @max(plane.storage.len, plane.averages.len);
     for (0..n) |i| {
         const high = if (plane.storage.len != 0) for (plane.storage[i]) |v| {
-            if (plane.scale.open(v) > sample.white) break true;
-        } else false else @reduce(.Max, @as(@Vector(3, f32), plane.averages[i])) > sample.white;
+            if (v.stored > lampThreshold) break true;
+        } else false else plane.scale.round(@reduce(.Max, @as(@Vector(3, f32), plane.averages[i]))).stored > lampThreshold;
         if (high) sites[i / width * area.side / (n / width) * area.side + i % width * area.side / width] = true;
     }
     const found = try allocator.create(area.Area);
     found.around(&sites);
     return found;
+}
+
+test "the lamp map ignores the first thirty-second above white" {
+    var averages = [_][3]f32{ @splat(sample.white + sample.white / 32), @splat(sample.white + sample.white / 32 + 8) };
+    const found = try lamps(&.{ .scale = .rebuilt, .averages = &averages }, 2);
+    defer found.free(allocator);
+    try std.testing.expect(found.cells[0] == 0 and found.cells[area.side / 2] == 255);
 }
 
 const camera = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 3200, .model = .{ .a7iv = .compressed }, .camera_profile = profiles.a7iv, .width = 0, .height = 0, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
@@ -459,15 +467,15 @@ const Original = struct {
         frame.rotation = .right;
         if (rebuilt(seed)) frame.colour.scale = .rebuilt;
         const samples = try allocator.alloc(sample.Camera, w * h);
-        var highest: u32 = 0;
+        var highest: u16 = 0;
         for (0..h) |y| for (0..w) |x| {
             const rgb = light(prng.random(), @as(f32, @floatFromInt(x)) / w, @as(f32, @floatFromInt(y)) / h, rebuilt(seed));
             for (&samples[frame.sensorIndex(x, y)], rgb, frame.neutral) |*v, value, grey| {
                 v.* = frame.colour.scale.round(sample.white * value * grey);
-                highest = @max(highest, frame.colour.scale.open(v.*));
+                highest = @max(highest, v.stored);
             }
         };
-        if (rebuilt(seed) and highest <= sample.white) return error.NothingRebuilt;
+        if (rebuilt(seed) and highest <= lampThreshold) return error.NothingRebuilt;
         frame.colour.storage = samples;
         if (rebuilt(seed)) frame.colour.area = try lamps(&frame.colour, frame.rotation.size(w, h)[0]);
         return .{ .frame = frame };
