@@ -4,14 +4,46 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2027-01-01T00:40:00Z</updated>
+  <updated>2027-01-01T06:27:32Z</updated>
   <author><name>flowstate</name></author>
+  <entry>
+    <title>A clipped channel, rebuilt from the two that held</title>
+    <link href="https://flowstate.rocks/blog/the-colour-of-a-clipped-cloud/"/>
+    <id>https://flowstate.rocks/blog/the-colour-of-a-clipped-cloud/</id>
+    <published>2027-01-01T06:47:00Z</published>
+    <updated>2027-01-01T06:27:00Z</updated>
+    <summary>Pink clouds, grey lamps, and the method we didn’t invent</summary>
+  </entry>
+  <entry>
+    <title>Four times white in sixteen bits</title>
+    <link href="https://flowstate.rocks/blog/four-whites-in-sixteen-bits/"/>
+    <id>https://flowstate.rocks/blog/four-whites-in-sixteen-bits/</id>
+    <published>2027-01-01T06:42:00Z</published>
+    <updated>2027-01-01T06:27:00Z</updated>
+    <summary>Why our numbers bend at 37,447</summary>
+  </entry>
+  <entry>
+    <title>We broke the drawing code to test for stale pixels</title>
+    <link href="https://flowstate.rocks/blog/a-test-for-stale-pixels/"/>
+    <id>https://flowstate.rocks/blog/a-test-for-stale-pixels/</id>
+    <published>2027-01-01T06:37:00Z</published>
+    <updated>2027-01-01T06:27:00Z</updated>
+    <summary>The first count was 17 out of 32. What had the test missed?</summary>
+  </entry>
+  <entry>
+    <title>Unknown is not equal to unknown</title>
+    <link href="https://flowstate.rocks/blog/unknown-is-not-equal/"/>
+    <id>https://flowstate.rocks/blog/unknown-is-not-equal/</id>
+    <published>2027-01-01T06:32:00Z</published>
+    <updated>2027-01-01T06:27:00Z</updated>
+    <summary>A different photo counted as already in</summary>
+  </entry>
   <entry>
     <title>0.16.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-16-0/"/>
     <id>https://flowstate.rocks/blog/0-16-0/</id>
-    <published>2027-01-01T00:40:00Z</published>
-    <updated>2027-01-01T00:40:00Z</updated>
+    <published>2027-01-01T06:27:32Z</published>
+    <updated>2027-01-01T06:27:32Z</updated>
     <summary>Bright skies keep more colour in most RAWs. The next shot from a card appears sooner.</summary>
   </entry>
   <entry>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>Four times white, with a bend in the stored numbers</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+<text font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-weight="600" x="20" y="157" font-size="166" letter-spacing="-8" fill="#cfcfcf">4×</text>
+<text font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-weight="600" x="233" y="154" font-size="52" fill="#8f8f8f">white</text>
+
+<path stroke="#555" stroke-width="4" d="M24 356H576M162 336V376M300 336V376M438 336V376M576 336V376"/>
+<path d="M24 356L102.855 241.72" stroke="#cfcfcf" stroke-width="15"/>
+<path d="M102.855 241.72L576 156.01" fill="none" stroke="#f01d10" stroke-width="15"/>
+<circle cx="102.855" cy="241.72" r="15" fill="#f01d10"/>
+</svg>

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Pink clouds, grey lamps, and the method we didn’t invent">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-01T06:47:00Z">
+  <meta property="article:modified_time" content="2027-01-01T06:27:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.16.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/the-colour-of-a-clipped-cloud/">
+  <meta property="og:title" content="A clipped channel, rebuilt from the two that held · flowstate">
+  <meta property="og:description" content="Pink clouds, grey lamps, and the method we didn’t invent">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/the-colour-of-a-clipped-cloud/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A clipped channel, rebuilt from the two that held, Colour. Pink clouds, grey lamps, and the method we didn’t invent. Two colours give a clipped third one back its cloud">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Pink clouds, grey lamps, and the method we didn’t invent">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>A clipped channel, rebuilt from the two that held · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/the-colour-of-a-clipped-cloud/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2027-01-01T06:47:00Z">1 January 2027</time>, <a href="/blog/0-16-0/">0.16.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-much-green-did-we-miss">How much green did we miss?</a></li>
+            <li><a href="#we-can-make-a-camera-clip-earlier">We can make a camera clip earlier</a></li>
+            <li><a href="#what-happens-in-the-middle-of-a-lamp">What happens in the middle of a lamp?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>A clipped channel, rebuilt from the two that held</h1>
+        <p class="line">Pink clouds, grey lamps, and the method we didn’t invent</p>
+      </div>
+      <!-- story -->
+<p>We got the pink out of a white cloud by estimating two missing colours together. Then we tried it on the photos we’d kept back. We’d have been better off leaving the method we borrowed from darktable alone.</p>
+<p>Turn Exposure down on a bright sky and you might see a pink patch where you’d expect the rest of a cloud. The camera records red, green and blue separately. If green gets to its limit first, the camera goes on counting red and blue. A little more of both relative to green makes pink. Making the picture darker gives us a darker pink.</p>
+<p>In 0.15.0 we fade the colour out as we approach white. That helps with the pink. It also gives a warm lamp a grey middle, which is quite easy to see once you turn Exposure down.</p>
+<h2 id="how-much-green-did-we-miss">How much green did we miss?</h2>
+<p>In a Bayer RAW, each site on the sensor measures just one colour. A square of four sites has two greens, a red and a blue. We usually work out the other two colours at each site from its neighbours. That’s called demosaicing. By then we’ve used the clipped green to work out the colour of several pixels.</p>
+<p>We tried rebuilding the missing colour on the mosaic, before demosaicing. That’s earlier than the <a href="/blog/we-saved-the-highlights/">curve we tried on the finished colours</a>. We take a square three sites across centred on the clipped one. From each reading we subtract the black level, the reading for no light, and keep at least zero. Then we average each colour separately and apply the white balance recorded by the camera. That puts the colours on a scale where a neutral surface should give us much the same number for each.</p>
+<figure class="code" data-file="Zig/raw_rebuild.zig" data-lines="200-207" data-commit="d35e0ef178f6894a48f8733e464f0cf8acc2d492">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d35e0ef178f6894a48f8733e464f0cf8acc2d492/Zig/raw_rebuild.zig#L200-L207">Zig/raw_rebuild.zig</a> <span>Lines 200 to 207</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">inline</span> <span class="k">fn</span> <span class="f">cube</span>(v: <span class="t">f32</span>) <span class="t">f32</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> v * v * v;
+</span><span class="l">}
+</span><span class="l">…
+</span><span class="l"><span class="k">inline</span> <span class="k">fn</span> <span class="f">opposed</span>(<wbr>means: [<span class="n"><wbr>3</span>]<span class="t">f32</span>, c: <span class="t">usize</span>) <span class="t">f32</span> {
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">return</span> cube(<span class="n"><wbr>0.5</span> * <b class="w">(<wbr>std<wbr>.math<wbr>.cbrt(<wbr>means[(<wbr>c + <span class="n">1</span>) % <span class="n">3</span>])</b> + <b class="w"><b>std.math.cbrt(means[(c + <span class="n">2</span>)</b> % <span class="n">3</span>])));</b></mark>
+</span><span class="l">}</span></code></pre>
+<figcaption>From our Zig port of darktable’s <em>inpaint opposed</em>, GPL-3.0-or-later. For green, the two indices wrap round to blue and red.</figcaption>
+</figure>
+<p>Why take the cube roots? If one of the two readings is much brighter, it has less say in the answer this way. The mean of 1 and 1.728 is 1.364. Their cube roots are 1 and 1.2. Average those and cube the result and we get 1.331.</p>
+<figure class="toggle">
+<div><p>At the sensor</p>
+<table><thead><tr><th>Light</th><th>Red</th><th>Green</th><th>Blue</th></tr></thead><tbody>
+<tr><th>Recorded</th><td>0.500</td><td>1.000</td><td>0.864</td></tr>
+<tr><th>Limit</th><td>1.000</td><td>1.000</td><td>1.000</td></tr>
+</tbody></table></div>
+<div><p>White balance</p>
+<table><thead><tr><th>Light</th><th>Red</th><th>Green</th><th>Blue</th></tr></thead><tbody>
+<tr><th>Balanced</th><td>1.000</td><td>1.000</td><td>1.728</td></tr>
+<tr><th>Limit</th><td>2.000</td><td>1.000</td><td>2.000</td></tr>
+</tbody></table></div>
+<div><p>Estimate green</p>
+<table><thead><tr><th>Light</th><th>Red</th><th>Green</th><th>Blue</th></tr></thead><tbody>
+<tr><th>Rebuilt</th><td>1.000</td><td><strong>1.331</strong></td><td>1.728</td></tr>
+<tr><th>Limit</th><td>2.000</td><td>1.000</td><td>2.000</td></tr>
+</tbody></table></div>
+<figcaption>Made-up patch with a clipped green centre. White balance doubles red and blue. The bottom row follows the sensor’s limits through that multiplication. We’ve assumed no correction from nearby sites.</figcaption>
+</figure>
+<p>We can check that estimate next door. Find a green near the clipped ones that’s still bright enough to use and hasn’t clipped. Pretend we’ve lost it, estimate it and subtract the estimate from the reading we actually have. If we find more than 100 such greens we add the average miss to our guesses for green throughout the photo. We do the same for red and blue. We never let that correction take the guess below the original reading.</p>
+<h2 id="we-can-make-a-camera-clip-earlier">We can make a camera clip earlier</h2>
+<p>How do we test this on a cloud if the camera never recorded the answer? Start with a photo that hasn’t clipped and lower the limit ourselves. One stop earlier means keeping at most half the original range above black. Two stops leaves a quarter. We still have the uncut readings to draw the picture we ought to get.</p>
+<figure class="bars" data-unit="ΔE00" data-red="no">
+      <!-- drawn --><div class="times" style="--version: 4.75rem; --label: 5.5rem" aria-hidden="true">
+        <div>
+          <p>One colour clipped</p>
+          <div><span>Fade</span><svg class="old" width="83.500%"><rect width="100%" height="100%"/></svg><span>5.01 ΔE00</span></div>
+          <div><span>Opposed</span><svg class="old" width="19.833%"><rect width="100%" height="100%"/></svg><span>1.19 ΔE00</span></div>
+          <div><span>Together</span><svg class="old" width="20.167%"><rect width="100%" height="100%"/></svg><span>1.21 ΔE00</span></div>
+          <p>Two colours</p>
+          <div><span>Fade</span><svg class="old" width="55.833%"><rect width="100%" height="100%"/></svg><span>3.35 ΔE00</span></div>
+          <div><span>Opposed</span><svg class="old" width="22.500%"><rect width="100%" height="100%"/></svg><span>1.35 ΔE00</span></div>
+          <div><span>Together</span><svg class="old" width="20.333%"><rect width="100%" height="100%"/></svg><span>1.22 ΔE00</span></div>
+          <p>All three</p>
+          <div><span>Fade</span><svg class="old" width="50.167%"><rect width="100%" height="100%"/></svg><span>3.01 ΔE00</span></div>
+          <div><span>Opposed</span><svg class="old" width="13.000%"><rect width="100%" height="100%"/></svg><span>0.78 ΔE00</span></div>
+          <div><span>Together</span><svg class="old" width="12.333%"><rect width="100%" height="100%"/></svg><span>0.74 ΔE00</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">2</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">4</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">6 ΔE00</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table><thead><tr><td></td><th>Fade</th><th>Opposed</th><th>Together</th></tr></thead><tbody>
+<tr><th>One colour clipped</th><td>5.01</td><td>1.19</td><td>1.21</td></tr>
+<tr><th>Two colours</th><td>3.35</td><td>1.35</td><td>1.22</td></tr>
+<tr><th>All three</th><td>3.01</td><td>0.78</td><td>0.74</td></tr>
+</tbody></table>
+<figcaption>Mean colour difference from the uncut picture in the simulated clipping test at Exposure −1 with the Colour profile. Lower is closer. The trial gave all three methods the same room above white. Of 76 combinations of photo and limit, 76 had sites in the first group, 75 in the second and 57 in the third.</figcaption>
+</figure>
+<p>When green and blue both clip, each estimate uses a colour we already know is short of light. We tried solving for both together. In one sky that took the faint pink out of the cloud. We’d seen 23 of the 48 photos by then. Look at the last two groups and solving them together comes out ahead.</p>
+<p>Take just the other 25 photos. With two colours clipped we got 1.17 with plain opposed and 1.24 solving them together. Even with all three clipped it went from 0.97 to 1.03. We kept plain opposed.</p>
+<h2 id="what-happens-in-the-middle-of-a-lamp">What happens in the middle of a lamp?</h2>
+<p>We also ran an automated blind comparison on real clipping. Against the fade in 0.15.0, opposed won 42 times, lost none and left 18 undecided. A second run on the same 60 places gave 40 wins, no losses and 20 undecided. We showed each pair both ways round and only counted a win if the same picture won both times. Of 18 identical pairs in each run, none got a winner in the first run and one did in the second.</p>
+<p>We used the camera’s white balance, Colour Noise 25, no luminance noise reduction and no sharpening. We split the pictures evenly between Exposure 0, −1, −2 and −1 with Highlights at −100. Both versions still faded the colour where all three channels clipped.</p>
+<p>We changed that last bit after the comparison. Where all three colours have clipped throughout the square, we bring them to a common brightness at the camera’s white balance. We take the lowest of the three local averages before white balance. As it goes from three quarters of the range to full we blend towards that neutral centre. Making the transition over just the last sixteenth left a jagged edge in one photo.</p>
+<p>We mark sites at 98.7% of the way from black to the point where the sensor stops counting. We’ll also take a site at 96% if one of its four nearest neighbours of the same colour reaches the mark. Otherwise little gaps can show up in the rebuilt patch. We work in tiles of 48 by 48 sites. We visit tiles with clipping and look in the adjoining ones too, in case a site just across the boundary needs rebuilding. For the ones we visit we put the estimates aside until we’ve finished reading their neighbours. Otherwise a guess we’d just made could count as a measurement for the next one.</p>
+<p>We divide the photo into 128 by 128 cells. Add a thirty-second of the sensor’s range to its limit and <a href="/blog/four-whites-in-sixteen-bits/">pack that into sixteen bits</a>. We mark the cell if a rebuilt reading packs to a higher number. We switch off the fade to grey there and just around it, leaving room for a lens correction to move the light. A few cells further out the fade works as before.</p>
+<p>The trial used public RAWs including samples from <a href="https://raw.pixls.us/">raw.pixls.us</a>, <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://www.ixbt.com/">iXBT</a>, <a href="https://www.fotopolis.pl/">Fotopolis</a>, <a href="https://www.heise.de/">Heise</a>, <a href="https://froknowsphoto.com/">FroKnowsPhoto</a>, <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Lightcraft</a>, <a href="https://www.photographyblog.com/">Photography Blog</a>, <a href="https://discuss.pixls.us/">PIXLS.US</a>, <a href="https://www.prophotos.ru/">Prophotos</a> and <a href="https://www.dkamera.de/">dkamera</a>. We left out photos that had already clipped when we needed a known answer. That ruled out every Leica Q3 file we had for that test.</p>
+<p>We skip this step if the file lacks a Bayer mosaic or the camera’s white balance. Even with both, a blue lamp and a white one can give us exactly the same readings once all three colours have clipped. With the camera’s white balance we aim for a neutral centre in both.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/four-whites-in-sixteen-bits/" rel="prev"><span>Previous</span> <strong>Four times white in sixteen bits</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
