@@ -154,7 +154,10 @@ extension Photo {
     }
 
     package mutating func resolveBalance(_ asShot: WhiteBalance) {
-        if isRaw { edits.resolveBalance(asShot) }
+        guard pendingBalance else { return }
+        edits.white = edits.rawWhite(asShot)
+        edits.warmth = 0
+        edits.tint = nil
     }
 
     // raw2 corrected blue lamps. raw3 corrects JPEG XL. Projects record
@@ -198,13 +201,6 @@ extension Photo {
 extension Edits {
     package var relativeBalance: Bool {
         white == nil && (warmth != 0 || (tint ?? 0) != 0)
-    }
-
-    mutating func resolveBalance(_ asShot: WhiteBalance) {
-        guard relativeBalance else { return }
-        white = rawWhite(asShot)
-        warmth = 0
-        tint = nil
     }
 
     // Used for export too, even if the photo has never been opened in Develop.

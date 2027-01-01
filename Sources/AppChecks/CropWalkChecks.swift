@@ -587,8 +587,16 @@ import os
         try jpeg.write(to: source.url)
         source.edits.exposure = 1
         try project.save([source, photo])
-        let lib = try Library(project: project)
+        let lib = try Library(project: project), undo = UndoManager()
         lib.select(source)
+        if !locate {
+            undo.groupsByEvent = false
+            lib.undo = undo
+            undo.beginUndoGrouping()
+            lib.change([photo.id]) { $0.edits.warmth = 300 }
+            undo.endUndoGrouping()
+            undo.groupsByEvent = true
+        }
         try greyDNG(8000).write(to: url)
         try run {
             guard case .failed = try await lib.viewer.prepareEngine(photo) else { throw Failure("Expected a replacement") }
@@ -611,6 +619,7 @@ import os
         }
         let stage = try Stage(lib)
         defer { stage.close() }
+        if !locate { lib.undo = undo }
         try stage.key(8, "C", [.command, .shift])
         try stage.click("Modified")
         try stage.click("Copy")
@@ -633,12 +642,20 @@ import os
             try stage.key(0, "a", .command)
             try stage.key(9, "V", [.command, .shift])
             let pending = try project.savedPhotos()[1]
-            guard pending.url == url, pending.edits == photo.edits, lib.status.contains("Skipped") else {
+            guard pending.url == url, pending.pendingBalance, pending.edits.warmth == 300,
+                  pending.edits.exposure == 0, lib.status.contains("Skipped") else {
                 throw Failure("Paste changed the RAW while its balance was pending: \(lib.status)")
             }
             read.resume()
             try waitFor("Check Originals did not resolve the balance") {
                 !lib.photos[1].pendingBalance && !lib.checkingOriginals
+            }
+            undo.undo()
+            var expected = photo
+            guard let asShot = lib.engineFrame(photo)?.asShotWhite else { throw Failure("No As Shot after Check Originals") }
+            expected.resolveBalance(asShot)
+            guard try project.savedPhotos()[1].edits == expected.edits else {
+                throw Failure("Undo after Check Originals made the RAW unavailable for Paste")
             }
         }
         try stage.key(0, "a", .command)
@@ -752,6 +769,183 @@ import os
         guard saved[0].url == file, saved.map(\.edits) == photos.map(\.edits) else {
             throw Failure("Locate kept the turn after \(edit == .cancel ? "Cancel" : "Undo")")
         }
+        return true
+    }
+
+    func keepBalanceThroughRead(snapshot: Bool) throws -> Bool {
+        let name = snapshot ? "Snapshot" : "Held slider"
+        let folder = root.appending(path: name + " balance")
+        let project = try Project.fixture(at: folder)
+        let file = folder.appending(path: name + ".dng"), bytes = try greyDNG(5000)
+        try bytes.write(to: file)
+        var photo = try workspacePhoto(file, bytes: bytes, width: 768, height: 512)
+        photo.edits.warmth = 200
+        if snapshot {
+            photo.snapshots = [.init(name: "Pending white", edits: photo.edits)]
+            photo.edits.exposure = 1
+        }
+        try project.save([photo])
+        let lib = try Library(project: project), undo = UndoManager()
+        let read = HeldOriginalRead(file)
+        defer { read.resume() }
+        lib.select(photo)
+        let stage = try Stage(lib)
+        defer { stage.close() }
+        lib.undo = undo
+        try stage.key(2, "d")
+        try waitFor("No pending engine read or Exposure") {
+            read.asked && stage.spoken.frame("Exposure").width > 0
+        }
+
+        let box = stage.window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+        let thumb = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+        let end = CGPoint(x: thumb.x + 24, y: thumb.y)
+        var expected = photo.edits
+        if snapshot {
+            expected.exposure = 0
+        } else {
+            try stage.window.send(.leftMouseDown, at: thumb)
+            try stage.window.send(.leftMouseDragged, at: end)
+            guard let draft = lib.draft, draft.pendingBalance, draft.edits.exposure != 0 else {
+                throw Failure("Did not stage a held relative Exposure")
+            }
+            expected = draft.edits
+        }
+        read.resume()
+        try waitFor("Balance did not resolve") { lib.active?.pendingBalance == false }
+        guard let resolved = lib.active, let frame = lib.engineFrame(resolved) else { throw Failure("No As Shot balance") }
+        var result = resolved
+        result.edits = expected
+        result.resolveBalance(frame.asShotWhite)
+        expected = result.edits
+        guard !undo.canUndo else { throw Failure("Reading As Shot registered an Undo step") }
+        if snapshot {
+            let panel = try SpokenView(SnapshotPanel(lib: lib), size: CGSize(width: 300, height: 180))
+            defer { panel.close() }
+            try panel.press("Pending white")
+        } else {
+            guard let held = lib.draft, held.edits.exposure == expected.exposure,
+                  held.edits.rawWhite(frame.asShotWhite) == expected.white else {
+                throw Failure("Reading As Shot changed the adjustment under the pointer")
+            }
+            try stage.window.send(.leftMouseUp, at: end)
+        }
+
+        func kept(_ edits: Edits, _ step: String) throws {
+            let disk = try project.savedPhotos()[0]
+            guard let active = lib.active, disk.edits == edits, active.edits == edits,
+                  lib.viewer.canEdit(active, issue: lib.issue(for: active)) else {
+                throw Failure("\(step) left relative warmth \(disk.edits.warmth) and Exposure \(disk.edits.exposure) on disk")
+            }
+        }
+        try kept(expected, name)
+        undo.undo()
+        try kept(resolved.edits, "One Undo")
+        guard !undo.canUndo, undo.canRedo else { throw Failure("Expected one Undo step") }
+        undo.redo()
+        try kept(expected, "Redo")
+        return true
+    }
+
+    func reopenBalanceAfterUndo() throws -> Bool {
+        let folder = root.appending(path: "Cold Undo balance")
+        let project = try Project.fixture(at: folder)
+        let file = folder.appending(path: "Cold.dng"), bytes = try greyDNG(5000)
+        try bytes.write(to: file)
+        var photo = try workspacePhoto(file, bytes: bytes, width: 768, height: 512)
+        photo.edits.warmth = 200
+        try project.save([photo])
+        let lib = try Library(project: project), undo = UndoManager()
+        undo.groupsByEvent = false
+        lib.undo = undo
+        for warmth in [300.0, 400.0] {
+            undo.beginUndoGrouping()
+            lib.change([photo.id]) { $0.edits.warmth = warmth }
+            undo.endUndoGrouping()
+        }
+        undo.undo()
+        try run { try await lib.resolveBalances() }
+        guard let asShot = lib.engineFrame(photo)?.asShotWhite, !lib.photos[0].pendingBalance else { throw Failure("No initial As Shot") }
+        undo.redo()
+        var expected = photo
+        expected.edits.warmth = 400
+        expected.resolveBalance(asShot)
+        guard try project.savedPhotos()[0].edits == expected.edits else {
+            throw Failure("Redo registered before the read brought back a relative balance")
+        }
+
+        undo.undo()
+        try run { await lib.viewer.trimCaches(keeping: nil) }
+        guard lib.engineFrame(photo) == nil else { throw Failure("The RAW frame was not evicted") }
+        let read = HeldOriginalRead(file)
+        defer { read.resume() }
+        undo.undo()
+        guard try project.savedPhotos()[0].edits == photo.edits, lib.photos[0].pendingBalance, !read.asked else {
+            throw Failure("Undo of a cold RAW did not keep its pending balance without a read")
+        }
+        lib.select(photo)
+        let stage = try Stage(lib)
+        defer { stage.close() }
+        lib.undo = undo
+        try stage.key(2, "d")
+        try waitFor("No read on opening the cold RAW") { read.asked }
+        read.resume()
+        try waitFor("The pending balance restored by Undo was not resolved on opening") { !lib.photos[0].pendingBalance }
+        var restored = photo
+        restored.resolveBalance(asShot)
+        guard try project.savedPhotos()[0].edits == restored.edits, !undo.canUndo, undo.canRedo else {
+            throw Failure("Opening the RAW changed its balance or added an Undo step")
+        }
+        return true
+    }
+
+    func retryBalanceSave() throws -> Bool {
+        let folder = root.appending(path: "Retry balance")
+        let project = try Project.fixture(at: folder)
+        let file = folder.appending(path: "Retry.dng"), bytes = try greyDNG(5000)
+        try bytes.write(to: file)
+        var photo = try workspacePhoto(file, bytes: bytes, width: 768, height: 512)
+        photo.edits.warmth = 200
+        try project.save([photo])
+        let lib = try Library(project: project), undo = UndoManager()
+        undo.groupsByEvent = false
+        lib.undo = undo
+        undo.beginUndoGrouping()
+        lib.change([photo.id]) { $0.edits.exposure = 1 }
+        undo.endUndoGrouping()
+        let pending = try project.savedPhotos()
+        try run {
+            guard try await lib.viewer.prepareEngine(photo) == .ready else { throw Failure("No As Shot for Retry") }
+        }
+
+        let writer = DispatchGroup(), allowed = OSAllocatedUnfairLock(initialState: false)
+        writer.enter()
+        var released = false
+        defer { if !released { writer.leave() } }
+        try project.saves.submit("Earlier save") { _ in
+            writer.wait()
+            guard allowed.withLock({ $0 }) else { throw Failure("Injected disk-full write") }
+        }
+        try run { try await lib.resolveBalances() }
+        writer.leave()
+        released = true
+        try waitFor("The queued writer did not fail") { lib.saveFailure?.contains("Injected disk-full write") == true }
+        let resolved = lib.photos
+        guard try project.load() == pending, !resolved[0].pendingBalance, undo.canUndo else {
+            throw Failure("The failed write lost the pending record, visible balance or Undo")
+        }
+
+        allowed.withLock { $0 = true }
+        lib.confirmError()
+        guard try project.savedPhotos() == resolved else { throw Failure("Try Again did not converge disk and the list") }
+        undo.undo()
+        var expected = resolved
+        expected[0].edits.exposure = 0
+        guard try project.savedPhotos() == expected, lib.photos == expected, !undo.canUndo, undo.canRedo else {
+            throw Failure("One Undo after Try Again did not keep the resolved balance")
+        }
+        undo.redo()
+        guard try project.savedPhotos() == resolved, lib.photos == resolved else { throw Failure("Redo after Try Again lost the edit") }
         return true
     }
 

@@ -351,6 +351,10 @@ private let longerChecks = [
         check("Locate Original keeps the crop targets for later Auto Sync") { try walks.locateDuring(.syncLater) }
         check("Locate Original leaves a number on another photo open") { try walks.locateDuring(.typing) }
         check("A photo leaving the folder leaves Exposure open on its neighbour") { try walks.locateDuring(.typing, leavingFolder: true) }
+        check("A snapshot made before the RAW read keeps the resolved white balance") { try walks.keepBalanceThroughRead(snapshot: true) }
+        check("Finishing a slider held through the RAW read keeps the resolved white balance") { try walks.keepBalanceThroughRead(snapshot: false) }
+        check("Redo keeps a warm RAW resolved and Undo lets a cold RAW resolve when opened") { try walks.reopenBalanceAfterUndo() }
+        check("Try Again keeps the resolved RAW balance on disk, in the list and in Undo") { try walks.retryBalanceSave() }
         check("Locate Original keeps Crop while RAW white balance is pending") { try walks.locateDuringEdit(crop: true, raw: true) }
         check("Locate Original keeps held Exposure while RAW white balance is pending") { try walks.locateDuringEdit(crop: false, raw: true) }
         check("Locate Original keeps the open crop as one Undo step") { try walks.locateDuringEdit(crop: true) }
