@@ -2344,6 +2344,12 @@ final class Library {
     // empty actions from either stack without losing the rest of a group.
     @ObservationIgnored private let pendingUndo = NSHashTable<PhotoModel.Inverse>.weakObjects()
 
+    // Saving can finish before the next frame. Keep the refusal until the person retries.
+    func skippedUndo(redo: Bool) {
+        edited()
+        status = (redo ? "Redo" : "Undo") + " skipped while saving. Try again."
+    }
+
     func clearUndo() {
         undo?.removeAllActions(withTarget: self)
         for action in pendingUndo.allObjects { undo?.removeAllActions(withTarget: action) }

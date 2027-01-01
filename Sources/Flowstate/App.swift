@@ -1339,7 +1339,11 @@ struct Workspace: View {
                 focusPhoto()
                 undoCancels = true
             } else if !event.isARepeat { undoCancels = false }
-            if undoCancels || lib.project.saves.paused { return true }
+            if undoCancels { return true }
+            if lib.project.saves.paused {
+                if !event.isARepeat { lib.skippedUndo(redo: event.modifierFlags.contains(.shift)) }
+                return true
+            }
             // The menu gets its Undo back a moment after Try closes. A key in between would be lost.
             if lib.appliedTrial != nil, !lib.presenting, !event.modifierFlags.contains(.shift),
                let undo = lib.undo, undo.canUndo, lib.projectWait == nil {
