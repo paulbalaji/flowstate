@@ -241,6 +241,7 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     package var isoWarning: String? { sg_raw_iso_warning(handle).map { String(cString: $0) } }
+    package var partialDamage: Bool { sg_raw_partial_damage(handle) }
     package var primaryOnly: Bool { sg_raw_primary_only(handle) }
     package var lensWarning: Bool { sg_raw_lens_warning(handle) }
     package var estimatedColour: Bool { sg_raw_estimated(handle) }

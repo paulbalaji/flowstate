@@ -126,6 +126,22 @@ pub fn rawDirectory(root: Ifd) !Ifd {
     return raw orelse missing;
 }
 
+// A linked image can have its own preview and RAW SubIFD. A broken
+// sibling must never prevent the first exposure from opening.
+fn hasLinkedExposure(root: Ifd, first: Ifd) bool {
+    var next = root.next();
+    for (0..64) |_| {
+        if (next == 0) break;
+        const linked = subImage(root, next) catch break;
+        next = linked.next();
+        const image = if (linked.find(50706) != null) rawDirectory(linked) catch continue else linked;
+        if (image.offset == first.offset or (value(image, 254, 0) catch continue) != 0) continue;
+        const kind = value(image, 262, null) catch continue;
+        if ((kind == 32803 or kind == 34892) and image.find(256) != null and image.find(257) != null) return true;
+    }
+    return false;
+}
+
 fn phase(pattern: []const u8) !usize {
     const patterns = [_][]const u8{ "\x00\x01\x01\x02", "\x01\x00\x02\x01", "\x01\x02\x00\x01", "\x02\x01\x01\x00" };
     for (patterns, 0..) |expected, i| if (std.mem.eql(u8, pattern, expected)) return i;
@@ -1261,6 +1277,7 @@ pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
     return .{
         .model = .{ .dng = if (linear) .linear else .bayer },
         .estimated_start = estimated,
+        .primary_only = hasLinkedExposure(root, raw),
         .lens_warning = warning,
         .camera_profile = p,
         .neutral = neutral,
@@ -2151,4 +2168,19 @@ test "rectilinear DNG keeps both signs of radial correction without sampling out
         try std.testing.expect(out[0][0] > 0 and out[95][0] < src[95][0]);
         try std.testing.expect((out[0][0] > out[40 * 96][0]) == (sign < 0));
     }
+}
+
+test "linked DNG exposures leave the first image intact and warn independently of estimates" {
+    var bytes = linearFixture() ++ @as([180]u8, @splat(0));
+    const link = 10 + 12 * @as(usize, bytes[8]);
+    std.mem.writeInt(u32, bytes[link..][0..4], 640, .little);
+    @memcpy(bytes[640..][0 .. link - 8], bytes[8..link]);
+    const frame = try prepare(try Ifd.root(&bytes), null);
+    defer allocator.free(frame.colour.storage);
+    try std.testing.expect(frame.primary_only and !frame.estimated_start);
+    dng.field(&bytes, 642, .little, 254, 4, 1, 1);
+    const preview = try prepare(try Ifd.root(&bytes), null);
+    defer allocator.free(preview.colour.storage);
+    try std.testing.expect(!preview.primary_only);
+    try std.testing.expectEqualSlices(Camera, frame.colour.storage, preview.colour.storage);
 }

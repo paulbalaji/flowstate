@@ -87,6 +87,7 @@ pub const Prepared = struct {
     estimated_white: bool = false,
     estimated_profile: bool = false,
     primary_only: bool = false,
+    partial_damage: bool = false,
     input: Input = .{},
     colour: Plane = .{},
     raw: []const u8 = &.{},
@@ -293,11 +294,17 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor
 
     // Keep the original Bayer phase through the crop. Normalise each site
     // before reflection so unequal black levels follow the right colour.
+    // Allow slight overshoot in V4. Healthy packets can
+    // reach 4097. V6 has a wider predictor range.
+    const ceiling: u16 = if (@TypeOf(camera.*) == @import("rw2.zig").Input and camera.layout == .packets) 4098 else 65535;
     const active = samples[0 .. w * h];
     for (0..h) |y| {
+        var low: usize = 0;
         const start = (top + y) * camera.width + left;
         for (samples[start..][0..w], 0..) |value, x| {
             const black = camera.black[2 * ((y + top) & 1) + ((x + left) & 1)];
+            low = if (2 * @as(u32, value) < black) low + 1 else 0;
+            if (low == 64 or value > ceiling) frame.partial_damage = true;
             active[y * w + x] = normalise(value, black, camera.white);
         }
     }
@@ -831,6 +838,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: *sign
     h.* = frame.height;
     out.* = frame;
     return 0;
+}
+
+pub export fn sg_raw_partial_damage(frame: *const Prepared) bool {
+    return frame.partial_damage;
 }
 
 pub export fn sg_raw_primary_only(frame: *const Prepared) bool {
@@ -3963,5 +3974,31 @@ test "CR3 estimated colour protects saturated colours without shifting skin at c
     darker.ramp *= 0.5;
     for (0..samples.len) |i| {
         for (try job.linearPixel(i), try darker.linearPixel(i)) |a, b| try std.testing.expectApproxEqAbs(a, 2 * b, 1e-10);
+    }
+}
+
+test "RAW damage warns on 64 consecutive low sites within one row and keeps the photo" {
+    var data: [128 * 16 * 2]u8 = @splat(0);
+    const camera = @import("orf.zig").Input{
+        .width = 128,
+        .height = 16,
+        .crop = .{ 0, 0, 128, 16 },
+        .rotation = .none,
+        .cfa = .{ 0, 1, 1, 2 },
+        .black = @splat(256),
+        .white = 4095,
+        .neutral = @splat(1),
+        .iso = 0,
+        .stream = &data,
+        .layout = .words,
+    };
+    for (0..data.len / 2) |i| data[2 * i + 1] = 8; // Exactly half black.
+    @memset(data[2 * 65 .. 2 * 191], 0); // 63 sites on either side of a row boundary.
+    for ([_]bool{ false, true }) |warn| {
+        if (warn) data[2 * 64 + 1] = 0;
+        var frame: Prepared = undefined;
+        try std.testing.expectEqual(0, prepareBayer(&camera, &frame, .{ .built_in = true }, null));
+        defer allocator.free(frame.colour.storage);
+        try std.testing.expectEqual(warn, frame.partial_damage);
     }
 }
