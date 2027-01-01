@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Import** says **Up to** when it can’t tell how many photos it will copy, for example because the camera leaves out its serial number or an original in the project has changed. Before, it could leave such a photo out of the estimate and copy it anyway. Every number stays an estimate until **Copy** has compared the files.
 - In Develop, editing shortcuts leave all selected photos unchanged when the photo on screen is offline.
 - Grid retries a failed JPEG preview on the next check and again if the file changes.
+- On a RAW photo with a repair, each click with the eyedropper no longer leaves 34 MB of memory in use until you quit.
 
 ## [0.15.0] - 2026-12-31
 

@@ -71,7 +71,7 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: 
         if (shadows) |grid| try grid.capture(allocator, active, width, width, height, input.pedestal, input.white_level, false);
         const mosaic = try Mosaic.init(allocator, active, width, height, input.pedestal, input.white_level, input.neutral, if (input.estimated_white) null else shadows);
         try reconstruct(mosaic, pixels, mode == .relative);
-        if (measured) |m| m.* = @import("raw_noise.zig").measure(mosaic, pixels);
+        if (measured) |m| m.* = try @import("raw_noise.zig").measure(mosaic, pixels);
         if (mode == .colour) {
             // reconstruct restored the directional measured sites.
             // Consume that RGB frame in place, before CA.

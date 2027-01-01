@@ -73,7 +73,7 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibratio
     const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, cal.neutral, shadows);
     try @import("bayer.zig").r6(sensor, rgb);
     const noise = @import("raw_noise.zig");
-    if (cal.noise == null and levels.iso >= noise.minimum_measured_iso) cal.noise = noise.measure(sensor, rgb);
+    if (cal.noise == null and levels.iso >= noise.minimum_measured_iso) cal.noise = try noise.measure(sensor, rgb);
     return rgb;
 }
 
@@ -154,7 +154,7 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, file.cal.neutral, if (file.cal.estimated_white) null else shadows);
     try @import("bayer.zig").rggb(sensor, rgb);
     const noise = @import("raw_noise.zig");
-    if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(sensor, rgb);
+    if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = try noise.measure(sensor, rgb);
     if (!g.corrected) return;
     var projection = @import("warp_probe.zig").Projection{
         .scale = sensor.scale,

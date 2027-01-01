@@ -303,8 +303,8 @@ test "noise is measured on light" {
     try bayer.demosaic(b, pair.bent);
     for ([_][2]?noise.Model{
         .{ noise.estimate(a), noise.estimate(b) },
-        .{ noise.estimateMosaic(a), noise.estimateMosaic(b) },
-        .{ noise.measure(a, pair.plain), noise.measure(b, pair.bent) },
+        .{ try noise.estimateMosaic(a), try noise.estimateMosaic(b) },
+        .{ try noise.measure(a, pair.plain), try noise.measure(b, pair.bent) },
         .{ noise.estimateCamera(pair.plain, w, .{}), noise.estimateCamera(pair.bent, w, .rebuilt) },
     }) |models| {
         const plain = models[0].?.variance(@splat(0.7));
@@ -510,12 +510,54 @@ test "rebuilt highlights keep their colour where cut off ones fade to grey" {
     }
 }
 
-test "a saved preview keeps light above white and its scale" {
+test "the eyedropper cuts and fades light where the whole photo does" {
+    const w = 128;
+    const h = 96;
+    const size = 16;
+    // A rebuilt lamp in one corner, clipped warm light nobody rebuilt in the
+    // opposite one and grey light below white between them.
+    const lamp = sdr.Linear{ 78642, 131070, 57344 };
+    const grey = sdr.Linear{ 12000, 24000, 15000 };
+    const warm = sdr.Linear{ 65535, 69000, 40960 };
+    var sites: rebuilt.Sites = undefined;
+    for (&sites, 0..) |*site, i| site.* = i % rebuilt.side < rebuilt.side / 4 and i / rebuilt.side < rebuilt.side / 4;
+    var corner: rebuilt.Area = undefined;
+    corner.around(&sites);
+    const everywhere = rebuilt.Area{ .cells = @splat(255) };
+    var light: [w * h]sdr.Linear = undefined;
+    for (&light, 0..) |*p, i| p.* = if (i % w < w / 4 and i / w < h / 4) lamp else if (i % w >= 3 * w / 4 and i / w >= 3 * h / 4) warm else grey;
+    const settings = raw.Settings{ .exposure_ev = -1.5 };
+    // Where the same is true of the whole photo, its part needs no map.
+    for ([_]*const rebuilt.Area{ &rebuilt.none, &everywhere, &corner }, 0..) |area, map| for ([_]@import("raw_rotation.zig").Rotation{ .none, .half }) |rotation| {
+        const src = raw.Prepared{ .model = .{ .a7iv = .compressed }, .camera_profile = measured.a7iv, .input = .{ .built_in = true }, .reduced = true, .rotation = rotation, .width = w, .height = h, .neutral = neutral, .baseline = 0, .colour = .{ .averages = &light, .scale = .rebuilt, .area = area } };
+        var whole: [w * h]sdr.Linear = undefined;
+        try t.expectEqual(0, raw.sg_raw_profile_linear(&src, 1, &whole, 3 * w * h, &settings));
+        for ([_][2]usize{ .{ 4, 4 }, .{ 50, 30 }, .{ 108, 76 } }) |place| {
+            const x, const y = place;
+            const sides = [4]f64{ @as(f64, @floatFromInt(x)) / w, @as(f64, @floatFromInt(y)) / h, @as(f64, @floatFromInt(x + size)) / w, @as(f64, @floatFromInt(y + size)) / h };
+            var spot: ?*raw.Prepared = null;
+            var got: [2]usize = undefined;
+            try t.expectEqual(0, @import("raw_meter.zig").sg_raw_meter_area(&src, &.{}, &sides, &spot, &got));
+            defer raw.sg_raw_release(spot);
+            try t.expectEqual([2]usize{ size, size }, got);
+            var picture: [size * size]sdr.Linear = undefined;
+            try t.expectEqual(0, raw.sg_raw_profile_linear(spot.?, 1, &picture, 3 * picture.len, &settings));
+            for (picture, 0..) |p, i| for (whole[(y + i / size) * w + x + i % size], p) |a, b| {
+                errdefer std.debug.print("map {d}, {t}, at {d},{d}: {any} in the photo, {any} under the eyedropper\n", .{ map, rotation, x, y, whole[(y + i / size) * w + x + i % size], p });
+                try t.expectApproxEqAbs(a, b, 1e-4);
+            };
+        }
+    };
+}
+
+test "a saved preview keeps light above white, its scale and where it was rebuilt" {
     const file = @import("raw_preview_file.zig");
     const averages = try allocator.alloc(sdr.Linear, 2048 * 2);
     defer allocator.free(averages);
     for (averages, 0..) |*pixel, i| pixel.* = .{ @floatFromInt(64 * i), @floatFromInt(4 * 65535 - 64 * i), 0 };
-    var frame = raw.Prepared{ .model = .zr, .input = .{ .built_in = true }, .reduced = true, .width = 2048, .height = 2, .neutral = neutral, .baseline = 0, .colour = .{ .averages = averages, .scale = .rebuilt } };
+    var area = rebuilt.Area{};
+    for (&area.cells, 0..) |*v, i| v.* = @truncate(7 * i);
+    var frame = raw.Prepared{ .model = .zr, .input = .{ .built_in = true }, .reduced = true, .width = 2048, .height = 2, .neutral = neutral, .baseline = 0, .colour = .{ .averages = averages, .scale = .rebuilt, .area = &area } };
     const bytes = try allocator.alloc(u8, file.sg_raw_store(&frame, 4096, 4, null, 0));
     defer allocator.free(bytes);
     try t.expectEqual(bytes.len, file.sg_raw_store(&frame, 4096, 4, bytes.ptr, bytes.len));
@@ -523,6 +565,7 @@ test "a saved preview keeps light above white and its scale" {
     const stored = file.sg_raw_restore(bytes.ptr, bytes.len, &dims) orelse return error.InvalidFrame;
     defer raw.sg_raw_release(stored);
     try t.expectEqual(Scale.rebuilt, stored.colour.scale);
+    try t.expectEqual(area, stored.colour.area.*);
     for (averages, stored.colour.averages) |a, b| for (a, b) |x, y| try t.expectApproxEqAbs(x, y, 16);
 }
 
