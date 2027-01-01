@@ -52,12 +52,12 @@ extension Checks {
         }
         // Stop takes back the finished file, but never what somebody has put in its place.
         for (what, stays) in [("nothing", nil), ("a file", "Panorama.dng"), ("a folder", "Panorama.dng"), ("a link", "Panorama.dng"), ("a longer version", "Panorama.dng"),
-                              ("another version", "Panorama.dng"), ("another folder", "Panorama.dng"), ("the time of a card", nil), ("an earlier time", "Panorama.dng")] as [(String, String?)] {
+                              ("another version", "Panorama.dng"), ("another folder", "Panorama.dng"), ("the time of a card", nil), ("the time of an exFAT card", nil), ("an earlier time", "Panorama.dng"), ("a locked folder", "Panorama.dng")] as [(String, String?)] {
             let folder = root.appending(path: "Stopped \(what)"), file = folder.appending(path: "Panorama.dng"), manager = FileManager.default
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data("panorama".utf8).write(to: file)
             let handle = try FileHandle(forUpdating: file)
-            let made = try PublishedFile(file, in: DestinationDirectory(folder), descriptor: handle.fileDescriptor), time = try FileStamp(descriptor: handle.fileDescriptor).seconds
+            let made = try PublishedFile(file, in: DestinationDirectory(folder), descriptor: handle.fileDescriptor), stamp = try FileStamp(descriptor: handle.fileDescriptor)
             let aside = root.appending(path: "Aside \(what)")
             switch what {
             case "nothing": break
@@ -67,8 +67,10 @@ extension Checks {
             case "another version":
                 try handle.seek(toOffset: 0)
                 try handle.write(contentsOf: Data("PANORAMA".utf8))
-            case "the time of a card", "an earlier time":
-                let second = time_t(time / 2 * 2 - (what == "an earlier time" ? 4 : 0)), to = timespec(tv_sec: second, tv_nsec: 0)
+            case "a locked folder": chmod(folder.path, 0)
+            case "the time of a card", "the time of an exFAT card", "an earlier time":
+                let second = stamp.seconds / 2 * 2 - (what == "an earlier time" ? 4 : 0)
+                let to = what == "the time of an exFAT card" ? timespec(tv_sec: stamp.seconds, tv_nsec: stamp.nanos / 10_000_000 * 10_000_000) : timespec(tv_sec: second, tv_nsec: 0)
                 guard futimens(handle.fileDescriptor, [to, to]) == 0 else { throw Failure("Could not set the time") }
             case "another folder":
                 try manager.moveItem(at: folder, to: aside)
@@ -80,16 +82,23 @@ extension Checks {
                 if what == "a link" { try manager.createSymbolicLink(at: file, withDestinationURL: aside) }
                 if what == "a folder" { try manager.createDirectory(at: file, withIntermediateDirectories: true) }
             }
-            let gone = made.remove()
-            try expect(manager.contentsOfDirectory(atPath: folder.path) == (stays.map { [$0] } ?? []) && gone == (stays == nil || what == "another folder"), "Stop with \(what) in the place of its panorama")
+            let removal = made.remove(), known: PublishedFile.Removal = what == "a locked folder" ? .unknown : stays == nil || what == "another folder" ? .removed : .left
+            chmod(folder.path, 0o755)
+            try expect(manager.contentsOfDirectory(atPath: folder.path) == (stays.map { [$0] } ?? []) && removal == known, "Stop with \(what) in the place of its panorama: \(removal)")
             if what == "another folder" { try expect(manager.contentsOfDirectory(atPath: aside.path) == [], "Stop finds its panorama in a folder that was moved") }
             else if manager.fileExists(atPath: aside.path) { try expect(Data(contentsOf: aside) == Data("panorama".utf8), "a panorama that somebody moved stays") }
         }
 
         let unknown = root.appending(path: "Unknown.dng")
         try Data("panorama".utf8).write(to: unknown)
-        try expect(!PublishedFile(unknown, in: DestinationDirectory(root), descriptor: -1).remove() && FileManager.default.fileExists(atPath: unknown.path),
+        try expect(PublishedFile(unknown, in: DestinationDirectory(root), descriptor: -1).remove() == .left && FileManager.default.fileExists(atPath: unknown.path),
                    "a finished panorama that can’t be checked stays, and that’s no error")
+
+        // Ours is 123,456,789 ns into second 101.
+        for (seconds, nanos, same) in [(101, 123_456_789, true), (101, 120_000_000, true), (102, 0, true), (100, 0, true), (101, 123_456_788, false), (101, 130_000_000, false), (101, 110_000_000, false),
+                                       (102, 123_456_789, false), (102, 120_000_000, false), (101, 0, false), (103, 0, false), (104, 0, false), (98, 0, false)] {
+            try expect(PublishedFile.isTime((seconds, nanos), readBackFrom: (101, 123_456_789)) == same, "\(seconds) s and \(nanos) ns is \(same ? "our time as a card gives it back" : "somebody else’s time")")
+        }
 
         let full = WriteLocation(root).panoramaFailure(POSIXError(.ENOSPC))
         try expect(full.hasSuffix(" is full. Free up space and try again. Originals are safe. No partial file was saved."), "a full drive says so")
