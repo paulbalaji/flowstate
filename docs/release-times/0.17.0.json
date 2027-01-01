@@ -1,0 +1,109 @@
+{
+  "versions": [
+    "0.16.0",
+    "0.17.0"
+  ],
+  "preliminary": true,
+  "settings": [
+    "35%",
+    "5%"
+  ],
+  "sources": {
+    "status": "Preliminary component measurements. The measured build included a correction for red edges that was subsequently removed. Repeat on the release build.",
+    "method": "60 MP Leica Q3 RAWs, full-size JPEGs, Sharpening 40, Colour Noise 25. One Mac with 48 GB. The 16 GB limit selects a different memory budget on the same machine.",
+    "single": "One photo after closing the preview and clearing the app caches. From delivery of a planned item to a written file.",
+    "batch": "From the start of a planned batch until 20 files are written. The app caches were cleared first.",
+    "first": "First Noise adjustment at Fit, including the extra read. Observed range 413 to 428 ms. Peak physical footprint in decimal MB during that adjustment."
+  },
+  "charts": {
+    "batch": {
+      "rows": [
+        "noise48",
+        "noise16"
+      ],
+      "unit": "s",
+      "step": 5000,
+      "how": "Seconds to write 20 full-size JPEGs. Each RAW is 60 MP."
+    }
+  },
+  "work": {
+    "rows": [
+      {
+        "name": "First change to Noise",
+        "memory": [
+          518,
+          828
+        ],
+        "includes": "Peak physical footprint at Fit.",
+        "why": "Holds the cleaned picture too"
+      }
+    ],
+    "memory": {
+      "unit": "MB",
+      "step": 250,
+      "how": "Peak memory in MB."
+    }
+  },
+  "table": [
+    {
+      "name": "20 RAWs with Noise at 50",
+      "rows": [
+        {
+          "id": "noise48",
+          "name": "48 GB",
+          "ms": [
+            4200,
+            8700
+          ],
+          "includes": "Noise 50 and Sharpening 40."
+        },
+        {
+          "id": "noise16",
+          "name": "16 GB limit",
+          "ms": [
+            6700,
+            12400
+          ],
+          "includes": "Noise 50 and Sharpening 40."
+        }
+      ]
+    },
+    {
+      "name": "One JPEG, 48 GB",
+      "rows": [
+        {
+          "id": "single0",
+          "name": "Noise 0",
+          "ms": [
+            326,
+            328
+          ],
+          "includes": "Sharpening 40"
+        },
+        {
+          "id": "single50",
+          "name": "Noise 50",
+          "ms": [
+            340,
+            629
+          ],
+          "includes": "Sharpening 40"
+        }
+      ]
+    },
+    {
+      "name": "First change to Noise at Fit, 48 GB",
+      "rows": [
+        {
+          "id": "first",
+          "name": "First draw",
+          "ms": [
+            4,
+            420
+          ],
+          "includes": "About 0.42 s including the extra read"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Finer grain in night photos. Merge a panorama from one row of RAWs or several.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-01T08:18:00Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-17-0/">
+  <meta property="og:title" content="0.17.0 Release Notes · flowstate">
+  <meta property="og:description" content="Finer grain in night photos. Merge a panorama from one row of RAWs or several.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/0-17-0/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="flowstate 0.17.0. Finer grain in night photos. Merge a panorama from one row of RAWs or several. In 0.16.0 Noise comes after the profile. In 0.17.0 we clean the sensor readings before demosaicing.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Finer grain in night photos. Merge a panorama from one row of RAWs or several.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>0.17.0 Release Notes · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-17-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="release">
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/" aria-current="true">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">1 January 2027</p>
+        <h1 id="title">0.17.0 Release Notes</h1>
+        <p class="line">Finer grain in night photos. Merge a panorama from one row of RAWs or several.</p>
+      </div>
+      <div>
+        <p>Try Noise Reduction at 25 on a photo you took at night. Zoom to 100% and look at the weave of a sleeve. You can take out more of the blotches and still see the threads.</p>
+        <p>There’s a cost. At 50, a batch of large RAWs took about twice as long to export. At zero, the time for one JPEG barely changed.</p>
+        <p><strong>Back up your projects first.</strong> Once 0.17.0 updates a project, older versions can’t open it. <a href="#update">How to go back</a></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.17.0/flowstate-0.17.0.zip">Download 0.17.0</a> <span>Free and open source. <a href="#update">Should you update?</a> See <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.17.0">every change in 0.17.0</a></span></p>
+      </div>
+    </section>
+
+    <section class="prose" id="update" aria-labelledby="update-title">
+      <h2 id="update-title">Before you update</h2>
+      <div>
+        <p>Choose <strong>File → Back Up Project…</strong> and back up your originals separately. Export any photos you want to keep exactly as they look today.</p>
+        <p><span class="backup">Before 0.17.0 updates a project, it saves a dated backup beside it, with <strong>before v11</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
+        <p>Your slider values stay the same. 0.17.0 moves projects to rendering version 11. Click <strong>Show photos</strong> in the notice to check the photos that may look different. They stay in <strong>After update</strong> in Library until you close the project.</p>
+        <p>From 0.16.0, check colour photos with Saturation adjustments, RAWs other than RAF with Noise applied and Leica Q3 photos above ISO 8000. Masks and snapshots count too. From earlier versions, the list also includes every RAW except RAF for <a href="/blog/0-16-0/#highlights">the change to bright skies</a>.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="noise" aria-labelledby="noise-title">
+      <h2 id="noise-title">How much Noise to use</h2>
+      <div>
+        <p>Start lower than you used to. Under <strong>Noise Reduction</strong>, the same <strong>Amount</strong> now cleans more. It takes out some colour noise even with <strong>Colour</strong> at 0. The Noise slider inside a mask works the same way.</p>
+        <p>The first change reads the original again. If the drive is away, a quick release saves your new value. <strong>Showing the earlier Noise</strong> means you’re still looking at the old setting. If you keep dragging and the picture can’t follow, the slider goes back to the value you saw.</p>
+        <p>On most RAWs you’ll no longer see Detail and Contrast under Noise Reduction. Their values stay in your edits and presets. RAF, ProRAW, linear DNGs, smaller RAWs and finished photos such as JPEGs keep the earlier noise reduction.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="panorama" aria-labelledby="panorama-title">
+      <h2 id="panorama-title">One photo from several rows</h2>
+      <div>
+        <p>Select 2 to 32 overlapping RAWs from one camera, in any order. Choose <strong>Photo → Merge to Panorama…</strong> and check the preview, especially where nearby branches or railings cross a join. Click <strong>Merge</strong>.</p>
+        <p>You’ll find one DNG beside the first photo and in the same project. It starts without the edits from the separate photos. You can still adjust white balance and highlights. Undo leaves the DNG on disk.</p>
+        <p>Turn the camera in place and keep it level. If you step sideways, nearby objects can break at a join. Leave some detail in each overlap. Clear sky alone gives us nothing to match. <a href="/features/raw/#panorama">Which files can I use?</a></p>
+      </div>
+    </section>
+
+    <section class="prose" id="colour" aria-labelledby="colour-title">
+      <h2 id="colour-title">Skin in warm light</h2>
+      <div>
+        <p>Turn up <strong>Saturation</strong> on a portrait in the evening sun. Skin stays closer to its original colour. You’ll see the same change inside a mask. Portraits you’ve already adjusted can look a little different.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="details" aria-labelledby="details-title">
+      <h2 id="details-title">Checking a shoot</h2>
+      <div>
+        <p>In <strong>Shooting Statistics</strong>, each outline shows all the photos in that row. The filled part shows your picks. A RAW and its JPEG count once, even if you picked both.</p>
+        <p>After an export, the report puts the numbers exported, skipped and failed side by side. Export both files of a RAW and JPEG pair separately and the report counts both.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="sensor" aria-labelledby="sensor-title">
+      <h2 id="sensor-title">Why a lamp had a rough edge</h2>
+      <div>
+        <p>On a Bayer sensor, each spot measures red, green or blue. We use its neighbours to work out the missing two colours. That’s called demosaicing. One noisy reading can affect several pixels by the time we have a colour picture.</p>
+        <figure class="drag-map">
+          <img src="/blog/0-17-0/noise.svg" data-card="50% 50%" style="max-width: 28rem" width="392" height="302" loading="lazy" alt="In 0.16.0 Noise comes after the profile. In 0.17.0 we clean the sensor readings before demosaicing.">
+          <figcaption>Where we reduce noise on the way to the cleaned picture. We keep the original readings too.</figcaption>
+        </figure>
+        <p>We now compare blocks of four readings with nearby blocks. We measured the noise in the photo, so we know how much two blocks can differ even if they’re looking at the same flat wall.</p>
+        <p>We first left full spots and their neighbours alone to protect highlights. At high ISO, noise can fill a spot anywhere in the glow of a lamp. That left little islands of noise along the rim. We now <a href="/blog/0-16-0/#highlights">rebuild the light</a> first, then clean the whole area.</p>
+        <p>Amount mixes the two pictures. At 50 we still keep 35% of the original in the mix. Very dark areas can get darker at high ISO. Noise used to lift them because we cut off the part below black and kept the part above it.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="export" aria-labelledby="export-title">
+      <h2 id="export-title">Export while you edit</h2>
+      <div>
+        <p>One large RAW used to make a whole batch run one photo at a time on a Mac with 16&nbsp;GB. We now check which photos fit together. Every time we start one we set aside its share of memory before we check the next.</p>
+        <p>A picture you’re editing goes first. Between draws, thumbnails and exports take turns. Return to Grid and the thumbnails get a longer turn, so you see the next row sooner without making the export wait for you to stop scrolling.</p>
+        <figure class="drag-map">
+          <img src="/blog/0-17-0/turns.svg" style="max-width: 28rem" width="392" height="220" loading="lazy" alt="With both waiting, one thumbnail takes a turn before an export while editing. Back in Grid, up to 16 thumbnails can start first.">
+          <figcaption>Each mark is a start. With room to run both jobs and a steady queue of each, Grid gets up to 16 starts before the next export. The marks don’t show how long a photo takes.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="measured" id="batch" aria-labelledby="batch-title">
+      <div>
+        <h2 id="batch-title">The cost of cleaning a RAW</h2>
+        <p>We work out colour twice, once from the original readings and once from the cleaned ones. Exporting 20 JPEGs with Noise at 50 took about twice as long.</p>
+        <p>These are preliminary measurements on one Mac with 48&nbsp;GB. We set the 16&nbsp;GB limit in software.</p>
+      </div>
+      <div>
+        <!-- times: batch -->
+        <figure class="times bars">
+          <div role="img" aria-label="48 GB, 4.20 s before and 8.70 s now. 16 GB limit, 6.70 s before and 12.4 s now.">
+            <p>48&nbsp;GB <strong>108% more time</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="28.000%"><rect width="100%" height="100%"/></svg><span>4.20 s</span></div>
+            <div><span>0.17.0</span><svg class="new" width="58.000%"><rect width="100%" height="100%"/></svg><span>8.70 s</span></div>
+            <p>16&nbsp;GB limit <strong>86% more time</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="44.667%"><rect width="100%" height="100%"/></svg><span>6.70 s</span></div>
+            <div><span>0.17.0</span><svg class="new" width="82.667%"><rect width="100%" height="100%"/></svg><span>12.4 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">5</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">10</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">15 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Seconds to write 20 full-size JPEGs. Each RAW is 60&nbsp;MP. Noise 50 and Sharpening 40.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+    </section>
+
+    <section class="measured timings" aria-labelledby="times-title">
+      <div>
+        <h2 id="times-title">One 60&nbsp;MP RAW</h2>
+        <p>The first change to Noise takes about four tenths of a second once per photo at Fit. Further changes reuse the cleaned picture.</p>
+        <p>We call differences under 5% level. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.17.0.json">Measurements and method</a></p>
+      </div>
+      <div>
+        <!-- times: memory -->
+        <figure class="times bars">
+          <div role="img" aria-label="First change to Noise, 518 MB before and 828 MB now. Holds the cleaned picture too.">
+            <p>First change to Noise <strong>60% more</strong><span>Holds the cleaned picture too</span></p>
+            <div><span>0.16.0</span><svg class="old" width="51.800%"><rect width="100%" height="100%"/></svg><span>518 MB</span></div>
+            <div><span>0.17.0</span><svg class="new" width="82.800%"><rect width="100%" height="100%"/></svg><span>828 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text class="between" x="25.000%" y="100%" dy="1.4em">250</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">500</text><line x1="75.000%" x2="75.000%" y2="100%"/><text class="between" x="75.000%" y="100%" dy="1.4em">750</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">1,000 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. Peak memory in MB. Peak physical footprint at Fit.</figcaption>
+        </figure>
+        <!-- /times -->
+        <!-- times: table -->
+        <table>
+          <thead><tr><td></td><th scope="col">0.16.0</th><th scope="col">0.17.0</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">One JPEG, 48&nbsp;GB</th></tr>
+            <tr><th scope="row">Noise 0<span>Sharpening 40</span></th><td>326 ms</td><td>328 ms</td><td>level</td></tr>
+            <tr><th scope="row">Noise 50<span>Sharpening 40</span></th><td>340 ms</td><td>629 ms</td><td>85% more time</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">First change to Noise at Fit, 48&nbsp;GB</th></tr>
+            <tr><th scope="row">First draw<span>About 0.42&nbsp;s including the extra read</span></th><td>4.0 ms</td><td>420 ms</td><td>10400% more time</td></tr>
+          </tbody>
+        </table>
+        <!-- /times -->
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
