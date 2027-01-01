@@ -66,8 +66,8 @@ extension Project {
     try waitFor(failure) { reached }
 }
 
-// CI limits each workspace check to 30 seconds. These journeys need the
-// same running window or the same import history from start to finish.
+// The slowest ordinary panorama checks take 25 seconds in CI and a third more on a slow Mac.
+// Allow 45 seconds. These longer journeys need the same window or import history from start to finish.
 private let longerChecks = [
     "Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows": "Repeated visits test which page still owns the shortcuts.",
     "more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t": "Each hover must reach the next photo and stop at the right time.",
@@ -120,8 +120,8 @@ private let longerChecks = [
                 // These checks drive the run loop themselves. Drain each one's closed windows before the next.
                 guard try autoreleasepool(invoking: body) else { throw Failure("This Mac cannot run it") }
                 let took = start.duration(to: .now) - menuLaunch
-                if took > .seconds(30), ProcessInfo.processInfo.environment["CI"] != nil, longerChecks[name] == nil {
-                    throw Failure("Took \(took.components.seconds) s, over the 30 s limit")
+                if took > .seconds(45), ProcessInfo.processInfo.environment["CI"] != nil, longerChecks[name] == nil {
+                    throw Failure("Took \(took.components.seconds) s, over the 45 s limit")
                 }
                 if took > .seconds(10) { print("SLOW \(took.components.seconds) s · \(name)") }
                 print("PASS " + name)

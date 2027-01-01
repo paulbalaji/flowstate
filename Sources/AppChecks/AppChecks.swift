@@ -41,9 +41,9 @@ import Grain
             exit(sideBySide([[parts[0]], [parts[1], parts[2]]]))
         case "controls" where arguments.count == 1: exit(sideBySide([controls]))
         case "everything" where arguments.count == 2:
-            // In twos and threes that take as long as each other on GitHub. Two of the longest and a third slow each other down.
+            // Keep panoramas and the export shortcuts on separate Macs, each with just one set of controls.
             let parts = workspace(arguments[1])
-            exit(sideBySide([[parts[0], controls[3]], [controls[0], controls[2]], [parts[1], parts[2], controls[1]]]))
+            exit(sideBySide([[parts[0], controls[0], controls[2]], [parts[1], controls[3]], [parts[2], controls[1]]]))
         case "sequences" where arguments.count == 3, "orders" where arguments.count == 3:
             // Before a release: AppChecks sequences 1000 1 and AppChecks orders 300 1
             guard let count = Int(arguments[1]), count >= 0, let seed = UInt64(arguments[2]), seed <= UInt64.max - UInt64(count),
