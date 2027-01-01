@@ -89,7 +89,9 @@ case "$action" in
         exit ;;
     checks)
         compile Checks
-        [[ ${FLOWSTATE_PART:-0/2} != 0/2 ]] || compile KernelBench
+        [[ ${FLOWSTATE_PART:-0/2} == 0/2 ]] || exit 0
+        python3 Scripts/stack.py "$bin/Checks" >&2
+        compile KernelBench
         exit ;;
     app-checks)
         compile AppChecks

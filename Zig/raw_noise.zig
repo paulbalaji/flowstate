@@ -331,8 +331,12 @@ pub fn measure(m: Mosaic, frame: []const Camera) ?Model {
 }
 
 pub fn measureLift(model: *Model, m: Mosaic, frame: []const Camera) void {
-    var lift = Lift{ .m = m, .frame = frame };
-    @import("develop.zig").strips(&lift, Lift.grid, Lift.grid, Lift.rows);
+    const lift = std.heap.c_allocator.create(Lift) catch return;
+    defer std.heap.c_allocator.destroy(lift);
+    lift.m = m;
+    lift.frame = frame;
+    for ([_]*[Lift.grid][Lift.grid]RGB{ &lift.cut, &lift.left }) |sums| @memset(sums, @splat(@splat(0)));
+    @import("develop.zig").strips(lift, Lift.grid, Lift.grid, Lift.rows);
     var cut: RGB = @splat(0);
     var left: RGB = @splat(0);
     // In a fixed order, so the number of cores never shows.
@@ -351,8 +355,8 @@ const Lift = struct {
 
     m: Mosaic,
     frame: []const Camera,
-    cut: [grid][grid]RGB = @splat(@splat(@splat(0))),
-    left: [grid][grid]RGB = @splat(@splat(@splat(0))),
+    cut: [grid][grid]RGB,
+    left: [grid][grid]RGB,
 
     fn rows(self: *Lift, first: usize, end: usize) void {
         const m = self.m;
@@ -400,7 +404,9 @@ pub fn estimateMosaic(m: Mosaic) ?Model {
     const white = m.white;
     if (w < 64 or h < 64 or white <= black) return null;
     const scale = 1 / @as(f64, @floatFromInt(white - black));
-    var patches: [4 * grid * grid]Patch = undefined;
+    // 150 KB, too much for the stack of a worker.
+    const patches = std.heap.c_allocator.alloc(Patch, 4 * grid * grid) catch return null;
+    defer std.heap.c_allocator.free(patches);
     var ends: [4]usize = @splat(0);
     var below: usize = 0;
     var level: usize = 0;
