@@ -49,8 +49,8 @@ pub const Mosaic = struct {
     neutral: [3]f64,
     /// The codes of these samples and of the frame made from them.
     scale: Scale = .{},
-    /// Only the original gets a measurement. A photo without enough flat
-    /// patches has a result too, so later stages needn’t sample it again.
+    /// The green adjustment needs the original noise estimate, even
+    /// when rebuilding clipped colours changes the fit used later.
     original: ?struct { noise: ?@import("raw_noise.zig").Model } = null,
     repairs: ?*const Repairs = null,
 

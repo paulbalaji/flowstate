@@ -326,7 +326,7 @@ const Patch = struct {
 /// interpolation passes on. The mosaic still holds the samples below black
 /// that the frame has lost, so the two means tell.
 pub fn measure(m: Mosaic, frame: []const Camera) !?Model {
-    var model = (if (m.original) |first| first.noise else try estimateMosaic(m)) orelse return null;
+    var model = try estimateMosaic(m) orelse return null;
     try measureLift(&model, m, frame);
     return model;
 }
@@ -666,6 +666,34 @@ test "a mosaic gives back its shot and read noise across eight stops, beside tex
     }
     @memset(raw, 15000);
     try std.testing.expect(try estimateMosaic(.of(raw, w, raw.len / w, 512, 15000, @splat(1))) == null);
+}
+
+test "shot and read noise use the rebuilt mosaic beside a clipped lamp" {
+    const t = std.testing;
+    const w = 384;
+    const raw = try t.allocator.alloc(u16, w * w);
+    defer t.allocator.free(raw);
+    const frame = try t.allocator.alloc(Camera, raw.len);
+    defer t.allocator.free(frame);
+    // A noisy ISO 6400 exposure. The lamp clips just below sensor white.
+    var gen = std.Random.DefaultPrng.init(6400);
+    for (raw, 0..) |*v, i| {
+        const x = i % w;
+        const y = i / w;
+        const signal = 0.4 * std.math.exp2(-6 * @as(f64, @floatFromInt(x)) / w);
+        const noise = gen.random().floatNorm(f64) * @sqrt(0.001 * signal + 3e-6);
+        v.* = if (x < 96 and y < 96) 14950 else @intFromFloat(@round(512 + 14488 * (signal + noise)));
+    }
+    var grid = @import("raw_shadows.zig").Grid{};
+    defer grid.deinit(t.allocator);
+    const m = try Mosaic.init(t.allocator, raw, w, w, 512, 15000, .{ 0.5, 1, 0.65 }, &grid);
+    try t.expectEqual(Scale.rebuilt, m.scale);
+    try @import("bayer.zig").rggb(m, frame);
+    const rebuilt = (try estimateMosaic(m)).?;
+    try t.expect(!std.meta.eql(m.original.?.noise.?.a, rebuilt.a));
+    const actual = (try measure(m, frame)).?;
+    try t.expectEqual(rebuilt.a, actual.a);
+    try t.expectEqual(rebuilt.b, actual.b);
 }
 
 test "the cut at black is undone for counted and for blurred light" {

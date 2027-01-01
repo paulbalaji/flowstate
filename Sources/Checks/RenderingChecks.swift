@@ -169,7 +169,7 @@ extension Checks {
         }
         let inset = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 0), right = CropFraming(rect: [0.5, 0.3, 0.95, 0.8], angle: 0)
         var examples = [Example]()
-        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, snapshot: Bool = false, iso: Double? = nil, raf: Bool = false, _ change: @escaping (inout Edits) -> Void = { _ in }) {
+        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, snapshot: Bool = false, iso: Double? = 100, raf: Bool = false, _ change: @escaping (inout Edits) -> Void = { _ in }) {
             examples += kinds.map { Example(version: version, raw: $0, name: name, listed: listed, profile: profile, snapshot: snapshot, iso: iso, raf: raf, change: change) }
         }
         let raw = [true], jpeg = [false], both = [true, false]
@@ -342,8 +342,11 @@ extension Checks {
         add(10, raw, "a mask that could only take Noise away", false, mask(#""noise":-30"#))
         add(10, raw, "Colour Noise", false, finish([\.chroma: 100]))
         add(10, raw, "Exposure in a mask", false, mask(#""exposure":1"#))
-        add(10, raw, "Noise off at ISO 3,200", false, iso: 3_200)
-        add(10, raw, "Noise off at ISO 4,000", true, iso: 4_000)
+        add(10, raw, "Noise off at ISO 400", false, iso: 400)
+        add(10, raw, "Noise off at ISO 401", true, iso: 401)
+        add(10, raw, "Noise off without ISO", true, iso: nil)
+        add(10, raw, "RAF without ISO", false, iso: nil, raf: true)
+        add(10, jpeg, "without ISO", false, iso: nil)
         add(10, raw, "Noise at ISO 6,400", true, iso: 6_400, finish([\.luminance: 10]))
         add(10, raw, "RAF at ISO 6,400", false, iso: 6_400, raf: true)
         add(10, jpeg, "ISO 6,400", false, iso: 6_400)
