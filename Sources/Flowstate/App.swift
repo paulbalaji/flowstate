@@ -343,6 +343,10 @@ struct Workspace: View {
     private var state: sg_workspace { lib.workspace }
     @ViewState private var visibleRegion = CGRect.zero
     @ViewState private var centre: CGPoint?
+    private struct FocusRequest: Equatable {
+        let frame: Photo.RenderID
+        let revision: Int
+    }
     @ViewState private var cameraArea: (Photo.RenderID, CGPoint)?
     @Environment(\.displayScale) private var scale
 
@@ -1002,6 +1006,10 @@ struct Workspace: View {
             if single || state.full {
                 GeometryReader { area in
                     let focusPhoto = lib.inspecting ? inspectedPhoto(photo) : photo
+                    let readFocus = lib.develop && (centre == nil || lib.inspecting) && lib.issue(for: focusPhoto) == nil
+                    let focus = readFocus ? focusPhoto.focusFrame.map {
+                        FocusRequest(frame: $0, revision: lib.revision(for: focusPhoto))
+                    } : nil
                     let layout = WorkspaceLayout.Comparison(size: area.size, width: photo.width,
                                                              height: photo.height, turns: photo.edits.turns)
                     let split = layout.stacked ? AnyLayout(VStackLayout(spacing: layout.gap))
@@ -1027,12 +1035,15 @@ struct Workspace: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .frame(width: area.size.width, height: area.size.height)
-                    .task(id: lib.develop && (centre == nil || lib.inspecting) ? focusPhoto.focusFrame : nil) {
-                        cameraArea = nil
-                        guard lib.develop, centre == nil || lib.inspecting, let frame = focusPhoto.focusFrame else { return }
+                    .task(id: focus) {
+                        guard let focus else {
+                            cameraArea = nil
+                            return
+                        }
+                        // Keep the same spot visible during a clean check.
                         let area = await focusPhoto.focusArea()
                         guard !Task.isCancelled else { return }
-                        cameraArea = (frame, area ?? CGPoint(x: 0.5, y: 0.5))
+                        cameraArea = (focus.frame, area ?? CGPoint(x: 0.5, y: 0.5))
                     }
                     .onChange(of: state.zoom) { previous, zoom in
                         guard zoom > 0 else { return }
