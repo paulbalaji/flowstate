@@ -321,7 +321,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         surface.request(PhotoCanvas(engine: engine, picture: photo, revision: 0, clipping: false, main: true, developing: true,
             scrubbing: false, previewing: false, covered: false, hidden: false, viewport: CGRect(x: 0, y: 0, width: 2048, height: 512),
             canvas: CGSize(width: 2048, height: 512), zoom: 0, live: live,
-            prepared: { frame, _ in frames.append(frame) }, changed: { _ in }))
+            prepared: { picture, _ in frames.append(picture.frame) }, changed: { _ in }))
     }
     show(nil)
     try waitFor("reduced crop") { !frames.isEmpty }
@@ -882,6 +882,51 @@ private let drawingSize = CGSize(width: 480, height: 320)
     try waitFor("Fit kept a changed original or hid the warning") {
         try lib.issue(for: photo) == .changed && grey() == nil &&
             (stage.spoken.labels + stage.spoken.texts).contains(Failure.changedOriginal.localizedDescription)
+    }
+    return true
+}
+
+// No turn or layout between the last pointer event and the interruption.
+// Both files have identical bytes. The result must still belong to the right photo.
+@MainActor func checkHeldFit(_ root: URL) throws -> Bool {
+    enum End: CaseIterable { case release, undo, escape, focus, photo }
+    let lib = try localLibrary(root.appending(path: "Held Fit"))
+    let stage = try Stage(lib), window = stage.window, undo = UndoManager()
+    defer { stage.close() }
+    lib.undo = undo
+    window.setContentSize(CGSize(width: 1320, height: 1000))
+    for ending in End.allCases {
+        let first = lib.photos[0], second = lib.photos[1]
+        try waitFor("Exposure or Fit missing before \(ending)") {
+            try stage.spoken.frame("Exposure").width > 0 && mainSurface(stage.spoken.host)?.captureTexture() != nil
+        }
+        let box = window.convertFromScreen(stage.spoken.frame("Exposure"))
+        let from = CGPoint(x: box.midX, y: box.midY)
+        let to = CGPoint(x: box.midX + (first.edits.exposure == 0 ? 24 : -24), y: box.midY)
+        window.passDoubleClickTime()
+        try window.send(.leftMouseDown, at: from)
+        try window.send(.leftMouseDragged, at: to)
+        guard let held = lib.draft, held.edits != first.edits else { throw Failure("Exposure did not move before \(ending)") }
+        guard mainSurface(stage.spoken.host)?.drawing == held.edits else {
+            throw Failure("Fit still has the previous Exposure request before \(ending)")
+        }
+        switch ending {
+        case .release: break
+        case .undo: try stage.sendKey(6, "z", .command)
+        case .escape: try stage.sendKey(53, "\u{1b}")
+        case .focus: NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        case .photo: lib.select(second)
+        }
+        try window.send(.leftMouseUp, at: to)
+        let expected = ending == .photo ? second : ending == .release ? held : first
+        guard lib.active?.id == expected.id, lib.active?.edits == expected.edits, lib.draft == nil else {
+            throw Failure("Wrong selection or edits after \(ending)")
+        }
+        try waitFor("A late Exposure draw survived \(ending)") {
+            guard let surface = mainSurface(stage.spoken.host), let picture = surface.ready else { return false }
+            return surface.drawing == nil && picture.request.picture.id == expected.id &&
+                picture.request.picture.edits == expected.edits && !picture.request.scrubbing
+        }
     }
     return true
 }

@@ -404,7 +404,9 @@ private struct DevelopPhoto: View {
                     live: masks?.brush.frame,
                     canPan: main && openingIn != nil && zoom == 1 && !previewing,
                     editing: openingIn?.holdingDrag == true || masks?.sliding == true,
-                    prepared: { frame, full in
+                    library: openingIn,
+                    prepared: { picture, full in
+            let frame = picture.frame, photo = picture.request.picture
             let preview = CGSize(width: frame.width, height: frame.height)
             if size != preview { size = preview }
             if native != full { native = full }
@@ -414,11 +416,12 @@ private struct DevelopPhoto: View {
         }) { result in
             switch result {
             case .success(let result):
-                let (frame, area) = result
+                let (picture, area) = result
+                let frame = picture.frame, photo = picture.request.picture
                 if sharp != area { sharp = area }
                 display.edits = photo.edits
                 if !shown, zoom == 0 || area != nil || frame.nativeSize == nil || openingIn?.develop != false {
-                    let fade = opening != nil && zoom == 0 && !reduceMotion && !scrubbing
+                    let fade = opening != nil && zoom == 0 && !reduceMotion && !picture.request.scrubbing
                     withAnimation(fade ? .linear(duration: 0.12) : nil) { shown = true }
                     placeholder = nil
                     provisional = nil

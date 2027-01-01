@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- At Fit, the photo starts updating as soon as you move a Develop slider.
 - **Shooting Statistics** shows its four numbers large, with the word beside each. In every row, the outline stands for all photos and the filled part for the picked ones.
 - **Shooting Statistics** counts a RAW and its JPEG as one photo in one row. It’s picked if either file is, and camera, lens and settings come from the RAW.
 - Dialogues are as large as what’s in them and leave out empty space. When something in an open dialogue changes, its top edge and the control you clicked stay where they are.
