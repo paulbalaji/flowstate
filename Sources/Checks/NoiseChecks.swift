@@ -164,6 +164,38 @@ extension Checks {
               let exact = try await other.settledCanvas(quiet, over: other.canvas(quiet, revision: 0), main: true) else { throw Failure("Missing Fit at rest") }
         try expect(try await pixels(rest) == pixels(exact), "Fit after a drag of Noise at low ISO is the exact picture")
 
+        // At this ISO Grid may save its first draw. Another copy's reduction can
+        // supply a plain frame, never one with different Noise already mixed in.
+        func tile(_ copy: Photo, after sibling: Photo?) async throws -> ([UInt8], [UInt8]) {
+            let viewer = try start()
+            if let sibling {
+                guard try await viewer.prepareEngine(sibling) == .ready, viewer.hasEngineFrame(sibling) else { throw Failure("No RAW for the first copy") }
+            }
+            var grid = try await viewer.thumbnail(copy)
+            if !grid.settled, viewer.needsFit(copy) {
+                guard let settled = try await viewer.settledThumbnail(copy, after: grid) else { throw Failure("No finished Grid picture") }
+                grid = settled
+            }
+            let strip = try await viewer.thumbnail(copy)
+            guard try bytes(of: strip.image) == bytes(of: grid.image) else { throw Failure("The filmstrip shows different Noise from Grid") }
+            await viewer.tilesSaved()
+            let reopened = try await Imaging(previews: viewer.previews).thumbnail(copy)
+            guard reopened.finish == .saved else { throw Failure("The copy has no saved Grid picture") }
+            return try (bytes(of: grid.image), bytes(of: reopened.image))
+        }
+        for (from, to, mask) in [(100, 0, false), (0, 100, false), (100, 40, false), (40, 40, true)] {
+            var first = quiet
+            first.edits.finishing?.luminance = Double(from)
+            if mask { first.edits.masks = set(40, [(0.4, 0.5, 50)]).edits.masks }
+            var copy = quiet.copyVersion()
+            copy.edits.exposure = 1
+            copy.edits.finishing?.luminance = Double(to)
+            let warm = try await tile(copy, after: first), cold = try await tile(copy, after: nil)
+            let change = "Noise \(to) after \(from) with mask \(mask)"
+            try expect(warm.0 == cold.0, "Grid and filmstrip show \(change)")
+            try expect(warm.1 == cold.1, "The saved copy shows \(change)")
+        }
+
         // A tile may show the filter after the profile first. Develop must not take that frame over.
         let grid = try start(), edited = set(60)
         let quick = try await grid.thumbnail(edited)
