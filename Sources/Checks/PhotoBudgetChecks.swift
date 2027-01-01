@@ -5,10 +5,18 @@ import os
 extension Checks {
     @MainActor static func photoBudgetChecks(_ viewer: Imaging, photo: Photo) async throws {
         let large = 16_296 * 10_856
-        try PhotoBudget.checkSensor(large, allowance: PhotoBudget.limit(48 << 30))
-        try PhotoBudget.checkSensor(large, allowance: PhotoBudget.limit(16 << 30))
-        let accepted: Void? = try? PhotoBudget.checkSensor(large, allowance: PhotoBudget.limit(8 << 30))
+        try PhotoBudget.checkSensor(large, memory: 48 << 30)
+        try PhotoBudget.checkSensor(large, memory: 16 << 30)
+        let accepted: Void? = try? PhotoBudget.checkSensor(large, memory: 8 << 30)
         try expect(accepted == nil, "reject a large mosaic before allocating the sensor planes")
+        let sites = 20_000 * 15_500
+        for gib: UInt64 in [24, 32] {
+            let memory = gib << 30
+            let before: Void? = try? PhotoBudget.checkSensor(sites, memory: memory)
+            let after: Void? = try? Imaging.checkMemory(20_000, 15_500, memory: memory)
+            try expect((before == nil) == (after == nil) && (before == nil) == (gib == 24),
+                       "Import must agree with Develop on a 310 MP DNG at \(gib) GiB")
+        }
         // Pressure leaves exactly one slot. Hold it until the visible
         // request has started, then hold the visible request alone.
         PhotoBudget.memoryPressure(true)

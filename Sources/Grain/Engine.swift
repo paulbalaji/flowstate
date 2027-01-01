@@ -1010,8 +1010,9 @@ extension Imaging {
     func checkMemory(_ width: Int, _ height: Int) throws { try Self.checkMemory(width, height, memory: memory) }
 
     static func checkMemory(_ width: Int, _ height: Int, memory: UInt64) throws {
-        let needed = Double(width) * Double(height) * Self.bytesPerPixel
-        guard needed <= Double(memory) * 0.75 else {
+        let pixels = Double(width) * Double(height)
+        guard pixels <= Double(PhotoBudget.maximumPixels(memory)) else {
+            let needed = pixels * Self.bytesPerPixel
             throw Failure("This photo is too large to edit on this Mac. It needs about \(Int((needed / 1e9).rounded(.up))) GB of memory.")
         }
     }

@@ -131,7 +131,7 @@ package final class Panorama: @unchecked Sendable {
         // Whole tiles of 256 pixels, at 6 bytes each
         let file = (size.width / 256).rounded(.up) * (size.height / 256).rounded(.up) * 393_216 + 1e6
         let largest = Double(PhotoBudget.limit(memory) / 6), pixels = size.width * size.height
-        let room = min(320e6, Double(memory) * 0.75 / Imaging.bytesPerPixel)
+        let room = Double(PhotoBudget.maximumPixels(memory))
         let excess = max(file / largest, pixels / room, max(size.width, size.height) / 65535)
         guard excess > 1 + error else { return nil }
         // Rounded apart, so that a close case doesn't read as if it fits.

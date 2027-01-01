@@ -17,7 +17,7 @@
 | ARW, original α7 | SR2 levels | File gains, measured α7 III donor with red correction | File Bayer | EXIF dimensions, TIFF rotation | Estimated from the image | File correction packets where present |
 | ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against sensor bounds, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
 
-The DNG, RAF, RW2, ORF and PEF readers share a structural ceiling of 320 million sites. Import checks the mosaic against the photo budget before decoding. Allow 24 bytes per site plus 400 MB for the app.
+The DNG, RAF, RW2, ORF and PEF readers share a structural ceiling of 320 million sites. Before copying or decoding, Import checks the larger of the sensor and a padded DNG tile. The limit is the lower of three RGBA16 planes within the photo budget after 400 MB for the app, and 64 bytes per pixel within 75% of physical memory. Develop uses the same limit.
 
 For other Canon stills, [canon_illumination.zig](../Zig/canon_illumination.zig) reads [PeripheralLighting](https://exiftool.org/TagNames/Canon.html#VignettingCorr) and the radial light samples in MakerNote 0x4015. It scales the radii by recorded pixel pitch and frame size and lifts all three channels together before colour rendering. An off switch, unknown layout or incomplete radial coverage disables the light correction. The measured R6 Mark III and 5D Mark IV paths keep their own calibration.
 

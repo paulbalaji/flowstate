@@ -32,15 +32,27 @@ pub const Container = struct {
     height: usize,
     mode: Mode,
 
+    fn directory(root: tiff.Ifd) !tiff.Ifd {
+        const sub = root.find(0xf000) orelse return invalid;
+        if (root.order != .little or tiff.short(sub[2..], .little) != 13 or tiff.word(sub[4..], .little) != 1) return invalid;
+        return tiff.Ifd.init(root.data, .little, tiff.word(sub[8..], .little));
+    }
+
+    pub fn sensorSites(data: []const u8) !usize {
+        if (data.len < 112) return invalid;
+        const offset = tiff.word(data[100..], .big);
+        if (offset < 112 or offset >= data.len) return invalid;
+        const raw = try directory(try tiff.Ifd.root(data[offset..]));
+        return @as(usize, try raw.long(0xf001)) * try raw.long(0xf002);
+    }
+
     pub fn read(data: []const u8) !Container {
         if (data.len < 112 or !std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) return invalid;
         const jpeg = try preview(data);
         const meta = try block(data, 92);
         const section = try block(data, 100);
         const root = try tiff.Ifd.root(section);
-        const sub = root.find(0xf000) orelse return invalid;
-        if (root.order != .little or tiff.short(sub[2..], .little) != 13 or tiff.word(sub[4..], .little) != 1) return invalid;
-        const raw = try tiff.Ifd.init(section, .little, tiff.word(sub[8..], .little));
+        const raw = try directory(root);
         const offset = try raw.long(0xf007);
         const bytes = try tiff.region(section, offset, try raw.long(0xf008));
         if (raw.overlaps(offset, bytes.len) or root.overlaps(offset, bytes.len)) return error.DamagedFile;

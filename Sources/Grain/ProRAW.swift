@@ -10,7 +10,7 @@ extension Imaging {
     // for decoding, rendering and delivery. What opens can also be checked.
     static func originalLimit(_ url: URL) -> Int {
         let camera = 256 << 20
-        guard url.pathExtension.lowercased() == "dng" else { return camera }
+        guard checksSensor(url.pathExtension.lowercased()) else { return camera }
         return max(camera, Int(PhotoBudget.limit(ProcessInfo.processInfo.physicalMemory) / 6))
     }
 

@@ -39,7 +39,7 @@ package struct PhotoBudget {
         let id: UUID
         let ticket: UUID
         let work: Work
-        let bytes, limit: UInt64
+        let bytes, memory: UInt64
         let turn: CheckedContinuation<Bool, Never>
     }
     private static let shared: OSAllocatedUnfairLock<PhotoBudget> = {
@@ -62,13 +62,20 @@ package struct PhotoBudget {
     }
 
     static func checkRaw(_ bytes: Data, memory: UInt64) throws {
-        let sites = sensorSites(bytes)
-        let allowance = Turn.current.flatMap { id in shared.withLock { $0.places[id]?.limit } } ?? limit(memory)
-        try checkSensor(sites, allowance: allowance)
+        let current = Turn.current.flatMap { id in shared.withLock { $0.places[id]?.memory } }
+        try checkSensor(sensorSites(bytes), memory: current ?? memory)
     }
 
-    static func checkSensor(_ sites: Int, allowance: UInt64) throws {
-        guard allowance > headroom, sites >= 0, UInt64(sites) <= (allowance - headroom) / sensorBytes else {
+    // Import and Develop must agree even when two Macs share a queue
+    // budget but have different amounts of physical memory.
+    static func maximumPixels(_ memory: UInt64) -> Int {
+        let planes = Int((limit(memory) - headroom) / sensorBytes)
+        let working = Int(Double(memory) * 0.75 / Imaging.bytesPerPixel)
+        return min(planes, working, sg_raw_maximum_sites())
+    }
+
+    static func checkSensor(_ sites: Int, memory: UInt64) throws {
+        guard sites >= 0, sites <= maximumPixels(memory) else {
             throw Failure("This RAW is too large to edit on this Mac. Open a smaller TIFF or use a Mac with more memory.")
         }
     }
@@ -82,7 +89,7 @@ package struct PhotoBudget {
 
     private struct Place {
         let work: Work
-        let limit: UInt64
+        let memory: UInt64
         var cost: UInt64
         enum Buffer { case none, requested, reserved }
         var buffer = Buffer.none
@@ -227,8 +234,8 @@ package struct PhotoBudget {
             // A cache or silent drive can hold bytes indefinitely. Let
             // one photo run alone even when its reservation won't fit.
             let extra = places[next.id].map { $0.cost - $0.charge } ?? next.bytes
-            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit { break }
-            take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
+            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > Self.limit(next.memory) { break }
+            take(next.id, Place(work: next.work, memory: next.memory, cost: next.bytes))
             count += 1
             // Sibling reads can finish together. Reacquire their one
             // photo place once, even when pressure permits only one.
@@ -359,7 +366,7 @@ package struct PhotoBudget {
             // Siblings share one place. A reply can reclaim it and a still
             // silent sibling can lend it again on the next silence check.
             if let id = turn.id, let paused = shared.withLock({ $0.places[id] }), paused.paused {
-                _ = await start(paused.work, cost: paused.cost, limit: paused.limit, id: id)
+                _ = await start(paused.work, cost: paused.cost, memory: paused.memory, id: id)
                 try Task.checkCancellation()
             }
             if case .failure(is NeedsReservation) = reply { continue }
@@ -383,15 +390,15 @@ package struct PhotoBudget {
 
     static func start(_ work: Work, bytes: UInt64, memory: UInt64) async -> Turn {
         let limit = limit(memory)
-        return await start(work, cost: min(bytes, limit), limit: limit)
+        return await start(work, cost: min(bytes, limit), memory: memory)
     }
 
-    private static func start(_ work: Work, cost: UInt64, limit: UInt64, id original: UUID? = nil) async -> Turn {
+    private static func start(_ work: Work, cost: UInt64, memory: UInt64, id original: UUID? = nil) async -> Turn {
         let ticket = UUID()
         let id = original ?? ticket
         if work == .screen {
             shared.withLock {
-                $0.take(id, Place(work: work, limit: limit, cost: cost))
+                $0.take(id, Place(work: work, memory: memory, cost: cost))
             }
         } else {
             let admitted = await withTaskCancellationHandler {
@@ -399,7 +406,7 @@ package struct PhotoBudget {
                     let immediate = update { queue -> Bool? in
                         guard !Task.isCancelled else { return false }
                         if queue.places[id]?.paused == false { return true }
-                        queue.waiting.append(Request(id: id, ticket: ticket, work: work, bytes: cost, limit: limit, turn: turn))
+                        queue.waiting.append(Request(id: id, ticket: ticket, work: work, bytes: cost, memory: memory, turn: turn))
                         return nil
                     }
                     if let immediate { turn.resume(returning: immediate) }
@@ -432,8 +439,12 @@ extension Imaging {
     }
 
     nonisolated func checkImportSize(_ url: URL) async throws {
-        guard Self.checksSensor(url.pathExtension.lowercased()), let pixels = await Self.headerPixels(url) else { return }
-        try PhotoBudget.checkSensor(Int(exactly: pixels) ?? Int.max, allowance: PhotoBudget.limit(memory))
+        guard Self.checksSensor(url.pathExtension.lowercased()) else { return }
+        if let stamp = try await FileStamp.read(url), stamp.size > Self.originalLimit(url) {
+            throw Failure("This RAW file is too large to open on this Mac.")
+        }
+        guard let pixels = await Self.headerPixels(url) else { return }
+        try PhotoBudget.checkSensor(Int(exactly: pixels) ?? Int.max, memory: memory)
     }
 
     static func headerPixels(_ url: URL) async -> Double? {
@@ -441,9 +452,17 @@ extension Imaging {
             if checksSensor(url.pathExtension.lowercased()) {
                 let file = try FolderDiscovery.openLocal(url)
                 defer { try? file.close() }
-                if let prefix = try file.read(upToCount: 65536) {
+                // The full-size directory may follow a large embedded JPEG.
+                // Stop as soon as we know the sensor size, before copying.
+                var prefix = Data()
+                let limit = originalLimit(url)
+                while prefix.count < limit {
+                    let chunk = min(max(65536, prefix.count), 8 << 20, limit - prefix.count)
+                    guard let next = try file.read(upToCount: chunk), !next.isEmpty else { break }
+                    prefix.append(next)
                     let sites = PhotoBudget.sensorSites(prefix)
                     if sites > 0 { return Double(sites) }
+                    try PhotoBudget.progress(next.count)
                 }
             }
             let header = Photo.properties(at: url)
