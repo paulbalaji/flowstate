@@ -19,6 +19,25 @@ extension Checks {
         } catch { refusal = error.localizedDescription }
         try expect(refusal == "The new file can’t be opened. Nothing has changed." && manager.contentsOfDirectory(atPath: folder.path) == ["One.dng"],
                    "a merged file that the app couldn’t open never gets a name: \(refusal)")
+
+        let pair = ["Q-1", "Q-2"].map { folder.appending(path: $0 + ".dng") }
+        for file in pair { try syntheticDNG(model: "LEICA QX", at: file) }
+        let previews = root.appending(path: "Merged previews"), engine = Imaging(previews: previews)
+        try manager.createDirectory(at: previews, withIntermediateDirectories: true)
+        var lights = [DoubleExposure.Light]()
+        for file in pair { lights.append(try await engine.light(engine.ingest(file))) }
+        let double = DoubleExposure(lights[0], lights[1], kind: .double, amount: 0.5, place: .init())
+        // DNGs of this camera usually hold a preview.
+        let made = try await engine.merge(double, avoiding: []).url
+        var file = try Data(contentsOf: made)
+        while let name = file.range(of: Data("LEICA QX".utf8)) { file.replaceSubrange(name, with: "LEICA Q3".utf8) }
+        try file.write(to: made)
+        let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        guard let row = try await add.list([made]).first else { throw Failure("No double exposure") }
+        let added = try await engine.admitReference(row)
+        try expect(added.camera == "LEICA Q3" && added.width == 768 && !manager.fileExists(atPath: previews.appending(path: previewFile(added, "embedded")).path)
+                   && manager.fileExists(atPath: previews.appending(path: Imaging.engineKey(added).file!).path),
+                   "the first picture of a merged file comes from flowstate’s own engine")
         let large = CGSize(width: 11_648, height: 8_736)
         try expect(DoubleExposure.refusal(large, .double, memory: 48 << 30) == nil && DoubleExposure.refusal(CGSize(width: 9504, height: 6336), .sandwich, memory: 8 << 30) == nil
                    && DoubleExposure.refusal(large, .double, memory: 8 << 30)

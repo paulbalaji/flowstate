@@ -341,8 +341,9 @@ extension Imaging {
                 (metadata[kCGImagePropertyPixelHeight] as? Int ?? 0) == 0
         }
         guard ext == "dng" else { return false }
-        let model = (metadata[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
-        return !sg_camera_tuned(model, "DNG")
+        let tiff = metadata[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        // A merged file holds no small picture. ImageIO would develop all of it for one.
+        return tiff?[kCGImagePropertyTIFFSoftware] as? String == "flowstate" || !sg_camera_tuned(tiff?[kCGImagePropertyTIFFModel] as? String ?? "", "DNG")
     }
 
     private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Opened {
