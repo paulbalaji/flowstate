@@ -106,6 +106,7 @@ extension Checks {
         fields["url"] = folder.appending(path: "Offline.dng").absoluteString
         fields["camera"] = "iPhone 18 Pro"
         var phone = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        try expect(phone.format == "DNG", "iPhone ProRAW uses the DNG format offline")
         phone.edits = .rawDefaults
         phone.edits.exposure = 0.7
         var crop = phone.copyVersion()
@@ -271,7 +272,8 @@ extension Checks {
         try fixture(at: source, stripes: false)
         let finished = try await Imaging(previews: folder).ingest(source)
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finished)) as? [String: Any] ?? [:]
-        fields["url"] = folder.appending(path: "listed.dng").absoluteString
+        // Unlike DNG and ARW, an untouched CR3 at low ISO should stay off the v11 list.
+        fields["url"] = folder.appending(path: "listed.cr3").absoluteString
         let camera = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         fields["url"] = folder.appending(path: "listed.raf").absoluteString
         let fuji = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
@@ -323,7 +325,7 @@ extension Checks {
         add(9, jpeg, "no edits", false)
         add(9, jpeg, "lower Exposure", false) { $0.exposure = -1 }
         // 0.16.0
-        add(10, both, "no edits", false)
+        add(10, both, "no edits at ISO 100", false, iso: 100)
         add(10, both, "Saturation", true) { $0.saturation = 1.4 }
         add(10, both, "lower Saturation", true) { $0.saturation = 0.7 }
         add(10, both, "mask Saturation", true, mask(#""saturation":40"#))
@@ -363,6 +365,10 @@ extension Checks {
             $0.finishing = FinishingEdits()
             $0.finishing?.luminance = 50
         }
+        fields["url"] = folder.appending(path: "offline.DNG").absoluteString
+        fields["exif"] = ["iso": 75]
+        var dng = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        dng.rendering = Rendering(version: 10)
         fields["url"] = folder.appending(path: "offline.arw").absoluteString
         fields["camera"] = "ILCE-7"
         fields["exif"] = ["iso": 100] // Test the ARW rule on its own, without the missing ISO rule.
@@ -370,12 +376,12 @@ extension Checks {
         sony.rendering = Rendering(version: 10)
         var sharpened = sony.copyVersion()
         finish([\.luminance: 30, \.sharpen: 25])(&sharpened.edits)
-        let arws = folder.appending(path: "Sony.flowstate")
-        try Project.open(arws, cache: folder, create: true, rendering: 10).save([sony, sharpened])
-        let sonyDB = try Project.open(arws, cache: folder)
-        _ = try sonyDB.loadUpdated()
-        try expect(sonyDB.upgrade?.slots == [0, 1] && sonyDB.upgrade?.count == 2,
-                   "After update lists each offline ARW once, with or without sharpening")
+        let offline = folder.appending(path: "Offline.flowstate")
+        try Project.open(offline, cache: folder, create: true, rendering: 10).save([sony, sharpened, dng])
+        let db = try Project.open(offline, cache: folder)
+        _ = try db.loadUpdated()
+        try expect(db.upgrade?.slots == [0, 1, 2] && db.upgrade?.count == 3,
+                   "After update lists each offline ARW and the untouched ISO 75 DNG once")
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")

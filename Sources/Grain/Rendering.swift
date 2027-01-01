@@ -64,10 +64,10 @@ package struct Rendering: Codable, Hashable, Sendable {
         { photo, _ in photo.isRaw && photo.format != "RAF" },
         // 11, in 0.17.0. Sharpening, warm colours, mosaic Noise and measured greens in noisy photos.
         { photo, _ in
-            // A project cannot tell offline which Sony lens tables will change the picture.
-            if photo.format == "ARW" { return true }
+            // Offline a project cannot tell which Sony lens tables apply or which DNGs list dead pixels.
+            if photo.format == "ARW" || photo.format == "DNG" { return true }
             let mosaic = photo.isRaw && photo.format != "RAF"
-            // ISO is a guide. Offline we can't measure noise or rule out linear DNGs.
+            // ISO is a guide. Offline we can't measure noise.
             if mosaic, photo.cameraSettings.iso.map({ $0 > 400 }) ?? true { return true }
             func affected(_ edits: Edits) -> Bool {
                 edits.sharpens || (mosaic && edits.cameraNoise.mixed) ||
