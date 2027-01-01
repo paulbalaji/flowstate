@@ -93,7 +93,7 @@ Use sensor coordinates until lens corrections and the crop are complete. The sam
 | OpcodeList2 | Honour gain maps and supported linear corrections in the active area. |
 | OpcodeList3 | Honour gain, radial vignette and supported rectilinear warps after demosaicing, including optional lens corrections. |
 
-In OpcodeList1, honour FixBadPixelsConstant even when optional. The constant marks dead samples. The CFA at the active origin gives their colours because the opcode's BayerPhase can be wrong (DNG 1.7.1, pp. 22, 58, 111 and 112). Before linearisation, fill each from its original same-colour neighbours inside ActiveArea. For clusters, try the nearest same-phase ring up to four pixels away. If any site has no source, skip the correction and flag the estimate.
+In OpcodeList1, FixBadPixelsConstant marks every matching sample even when optional. Because BayerPhase can be wrong, use the CFA at the active origin to find original neighbours of the same colour before linearisation (DNG 1.7.1, pp. 22, 58, 111 and 112).
 
 TrimBounds still requires a different crop. Skip unreadable lens corrections, including unsupported warps, and warn under Profile. Check the file’s switches after applying the available corrections. An absent or disabled correction needs no warning. Rebuild a preview with a notice from the original so that reopening it keeps the notice.
 
