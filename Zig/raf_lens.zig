@@ -141,14 +141,17 @@ fn vote(a: *const Cells, comptime c: usize, dx: f32, dy: f32, distance: f32, dir
     return shared / d;
 }
 
-pub fn refine(frame: xtrans.Frame, lens: *xtrans.Lateral) void {
+pub fn refine(allocator: std.mem.Allocator, frame: xtrans.Frame, lens: *xtrans.Lateral) !void {
     const offset = centred(frame.cfa) orelse return;
     const w = frame.width;
     const h = frame.height;
     const span: f32 = @floatFromInt(frame.white - frame.black);
     const gains = RGB{ 8 * frame.neutral[0] * span, 20 * span, 8 * frame.neutral[2] * span };
     // One independent vote per 144px square.
-    var votes: [2][@import("raw_support.zig").maximum_sites / (144 * 144)]f32 = undefined;
+    const capacity = (w / 144) * (h / 144);
+    const buffer = try allocator.alloc(f32, 2 * capacity);
+    defer allocator.free(buffer);
+    const votes = [2][]f32{ buffer[0..capacity], buffer[capacity..] };
     var directions: [2][9]Direction = @splat(@splat(.{}));
     var count = [2]usize{ 0, 0 };
     var y = offset[1];
@@ -203,7 +206,7 @@ pub fn refine(frame: xtrans.Frame, lens: *xtrans.Lateral) void {
             }
         }
     }
-    for (lens, count, &votes, directions) |*row, n, *estimates, signs| {
+    for (lens, count, votes, directions) |*row, n, estimates, signs| {
         // Only change direction at a radius with unanimous evidence.
         for (row, signs) |*v, sign| {
             if (sign.oppose >= 8 and sign.agree == 0) v.* = -v.*;
@@ -236,7 +239,7 @@ test "RAF radial displacement follows the observed blue edges even with a revers
     };
     var lens: xtrans.Lateral = @splat(@splat(0.001));
     @memset(raw, 8192);
-    refine(frame, &lens);
+    try refine(std.testing.allocator, frame, &lens);
     try std.testing.expectEqual(0.001, lens[1][0]);
     for (raw, 0..) |*value, i| {
         const x: f32 = @as(f32, @floatFromInt(i % width)) - width / 2;
@@ -248,6 +251,6 @@ test "RAF radial displacement follows the observed blue edges even with a revers
         };
         value.* = @intFromFloat(8192 + 3000 * (@sin(0.09 * x * scale) + @cos(0.1 * y * scale)));
     }
-    refine(frame, &lens);
+    try refine(std.testing.allocator, frame, &lens);
     try std.testing.expect(lens[0][0] > 0 and lens[1][0] < 0);
 }

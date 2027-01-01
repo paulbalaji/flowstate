@@ -245,6 +245,13 @@ test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
     try std.testing.expectEqual(5, sg_raw_check(&file, file.len));
 }
 
+// Keep the reader's prefix table off the paths for unrelated cameras.
+// The frame preparation borrows it for the duration of the decode.
+noinline fn decodeBayer(comptime reader: type, comptime layout: c_int, data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
+    const camera = reader.parse(data) catch |err| return if (err == error.DamagedFile) 17 else layout;
+    return prepareBayer(&camera, destination, options, sensor);
+}
+
 fn normalise(value: u16, black: u16, white: u16) u16 {
     const span: u32 = white - black;
     return @intCast((@as(u32, @min(value, white) -| black) * 65535 + span / 2) / span);
@@ -321,20 +328,9 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         frame.* = panorama.read(data, record) catch |reason| return @import("raw_support.zig").dngStatus(reason);
         return 0;
     }
-    const orf = @import("orf.zig");
-    if (orf.recognises(data)) {
-        const camera = orf.parse(data) catch |err| return if (err == error.DamagedFile) 17 else @import("raw_support.zig").orf_layout;
-        return prepareBayer(&camera, destination, options, sensor);
-    }
-    const pef = @import("pef.zig");
-    if (pef.recognises(data)) {
-        const camera = pef.parse(data) catch |err| return if (err == error.DamagedFile) 17 else @import("raw_support.zig").pef_layout;
-        return prepareBayer(&camera, destination, options, sensor);
-    }
-    const rw2 = @import("rw2.zig");
-    if (rw2.recognises(data)) {
-        const camera = rw2.parse(data) catch |err| return if (err == error.DamagedFile) 17 else @import("raw_support.zig").rw2_layout;
-        return prepareBayer(&camera, destination, options, sensor);
+    const support = @import("raw_support.zig");
+    inline for (.{ @import("orf.zig"), @import("pef.zig"), @import("rw2.zig") }, .{ support.orf_layout, support.pef_layout, support.rw2_layout }) |reader, layout| {
+        if (reader.recognises(data)) return decodeBayer(reader, layout, data, destination, options, sensor);
     }
     if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
         if (!options.built_in or options.imported or options.detail) return 8;

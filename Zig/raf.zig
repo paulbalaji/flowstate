@@ -162,7 +162,7 @@ pub const Sensor = struct {
         for (&frame.cfa, 0..) |*v, i| {
             v.* = sensor.cfa[(sensor.top + i / 6) % 6 * 6 + (sensor.left + i % 6) % 6];
         }
-        if (frame.lateral) |*correction| lens.refine(frame, correction);
+        if (frame.lateral) |*correction| try lens.refine(alloc, frame, correction);
         const pixels = try pages.buffer(alloc, xtrans.Pixel, n);
         errdefer pages.discard(alloc, pixels);
         try frame.reconstruct(alloc, pixels);
