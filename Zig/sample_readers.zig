@@ -583,7 +583,7 @@ test "a rebuilt lamp keeps its light at Exposure -2 in Fit, a section and export
     try t.expectEqual(0, raw.sg_raw_reduce(&frame, w, h, &reduced));
     defer raw.sg_raw_release(reduced);
     var input: [*]f32 = undefined;
-    const fit = gpu.sg_preview_prepare(w, h, h, &.{ .frame = reduced }, &input) orelse return error.Metal;
+    const fit = gpu.sg_preview_prepare(w, h, h, reduced, &input) orelse return error.Metal;
     defer gpu.sg_preview_release(fit);
     var seconds: f64 = undefined;
     const whole = gpu.sg_preview_render(fit, &settings, &seconds) orelse return error.Metal;
