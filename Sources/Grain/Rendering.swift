@@ -9,6 +9,15 @@ package struct Rendering: Codable, Hashable, Sendable {
     // project opens. See Project.loadUpdated. Older builds then refuse to open it.
     package static let current = 1 + updates.count
 
+    // Films require a newer reader but use the current decoder and its previews.
+    // Reserve 12 for film records. Version 11 belongs to the next global update.
+    static let film = 12
+    package static let latest = max(current, film)
+
+    static func decoder(for version: Int) -> Int {
+        version == film ? min(current, film - 1) : version
+    }
+
     /// Which photos may look different since each version, from version 2 on.
     /// Add an entry to raise the version, and examples of both kinds of photo to updateListChecks.
     /// A photo has the edits it was saved with. Its profile only counts before version 3.

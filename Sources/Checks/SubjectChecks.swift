@@ -76,7 +76,7 @@ extension Checks {
         let pixels = try codes(turned)
         try expect(try text(restored, count) == "1" && restoredCopy.edits == copy.edits && turned.height == 720 && turned.width == 480 &&
                    pixels[4 * (30 * 480 + 60)] > pixels[4 * (680 * 480 + 60)], "one stored Subject follows crop, turn and inversion through backup")
-        let upgraded = try Project.open(backup, cache: folder, rendering: Rendering.current + 1)
+        let upgraded = try Project.open(backup, cache: folder, rendering: Rendering.latest + 1)
         _ = try upgraded.loadUpdated()
         var snapshot = try upgraded.load()[1]
         guard let edits = snapshot.rendering?.earlier?.edits else { throw Failure("Missing earlier edits") }

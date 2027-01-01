@@ -6,7 +6,7 @@ import SQLite3
 
 extension Checks {
     // Stands in for the build that replaces this one.
-    private static let nextVersion = Rendering.current + 1
+    private static let nextVersion = Rendering.latest + 1
 
     @MainActor static func renderingChecks(root: URL) async throws {
         let folder = root.appending(path: "Rendering")
@@ -451,7 +451,7 @@ extension Checks {
                     photos = try Project.open(file, cache: folder, rendering: version).loadUpdated()
                     guard photos.allSatisfy({ $0.renderingVersion == version }) else { throw Failure("Not updated") }
                     for (index, pair) in zip(before, await shown()).enumerated() {
-                        let photo = photos[index / 2], place = "\(kind.name)\(index > 1 ? " (copy)" : "") of \(name) \(index % 2 == 0 ? "in Grid" : "in Loupe") after update \(version - Rendering.current)"
+                        let photo = photos[index / 2], place = "\(kind.name)\(index > 1 ? " (copy)" : "") of \(name) \(index % 2 == 0 ? "in Grid" : "in Loupe") after update \(version - Rendering.latest)"
                         guard let old = pair.0?.image else { problems.append(place + " was missing before"); continue }
                         guard let new = pair.1?.image else { problems.append(place + " is missing"); continue }
                         let size = photo.shownSize, ratio = Double(new.width) / Double(new.height) * size.height / size.width

@@ -209,8 +209,28 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
                          lens: lens, capture: capture, settings: settings, correctable: correctable)]
     }
 
-    package init(from decoder: Decoder) throws { record = [try Record(from: decoder)] }
-    package func encode(to encoder: Encoder) throws { try record[0].encode(to: encoder) }
+    package init(from decoder: Decoder) throws {
+        var saved = try Record(from: decoder)
+        if let version = saved.rendering?.version { saved.rendering?.version = Rendering.decoder(for: version) }
+        record = [saved]
+    }
+
+    package func encode(to encoder: Encoder) throws {
+        var saved = record[0]
+        // Derive the minimum reader on every save, including Undo and deleting
+        // the last snapshot. A film put away with V still needs a film reader.
+        func carriesFilm(_ edits: Edits) -> Bool {
+            if case .film = edits.profile { return true }
+            return false
+        }
+        if renderingVersion < Rendering.film,
+           carriesFilm(edits) || snapshots?.contains(where: { carriesFilm($0.edits) }) == true {
+            var version = rendering ?? Rendering()
+            version.version = Rendering.film
+            saved.rendering = version
+        }
+        try saved.encode(to: encoder)
+    }
 
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
@@ -499,7 +519,7 @@ package final class Project {
     }
 
     // Tests stand in for the build with the next renderer through rendering.
-    package static func open(_ file: URL, cache: URL, create: Bool = false, rendering: Int = Rendering.current) throws -> Project {
+    package static func open(_ file: URL, cache: URL, create: Bool = false, rendering: Int = Rendering.latest) throws -> Project {
         guard file.isFileURL, file.pathExtension.lowercased() == "flowstate" else {
             throw Failure("Choose a .flowstate project file.")
         }
@@ -516,7 +536,7 @@ package final class Project {
 
     private init(file: URL, cache: URL, create: Bool, rendering: Int) throws {
         self.file = file
-        self.rendering = rendering
+        self.rendering = Rendering.decoder(for: rendering)
         // Projects share these previews. PreviewKey names each file.
         previews = cache.appending(path: "Previews")
         try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
@@ -538,7 +558,7 @@ package final class Project {
         }
         openedIdentity = identity
         if pending {
-            schemaBackup = try backupBeforeUpdate(to: rendering)
+            schemaBackup = try backupBeforeUpdate(to: self.rendering)
             try check(sg_project_resume_schema(db))
             // Keep the schema in the same transaction as loadUpdated's photo writes.
             if !updatingPhotos { try check(sg_project_commit(db)) }
@@ -553,7 +573,7 @@ package final class Project {
         previews = cache.appending(path: "Previews")
         location = WriteLocation(file.deletingLastPathComponent())
         var handle: OpaquePointer?
-        guard sg_project_read(file.path, Int64(rendering), &handle) == 0, let handle else {
+        guard sg_project_read(file.path, Int64(Rendering.latest), &handle) == 0, let handle else {
             defer { sg_project_close(handle) }
             throw location.projectFailure(handle)
         }
@@ -575,7 +595,7 @@ package final class Project {
         guard !needsRecovery(file) else { return false }
         var handle: OpaquePointer?
         defer { sg_project_close(handle) }
-        return sg_project_read(file.path, Int64(Rendering.current), &handle) == -2
+        return sg_project_read(file.path, Int64(Rendering.latest), &handle) == -2
     }
 
     static func needsRecovery(_ file: URL) -> Bool {

@@ -468,6 +468,29 @@ extension Checks {
             try expect(target.profile == source.profile && (target.finishing?.grain ?? 0) == amount, "Grain leaves Film Grain alone")
         }
 
+        let single = folder.appending(path: "One.flowstate")
+        let db = try Project.open(single, cache: folder, create: true)
+        var item = photo
+        for profile in [Profile.colour, source.profile, source.profile.toggled, .mono] {
+            item.edits.profile = profile
+            try db.save([item])
+            item = try db.loadUpdated()[0]
+            try expect(db.upgrade == nil && item.renderingVersion == photo.renderingVersion,
+                       "A film does not change the decoder or discard previews")
+            if profile == .colour || profile == .mono {
+                _ = try Project.open(single, cache: folder, rendering: Rendering.current).load()
+            } else {
+                try expect((try? Project.open(single, cache: folder, rendering: Rendering.current)) == nil,
+                           "A film needs a film reader, even when put away")
+            }
+        }
+        item.snapshots = [.init(name: "Saved", edits: source)]
+        try db.save([item])
+        try expect((try? Project.open(single, cache: folder, rendering: Rendering.current)) == nil, "A film in a snapshot needs a film reader")
+        item.snapshots = nil
+        try db.save([item])
+        _ = try Project.open(single, cache: folder, rendering: Rendering.current).load()
+
         var master = photo
         master.edits = source
         master.snapshots = [.init(name: "Film", edits: source)]
@@ -475,7 +498,7 @@ extension Checks {
         let file = folder.appending(path: "Film.flowstate")
         try Project.open(file, cache: folder, create: true).save([master, copy])
         do {
-            _ = try Project.open(file, cache: folder, rendering: Rendering.current - 1).loadUpdated()
+            _ = try Project.open(file, cache: folder, rendering: Rendering.current).loadUpdated()
             throw Failure("A build without film opened the film project")
         } catch let error as Failure where error.localizedDescription == "Made with a newer version of flowstate. Update to open it." {}
         let reopened = try Project.open(file, cache: folder).load()

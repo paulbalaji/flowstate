@@ -226,7 +226,7 @@ extension Checks {
                    "the same picture is not drawn twice, and none is made without a thumbnail")
         var updated = photos
         for step in 1...2 {
-            for index in updated.indices { updated[index].updateRendering(to: Rendering.current + step) }
+            for index in updated.indices { updated[index].updateRendering(to: Rendering.latest + step) }
             try expect(try engine.projectPicture(updated)?.key == picture.key,
                        "a new rendering version keeps a project's picture until its photos are drawn again, after update \(step)")
         }
