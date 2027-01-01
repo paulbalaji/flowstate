@@ -698,6 +698,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         let bytes = try name.hasSuffix("jpg") ? plainPicture(768, 512, white: 0.5) : greyDNG(["first.dng": 4000, "away.dng": 5000, "gone.dng": 6000, "softer.dng": 8000][name] ?? 7000)
         try bytes.write(to: url)
         var photo = try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
+        if name == "away.dng" { photo.edits.profile = .film(Film(.n1)) }
         if ["noisy.dng", "softer.dng"].contains(name) {
             photo.edits.finishing = photo.edits.finishing ?? FinishingEdits()
             photo.edits.finishing?.luminance = 50
@@ -762,7 +763,9 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard try shown() != nil else { throw Failure("A known offline RAW lost its picture") }
 
     lib.select(photos[1])
-    try waitFor("No second RAW") { try lib.viewer.hasEngineFrame(photos[1]) && shown() != nil }
+    try waitFor("No second RAW") { lib.viewer.hasEngineFrame(photos[1]) }
+    // The previous photo can still be on screen when the second frame is ready.
+    try matches(photos[1], "before disconnecting the drive")
     // With just the reduced frame left, a quick drag loses the drive after the slider moves.
     try result("Closing the original") { await lib.viewer.engine.retainOnly(nil) }
     var held: Edits?
@@ -774,6 +777,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     }
     try waitFor("Nothing says that Noise is approximate") { lib.engineState?.state == .offline && lib.engineState?.cleaning == true || lib.originalOffline }
     guard lib.active?.edits.cameraNoise.mixed == true else { throw Failure("Noise lost the edit when the drive left during a drag") }
+    guard lib.active?.edits.profile == photos[1].edits.profile else { throw Failure("Noise lost the film when the drive left during a drag") }
     guard try shown() != nil else { throw Failure("Noise lost the picture when the drive left during a drag") }
     guard let held, try saved(photos[1]) == held else { throw Failure("The saved Noise isn't what the slider showed") }
 
