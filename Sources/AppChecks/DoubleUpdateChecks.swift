@@ -76,14 +76,16 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try stage.click("Library")
     try shoot.menu("Create Virtual Copy")
     guard let copy = lib.active, copy.virtualCopy != nil, copy.name == name else { throw Failure("No virtual copy") }
-    // Nothing closes a step between two events here. The copy's edit has to be one of its own.
+    // No event ends a step while a check runs.
     guard let undo = lib.undo else { throw Failure("No Undo") }
+    func step(_ work: () throws -> Void) rethrows {
+        undo.beginUndoGrouping()
+        defer { undo.endUndoGrouping() }
+        try work()
+    }
     undo.groupsByEvent = false
     while undo.groupingLevel > 0 { undo.endUndoGrouping() }
-    undo.beginUndoGrouping()
-    lib.change([copy.id], editsOnly: true) { $0.edits.exposure = -1 }
-    undo.endUndoGrouping()
-    undo.groupsByEvent = true
+    step { lib.change([copy.id], editsOnly: true) { $0.edits.exposure = -1 } }
     func kept(_ step: String) throws {
         let family = try shoot.family(name)
         guard family.count == 2, family.map(\.edits.exposure) == [1, -1], family.map(\.rating) == [3, 3], family.allSatisfy(square), family[0].snapshots?.count == 1,
@@ -136,13 +138,15 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     undo.undo()
     try waitFor("Undo did not reach the copy: \((try? shoot.family(name).map(\.edits.exposure)) ?? [])") { try shoot.family(name).map(\.edits.exposure) == [1, 1] }
     guard try shoot.family(name).allSatisfy(square), try sum(made.url) == second else { throw Failure("Undo changed the crop or the file") }
+    menuStep("Undo")
     undo.redo()
     try waitFor("Redo did not reach the copy: \((try? shoot.family(name).map(\.edits.exposure)) ?? [])") { try shoot.family(name).map(\.edits.exposure) == [1, -1] }
     _ = lib.select([made.id])
-    lib.change([made.id], editsOnly: true) { $0.edits.exposure = 0; $0.edits.framing = nil }
+    step { lib.change([made.id], editsOnly: true) { $0.edits.exposure = 0; $0.edits.framing = nil } }
     guard let saved = try shoot.photo(name).snapshots?.first else { throw Failure("No snapshot") }
-    lib.applySnapshot(saved)
+    step { lib.applySnapshot(saved) }
     try waitFor("The snapshot did not come back") { try shoot.photo(name).edits.exposure == 1 }
+    undo.groupsByEvent = true
     try kept("Undo and a snapshot")
 
     // Open again, it is what it was.
@@ -162,7 +166,9 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         guard try sum(made.url) == second, try shoot.thrown().count == 1 else { throw Failure("\(step) changed the file") }
         try kept(step)
     }
-    try shoot.holding(3, of: "Couple.dng") { gate, held in
+    // Its look is free, its read waits.
+    try shoot.holding(1, of: "Couple.dng") { gate, held in
+        try shoot.allowed()
         try stage.click("Update")
         try waitFor("Update did not start: \(lib.status)") { held() }
         try stage.click("Stop")
@@ -177,6 +183,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         MergedFile.reached.withLock { $0 = { if $0 == step { here.withLock { $0 = true }; gate.wait() } } }
         let session = try shoot.session
         session.setShare(56)
+        try shoot.allowed()
         try stage.click("Update")
         try waitFor("Update never got to \(step): \(lib.status)") { here.withLock { $0 } }
         try stage.click("Stop")
@@ -193,6 +200,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
             try shoot.reopen(try shoot.photo(name))
             try shoot.session.setShare(55)
             try shoot.settled()
+            try shoot.allowed()
             try stage.click("Update")
             try shoot.ended()
         }
@@ -203,6 +211,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     func fails(_ step: String, _ sentence: String, _ prepare: () throws -> Void, _ after: () throws -> Void) throws {
         try same(step)
         try prepare()
+        try shoot.allowed()
         try stage.click("Update")
         try waitFor("\(step) did not end: \(lib.status)") { lib.job == nil }
         try after()
@@ -237,6 +246,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try shoot.reopen(itself)
     try shoot.settled()
     try shoot.session.setShare(40)
+    try shoot.allowed()
     try stage.click("Update")
     try shoot.ended()
     guard lib.error == nil, try shoot.family(itself.name)[0].recipe?.share == 60 else { throw Failure("A photo over itself: \(lib.error ?? lib.status)") }
@@ -249,6 +259,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     let missing = "Couple.dng isn’t available. Reconnect its drive and try again."
     try waitFor("The window shows nothing: \(stage.spoken.texts)") { lib.double?.ready == true || stage.spoken.texts.contains(missing) }
     if lib.double?.ready == true {
+        try shoot.allowed()
         try stage.click("Update")
         try waitFor("Update did not end: \(lib.status)") { lib.job == nil }
         guard lib.error == missing else { throw Failure("Without the file: \(lib.error ?? lib.status)") }
@@ -275,6 +286,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try shoot.session.setShare(45)
     let gate = DispatchSemaphore(value: 0), here = OSAllocatedUnfairLock(initialState: false), quitting = Quitting()
     MergedFile.reached.withLock { $0 = { if $0 == .swapped { here.withLock { $0 = true }; gate.wait() } } }
+    try shoot.allowed()
     try stage.click("Update")
     try waitFor("Update never changed the file: \(lib.status)") { here.withLock { $0 } }
     var answer: Bool?

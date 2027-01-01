@@ -84,12 +84,16 @@ extension Shoot {
     /// The picture comes from every pixel of both originals.
     func settled() throws { try waitFor("The picture never settles") { try session.finished } }
 
-    /// Return, as soon as Merge or Update is on in the window.
-    func confirm() throws {
+    /// Merge or Update is on in the window a moment after its picture is there.
+    func allowed() throws {
         let names = ["Merge", "Update"]
         try waitFor("Merge stays off: \(stage.spoken.texts)") {
             try session.ready && stage.spoken.all().contains { names.contains(stage.spoken.label($0)) && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
         }
+    }
+
+    func confirm() throws {
+        try allowed()
         try stage.key(36, "\r")
     }
 

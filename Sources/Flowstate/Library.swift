@@ -2845,7 +2845,7 @@ final class Library {
     /// the middle of it. A file that is neither changes nothing.
     func settleUpdate(_ url: URL) async throws {
         guard let photo = photos.first(where: { $0.url == url && $0.updating != nil }), let next = photo.updating else { return }
-        let found = try await worker.startPhoto(photo, .importing).hold { [worker] in try await worker.ingest(url) }
+        let found = try await worker.withPhoto(photo, .importing) { [worker] in try await worker.ingest(url) }
         if found.digest == next {
             let size = photo.uprightSize
             try await replaceRecords(of: url) { $0.updating == next ? $0.updated(from: found) : nil }
