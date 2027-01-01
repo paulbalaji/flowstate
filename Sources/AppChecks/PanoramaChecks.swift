@@ -60,6 +60,10 @@ enum PanoramaRun: String {
     case afterwards = "Panorama afterwards", retry = "Panorama retry", copies = "Panorama copies", time = "Panorama time"
 }
 
+private let panoramaFixtures = Result {
+    try (0..<3).map { i in try turningRAW(yaw: Double(i) * 0.5, pitch: i == 1 ? 0.03 : 0) }
+}
+
 /// PANORAMA_PHOTOS and PANORAMA_PICTURES try real photos and keep what the window shows.
 @MainActor func checkPanoramas(_ root: URL, _ run: PanoramaRun) throws -> Bool {
     guard hasSession else { return false }
@@ -69,8 +73,8 @@ enum PanoramaRun: String {
     try project.save([])
     var list = ProjectList(home: home)
     _ = list.opened(project.file, identity: ProjectIdentity(at: project.file), bookmark: nil)
-    for i in 0..<3 {
-        var raw = try turningRAW(yaw: Double(i) * 0.5, pitch: i == 1 ? 0.03 : 0)
+    for (i, frame) in try panoramaFixtures.get().enumerated() {
+        var raw = frame
         if run == .limits || run == .time { raw = shot(raw, shutter: i == 1 ? 250 : 200, time: "2026:05:01 10:00:0\(i)") }
         try raw.write(to: shoot.appending(path: "turn-\(i).dng"))
     }

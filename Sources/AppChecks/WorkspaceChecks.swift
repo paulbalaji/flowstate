@@ -475,7 +475,8 @@ private let longerChecks = [
     check("A double exposure takes edits, snapshots and copies like any photo") { try checkDoubles(root, .afterwards) }
     check("JPEG, HEIC and TIFF make a double exposure, and one over itself looks the same") { try checkDoubles(root, .pictures) }
     check("Edit Double Exposure opens it as it was, and Update moves the photo with its edits to a new file") { try checkDoubles(root, .update) }
-    check("The double exposure window shows photos of a few pixels by ten thousand, in front and behind") { try checkDoubles(root, .slivers) }
+    check("The double exposure window shows photos of a few pixels by ten thousand in front") { try checkDoubles(root, .sliversInFront) }
+    check("The double exposure window shows photos of a few pixels by ten thousand behind") { try checkDoubles(root, .sliversBehind) }
     check("A double exposure that the app couldn’t open is refused before it’s written and never gets a name") { try checkDoubles(root, .refusals) }
     check("A virtual copy that comes back after Update has the new file’s frame and recipe, and its own edits") { try checkDoubles(root, .removal) }
     check("Copied settings, a held slider and exports follow a double exposure to the file that Update writes") { try checkDoubles(root, .follows) }
