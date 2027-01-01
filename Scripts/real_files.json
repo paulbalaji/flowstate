@@ -10,7 +10,10 @@
    "As Shot LEICA Q3 at 0.2, 0.8": [ 129.178, 133.401, 51.004 ],
    "Eyedropper LEICA Q3 at 0.2, 0.8": [ 8110.0, 141.0, 76.169, 76.265, 76.166 ],
    "As Shot LEICA Q3 at 0.5, 0.2": [ 192.008, 215.44, 246.359 ],
-   "Eyedropper LEICA Q3 at 0.5, 0.2": [ 6752.0, 41.0, 106.546, 106.401, 106.498 ],
+   "Eyedropper LEICA Q3 at 0.5, 0.2": {
+    "tint 40": [ 6752.0, 40.0, 106.256, 106.461, 106.285 ],
+    "tint 41": [ 6752.0, 41.0, 106.546, 106.401, 106.498 ]
+   },
    "As Shot LEICA Q3 at 0.5, 0.5": [ 23.896, 35.11, 44.815 ],
    "Eyedropper LEICA Q3 at 0.5, 0.5": [ 16352.0, 56.0, 43.111, 43.223, 43.251 ],
    "As Shot LEICA Q3 at 0.5, 0.8": [ 72.492, 79.708, 54.517 ],
@@ -125,7 +128,10 @@
    "As Shot iPhone 18 Pro at 0.8, 0.5": [ 81.345, 123.031, 181.516 ],
    "Eyedropper iPhone 18 Pro at 0.8, 0.5": [ 15010.0, 9.0, 97.38, 97.146, 97.242 ],
    "As Shot iPhone 18 Pro at 0.8, 0.8": [ 86.09, 92.864, 91.679 ],
-   "Eyedropper iPhone 18 Pro at 0.8, 0.8": [ 18664.0, 10.0, 93.666, 93.887, 93.781 ],
+   "Eyedropper iPhone 18 Pro at 0.8, 0.8": {
+    "fresh": [ 18664.0, 10.0, 93.666, 93.887, 93.781 ],
+    "saved": [ 18652.0, 11.0, 94.141, 93.81, 93.917 ]
+   },
    "Auto iPhone 18 Pro exposure": [ 0.118 ],
    "Auto iPhone 18 Pro white": [ 5518.0, 12.0 ],
    "Export against preview iPhone 18 Pro Colour at 0.0 EV, As Shot, no other control": [ 0.59, -0.378 ],
