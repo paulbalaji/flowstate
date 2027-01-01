@@ -265,7 +265,25 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try waitFor("Couple stays") { lib.photos.allSatisfy { $0.name != "Couple.dng" } }
     try shoot.edit(try shoot.photo(name))
     guard lib.sheet == nil, lib.error == "Couple.dng isn’t in this project any more. Add it again to change this sandwich." else { throw Failure("Without Couple: \(lib.error ?? lib.status)") }
+    try stage.key(53, "\u{1b}")
+    try waitFor("Escape left the message") { lib.error == nil }
     guard try shoot.files.map({ try sum($0) }) == originals else { throw Failure("An original changed") }
+
+    // Quit right after the files have changed places still saves which one is there.
+    try shoot.reopen(try shoot.photo(itself.name))
+    try shoot.settled()
+    try shoot.session.setShare(45)
+    let gate = DispatchSemaphore(value: 0), here = OSAllocatedUnfairLock(initialState: false), quitting = Quitting()
+    MergedFile.reached.withLock { $0 = { if $0 == .swapped { here.withLock { $0 = true }; gate.wait() } } }
+    try stage.click("Update")
+    try waitFor("Update never changed the file: \(lib.status)") { here.withLock { $0 } }
+    var answer: Bool?
+    (quitting.projects, quitting.ask, quitting.end) = (shoot.projects, { _ in true }, { answer = $0 })
+    guard quitting.applicationShouldTerminate(NSApp) == .terminateLater else { throw Failure("Quit did not wait for Update") }
+    gate.signal()
+    try waitFor("Quit did not end Update") { answer == true }
+    let record = try lib.project.savedPhotos().first { $0.name == itself.name }
+    guard let record, record.digest == (try sum(itself.url)), record.updating == nil, record.recipe?.share == 45 else { throw Failure("After Quit the project has \(record?.digest ?? "no photo") \(record?.updating ?? "")") }
 }
 
 // MARK: A crash in the middle

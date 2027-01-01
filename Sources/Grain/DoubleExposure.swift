@@ -266,7 +266,7 @@ extension Imaging {
     /// Writes a double exposure again under its name. `note` has to save the new file's
     /// checksum before the two change places, as only that tells them apart after a
     /// crash. Then the old one goes to the Trash. Returns its name if it can't.
-    @concurrent package nonisolated func update(_ photo: Photo, with double: DoubleExposure, in project: [Photo], note: (String) async throws -> Void) async throws -> String? {
+    @concurrent package nonisolated func update(_ photo: Photo, with double: DoubleExposure, in project: [Photo], note: @Sendable (String) async throws -> Void) async throws -> String? {
         try await Self.findOriginals([photo])
         let old = try await Replaceable(photo, project: project), folder = old.url.deletingLastPathComponent(), exposing = Exposing(double)
         return try await writeMerged(double.photos, in: folder, open: exposed) { index, frame, original, fd in
