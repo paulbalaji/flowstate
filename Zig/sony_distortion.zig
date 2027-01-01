@@ -34,7 +34,7 @@ pub fn embedded(input: *const arw.Input) !?Polynomial {
     const table = try input.distortionTable();
     if (input.profile == null) return null;
     if (std.mem.allEqual(i16, &table.knots, 0)) return null;
-    const p = if (table.count == 11) radial.fromKnots(table.knots[0..11].*, 16384) else radial.fromKnots(table.knots, 16384);
+    const p = table.polynomial(16384);
     const optics = input.optics();
     return try fit(p, (optics.cy - 1) / optics.radius, 1);
 }

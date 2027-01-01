@@ -246,7 +246,7 @@ test "lossless CRX escape consumes a stop bit and 21 raw bits" {
     try std.testing.expectError(error.BadSample, plane(2, 2, "\x00\x00\x00\x00\x00\x40\x80\x00", &raw, 0, 2));
 }
 
-test "lossless CRX rejects inconsistent sizes, phases and alignment padding" {
+pub fn tileFixture() [112 + 4 * 8]u8 {
     var tile: [112 + 4 * 8]u8 = @splat(0);
     std.mem.writeInt(u32, tile[0..4], 0xff010008, .big);
     std.mem.writeInt(u32, tile[4..8], 32, .big);
@@ -257,6 +257,11 @@ test "lossless CRX rejects inconsistent sizes, phases and alignment padding" {
         }
         tile[112 + i * 8] = 0xc0;
     }
+    return tile;
+}
+
+test "lossless CRX rejects inconsistent sizes, phases and alignment padding" {
+    const tile = tileFixture();
     var unknown = tile;
     unknown[33] = 0x28;
     try std.testing.expectError(error.InvalidQuantiser, lossless(&unknown, 1));

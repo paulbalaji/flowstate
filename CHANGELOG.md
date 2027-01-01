@@ -23,22 +23,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The first window shows the flowstate mark and name above **New Project…**.
 - Under the histogram, focal length, aperture, shutter and ISO are easier to tell from their units.
 - **Saturation** keeps skin closer to its original colour in warm light, across the photo or inside a mask. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same.
-- Projects move to rendering version 11. **After update** lists photos with Saturation changes, RAWs other than RAF with Noise Reduction, and Leica Q3 photos above ISO 8,000. Masks and snapshots count too. Each photo appears once. If you’re updating from before 0.16.0, it also lists every RAW except RAF because a project can’t tell which photos have clipped highlights.
+- Projects move to rendering version 11. **After update** lists every DNG and Sony ARW. It also lists photos with sharpening or Saturation changes and RAWs other than RAF with Noise Reduction, an ISO above 400 or no recorded ISO. Masks and snapshots count too. Each photo appears once. If you’re updating from before 0.16.0, it also lists every RAW except RAF because a project can’t tell which photos have clipped highlights.
 - Export can work on several photos at once even when a batch includes a large RAW. It allows extra memory for JPEGs with edits such as Texture and Sharpening.
 - A batch exports faster while you drag sliders. Scrolling through Grid or the filmstrip no longer keeps a waiting export from starting. Thumbnails get priority as soon as you return to Grid.
+- Noisy Bayer RAW photos, usually taken at high ISO, show fewer dark specks in smooth areas even with **Noise Reduction** at 0. At the highest ISOs, very dark areas look slightly deeper. Fine fabric and fur can look slightly softer.
 - **Noise Reduction** and **Noise** in masks leave finer grain and fewer blotches, and keep more texture in fur, foliage and fabric. They now work on what the sensor recorded, before flowstate works out colour. At the same value they clean more than before. With **Colour** at 0, **Amount** now takes out colour noise too, so those edits change most. RAF, ProRAW, linear DNG, smaller RAWs, JPEG, HEIC, PNG and TIFF photos keep the earlier noise reduction.
 - At the highest ISOs of the Leica Q3, such as 100,000, yellow and green keep more of their colour, and blacks get darker and less violet. flowstate used to take part of the noise for dead pixels and put brighter ones in their place.
 - Very dark areas at high ISO can get darker once you use Noise Reduction, because noise no longer lifts them.
 - Dark greens can look less strong than before with Noise Reduction. flowstate drew them too strong on some cameras, such as the Canon EOS 90D.
+- Sharpening brings out less noise in skin, skies and walls and leaves a fainter rim along sharp edges. Photos with sharpening can look different at the same Amount.
 - **Detail** and **Contrast** no longer show under Noise Reduction for RAW photos that use the new one. Their values stay in your photos, presets and copied settings.
 - The first time you use Noise on a photo, flowstate reads the original again. If its drive is away, the photo stays on screen and a label says that Noise is approximate or still the earlier one. If the photo can’t follow while you hold the slider, the slider goes back to the last value you saw. A quick release keeps the new value, and the label says **Showing the earlier Noise** until the drive is back.
 - With the filmstrip open, Grid finishes showing edited RAW photos sooner after **Sync** or applying a preset.
 
 ### Fixed
 
+- VoiceOver no longer repeats “folder” in **Find Originals**.
+- **Undo** and **Redo** put the white balance eyedropper away before your next click.
+- With Auto Sync off, you can finish typing a number if another selected photo moves out of the folder during **Locate Original**.
+- Opening a project while a drive disappears no longer shows an error. The photos say Offline.
+- At Fit, JPEGs, HEICs, PNGs and TIFFs now show sharpening applied before the photo is reduced, as on export.
+- Fixed dark or coloured dots in clear skies at 100% in DNGs that mark dead pixels, even when a whole corner of the sensor is black. Merge existing panoramas again to see the fix. Leica Q3 photos also open when the camera lists a whole block of dead pixels or the list is damaged.
 - You can close **Shooting Statistics** as soon as it opens, even while it counts photos.
 - A long folder name no longer cuts off the number beside it in **Shooting Statistics** or before you replace existing files.
 - An open menu marks one choice and no longer draws lines around all of them.
+- Some Sony ARWs, including photos from the original α7, show less colour fringing along high-contrast edges. flowstate now uses the shorter correction table recorded by the camera.
+- Sony ARWs open even when the colour fringing correction would read past the edge of the photo. **Develop** skips it and shows a warning.
+- **Lens Corrections** now reports when flowstate corrected colour fringing in a Canon EOS R6 Mark III CR3. A neutral table no longer counts as a correction.
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
 - The info overlay ends without an empty line on photos that have no camera settings.
 - Reopening **Import** straight after **Copy** leaves the photos just verified unticked, even while the project is still being checked.

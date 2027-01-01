@@ -59,12 +59,13 @@ final class Library {
     private var selectedIDs = Set<Photo.ID>()
     var selected: Set<Photo.ID> {
         get { selectedIDs }
-        set {
-            selectedRange = false
-            selectionRevision += 1
-            if newValue != selectedIDs { finishTyping() }
-            selectedIDs = newValue
-        }
+        set { setSelection(newValue, keepTyping: false) }
+    }
+    private func setSelection(_ ids: Set<Photo.ID>, keepTyping: Bool) {
+        selectedRange = false
+        selectionRevision += 1
+        if !keepTyping && ids != selectedIDs { finishTyping() }
+        selectedIDs = ids
     }
     @ObservationIgnored var appliedPreset: AppliedPreset?
     @ObservationIgnored var gridPosition: Double?
@@ -1117,7 +1118,7 @@ final class Library {
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) async throws -> Bool {
         guard !updates.isEmpty else { return false }
-        try await Project.Saves.verifyDNG(updates)
+        let updates = await Project.Saves.verifiedDNG(updates)
         guard !closed, !Task.isCancelled else { return false }
         let slots = photos.indices.filter { updates[photos[$0].url] != nil }
         let changes = try project.saves.dng(updates, for: slots.map { photos[$0] })
@@ -1638,7 +1639,9 @@ final class Library {
             return
         }
         let retained = model.positions(selected, visible: true)
-        if retained.count != selected.count, finishTyping() { refresh(); return }
+        // A reconnected neighbour can leave this folder without changing the target of a slider.
+        let keepTyping = retained.count != selected.count && keyboard.entry != nil && !autoSync && retained.contains { visible[$0].id == current }
+        if retained.count != selected.count, !keepTyping, finishTyping() { refresh(); return }
         // Finish on the old selection before a filter removes the active photo.
         if retained.count != selected.count, heal.drag != nil || heal.staged != nil || masking && (masks.dragging || masks.sliding) {
             guard keepTool() else { return }
@@ -1652,7 +1655,7 @@ final class Library {
                 current = photos[top].id
                 next.insert(photos[top].id)
             }
-            selected = next
+            setSelection(next, keepTyping: keepTyping)
         }
         reconcileAnchor()
     }
@@ -2443,6 +2446,7 @@ final class Library {
                 do {
                     if projectChange, let reason = library.projectWait { throw Failure(reason) }
                     try action(library)
+                    if library.sampling { library.endTools() }
                     library.editCheck &+= 1
                 } catch { library.error = error.localizedDescription }
                 guard library.message != nil, let undo = library.undo else {

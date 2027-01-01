@@ -72,6 +72,12 @@ pub export fn sg_masks_change_exposure(set: ?*const m.Set, lower_only: bool) boo
     return false;
 }
 
+pub export fn sg_masks_sharpen(set: ?*const m.Set) bool {
+    const masks = set orelse return false;
+    for (masks.masks) |mask| if (mask.active() and mask.edits.sharpness > 0) return true;
+    return false;
+}
+
 // Overlay draws one shape, even when disabled or at zero Amount.
 pub export fn sg_masks_same_coverage(a: *const m.Set, b: *const m.Set, index: usize) bool {
     const left = maskAt(a, index) orelse return false;

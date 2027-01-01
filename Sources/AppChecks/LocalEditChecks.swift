@@ -688,6 +688,32 @@ private let drawingSize = CGSize(width: 480, height: 320)
     return true
 }
 
+// Disconnect after the audit reads the files but before the project accepts their DNG metadata.
+@MainActor func checkDNGDisconnect(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "DNG disconnect"), project = try Project.fixture(at: folder)
+    let photos = try ["away.dng", "here.dng", "changed.dng"].enumerated().map { i, name in
+        let url = folder.appending(path: name), data = try greyDNG(UInt16(4000 + i))
+        try data.write(to: url)
+        return try workspacePhoto(url, bytes: data, width: 768, height: 512)
+    }
+    try project.save(photos)
+    let lib = try Library(project: project)
+    let updates = try result("Reading the DNGs") { try await OriginalAudit(cache: project.previews).review(photos).updates }
+    guard updates.count == 3 else { throw Failure("Missing DNG metadata before disconnect") }
+    try FileManager.default.removeItem(at: photos[0].url)
+    try greyDNG(6000).write(to: photos[2].url, options: .atomic)
+    _ = try result("Accepting DNG metadata") { try await lib.applyDNGUpdates(updates) }
+    let saved = try project.savedPhotos()
+    guard saved.count == 3, saved.allSatisfy({ $0.dngDigest == ($0.url == photos[1].url ? updates[$0.url]?.picture : nil) }) else {
+        throw Failure("Only the unchanged DNG should have its metadata")
+    }
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    try waitFor("The next check didn't mark the missing DNG offline") { lib.issue(for: photos[0]) == .offline }
+    try waitFor("The next check missed a changed DNG") { lib.issue(for: photos[2]) == .changed }
+    return lib.error == nil && lib.issue(for: photos[1]) == nil
+}
+
 // Noise on the mosaic, from the slider in the panel to the picture and back.
 @MainActor func checkNoise(_ root: URL) throws -> Bool {
     let folder = root.appending(path: "Noise")
@@ -866,7 +892,10 @@ private let drawingSize = CGSize(width: 480, height: 320)
     try window.send(.leftMouseUp, at: dark)
     guard (lib.active?.edits.exposure ?? 0) < 0 else { throw Failure("No release") }
     try expect("release") { $0 < initial - 20 }
+    try stage.key(13, "w")
+    guard lib.sampling else { throw Failure("No eyedropper") }
     if try !window.handles(stage.keyEvent(6, "z", .command), in: lib) { undo.undo() }
+    guard !lib.sampling else { throw Failure("Undo left the eyedropper on") }
     guard lib.active?.edits.exposure == 0 else { throw Failure("No Undo") }
     try expect("Undo") { $0 == initial }
     try stage.key(124, "\u{f703}")

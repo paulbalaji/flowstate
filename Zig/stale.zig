@@ -354,6 +354,7 @@ fn light(rng: std.Random, x: f32, y: f32, above: bool) [3]f32 {
 }
 
 const Plane = @FieldType(raw.Prepared, "colour");
+const lampThreshold = @import("raw_rebuild.zig").gainThreshold(0, sample.white);
 
 // Where a photo with rebuilt highlights holds them, found from its stored pixels as in raw_rebuild.zig.
 fn lamps(plane: *const Plane, width: usize) !*const area.Area {
@@ -361,13 +362,20 @@ fn lamps(plane: *const Plane, width: usize) !*const area.Area {
     const n = @max(plane.storage.len, plane.averages.len);
     for (0..n) |i| {
         const high = if (plane.storage.len != 0) for (plane.storage[i]) |v| {
-            if (plane.scale.open(v) > sample.white) break true;
-        } else false else @reduce(.Max, @as(@Vector(3, f32), plane.averages[i])) > sample.white;
+            if (v.stored > lampThreshold) break true;
+        } else false else plane.scale.round(@reduce(.Max, @as(@Vector(3, f32), plane.averages[i]))).stored > lampThreshold;
         if (high) sites[i / width * area.side / (n / width) * area.side + i % width * area.side / width] = true;
     }
     const found = try allocator.create(area.Area);
     found.around(&sites);
     return found;
+}
+
+test "the lamp map ignores the first thirty-second above white" {
+    var averages = [_][3]f32{ @splat(sample.white + sample.white / 32), @splat(sample.white + sample.white / 32 + 8) };
+    const found = try lamps(&.{ .scale = .rebuilt, .averages = &averages }, 2);
+    defer found.free(allocator);
+    try std.testing.expect(found.cells[0] == 0 and found.cells[area.side / 2] == 255);
 }
 
 const camera = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 3200, .model = .{ .a7iv = .compressed }, .camera_profile = profiles.a7iv, .width = 0, .height = 0, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
@@ -388,6 +396,7 @@ const Fit = struct {
     is_raw: bool,
     kept: *Preview,
     shown: bool = false,
+    start: State = .{},
 
     fn init(self: *Fit, seed: u64) !void {
         var prng = std.Random.DefaultPrng.init(seed);
@@ -435,7 +444,20 @@ const Fit = struct {
         const drawn = self.kept.render(options, &seconds, null, if (stroke) &patch else null);
         const fresh = try self.open();
         defer preview.sg_preview_release(fresh);
-        fresh.render(options, &seconds, null, null) catch return if (drawn) |_| .{ .what = "only a fresh preview refuses these edits" } else |_| error.Refused;
+        if (patch.right > patch.x and self.edits.s.sharpen != 0) {
+            // Give the independent preview the same light before the stroke,
+            // then repaint every pixel instead of just the dirty rectangle.
+            var replayed = Edits{ .width = w, .height = h };
+            defer replayed.deinit();
+            try fresh.render(try replayed.apply(self.start), &seconds, null, null);
+            const current = try replayed.apply(state);
+            replayed.dirty = .{ .right = w, .bottom = h };
+            var all: brush.Region = .{};
+            try fresh.render(current, &seconds, null, &all);
+        } else {
+            self.start = state;
+            fresh.render(options, &seconds, null, null) catch return if (drawn) |_| .{ .what = "only a fresh preview refuses these edits" } else |_| error.Refused;
+        }
         drawn catch return .{ .what = "only the open preview refuses these edits" };
         self.shown = true;
         // A stroke that redrew only the part around it.
@@ -459,15 +481,15 @@ const Original = struct {
         frame.rotation = .right;
         if (rebuilt(seed)) frame.colour.scale = .rebuilt;
         const samples = try allocator.alloc(sample.Camera, w * h);
-        var highest: u32 = 0;
+        var highest: u16 = 0;
         for (0..h) |y| for (0..w) |x| {
             const rgb = light(prng.random(), @as(f32, @floatFromInt(x)) / w, @as(f32, @floatFromInt(y)) / h, rebuilt(seed));
             for (&samples[frame.sensorIndex(x, y)], rgb, frame.neutral) |*v, value, grey| {
                 v.* = frame.colour.scale.round(sample.white * value * grey);
-                highest = @max(highest, frame.colour.scale.open(v.*));
+                highest = @max(highest, v.stored);
             }
         };
-        if (rebuilt(seed) and highest <= sample.white) return error.NothingRebuilt;
+        if (rebuilt(seed) and highest <= lampThreshold) return error.NothingRebuilt;
         frame.colour.storage = samples;
         if (rebuilt(seed)) frame.colour.area = try lamps(&frame.colour, frame.rotation.size(w, h)[0]);
         return .{ .frame = frame };
@@ -790,6 +812,96 @@ fn painted(number: u8, edits: masks.Edits, s: d.Settings) State {
     return state;
 }
 
+// Repaint the same corner without changing coverage. A fresh draw measures
+// the same sharpening threshold, so even a one-step change is stale data.
+test "brush pairs keep the corner identical to a fresh draw" {
+    if (!preview.sg_metal_available()) return error.SkipZigTest;
+    const rgb = @import("rgb_develop.zig");
+    const w = 151;
+    const h = 103;
+    const side = 64;
+    const source = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(source);
+    const whole = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(whole);
+    var corner: [side * side]Pixel = undefined;
+    var random = std.Random.DefaultPrng.init(93478);
+    for (source) |*pixel| {
+        for (pixel[0..3]) |*v| v.* = random.random().int(u16);
+        pixel[3] = 65535;
+    }
+    var input: [*]f32 = undefined;
+    const live = preview.sg_preview_prepare(w, h, w, null, &input) orelse return error.Metal;
+    defer preview.sg_preview_release(live);
+    try std.testing.expect(preview.sg_preview_decode(input, source.ptr, w, h));
+
+    // Paint the first adjustment under the second. Glow is global only,
+    // and the last column adds a separate gradient to the brush.
+    const Effect = enum { shadows, highlights, clarity, dehaze, texture, noise, sharpening, glow, local };
+    const effects = std.enums.values(Effect);
+    var failed = false;
+    for (effects, 0..) |first, i| for (effects, 0..) |second, j| {
+        // Also paint Sharpness over an existing surround map at the corner.
+        const sharp_mask = first == .sharpening and (second == .clarity or second == .dehaze);
+        if (j <= i and !sharp_mask) continue;
+        errdefer std.debug.print("brush {s} + {s}\n", .{ @tagName(first), @tagName(second) });
+        const stroke: masks.Edits = switch (first) {
+            .shadows => .{ .shadows = 95 },
+            .highlights => .{ .highlights = -95 },
+            .clarity => .{ .clarity = -90 },
+            .dehaze => .{ .dehaze = 80 },
+            .texture => .{ .texture = 70 },
+            .noise => .{ .noise = 80 },
+            .sharpening => .{ .sharpness = if (sharp_mask) 50 else 90 },
+            .glow => .{ .exposure = 1 },
+            .local => unreachable,
+        };
+        var state = painted(0, stroke, .{ .radius = 3 });
+        switch (second) {
+            .shadows => unreachable,
+            .highlights => state.s.highlights = -95,
+            .clarity => state.s.clarity = -90,
+            .dehaze => state.s.dehaze = 80,
+            .texture => state.s.texture = 70,
+            .noise => state.s.luminance = 80,
+            .sharpening => state.s.sharpen = 100,
+            .glow => state.s.glow = some_glow,
+            .local => state.masks[1] = gradient,
+        }
+        if (first == .glow) state.s.glow = some_glow;
+        if (sharp_mask) state.s.sharpen = 50;
+        var edits = Edits{ .width = w, .height = h };
+        defer edits.deinit();
+        const options = try edits.apply(state);
+        try edits.canvas.?.paint(1, .{ .radius = 0.12, .flow = 1, .feather = 0.2 }, &.{.{ .x = 0.03, .y = 0.01, .pressure = 1 }}, true);
+        try edits.canvas.?.submit();
+        edits.set.?.invalidate();
+        var seconds: f64 = undefined;
+        live.previous = null;
+        try live.render(options, &seconds, null, null);
+        @memcpy(whole, live.output[0 .. w * h]);
+        edits.dirty = .{ .right = side, .bottom = side };
+        edits.set.?.invalidate();
+        var patch: brush.Region = .{};
+        try live.render(options, &seconds, null, &patch);
+        // A full redraw would hide an overwritten guide.
+        if (second == .sharpening or sharp_mask) try std.testing.expect(patch.right > 0 and patch.right < w);
+        const worst = furthest(whole, live.output[0 .. w * h]);
+        if (worst != 0) {
+            std.debug.print("brush {s} + {s} patch {any} max16 {d}\n", .{ @tagName(first), @tagName(second), patch, worst });
+            failed = true;
+        }
+
+        // The Zig renderer develops masked detail before extracting a region.
+        const picture_settings = rgb.Settings{ .develop = &edits.s };
+        const rect = region.Rect{ .width = side, .height = side };
+        try std.testing.expectEqual(0, region.sg_native_region(null, null, source.ptr, &picture_settings, w, h, rect, &corner, null, null));
+        try std.testing.expectEqual(0, rgb.sg_rgb_look(source.ptr, w, h, w, &picture_settings, whole.ptr, w, h));
+        for (0..side) |y| try std.testing.expectEqualSlices(Pixel, whole[y * w ..][0..side], corner[y * side ..][0..side]);
+    };
+    try std.testing.expect(!failed);
+}
+
 const fit_rows = [_]Row{
     .{ .name = "a gradient moves", .makes = .fit, .states = &.{ under(gradient, .{ .texture = 40 }), under(elsewhere, .{ .texture = 40 }) } },
     .{ .name = "a mask is removed", .makes = .fit, .states = &.{ under(gradient, .{ .texture = 40 }), .{ .s = .{ .texture = 40 } } } },
@@ -806,9 +918,10 @@ const fit_rows = [_]Row{
     .{ .name = "Texture after grain and a stroke", .makes = .fit, .states = &.{ painted(1, .{ .exposure = 1 }, .{ .texture = 40, .grain = 90, .size = 100 }), painted(1, .{ .exposure = 1 }, .{ .texture = 40 }), painted(2, .{ .exposure = 1 }, .{ .texture = 40 }), painted(2, .{ .exposure = 1 }, .{ .texture = 90 }) } },
     .{ .name = "a stroke with Texture", .makes = .patch, .states = &strokes(.{ .texture = 60 }, .{}) },
     .{ .name = "a stroke under Texture", .makes = .patch, .states = &strokes(.{ .exposure = 1 }, .{ .texture = 40 }) },
-    .{ .name = "a stroke under Sharpening", .makes = .patch, .states = &strokes(.{ .exposure = 1 }, .{ .sharpen = 90, .radius = 3 }) },
+    .{ .name = "a stroke of Sharpening", .makes = .patch, .states = &strokes(.{ .sharpness = 50 }, .{ .sharpen = 90, .radius = 3 }) },
     .{ .name = "a stroke that removes noise", .makes = .patch, .states = &strokes(.{ .noise = 90 }, .{}) },
     .{ .name = "a stroke in a small picture", .makes = .patch, .states = &strokes(.{ .texture = 60 }, .{ .edge = 80 }) },
+    .{ .name = "a stroke under Sharpening", .makes = .patch, .states = &strokes(.{ .exposure = 1 }, .{ .sharpen = 90, .radius = 3 }) },
     // These redraw the whole picture.
     .{ .name = "a stroke on a cropped photo", .makes = .fit, .states = &strokes(.{ .texture = 60 }, .{ .crop = .{ 0.4, 0.3, 1, 1 } }) },
     .{ .name = "a stroke under Glow", .makes = .fit, .states = &strokes(.{ .exposure = 1 }, .{ .glow = some_glow }) },
@@ -837,7 +950,7 @@ const detail_rows = [_]Row{
     // Room for the neighbours that Texture reads. The grain has to be drawn again, although nothing about it changed.
     .{ .name = "Texture under grain", .makes = .section, .states = &.{ .{ .s = .{ .grain = 60 } }, .{ .s = .{ .grain = 60, .texture = 40 } } } },
     .{ .name = "Glow without its light, then without Glow", .makes = .section, .states = &.{ .{ .s = .{ .texture = 40, .straighten = 1 } }, .{ .s = .{ .texture = 40, .crop = .{ 0.45, 0.4, 1, 1 }, .glow = some_glow }, .unlit = true }, .{ .s = .{ .texture = 40, .crop = .{ 0.45, 0.4, 1, 1 } } } } },
-    .{ .name = "Fit after lending its light", .makes = .lender, .states = &.{.{ .s = .{ .texture = 40, .sharpen = 60, .glow = some_glow } }} },
+    .{ .name = "Fit after lending its light", .makes = .lender, .states = &.{.{ .s = .{ .texture = 40, .glow = some_glow } }} },
 };
 
 const whole_rows = [_]Row{
@@ -1041,6 +1154,8 @@ test "Fit shows no stale pixel after random edits" {
 }
 
 test "100% shows no stale pixel after random edits" {
+    // Borrowed light cannot describe the noise across the whole photo.
+    try std.testing.expect(!preview.sg_preview_local(&.{ .texture = 40, .sharpen = 60, .glow = some_glow }));
     try walk(Detail);
 }
 

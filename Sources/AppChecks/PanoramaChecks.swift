@@ -650,7 +650,7 @@ enum PanoramaRun: String {
     try stage.click("Show in Library")
     try waitFor("Still checking") { !lib.checkingOriginals }
     try bytes.write(to: panorama.url, options: .atomic)
-    try shoot.menu("Check Originals")
+    try pressCheckOriginals(lib, using: shoot.menu)
     try waitFor("Check Originals did not accept the panorama: \(lib.originalIssues)") {
         !lib.checkingOriginals && lib.originalIssues[panorama.url] == nil
             && lib.photos.contains { $0.id == panorama.id && $0.digest != panorama.digest && $0.dngDigest == panorama.dngDigest }
@@ -738,7 +738,7 @@ enum PanoramaRun: String {
     guard let software = bytes.prefix(4096).range(of: Data("flowstate\0".utf8)) else { throw Failure("No software name in the panorama") }
     bytes.replaceSubrange(software, with: Data("elsewhere\0".utf8))
     try bytes.write(to: panorama.url, options: .atomic)
-    try shoot.menu("Check Originals")
+    try pressCheckOriginals(lib, using: shoot.menu)
     try waitFor("Check Originals did not accept the panorama: \(lib.originalIssues)") { try !lib.checkingOriginals && shoot.photo(name).digest != panorama.digest }
     try check("Check Originals", lib.photos)
     try check("Restart after Check Originals", Library(project: lib.project.afterSaves()).photos)

@@ -92,11 +92,18 @@ const Luminance = struct {
     }
 };
 
+// A section carries the whole picture's level. Otherwise sample the image
+// after Texture and Clarity, before any local noise reduction.
+pub fn detailFloor(pic: *develop.Picture) f32 {
+    return pic.noise_floor orelse noiseFloor(pic);
+}
+
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     const prepare = local.Guides.preparing(pic);
     const luma = s.luminance != 0 or !s.noise_done and pic.local.has("noise");
     if (s.chroma == 0 and !luma and !prepare) return;
-    const floor = pic.noise_floor orelse noiseFloor(pic);
+    const floor = detailFloor(pic);
+    pic.noise_floor = floor;
     const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
     if (s.chroma != 0) {
         const sigma = (0.027 + 0.00032 * s.chroma + 7 * floor + 0.16 * high) * (1.64 - 0.0128 * s.chroma_detail);

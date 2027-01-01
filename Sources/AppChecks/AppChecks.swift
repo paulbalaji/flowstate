@@ -8,6 +8,16 @@ import Grain
 /// Each runs in pieces. FLOWSTATE_PART=0/3 runs those of `everything` that belong to the first of three Macs.
 @main @MainActor enum AppChecks {
     static func main() {
+        // Pieces and window checks inherit a home containing their parent's fixtures.
+        let supplied = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] ?? ""
+        let home: URL
+        if !supplied.isEmpty {
+            home = URL(fileURLWithPath: supplied)
+        } else {
+            home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { print("FAIL Cannot give the checks a private home"); exit(1) }
+            atexit_b { @Sendable in try? FileManager.default.removeItem(at: home) }
+        }
         let arguments = Array(CommandLine.arguments.dropFirst())
         // Without one, for example over SSH, most checks would be left out and the app never started.
         guard hasSession else {
@@ -15,10 +25,10 @@ import Grain
             exit(1)
         }
         switch arguments.first {
-        case menuCheck where ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] != nil:
+        case menuCheck where !supplied.isEmpty:
             Flowstate.started = checkMenu
             runMacHost()
-        case windowCheck where arguments.count == 2 && ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] != nil:
+        case windowCheck where arguments.count == 2 && !supplied.isEmpty:
             runWindowCheck(arguments[1])
         case "piece" where arguments.count == 2 && arguments[1] == "controls":
             endWithParent()
@@ -31,9 +41,9 @@ import Grain
             exit(sideBySide([[parts[0]], [parts[1], parts[2]]]))
         case "controls" where arguments.count == 1: exit(sideBySide([controls]))
         case "everything" where arguments.count == 2:
-            // In twos and threes that take as long as each other on GitHub. Two of the longest and a third slow each other down.
+            // Keep panoramas and the export shortcuts on separate Macs, each with just one set of controls.
             let parts = workspace(arguments[1])
-            exit(sideBySide([[parts[0], controls[3]], [controls[0], controls[2]], [parts[1], parts[2], controls[1]]]))
+            exit(sideBySide([[parts[0], controls[0], controls[2]], [parts[1], controls[3]], [parts[2], controls[1]]]))
         case "sequences" where arguments.count == 3, "orders" where arguments.count == 3:
             // Before a release: AppChecks sequences 1000 1 and AppChecks orders 300 1
             guard let count = Int(arguments[1]), count >= 0, let seed = UInt64(arguments[2]), seed <= UInt64.max - UInt64(count),
@@ -41,7 +51,7 @@ import Grain
                 print("Expected a count and starting seed")
                 exit(2)
             }
-            exit(sequences(arguments[0], count, seed: seed))
+            exit(sequences(arguments[0], count, seed: seed, home: home))
         default:
             print("Usage: AppChecks workspace flowstate.app | AppChecks controls | AppChecks everything flowstate.app")
             exit(2)
@@ -85,13 +95,11 @@ import Grain
     return true
 }
 
-@MainActor private func sequences(_ kind: String, _ count: Int, seed: UInt64) -> Int32 {
+@MainActor private func sequences(_ kind: String, _ count: Int, seed: UInt64, home: URL) -> Int32 {
     reportCrashesHere()
     Watchdog.shared.start()
     setvbuf(stdout, nil, _IOLBF, 0)
-    let home = FileManager.default.temporaryDirectory.appending(path: "home-" + UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: home) }
-    guard setenv("FLOWSTATE_HOME", home.path, 0) == 0, keepSettings(in: home) else { print("FAIL The settings are not separate"); return 1 }
+    guard keepSettings(in: home) else { print("FAIL The settings are not separate"); return 1 }
     guard checkProcessSettings() else { return 1 }
     _ = NSApplication.shared.setActivationPolicy(.prohibited)
     do { return try (kind == "orders" ? runOrderSequences(count: count, seed: seed) : runEditSequences(count: count, seed: seed)) == 0 ? 0 : 1 } catch {

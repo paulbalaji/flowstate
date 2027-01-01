@@ -39,6 +39,12 @@ extension Project {
     }
 }
 
+// While the folder watch runs the same item is Stop Checking Originals.
+@MainActor func pressCheckOriginals(_ lib: Library, using press: (String) throws -> Void) throws {
+    try waitFor("Still checking originals") { !lib.checkingOriginals }
+    try press("Check Originals")
+}
+
 @MainActor func result<T: Sendable>(_ name: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
     var result: Result<T, Error>?
     Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
@@ -60,8 +66,8 @@ extension Project {
     try waitFor(failure) { reached }
 }
 
-// CI limits each workspace check to 30 seconds. These journeys need the
-// same running window or the same import history from start to finish.
+// The slowest ordinary panorama checks take 25 seconds in CI and a third more on a slow Mac.
+// Allow 45 seconds. These longer journeys need the same window or import history from start to finish.
 private let longerChecks = [
     "Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows": "Repeated visits test which page still owns the shortcuts.",
     "more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t": "Each hover must reach the next photo and stop at the right time.",
@@ -114,8 +120,8 @@ private let longerChecks = [
                 // These checks drive the run loop themselves. Drain each one's closed windows before the next.
                 guard try autoreleasepool(invoking: body) else { throw Failure("This Mac cannot run it") }
                 let took = start.duration(to: .now) - menuLaunch
-                if took > .seconds(30), ProcessInfo.processInfo.environment["CI"] != nil, longerChecks[name] == nil {
-                    throw Failure("Took \(took.components.seconds) s, over the 30 s limit")
+                if took > .seconds(45), ProcessInfo.processInfo.environment["CI"] != nil, longerChecks[name] == nil {
+                    throw Failure("Took \(took.components.seconds) s, over the 45 s limit")
                 }
                 if took > .seconds(10) { print("SLOW \(took.components.seconds) s · \(name)") }
                 print("PASS " + name)
@@ -340,6 +346,7 @@ private let longerChecks = [
         check("Locate Original saves the Auto Sync recipient after rubbish replaced the JPEG") { try walks.locateDuring(.recipient, raw: false, junk: true) }
         check("Locate Original keeps the crop targets for later Auto Sync") { try walks.locateDuring(.syncLater) }
         check("Locate Original leaves a number on another photo open") { try walks.locateDuring(.typing) }
+        check("A photo leaving the folder leaves Exposure open on its neighbour") { try walks.locateDuring(.typing, leavingFolder: true) }
         check("Locate Original keeps Crop while RAW white balance is pending") { try walks.locateDuringEdit(crop: true, raw: true) }
         check("Locate Original keeps held Exposure while RAW white balance is pending") { try walks.locateDuringEdit(crop: false, raw: true) }
         check("Locate Original keeps the open crop as one Undo step") { try walks.locateDuringEdit(crop: true) }
@@ -500,6 +507,7 @@ private let longerChecks = [
     check("Fit follows release, Undo, Escape, another app and another photo during a draw") { try checkHeldFit(root) }
     check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
     check("Exposure after stepping to a RAW appears above its saved preview") { try checkOpeningEdit(root) }
+    check("A drive disconnects while DNG metadata is being checked") { try checkDNGDisconnect(root) }
     check("Noise on a RAW follows its slider, Undo and a missing original") { try checkNoise(root) }
     check("JPEG Fit follows Exposure while the drive is silent") { try checkSilentFit(root, tiff: false) }
     check("TIFF Fit follows Exposure while the drive is silent") { try checkSilentFit(root, tiff: true) }

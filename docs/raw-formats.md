@@ -72,7 +72,9 @@ Check bounds, types and counts before every read in all three groups. A bad pixe
 
 Compressed Sony packets take one byte per site at both capture depths. If BitsPerSample is 65535, accept only compression 32767, Sony mode 2, an exact strip length and WhiteLevel 16383. Use the 14-bit range and mark it as estimated. The strip length alone cannot distinguish the two depths.
 
-Sony distortion tables in 0x7037 use 11 or 16 samples. Read the count, since padding can repeat the last value. Check that the mapped radius increases across the grid, including between samples. A strong barrel correction can still be monotonic when its polynomial terms alternate in sign.
+Sony distortion tables in 0x7037 use 11 or 16 samples. Read the count, since padding can repeat the last value. Check that the mapped radius increases throughout the crop, including between samples. A strong barrel correction can still be monotonic when its polynomial terms alternate in sign.
+
+For Sony colour fringing, check the shift from green at the sample radii and the crop corner. Limit it to 0.2544% of the sensor radius so that a higher pixel count alone cannot rule out a lens. Check the filter margins separately in pixels.
 
 For a rectilinear DNG warp, keep the specified crop when its samples fit. Otherwise narrow the field of view just enough to keep the four-tap filter inside the active image, with a single scale for all three colours.
 
@@ -92,6 +94,8 @@ Use sensor coordinates until lens corrections and the crop are complete. The sam
 | OpcodeList1 | Honour gain maps on stored samples and supported Bayer defect and vignette corrections. |
 | OpcodeList2 | Honour gain maps and supported linear corrections in the active area. |
 | OpcodeList3 | Honour gain, radial vignette and supported rectilinear warps after demosaicing, including optional lens corrections. |
+
+In OpcodeList1, honour FixBadPixelsConstant even when optional. On the Q3, keep zeros caused by clipped noise dark. Only points and rectangles named by FixBadPixelsList take precedence and exclude a patch from noise measurement. Skip a malformed list before marking any sites. Fill defects before cleaning, using original neighbours of the same colour. If a site has none, leave it alone and repair the rest. This keeps a black border outside the crop from cancelling repairs inside it. Because BayerPhase can be wrong, take the colour from the CFA at the active origin (DNG 1.7.1, pp. 22, 58, 111 and 112).
 
 TrimBounds still requires a different crop. Skip unreadable lens corrections, including unsupported warps, and warn under Profile. Check the file’s switches after applying the available corrections. An absent or disabled correction needs no warning. Rebuild a preview with a notice from the original so that reopening it keeps the notice.
 
