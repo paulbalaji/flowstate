@@ -52,31 +52,34 @@ extension Checks {
         }
         // Stop puts the finished file in the Trash, whatever it holds by now. What is clearly another file stays.
         let manager = FileManager.default, trash = root.appending(path: "Trash")
-        try manager.createDirectory(at: trash, withIntermediateDirectories: true)
-        for (what, known) in [("nothing else", .trashed), ("another version with its time", .trashed), ("a longer version", .left), ("a later version", .left), ("a file", .left), ("a link", .left), ("a folder", .left),
-                              ("another folder", .left), ("no Trash", .left), ("no file", .gone), ("no way in", .unknown)] as [(String, PublishedFile.Place)] {
-            let folder = root.appending(path: "Stopped with \(what)"), file = folder.appending(path: "Panorama.dng"), aside = root.appending(path: "Aside"), thrown = trash.appending(path: what)
+        var thrown = [String]()
+        for (what, known) in [("nothing else", .trashed), ("another version with its time", .trashed), ("a longer version", .left), ("a later version", .left), ("a file", .unknown), ("a link", .unknown), ("a folder", .unknown),
+                              ("another folder", .left), ("another folder and another file where it went", .unknown), ("no Trash", .left), ("no file", .gone), ("no way in", .unknown)] as [(String, PublishedFile.Place)] {
+            let folder = root.appending(path: "Stopped with \(what)"), file = folder.appending(path: "Panorama.dng"), aside = root.appending(path: "Aside")
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data("panorama".utf8).write(to: file)
             let handle = try FileHandle(forUpdating: file), stamp = try FileStamp(descriptor: handle.fileDescriptor)
             let made = try PublishedFile(file, in: DestinationDirectory(folder), descriptor: handle.fileDescriptor)
-            PublishedFile.trash.withLock { $0 = { if what == "no Trash" { throw POSIXError(.ENOTSUP) } else { try FileManager.default.moveItem(at: $0, to: thrown) } } }
             if what.contains("version") { try handle.write(contentsOf: Data((what == "a longer version" ? "PANORAMA+" : "PANORAMA").utf8)) }
             let time = timespec(tv_sec: stamp.seconds + (what == "a later version" ? 3 : 0), tv_nsec: stamp.nanos)
             guard futimens(handle.fileDescriptor, [time, time]) == 0 else { throw Failure("Could not set the time") }
             if what == "no way in" { chmod(folder.path, 0) }
-            if what == "another folder" {
+            if what.hasPrefix("another folder") {
                 try manager.moveItem(at: folder, to: aside)
                 try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+                if what != "another folder" { try Data("somebody".utf8).write(to: aside.appending(path: "Panorama.dng"), options: .atomic) }
             } else if ["a file", "a link", "a folder", "no file"].contains(what) { try manager.moveItem(at: file, to: aside) }
-            if what == "a file" || what == "another folder" { try Data("somebody".utf8).write(to: file) }
+            if what == "a file" || what.hasPrefix("another folder") { try Data("somebody".utf8).write(to: file) }
             if what == "a link" { try manager.createSymbolicLink(at: file, withDestinationURL: aside) }
             if what == "a folder" { try manager.createDirectory(at: file, withIntermediateDirectories: true) }
+            if what == "no Trash" { setenv("FLOWSTATE_HOME", file.path, 1) }
             let place = await made.takeBack()
+            setenv("FLOWSTATE_HOME", root.path, 1)
             chmod(folder.path, 0o755)
-            let kept = (try? Data(contentsOf: thrown)).map { String(decoding: $0, as: UTF8.self) }
-            try expect(place == known && manager.fileExists(atPath: file.path) == (known == .left || known == .unknown) && kept == (known != .trashed ? nil : what.contains("version") ? "PANORAMA" : "panorama"),
-                       "Stop with \(what) in the place of its panorama: \(place), \(kept ?? "nothing") in the Trash")
+            if known == .trashed { thrown.append(what.contains("version") ? "PANORAMA" : "panorama") }
+            let kept = ["Panorama.dng", "Panorama-2.dng"].compactMap { try? String(contentsOf: trash.appending(path: $0), encoding: .utf8) }
+            try expect(place == known && manager.fileExists(atPath: file.path) == (known == .left || known == .unknown) && kept == thrown,
+                       "Stop with \(what) in the place of its panorama: \(place), \(kept) in the Trash")
             try? manager.removeItem(at: aside)
         }
 
