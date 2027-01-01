@@ -102,6 +102,8 @@ import UniformTypeIdentifiers
         try await comparisonTIFFChecks(photo, engine: engine, root: root)
         try await exportFailureChecks(engine: engine, root: root)
         try await panoramaChecks(home)
+        try await doubleChecks(home)
+        try await mergedFileChecks(home)
         try await engineChecks(photo, root: root)
         try await savedTileChecks(root)
         try await canvasChecks(root)
@@ -697,6 +699,7 @@ import UniformTypeIdentifiers
             // Memory counts for the whole process, so nothing else may run yet.
             if part != "1/2" {
                 try await gridMemoryChecks()
+                try await auditMemoryChecks()
                 try await exportMemoryChecks()
                 try await apart { root, _ in try await smallNoiseChecks(root) }
             }

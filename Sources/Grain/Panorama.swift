@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 import GrainZig
 import ImageIO
-import os
 
 /// Overlapping RAW photos joined into one. Holds small copies of them, so the
 /// originals can go offline until the full-size merge reads them again.
@@ -26,9 +25,6 @@ package final class Panorama: @unchecked Sendable {
     }
 
     deinit { sg_panorama_release(handle) }
-
-    /// For checks. The drive is full after this many bytes of a panorama.
-    package static let room = OSAllocatedUnfairLock(initialState: Int.max)
 
     /// One photo per shot, the earliest first. A photo stands for its virtual copies
     /// and for copies of its file, whatever their times say, and a RAW for the JPEG
@@ -125,30 +121,15 @@ package final class Panorama: @unchecked Sendable {
         return context.makeImage()
     }
 
-    /// Opening the result takes more memory than joining the photos. A size from
-    /// small pictures can be off by `error`, so then only a clear case counts.
     static func tooLarge(_ size: CGSize, memory: UInt64, error: Double = 0) -> String? {
-        // Whole tiles of 256 pixels, at 6 bytes each
-        let file = (size.width / 256).rounded(.up) * (size.height / 256).rounded(.up) * 393_216 + 1e6
-        let largest = Double(PhotoBudget.limit(memory) / 6), pixels = size.width * size.height
-        let room = Double(PhotoBudget.maximumPixels(memory))
-        let excess = max(file / largest, pixels / room, max(size.width, size.height) / 65535)
-        guard excess > 1 + error else { return nil }
-        // Rounded apart, so that a close case doesn't read as if it fits.
-        return "This panorama would have about \(Int((pixels / 1e6).rounded(.up)).formatted()) megapixels. This Mac can open about \(Int(pixels / excess / 1e6).formatted()). Choose fewer photos."
+        MergedFile.tooLarge(size, memory: memory, error: error).map { "This panorama would have \($0) Choose fewer photos." }
     }
 
     fileprivate func write(_ frame: EngineFrame, at index: Int, original: Data, to fd: Int32) throws {
-        func check(_ status: Int32) throws {
-            let code = errno
-            try Task.checkCancellation()
-            if status == SG_PANORAMA_DISK { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
-            guard status == 0 else { throw Failure("Could not merge \(photos[index].name).") }
-        }
         try original.withUnsafeBytes {
-            let bytes = $0.bindMemory(to: UInt8.self)
-            if index == 0 { try check(sg_panorama_begin(handle, bytes.baseAddress, bytes.count, frame.handle, fd, Self.room.withLock { $0 })) }
-            try check(sg_panorama_merge(handle, index, bytes.baseAddress, bytes.count, frame.handle) { Task.isCancelled })
+            let bytes = $0.bindMemory(to: UInt8.self), name = photos[index].name
+            if index == 0 { try MergedFile.check(sg_panorama_begin(handle, bytes.baseAddress, bytes.count, frame.handle, fd, MergedFile.room.withLock { $0 }), name) }
+            try MergedFile.check(sg_panorama_merge(handle, index, bytes.baseAddress, bytes.count, frame.handle) { Task.isCancelled }, name)
         }
     }
 
@@ -165,12 +146,14 @@ extension Imaging {
     /// photographer when these photos can't make a panorama on this Mac.
     @concurrent package nonisolated func sketch(_ chosen: [Photo]) async throws -> Panorama.Sketch {
         // A panorama that lies among its photos would only repeat them.
-        let joined = await withTaskGroup { group in
-            for photo in chosen { group.addTask { await Self.isPanorama(photo) ? photo : nil } }
-            return await group.reduce(into: [Photo.ID: Photo]()) { if let photo = $1 { $0[photo.id] = photo } }
+        let merged = await withTaskGroup { group in
+            for photo in chosen { group.addTask { (photo, await Self.merged(photo)) } }
+            return await group.reduce(into: [Photo.ID: MergedFile]()) { $0[$1.0.id] = $1.1 }
         }
-        let shots = chosen.filter { joined[$0.id] == nil }
-        if shots.count < 2, let photo = joined.values.first { throw Failure("\(photo.name) is already a panorama. Choose at least two single photos.") }
+        let shots = chosen.filter { merged[$0.id] == nil }
+        if shots.count < 2, let photo = chosen.first(where: { merged[$0.id] != nil }) {
+            throw Failure("\(photo.name) is already a \(merged[photo.id] == .double ? "double exposure" : "panorama"). Choose at least two single photos.")
+        }
         if let reason = Panorama.refusal(shots) { throw Failure(reason) }
         let panorama = try Panorama(shots)
         do {
@@ -212,83 +195,20 @@ extension Imaging {
         return panorama
     }
 
-    /// Reads one original at a time and saves the panorama next to the first
-    /// photo. Nothing stays behind when it fails or stops.
+    /// Reads one original at a time and saves the panorama next to the first photo.
     @concurrent package nonisolated func merge(_ panorama: Panorama, avoiding taken: Set<PathKey>) async throws -> PublishedFile {
-        let first = panorama.photos[0].url, folder = first.deletingLastPathComponent()
-        let location = WriteLocation(folder)
-        try await Self.findOriginals(panorama.photos)
-        do {
-            let parent = try DestinationDirectory(folder), directory = parent.fileDescriptor
-            let temporary = ".flowstate-\(UUID().uuidString).partial"
-            let fd = openat(directory, temporary, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
-            guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-            var published = false
-            defer {
-                if !published { unlinkat(directory, temporary, 0) }
-                close(fd)
-            }
-            flock(fd, LOCK_EX | LOCK_NB)
-            for (index, photo) in panorama.photos.enumerated() {
-                try Task.checkCancellation()
-                try await withPhoto(photo, .importing) {
-                    var original = try await engine.read(photo)
-                    try Task.checkCancellation()
-                    let frame = try EngineFrame(original)
-                    // The panorama copies its time from here.
-                    if index == 0, case .corrected(let copy) = photo.newTime(original) { original = copy }
-                    try panorama.write(frame, at: index, original: original, to: fd)
-                }
-            }
-            try Self.flush(fd)
-            try parent.checkDirectory(folder, during: "merge")
-            let stem = first.deletingPathExtension().lastPathComponent + "-Panorama"
-            var suffix = 1
-            while !published {
-                try Task.checkCancellation()
-                let url = folder.appending(path: (suffix == 1 ? stem : try numbered(stem, suffix)) + ".dng", directoryHint: .notDirectory)
-                suffix += 1
-                if taken.contains(PathKey(url.path)) { continue }
-                do { try Self.publishExclusive(temporary, to: url.lastPathComponent, in: directory) }
-                catch let error as POSIXError where error.code == .EEXIST { continue }
-                published = true
-                let file = PublishedFile(url, in: parent, descriptor: fd)
-                try? Self.flush(directory)
-                return file
-            }
-            throw CancellationError()
-        } catch is CancellationError { throw CancellationError() }
-        catch {
-            try await Self.findOriginals(panorama.photos)
-            throw Failure(location.panoramaFailure(error))
+        let first = panorama.photos[0].url
+        return try await saveMerged(panorama.photos, as: first.deletingPathExtension().lastPathComponent + "-Panorama", avoiding: taken) { index, frame, original, fd in
+            try panorama.write(frame, at: index, original: original, to: fd)
         }
-    }
-
-    // Names the first photo that has gone, as its own error would only say that a file doesn't exist.
-    private static func findOriginals(_ photos: [Photo]) async throws {
-        for photo in photos {
-            try Task.checkCancellation()
-            if try await EngineQueue.stamp(photo) == nil { throw Failure("\(photo.name) isn’t available. Reconnect its drive and try again.") }
-        }
-    }
-
-    // Offline photos may be, but then the merge can't start.
-    private static func isPanorama(_ photo: Photo) async -> Bool {
-        guard photo.format == "DNG" else { return false }
-        return (try? await PhotoBudget.reading(photo.url) {
-            let file = try FileHandle(forReadingFrom: photo.url)
-            defer { try? file.close() }
-            guard let start = try file.read(upToCount: 128 << 10) else { return false }
-            return start.withUnsafeBytes { sg_panorama_made($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
-        }) ?? false
     }
 
     // The picture that Add or Develop saved, without the photo's edits.
-    private nonisolated func smallPicture(_ photo: Photo) async -> CGImage? {
+    nonisolated func smallPicture(_ photo: Photo, edge: Int = 512) async -> CGImage? {
         var photo = photo
         photo.edits = photo.initialEdits
-        if let camera = file(Self.key(photo, "embedded")).flatMap({ Self.read($0, edge: 512) }) { return camera }
-        return await availableProxy(photo).flatMap { Self.read($0, edge: 512) }
+        if let camera = file(Self.key(photo, "embedded")).flatMap({ Self.read($0, edge: edge) }) { return camera }
+        return await availableProxy(photo).flatMap { Self.read($0, edge: edge) }
     }
 
     // From the reduction that Develop saved, or the original. The photo keeps its

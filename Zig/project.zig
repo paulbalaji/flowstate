@@ -952,7 +952,7 @@ fn preserve(a: std.mem.Allocator, old: Json, new: *Json, parent: []const u8, def
             // This profile belongs to the edit that just moved into history.
             continue;
         } else if (!listed(parent, "mixer grading primaries grayMixer") and
-            !listed(key, "pending focus virtualCopy stack snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked proRAWColour rendering earlier earlierProRAW serial focalLength aperture iso shutter tint white vibrance framing glow repairs masks sensorOrientation grayMixer perspective"))
+            !listed(key, "pending focus virtualCopy stack snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked noiseReduced recipe written proRAWColour rendering earlier earlierProRAW serial focalLength aperture iso shutter tint white vibrance framing glow repairs masks sensorOrientation grayMixer perspective"))
         {
             try new.object.put(a, key, prior);
             changed = true;

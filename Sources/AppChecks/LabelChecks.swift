@@ -162,6 +162,12 @@ import SwiftUI
             try draw(sheet.rawValue, buttons: ["Check all", "Check none", "Modified", "Cancel"])
         case .statistics:
             try draw(sheet.rawValue, buttons: ["Done"])
+        case .double:
+            // It lives on the two photos it was opened with.
+            lib.sheet = nil
+            lib.selectAll()
+            lib.beginDouble()
+            try draw(sheet.rawValue, buttons: ["Cancel", "Merge"])
         default:
             try draw(sheet.rawValue, buttons: ["Cancel"])
         }

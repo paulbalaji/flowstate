@@ -40,7 +40,7 @@ enum Ordering: String, CaseIterable, Codable {
 
 enum Sheet: String, CaseIterable, Identifiable {
     case ingest, classicImport, export, album, credit, time, rename, statistics, findOriginals
-    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective, panorama
+    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective, panorama, double
     var id: String { rawValue }
 }
 
@@ -914,7 +914,7 @@ final class Library {
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
                 whenOpened = (active.map { [$0] } ?? [], active)
-            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective, .panorama:
+            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective, .panorama, .double:
                 whenOpened = (selection, active)
             default:
                 whenOpened = ([], nil)
@@ -922,6 +922,7 @@ final class Library {
             if sheet == .export, exportDraft == nil, exportSummary == nil, exportProgress == nil { exportDraft = ExportDraft() }
             if let sheetSource { readOrientation(of: [sheetSource]) }
             if sheet == nil { editingPreset = nil }
+            if sheet != .double { double?.close(); double = nil }
             if sheet != .export { exportNotice = nil; exportAsked = false }
             if sheet == .ingest, importDraft == nil || offeredCard != nil || !reviewAdditions.isEmpty || !droppedFiles.isEmpty {
                 importDraft?.probing?.cancel()
@@ -932,6 +933,7 @@ final class Library {
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
         }
     }
+    var double: DoubleSession?
     var trackedFolders: [URL]
     var offlineFolders = [URL]()
     var scanningFolders = false
@@ -2342,6 +2344,7 @@ final class Library {
             try save(changed)
             if editsOnly && skippedEdit { unsay(status) }
             if let inverse {
+                inverses.add(inverse)
                 let pending = changed.contains(where: \.needsDetails) ? inverse : nil
                 if let pending { pendingUndo.add(pending) }
                 registerUndo(pending: pending) { library in
@@ -2413,6 +2416,7 @@ final class Library {
     // Give provisional edits separate targets so UndoManager can drop
     // empty actions from either stack without losing the rest of a group.
     @ObservationIgnored private let pendingUndo = NSHashTable<PhotoModel.Inverse>.weakObjects()
+    @ObservationIgnored private let inverses = NSHashTable<PhotoModel.Inverse>.weakObjects()
 
     private static let undoSkipped = "Undo skipped while saving. Try again."
     private static let redoSkipped = "Redo skipped while saving. Try again."
@@ -2674,13 +2678,13 @@ final class Library {
             Dictionary(uniqueKeysWithValues: family.map { ($0.virtualCopy, $0) })
         }
         var moved = [Int]()
-        var relinked = [Photo.ID: Photo]()
+        var relinked = [Photo.ID: Photo](), before = [Photo.ID: Photo]()
         for i in photos.indices {
             let old = photos[i]
             guard var updated = replacements[old.url]?[old.virtualCopy] else { continue }
             // The background read may have finished while the move was being checked.
             if updated.needsOrientation, updated.digest == old.digest { updated.takeOrientation(from: old) }
-            if let source = copied?.source, source.id == old.id, source.digest == updated.digest {
+            if let source = copied?.source, source.id == old.id, source.digest == old.digest {
                 copied?.source = updated.restoringChanges(from: source)
             }
             if lastDevelopID == old.id { lastDevelopID = updated.id }
@@ -2688,7 +2692,7 @@ final class Library {
             if current == old.id { current = updated.id }
             if draft?.id == old.id { draft = nil }
             if let mark = exporting.removeValue(forKey: old.id) { exporting[updated.id] = mark }
-            relinked[old.id] = updated
+            (relinked[old.id], before[old.id]) = (updated, old)
             moved.append(i)
             viewer.engine.checked(updated.url)
             moveUnread(old, to: updated)
@@ -2706,9 +2710,9 @@ final class Library {
         whenOpened.photos = whenOpened.photos.map(snapshot)
         whenOpened.source = whenOpened.source.map(snapshot)
         removedFromExport = removedFromExport.map { relinked[$0]?.id ?? $0 }
-        replacement?.relink(relinked)
-        viewedExport?.relink(relinked)
-        for i in unreadExports.indices { unreadExports[i].relink(relinked) }
+        replacement?.relink(relinked, from: before)
+        viewedExport?.relink(relinked, from: before)
+        for i in unreadExports.indices { unreadExports[i].relink(relinked, from: before) }
         index(moved: true, changed: moved)
         let remaining = originalIssues.filter { families[$0.key] == nil }
         if remaining.isEmpty && scope == .unavailable { scope = .all }
@@ -2728,7 +2732,7 @@ final class Library {
     /// The originals an Add under way has finished so far.
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
 
-    private func addReferences(_ files: [URL], batch: ImportBatch,
+    private func addReferences(_ files: [URL], batch: ImportBatch, written: Photo.Written? = nil,
                                follow: @escaping @MainActor () -> Bool) async throws {
         var queue = JobQueue(count: files.count)
         let generation = jobGeneration
@@ -2828,7 +2832,8 @@ final class Library {
                         queue.finish(skipped: 1)
                         continue
                     }
-                    let details = try await viewer.admitReference(pending)
+                    var details = try await viewer.admitReference(pending)
+                    if details.digest == written?.digest { details.written = written }
                     let currentStamp: FileStamp? = if pending.pendingStamp == nil { try await EngineQueue.stamp(pending) } else { stamp }
                     try await project.saves.drain()
                     try Task.checkCancellation()
@@ -2918,9 +2923,25 @@ final class Library {
         }
     }
 
-    /// Saves the panorama next to its first photo and adds it to the project.
-    /// Stop puts a finished one in the Trash.
     func merge(_ panorama: Panorama) {
+        merge(panorama.photos) { [viewer] taken in try await viewer.merge(panorama, avoiding: taken) }
+    }
+
+    func merge(_ double: DoubleExposure) {
+        merge(double.photos) { [viewer] taken in try await viewer.merge(double, avoiding: taken) }
+    }
+
+    /// Writes a double exposure again. If the app ends before the project knows the new file, a tracked folder must
+    /// not offer it as a new photo.
+    func update(_ photo: Photo, with double: DoubleExposure) {
+        merge(double.photos, over: photo) { [viewer, saves = project.saves] taken in
+            try await viewer.merge(double, over: photo, avoiding: taken) { digest in try await saves.perform { try $0.hide(digest) } }
+        }
+    }
+
+    /// Saves one new photo next to the first of these and adds it to the project, or moves `old` there.
+    /// Stop puts a finished one in the Trash.
+    private func merge(_ parts: [Photo], over old: Photo? = nil, write: @escaping (_ taken: Set<PathKey>) async throws -> PublishedFile) {
         guard job == nil else { return }
         sheet = nil
         let work = UnfinishedWork(kind: .merging, left: 1, total: PhotoCount(files: 1, pairs: 0))
@@ -2928,7 +2949,8 @@ final class Library {
         var made: PublishedFile?
         run(wait: "Finish merging first", work: work, finally: { [self] in
             guard let made, model.find(PathKey(made.url.path)) == nil else { return }
-            let place = await made.takeBack(), name = made.url.lastPathComponent
+            // A project that has just gone may have been saved with it.
+            let place = project.atOriginalPath ? await made.takeBack() : .unknown, name = made.url.lastPathComponent
             let words: String? = switch place {
             case .trashed: "\(name) is in the Trash."
             case .left: "\(name) was left in the folder."
@@ -2940,20 +2962,53 @@ final class Library {
             else if let words, givenUp == generation { status = "Cancelled. \(words)" }
         }) { [self] in
             let revision = selectionRevision
-            incoming = ([], false)
+            if old == nil { incoming = ([], false) }
             defer { if generation == jobGeneration { incoming = nil } }
-            status = "Merging \(PhotoCount(files: panorama.photos.count, pairs: 0).label)…"
-            let merged = try await viewer.merge(panorama, avoiding: Set(photos.map { PathKey($0.url.path) })), file = merged.url
+            status = "Merging \(PhotoCount(files: parts.count, pairs: 0).label)…"
+            let merged = try await write(Set(photos.map { PathKey($0.url.path) })), file = merged.url
             made = merged
             try Task.checkCancellation()
             guard generation == jobGeneration else { return }
-            let batch = try await ImportBatch(engine: worker, destination: nil, photographer: panorama.photos[0].photographer, library: photos)
-            try await addReferences([file], batch: batch) { false }
+            if let old { return try await move(old, to: merged, frame: parts[0]) }
+            let batch = try await ImportBatch(engine: worker, destination: nil, photographer: parts[0].photographer, library: photos)
+            try await addReferences([file], batch: batch, written: merged.written) { false }
             guard generation == jobGeneration, let place = model.find(PathKey(file.path)) else { return }
-            let dated = photos[place].capture == panorama.photos[0].displayCapture
+            let dated = photos[place].capture == parts[0].displayCapture
             if error == nil { status = "Saved \(file.lastPathComponent)" + (dated ? "" : ". Couldn’t update the capture time.") }
             if revision == selectionRevision, model.find(photos[place].id, visible: true) != nil { select(photos[place]) }
         }
+    }
+
+    /// Moves a double exposure on to the file that Update has just written for it, with its edits and its virtual
+    /// copies. Until the project is saved nothing has changed, and the last edit under the old name comes before that.
+    private func move(_ photo: Photo, to made: PublishedFile, frame: Photo) async throws {
+        let generation = jobGeneration
+        var found = try await worker.withPhoto(frame, .importing) { [worker] in try await worker.ingest(made.url) }
+        guard found.digest == made.written.digest, found.recipe != nil else { throw Failure("The new file can’t be opened. Nothing has changed.") }
+        found.written = made.written
+        var slots = [Int]()
+        repeat {
+            try await project.saves.drain()
+            try Task.checkCancellation()
+            guard generation == jobGeneration else { return }
+            slots = photos.indices.filter { photos[$0].url == photo.url }
+            guard !slots.isEmpty else { throw Failure.changedOriginal }
+            guard keepBeforeRelink(Set(slots.map { photos[$0].id })) else { throw Failure(error ?? "Finish the current edit before updating.") }
+        } while project.saves.hasPendingChanges
+        let family = slots.map { photos[$0] }, moved = family.map { $0.updated(from: found) }
+        try project.move(family, to: moved)
+        applyRelinks([photo.url: moved])
+        for (slot, old) in zip(slots, family) { model.fit(at: slot, from: old.uprightSize, to: found.uprightSize, inverses: inverses.allObjects) }
+        if moved.contains(where: { $0.id == current }) { endPreview() }
+        // Stop comes too late now, and so does Quit.
+        let place = await Task { [viewer, photos] in await viewer.clear(family[0], in: photos) }.value
+        guard generation == jobGeneration, error == nil else { return }
+        let rest = switch place {
+        case .trashed: ". The earlier file is in the Trash."
+        case .left, .unknown: ". \(photo.name) stays in the folder."
+        case .gone: ""
+        }
+        status = "Saved as \(made.url.lastPathComponent)" + rest
     }
 
     func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, listed: [URL]? = nil, known: [URL: ImportedPhotos.Copy] = [:], others: String? = nil,
@@ -3415,9 +3470,9 @@ final class Library {
         var retry: DeliveryBatch?
         var outcomes: [Photo.ID: ExportOutcome]
 
-        mutating func relink(_ candidates: [Photo.ID: Photo]) {
-            let moved = batch.relink(candidates)
-            retry?.relink(moved)
+        mutating func relink(_ candidates: [Photo.ID: Photo], from before: [Photo.ID: Photo]) {
+            let moved = batch.relink(candidates, from: before)
+            retry?.relink(moved, from: before)
             for i in groups.indices {
                 for j in groups[i].items.indices { groups[i].items[j].relink(moved) }
             }
@@ -3918,8 +3973,10 @@ extension Library {
             library.model.updated.formUnion(updated)
             library.model.rawReview.formUnion(rawReview)
             library.index(moved: true, changed: slots, restoring: ids)
-            for (slot, history) in zip(slots, histories) {
-                for edits in history.reversed() { library.model.remember(edits, at: slot) }
+            for (i, slot) in slots.enumerated() {
+                for edits in histories[i].reversed() { library.model.remember(edits, at: slot) }
+                let size = removed[i].uprightSize, now = records[i].uprightSize
+                if size != now { library.model.fit(at: slot, from: size, to: now, inverses: library.inverses.allObjects) }
             }
             if library.model.find(records[0].id, visible: true) != nil { library.select(records[0]) }
             library.monitor?.request()

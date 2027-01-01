@@ -382,4 +382,17 @@ extension Checks {
                    "DNG metadata follows the virtual copy through Undo without changing the edit")
         model.remove([0, 1])
     }
+
+    /// A changed RAW is read whole, here as long as a merged photo of 32 megapixels.
+    static func auditMemoryChecks() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), file = folder.appending(path: "long.dng")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try syntheticDNG(model: "", at: file)
+        let photo = try await Imaging(previews: folder).ingest(file), long = try FileHandle(forWritingTo: file)
+        for length in [0, 200_000_000] as [UInt64] { try long.truncate(atOffset: length) }
+        try long.close()
+        let before = try megabytes(), issues = try await OriginalAudit(cache: folder).review([photo]).issues, kept = try megabytes() - before
+        try expect(issues == [file: .changed] && kept < 50, "checking a RAW of 200 MB leaves \(Int(kept)) MB behind, at most 50")
+    }
 }

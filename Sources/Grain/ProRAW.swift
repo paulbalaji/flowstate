@@ -7,10 +7,10 @@ import ImageIO
 extension Imaging {
     // Linear DNG stores six bytes per pixel. Leave five times the input
     // for decoding, rendering and delivery. What opens can also be checked.
+    static func dngLimit(_ memory: UInt64) -> Int { max(256 << 20, Int(PhotoBudget.limit(memory) / 6)) }
+
     static func originalLimit(_ url: URL) -> Int {
-        let camera = 256 << 20
-        guard checksSensor(url.pathExtension.lowercased()) else { return camera }
-        return max(camera, Int(PhotoBudget.limit(ProcessInfo.processInfo.physicalMemory) / 6))
+        checksSensor(url.pathExtension.lowercased()) ? dngLimit(ProcessInfo.processInfo.physicalMemory) : 256 << 20
     }
 
     package static func dngDigest(_ url: URL, _ data: Data, checking photo: Photo? = nil) -> String? {

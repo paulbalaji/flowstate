@@ -118,10 +118,12 @@ struct Press {
 extension View {
     /// Everything in the panels that can be held: sliders, their numbers, the curve and the wheels.
     /// The drag belongs to the photo it started on. Photo keys wait for the release, and Escape, Undo or a
-    /// change of photo ends it. `reset` follows every end, `ended` only a drag that counts.
+    /// change of photo ends it. `reset` follows every end, `ended` only a drag that counts. `sized` takes a
+    /// scroll or pinch over it.
     func hold(_ cursor: NSCursor, dragging: NSCursor? = nil, round: Bool = false, help: String = "",
-              changed: @escaping (Press) -> Void, ended: @escaping (Press) -> Void, reset: @escaping () -> Void = {}) -> some View {
-        modifier(Hold(cursor: cursor, dragging: dragging ?? cursor, round: round, help: help, changed: changed, ended: ended, reset: reset))
+              changed: @escaping (Press) -> Void, ended: @escaping (Press) -> Void,
+              sized: ((_ factor: Double, _ point: CGPoint) -> Void)? = nil, reset: @escaping () -> Void = {}) -> some View {
+        modifier(Hold(cursor: cursor, dragging: dragging ?? cursor, round: round, help: help, changed: changed, ended: ended, sized: sized, reset: reset))
     }
 }
 
@@ -132,6 +134,7 @@ private struct Hold: ViewModifier {
     let round: Bool
     let help: String
     let changed, ended: (Press) -> Void
+    let sized: ((Double, CGPoint) -> Void)?
     let reset: () -> Void
 
     func body(content: Content) -> some View {
@@ -193,6 +196,18 @@ final class HoldView: PointerView {
     }
 
     override func mouseDragged(with event: NSEvent) { move(event) }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let sized = area?.hold.sized, area?.enabled == true else { return super.scrollWheel(with: event) }
+        // A mouse wheel counts lines.
+        let distance = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 10)
+        if distance != 0 { sized(exp(min(60, max(-60, distance)) * 0.0035), convert(event.locationInWindow, from: nil)) }
+    }
+
+    override func magnify(with event: NSEvent) {
+        guard let sized = area?.hold.sized, area?.enabled == true else { return super.magnify(with: event) }
+        sized(max(0.1, 1 + event.magnification), convert(event.locationInWindow, from: nil))
+    }
 
     override func mouseUp(with event: NSEvent) {
         press?.point = convert(event.locationInWindow, from: nil)

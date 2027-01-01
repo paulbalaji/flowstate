@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Lay two photos over each other like two exposures on one frame of film, or like two negatives in one enlarger, with **Photo → Merge to Double Exposure…**. Choose how much each one counts, move and size the second photo, and edit the result like any other RAW. **Edit Double Exposure…** opens the two again, and **Update** writes a new file and moves your edits there.
 - Check focus, sharpening, noise and grain at 100% while the whole photo stays in view. In Develop press **N** and click a spot on the photo.
 - Preview twelve films on your own photo, including iPhone ProRAW, in **Basic → Profile**. Adjust Strength, Push and Film Grain, save the film in a preset or apply a matching preset on top. With Auto Sync, V hides or restores each photo’s own film and switches the rest between Monochrome and Colour. Clicking a different tile gives every selected photo the same starting settings. A Monochrome preset without a film of its own keeps a hidden film ready for V to bring back.
 - Import, edit and export Panasonic RW2 photos with V4, 14-bit V6 or V8 compression.
@@ -25,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Check Originals** no longer takes up several gigabytes of memory with a folder of large RAWs.
 - Black and white films no longer jump in brightness when you move **Strength** up from zero after adjusting B&W Mix and tone.
 - **Profile** says when only the first exposure in a multi-shot DNG is used.
 - Import no longer reports unsupported 16-bit Fujifilm RAF files as damaged.

@@ -715,7 +715,7 @@ package actor Imaging {
     @concurrent package nonisolated func checkCopiedRAW(_ photo: Photo) async throws -> String? {
         let bytes = try await engine.read(photo)
         let frame: EngineFrame
-        do { frame = try EngineFrame.forImport(bytes) }
+        do { frame = try EngineFrame.forImport(bytes, start: photo.initialEdits) }
         catch let error where error is CancellationError || error is Unfinished { throw error }
         catch {
             knownUnreadable(photo, error.localizedDescription)
@@ -1721,7 +1721,7 @@ package actor Imaging {
         }
     }
 
-    func exportTIFF(_ image: CGImage, metadata: [CFString: Any] = [:]) throws -> Data {
+    nonisolated func exportTIFF(_ image: CGImage, metadata: [CFString: Any] = [:]) throws -> Data {
         // ImageIO buffers a whole TIFF when writing to a consumer. Give it the
         // publisher's buffer directly, with room for metadata and space to grow.
         guard let data = NSMutableData(capacity: image.bytesPerRow * image.height + (1 << 20)),

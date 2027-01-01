@@ -192,14 +192,14 @@ package final class EngineFrame: @unchecked Sendable {
 
     // A high ISO import develops at full size before reduction. Its private
     // frame can give up the original samples once Colour Noise is applied.
-    static func forImport(_ raw: Data) throws -> EngineFrame {
+    static func forImport(_ raw: Data, start: Edits) throws -> EngineFrame {
         let frame = try EngineFrame(raw)
         try PhotoBudget.checkReader()
-        if frame.needsFit { try frame.filterInPlace(Edits.rawDefaults.rawColour) }
+        if frame.needsFit { try frame.filterInPlace(start.rawColour) }
         return frame
     }
 
-    private func filterInPlace(_ next: RawColour) throws {
+    func filterInPlace(_ next: RawColour) throws {
         guard next.amount > 0 else { return }
         try Task.checkCancellation()
         let result = sg_raw_export_colour(handle, next.amount, next.detail, next.smoothness)
@@ -234,6 +234,29 @@ package final class EngineFrame: @unchecked Sendable {
         repairs = nil
         originalSize = original
         (handle, self.width, self.height, asShot) = (frame, width, height, settings)
+    }
+
+    /// A finished picture as a double exposure takes it, row by row, as both
+    /// together may be large. `original` is the size it stands for.
+    convenience init(picture: CIImage, original: CGSize? = nil, imaging: Imaging) throws {
+        let extent = picture.extent, width = Int(extent.width), height = Int(extent.height), rows = 512
+        try Imaging.checkMemory(width, height, memory: imaging.memory)
+        guard let frame = sg_picture_create(width, height) else { throw Failure("Could not read the image.") }
+        do {
+            let strip = UnsafeMutableBufferPointer<UInt16>.allocate(capacity: width * min(rows, height) * 4)
+            defer { strip.deallocate() }
+            guard let pixels = strip.baseAddress else { throw Failure("Could not read the image.") }
+            for y in stride(from: 0, to: height, by: rows) {
+                let count = min(rows, height - y)
+                let box = CGRect(x: extent.minX, y: extent.maxY - CGFloat(y + count), width: extent.width, height: CGFloat(count))
+                try autoreleasepool { try imaging.renderProPhoto(picture.cropped(to: box), width, pixels) }
+                sg_picture_put(frame, pixels, y, count)
+            }
+        } catch {
+            sg_raw_release(frame)
+            throw error
+        }
+        try self.init(joined: frame, width: width, height: height, original: original ?? extent.size)
     }
 
     deinit {
@@ -501,6 +524,8 @@ package final class EngineFrame: @unchecked Sendable {
     // A drag of Noise draws between three stages, and a mask's edge can cross what one pixel averages at Fit.
     // So Fit at rest is the same picture however the photo got there.
     var needsFit: Bool { sg_raw_needs_fit(handle, 0) || noise.mix != nil }
+    /// The camera has already brightened it area by area.
+    var isProcessed: Bool { sg_raw_processed(handle) }
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
     func image(_ edits: Edits, edge: Int, geometryOnly: Bool, prepared: MaskSet? = nil) throws -> CGImage {
@@ -1426,7 +1451,7 @@ extension Imaging {
         }
     }
 
-    fileprivate nonisolated func renderProPhoto(_ picture: CIImage, _ width: Int, _ address: UnsafeMutablePointer<UInt16>) throws {
+    nonisolated func renderProPhoto(_ picture: CIImage, _ width: Int, _ address: UnsafeMutablePointer<UInt16>) throws {
         guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
         // Core Image also allocates a conversion target. Bound it on smaller
         // Macs. Core Image counts from the bottom, the samples from the top.

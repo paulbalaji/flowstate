@@ -21,7 +21,7 @@ private struct FinishEditKey: EnvironmentKey {
     static let defaultValue: @MainActor () -> Void = {}
 }
 
-private extension sg_slider_geometry {
+extension sg_slider_geometry {
     var centre: Double { thumb_x + thumb_size / 2 }
 }
 

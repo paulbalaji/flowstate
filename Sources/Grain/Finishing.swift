@@ -6,16 +6,30 @@ extension Edits {
         edits.finishing = detail
         return edits
     }()
+
+    /// For a RAW whose noise was reduced before it was written.
+    static let cleanDefaults: Edits = {
+        var edits = Edits()
+        edits.finishing = FinishingEdits()
+        return edits
+    }()
 }
 
 extension Photo {
-    package var initialEdits: Edits { isRaw ? .rawDefaults : Edits() }
+    package var initialEdits: Edits { !isRaw ? Edits() : noiseReduced == true ? .cleanDefaults : .rawDefaults }
+
+    /// For a new photo, once its file is read.
+    mutating func startWithoutNoise() {
+        noiseReduced = true
+        edits = initialEdits
+    }
 
     // An import must also protect dormant controls, just as Reset must clear them.
     var hasSavedSettings: Bool { edits != initialEdits }
 
     var effectiveSettings: Edits {
         var value = edits.effective(raw: isRaw)
+        if edits.finishing == nil { value.finishing = initialEdits.finishing }
         if value.cropped && value.cropFrame(photo: uprightSize) == CropFrame(photo: uprightSize) {
             (value.crop, value.framing, value.centerX, value.centerY) = (.original, nil, 0.5, 0.5)
         }

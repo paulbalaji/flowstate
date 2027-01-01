@@ -349,8 +349,9 @@ extension Imaging {
                 (metadata[kCGImagePropertyPixelHeight] as? Int ?? 0) == 0
         }
         guard ext == "dng" else { return false }
-        let model = (metadata[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
-        return !sg_camera_tuned(model, "DNG")
+        let tiff = metadata[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        // A merged file holds no small picture. ImageIO would develop all of it for one.
+        return tiff?[kCGImagePropertyTIFFSoftware] as? String == "flowstate" || !sg_camera_tuned(tiff?[kCGImagePropertyTIFFModel] as? String ?? "", "DNG")
     }
 
     private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Opened {
@@ -376,6 +377,7 @@ extension Imaging {
         let developedSize = Self.needsDevelopedSize(ext, metadata)
         var useEmbedded = embedded && !developedSize && source != nil
         var corrections: sg_lens_corrections?
+        let noiseReduced = ext == "dng" && MergedFile.noiseReduced(bytes)
         var thumbnail: CGImage?
         var reduced: EngineFrame?
         if useEmbedded, let source {
@@ -412,7 +414,8 @@ extension Imaging {
             image = thumbnail
         } else if Self.raw.contains(ext) {
             try PhotoBudget.checkReader()
-            let frame = try EngineFrame.forImport(bytes)
+            let start = noiseReduced ? Edits.cleanDefaults : .rawDefaults
+            let frame = try EngineFrame.forImport(bytes, start: start)
             if developedSize || ext == "raf" {
                 // Store the sensor dimensions and the turn separately.
                 let turn = Int(sg_dng_orientation(frame.handle))
@@ -422,9 +425,9 @@ extension Imaging {
                 properties[kCGImagePropertyPixelHeight] = sideways ? frame.width : frame.height
             }
             try PhotoBudget.checkReader()
-            let loupe = try frame.forLoupe(.rawDefaults)
+            let loupe = try frame.forLoupe(start)
             try PhotoBudget.checkReader()
-            image = try develop(loupe, edits: .rawDefaults, edge: 2048)
+            image = try develop(loupe, edits: start, edge: 2048)
             // High ISO Loupe can keep a full-size plane. Only pass on a
             // self-contained reduction already made for the preview.
             if !frame.needsFit, frame.nativeEdge > 2048 { reduced = loupe }
@@ -438,6 +441,8 @@ extension Imaging {
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
         photo.dngDigest = Self.dngDigest(input, bytes)
+        if noiseReduced { photo.startWithoutNoise() }
+        if ext == "dng" { photo.recipe = MergedFile.recipe(bytes) }
         photo.picture = Picture(image)?.signature
         let preview = !useEmbedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         try PhotoBudget.checkReader()

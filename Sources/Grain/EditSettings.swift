@@ -157,6 +157,14 @@ extension Edits {
         return Transfer(result, keys)
     }
 
+    /// The same edits once the photo itself has another shape. Everything keeps its
+    /// place in the frame, and a crop its shape.
+    package func fitted(from old: CGSize, to new: CGSize) -> Edits {
+        var next = receiving(self, upright: new, cropFrom: old).edits
+        if let repairs = try? next.repairs?.fitted(width: Int(new.width), height: Int(new.height)) { next.repairs = repairs }
+        return next
+    }
+
     private func manualFits(_ upright: CGSize) -> Bool {
         let size = TurnedSize(upright: upright, turns: turns).size
         var settings = sg_develop_settings()

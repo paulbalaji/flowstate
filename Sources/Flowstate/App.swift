@@ -251,6 +251,11 @@ struct Flowstate: App {
                 Divider()
                 Button("Merge to Panorama…") { library?.beginPanorama() }
                     .disabled(projects.busy || library?.canPanorama != true)
+                Button("Merge to Double Exposure…") { library?.beginDouble() }
+                    .disabled(projects.busy || library?.canDouble != true)
+                if let library, let photo = library.active, let title = library.editTitle(photo) {
+                    Button(title) { library.editDouble(photo) }.disabled(projects.busy || !library.canStack)
+                }
             }
             CommandGroup(after: .toolbar) {
                 Button("Close-up") { library?.send(.closeUp) }
@@ -532,6 +537,7 @@ struct Workspace: View {
                     case .perspective:
                         if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
                     case .panorama: PanoramaSheet(lib: lib, shots: Panorama.shots(lib.sheetSelection))
+                    case .double: if let double = lib.double { DoubleSheet(lib: lib, session: double) }
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: lib.statisticsPhotos, scope: lib.scope.title, dismiss: lib.cancelPresentation)
@@ -1366,6 +1372,11 @@ struct Workspace: View {
             Divider()
             Button("Merge to Panorama…", action: lib.beginPanorama)
                 .disabled(projects.busy || !lib.canPanorama || !lib.selected.contains(item.id))
+            Button("Merge to Double Exposure…", action: lib.beginDouble)
+                .disabled(projects.busy || !lib.canDouble || !lib.selected.contains(item.id))
+            if let title = lib.editTitle(item) {
+                Button(title) { lib.select(item); lib.editDouble(item) }.disabled(projects.busy || !lib.canStack)
+            }
             Button("Adjust Capture Time…") { if !lib.selected.contains(item.id) { lib.select(item) }; lib.sheet = .time }
             Button("Reveal in Finder") { Finder.reveal(item.url) }
             Button("Locate Original…") { lib.locateOriginal(item) }.disabled(projects.busy)
@@ -1391,6 +1402,7 @@ struct Workspace: View {
                 return true
             }
         }
+        if lib.sheet == .double, !lib.asking, lib.double?.key(event) == true { return true }
         if lib.presenting, event.keyCode == 53 {
             if !event.isARepeat { lib.cancelPresentation() }
             return true

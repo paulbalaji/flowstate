@@ -121,6 +121,9 @@ pub const Prepared = struct {
     rotation: Rotation = .none,
     reduced: bool = false,
     source: ?*const Prepared = null,
+    /// ProPhoto codes of a finished picture instead of camera values. Only a double
+    /// exposure takes them, as light.
+    finished: bool = false,
     meter: tone.Meter = .{},
     he_iso: u16 = 0,
     reduced_raw: bool = false,
@@ -381,17 +384,22 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor
     return 0;
 }
 
-// The temporary panorama frame belongs only to this reader.
-noinline fn decodePanorama(data: []const u8, record: []const u8, destination: ?*Prepared, options: Input) c_int {
+// Keep header validation and its temporary frame out of the sensor readers.
+noinline fn decodeMerged(data: []const u8, json: []const u8, destination: ?*Prepared, options: Input) c_int {
     if (!options.built_in or options.imported or options.detail) return 8;
-    const frame = destination orelse return 0;
-    @import("panorama_file.zig").read(data, record, frame) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+    const merged = @import("merged_file.zig");
+    const status = @import("raw_support.zig").dngStatus;
+    const frame = destination orelse {
+        merged.check(data, json) catch |reason| return status(reason);
+        return 0;
+    };
+    merged.read(data, json, frame, true) catch |reason| return status(reason);
     return 0;
 }
 
 fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     // Before the cameras, whose name a panorama keeps.
-    if (@import("panorama_file.zig").record(data)) |record| return decodePanorama(data, record, destination, options);
+    if (@import("merged_file.zig").record(data)) |record| return decodeMerged(data, record.json, destination, options);
     const support = @import("raw_support.zig");
     inline for (.{ @import("orf.zig"), @import("pef.zig"), @import("rw2.zig") }, .{ support.orf_layout, support.pef_layout, support.rw2_layout }) |reader, layout| {
         if (reader.recognises(data)) return decodeBayer(reader, layout, data, destination, options, sensor);
@@ -1443,19 +1451,11 @@ pub fn joined(src: *const Prepared, w: usize, h: usize, full: usize, headroom: f
 
 const Selection = @import("profile_choice.zig").Selection;
 
-fn profileTone(exposure_ev: f64, lift_shadows: bool, light: bool, samples: *profile.Response) void {
+fn profileTone(exposure: sdr.Exposure, light: bool, samples: *profile.Response) void {
     const power = 1.75;
     const knee = 0.074;
-    const gain = @exp2(exposure_ev);
     for (samples, 0..) |*value, i| {
-        const x = @as(f64, @floatFromInt(i)) / (samples.len - 1);
-        // Apply the calibration gain at black and converge to unity at
-        // sensor white. A plain multiplier would clip the brightest stop.
-        // Some captures need light in the shadows, but the sky is
-        // already at white. Fade a quarter stop out by quarter scale.
-        const shadow = @max(0, 1 - 4 * x);
-        const scale = if (lift_shadows) gain * (1 + (@exp2(0.25) - 1) * shadow * shadow) else gain;
-        const exposed = scale * x / (1 + (scale - 1) * x);
+        const exposed = exposure.at(@as(f64, @floatFromInt(i)) / (samples.len - 1));
         if (light) {
             value.* = exposed;
             continue;
@@ -1603,7 +1603,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
     const lift_shadows = estimated_arw or (frame.model == .nef and frame.model.nef.lift_shadows);
     const settings = edits.develop orelse &stages.Settings{};
-    profileTone(calibration.exposure_ev + offset, lift_shadows, settings.film.table != null, response);
+    const own = sdr.Exposure{ .gain = @exp2(calibration.exposure_ev + offset), .lift = lift_shadows };
+    profileTone(own, settings.film.table != null, response);
     // Keep comparison profiles' exposure assumptions out of our calibration.
     // Highlight Tone Priority is a capture adjustment, like an exposure edit.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -1634,6 +1635,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .capture = @exp2(frame.headroom orelse 0),
         .treatment = .prophoto,
         .response = response,
+        .exposure = own,
         .soften_green = estimated,
         .sony_hues = estimated_arw or frame.model == .a7iv,
         .estimated_cr3 = estimated and frame.model == .cr3,
@@ -1672,7 +1674,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         // Keep the negative's exposure separate from the ordinary tone curve.
         tables.exposure = response.*;
         job.film_response = &tables.exposure;
-        profileTone(calibration.exposure_ev + offset, lift_shadows, false, response);
+        profileTone(own, false, response);
     }
     if (matrix == null) {
         if (settings.masks) |set| {
@@ -3239,7 +3241,7 @@ test "RAW white retains distinct highlight levels in the linear Develop picture"
 test "profile tone deepens shadows and lifts midtones without clipping" {
     for ([_]f64{ 0, measured.cameras.get(.a7iv).exposure_ev }) |ev| {
         var curve: profile.Response = undefined;
-        profileTone(ev, false, false, &curve);
+        profileTone(.{ .gain = @exp2(ev) }, false, &curve);
         try std.testing.expectEqual(0, curve[0]);
         try std.testing.expectEqual(1, curve[4096]);
         for (curve[0..4096], curve[1..]) |x, y| try std.testing.expect(x < y);

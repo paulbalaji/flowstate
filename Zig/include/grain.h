@@ -26,6 +26,7 @@
 #include "lens.h"
 #include "meter.h"
 #include "panorama.h"
+#include "double.h"
 
 #ifdef __cplusplus
 extern "C" {

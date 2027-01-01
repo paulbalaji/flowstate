@@ -59,7 +59,7 @@ extension Checks {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data("panorama".utf8).write(to: file)
             let handle = try FileHandle(forUpdating: file), stamp = try FileStamp(descriptor: handle.fileDescriptor)
-            let made = try PublishedFile(file, in: DestinationDirectory(folder), descriptor: handle.fileDescriptor)
+            let made = try PublishedFile(file, in: DestinationDirectory(folder), descriptor: handle.fileDescriptor, written: .init(digest: "", stem: ""))
             if what.contains("version") { try handle.write(contentsOf: Data((what == "a longer version" ? "PANORAMA+" : "PANORAMA").utf8)) }
             let time = timespec(tv_sec: stamp.seconds + (what == "a later version" ? 3 : 0), tv_nsec: stamp.nanos)
             guard futimens(handle.fileDescriptor, [time, time]) == 0 else { throw Failure("Could not set the time") }
@@ -83,7 +83,7 @@ extension Checks {
             try? manager.removeItem(at: aside)
         }
 
-        let full = WriteLocation(root).panoramaFailure(POSIXError(.ENOSPC))
+        let full = WriteLocation(root).mergeFailure(POSIXError(.ENOSPC))
         try expect(full.hasSuffix(" is full. Free up space and try again. Originals are safe. No partial file was saved."), "a full drive says so")
     }
 }

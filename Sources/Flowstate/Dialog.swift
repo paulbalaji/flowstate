@@ -54,7 +54,7 @@ struct Dialog: View {
 
     var title: String {
         switch sheet {
-        case .ingest, .classicImport, .perspective, .panorama, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: ""
+        case .ingest, .classicImport, .perspective, .panorama, .double, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: ""
         case .smart: "New Smart Collection from Filters"
         case .snapshot: lib.editingSnapshot == nil ? "New Snapshot" : "Rename Snapshot"
         case .removePhoto: lib.sheetSource?.virtualCopy == nil ? "Remove Photo from Project" : "Remove Virtual Copy"
@@ -127,7 +127,7 @@ struct Dialog: View {
     private var fields: some View {
         VStack(alignment: .leading, spacing: Style.groupGap) {
             switch sheet {
-            case .ingest, .classicImport, .perspective, .panorama, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: EmptyView()
+            case .ingest, .classicImport, .perspective, .panorama, .double, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: EmptyView()
             case .snapshot:
                 StudioField("Snapshot name", text: $name, request: lib.sheetField).onAppear { name = lib.snapshotName }
             case .removePhoto:
@@ -180,7 +180,7 @@ struct Dialog: View {
 
     private func valid(_ plan: TimePlan?) -> Bool {
         switch sheet {
-        case .ingest, .classicImport, .perspective, .panorama, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: false
+        case .ingest, .classicImport, .perspective, .panorama, .double, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: false
         case .time: plan != nil
         case .smart: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !smartNameTaken
         case .rename: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !lib.albums.contains(name.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -193,7 +193,7 @@ struct Dialog: View {
         guard !lib.project.saves.paused, lib.error == nil else { return }
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch sheet {
-        case .ingest, .classicImport, .perspective, .panorama, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: break
+        case .ingest, .classicImport, .perspective, .panorama, .double, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: break
         case .smart: lib.saveFilter(named: value)
         case .snapshot: return lib.saveSnapshot(value)
         case .removePhoto: return lib.confirmRemoval()

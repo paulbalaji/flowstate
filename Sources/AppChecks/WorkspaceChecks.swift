@@ -74,6 +74,8 @@ private let longerChecks = [
     "Bursts from Add, Copy, a later import and one after Stop become a stack only on request": "Each import must see the stacks left by the last one.",
     "One click or key says who took the photos, and nobody is chosen without one": "The next import must retain only a confirmed credit.",
     "Cancel and Stop end a panorama at any moment, and other apps don’t": "Each read of a preview and of a merge is a moment of its own, and the next one follows at once.",
+    "Edit Double Exposure opens it as it was, and Update moves the photo with its edits to a new file": "Every Update starts from the file that the one before left.",
+    "A crash right before or after Update saves leaves a whole double exposure, and no folder offers the other file": "The app starts twice for each step, to end there and to open what is left.",
 ]
 
 // Exercise the app and its native bridges without opening
@@ -461,6 +463,16 @@ private let longerChecks = [
     check("A panorama stays out of its own merge and survives Check Originals and Try Again") { try checkPanoramas(root, .retry) }
     check("A panorama follows turns and counts each photo once with virtual copies") { try checkPanoramas(root, .copies) }
     check("A panorama keeps the time that Library shows for its first photo") { try checkPanoramas(root, .time) }
+    check("Merge to Double Exposure lays one photo over another by hand and by key, and the file is what the window showed") { try checkDoubles(root, .window) }
+    check("A double exposure that can’t be read, saved or finished says so and leaves nothing behind") { try checkDoubles(root, .trouble) }
+    check("A double exposure takes edits, snapshots and copies like any photo") { try checkDoubles(root, .afterwards) }
+    check("JPEG, HEIC and TIFF make a double exposure, and one over itself looks the same") { try checkDoubles(root, .pictures) }
+    check("Edit Double Exposure opens it as it was, and Update moves the photo with its edits to a new file") { try checkDoubles(root, .update) }
+    check("The double exposure window shows photos of a few pixels by ten thousand, in front and behind") { try checkDoubles(root, .slivers) }
+    check("A double exposure that the app couldn’t open is refused before it’s written and never gets a name") { try checkDoubles(root, .refusals) }
+    check("A virtual copy that comes back after Update has the new file’s frame and recipe, and its own edits") { try checkDoubles(root, .removal) }
+    check("Copied settings, a held slider and exports follow a double exposure to the file that Update writes") { try checkDoubles(root, .follows) }
+    check("A crash right before or after Update saves leaves a whole double exposure, and no folder offers the other file") { try checkDoubles(root, .crash) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
     check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }
@@ -2520,7 +2532,8 @@ func menuStep(_ name: String) {
     }
     let transform = CommandLine.arguments.last.flatMap(TransformRun.init(rawValue:))
     let panorama = CommandLine.arguments.last.flatMap(PanoramaRun.init)
-    if transform != nil || panorama != nil || CommandLine.arguments.last == "Export" {
+    let double = CommandLine.arguments.last.flatMap(DoubleRun.init)
+    if transform != nil || panorama != nil || double != nil || CommandLine.arguments.last == "Export" {
         // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
         let order = Flowstate.goBehind
         Flowstate.goBehind = {
@@ -2529,7 +2542,7 @@ func menuStep(_ name: String) {
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
                     do {
-                        if let transform { try checkTransformTransfers(projects, transform) } else if let panorama { try checkPanorama(projects, panorama) } else { try checkExportVisits(projects) }
+                        if let transform { try checkTransformTransfers(projects, transform) } else if let panorama { try checkPanorama(projects, panorama) } else if let double { try checkDouble(projects, double) } else { try checkExportVisits(projects) }
                         exit(0)
                     }
                     catch { print(error.localizedDescription); exit(1) }

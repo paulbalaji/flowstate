@@ -819,12 +819,12 @@ package struct DeliveryBatch: Sendable {
 
     // A report still shows the edits used at export, even after Locate Original.
     // A later import can reuse a removed photo’s path. Relink only the
-    // originals in this batch, including their entries in the report.
+    // originals in this batch, including their entries in the report. Update moves a photo on to another picture.
     @discardableResult
-    package mutating func relink(_ candidates: [Photo.ID: Photo]) -> [Photo.ID: Photo] {
+    package mutating func relink(_ candidates: [Photo.ID: Photo], from before: [Photo.ID: Photo]) -> [Photo.ID: Photo] {
         var moved = [Photo.ID: Photo]()
         func match(_ photo: Photo?) {
-            guard let photo, let found = candidates[photo.id], found.sameOriginal(as: photo) else { return }
+            guard let photo, let found = candidates[photo.id], before[photo.id]?.sameOriginal(as: photo) == true else { return }
             moved[photo.id] = found
         }
         for plan in plans {

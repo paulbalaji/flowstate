@@ -34,7 +34,8 @@ def functions(program):
     frame, calls, here, count, page = {}, {}, None, 0, {}
     for line in run("otool", "-tv", program):
         at, _, code = line.partition("\t")
-        if not code:
+        # otool breaks a line in two when it can't read a class it refers to.
+        if not at or not code:
             continue
         address = int(at, 16)
         if address in names:

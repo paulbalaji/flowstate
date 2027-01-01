@@ -11,7 +11,7 @@ const sensor = @import("sample.zig");
 const headroom = @import("profile_headroom.zig");
 const srgb = @import("dcp_map.zig");
 const strips = @import("develop.zig").strips;
-const file = @import("panorama_file.zig");
+const file = @import("merged_file.zig");
 const Prepared = develop.Prepared;
 const Matrix = perspective.Matrix;
 const Vec = align_.Vec;
@@ -460,11 +460,9 @@ pub const Panorama = struct {
         if (self.owners.len == 0) return .invalid;
         const first = &self.sources[self.position(0)];
         if (!std.meta.eql(first.full, .{ frame.width, frame.height })) return .invalid;
-        if (@max(self.size[0], self.size[1]) > 65535 or self.size[0] * self.size[1] > @import("raw_support.zig").maximum_sites) return .size;
-        const header = try file.Header.init(self.arena.allocator(), original, frame, self.size, self.headroom, first.gain * @exp2(-self.headroom));
-        const across, const down = file.tiles(self.size);
-        try reserve(fd, header.size + across * down * file.tile_bytes);
-        self.output = .{ .fd = fd, .header = header, .room = room };
+        if (!file.fits(self.size)) return .size;
+        const header = try file.Header.init(self.arena.allocator(), original, frame, self.size, self.headroom, first.gain * @exp2(-self.headroom), null);
+        self.output = .{ .file = try .init(header, fd, room) };
         return .ok;
     }
 
@@ -476,7 +474,7 @@ pub const Panorama = struct {
         const index = self.position(photo_index);
         if (output.merged & bit(index) != 0 or frame.colour.storage.len < frame.width * frame.height or
             !std.meta.eql(self.sources[index].full, .{ frame.width, frame.height })) return .invalid;
-        try output.header.shots.agree(original);
+        try output.file.header.shots.agree(original);
         const origin = frame.sensorIndex(0, 0);
         const photo = Picture(sensor.Camera){
             .codes = frame.colour.scale,
@@ -503,41 +501,12 @@ pub const Panorama = struct {
             }
         }
         output.merged |= bit(index);
-        if (@popCount(output.merged) == self.sources.len) try output.put(try output.header.write(), 0);
+        if (@popCount(output.merged) == self.sources.len) try output.file.finish();
         return .ok;
     }
 };
 
-// fstore_t in sys/fcntl.h
-const Space = extern struct {
-    const preallocate = 42;
-    flags: c_uint = 4, // F_ALLOCATEALL
-    mode: c_int = 3, // F_PEOFPOSMODE
-    offset: i64 = 0,
-    length: i64,
-    allocated: i64 = 0,
-};
-
-// Asks for the whole space at once. Some drives can't promise it.
-fn reserve(fd: c_int, length: usize) !void {
-    if (comptime @import("builtin").os.tag.isDarwin()) {
-        var space = Space{ .length = @intCast(length) };
-        if (std.c.fcntl(fd, Space.preallocate, &space) == -1 and std.c._errno().* == @backingInt(std.c.E.NOSPC)) return error.Disk;
-    }
-    if (std.c.ftruncate(fd, @intCast(length)) != 0) return error.Disk;
-}
-
 const bit = align_.bit;
-
-fn transfer(comptime call: anytype, fd: c_int, bytes: anytype, offset: usize) !void {
-    var done: usize = 0;
-    while (done < bytes.len) {
-        const n = call(fd, bytes[done..].ptr, bytes.len - done, @intCast(offset + done));
-        if (n < 0 and std.c._errno().* == @backingInt(std.c.E.INTR)) continue;
-        if (n <= 0) return error.Disk;
-        done += @intCast(n);
-    }
-}
 
 const Preview = struct {
     composer: Compose(RGB),
@@ -552,20 +521,9 @@ const Preview = struct {
 };
 
 const Output = struct {
-    fd: c_int,
-    header: file.Header,
-    /// Where a check pretends that the drive is full.
-    room: usize,
+    file: file.Writer,
     /// A bit for every photo in the file so far.
     merged: u32 = 0,
-
-    fn put(self: *const Output, bytes: []const u8, at: usize) !void {
-        if (at + bytes.len > self.room) {
-            std.c._errno().* = @backingInt(std.c.E.NOSPC);
-            return error.Disk;
-        }
-        try transfer(std.c.pwrite, self.fd, bytes, at);
-    }
 
     const Job = struct {
         output: *const Output,
@@ -590,23 +548,22 @@ const Output = struct {
             if (photos & bit(self.composer.index) == 0) return;
             const tile = try std.heap.c_allocator.create(Tile);
             defer std.heap.c_allocator.destroy(tile);
-            const at = self.output.header.size + i * file.tile_bytes;
             const bytes = std.mem.sliceAsBytes(&tile.codes);
-            if (photos & self.output.merged != 0) try transfer(std.c.pread, self.output.fd, bytes, at) else @memset(bytes, 0);
+            if (photos & self.output.merged != 0) try self.output.file.get(bytes, i) else @memset(bytes, 0);
             @memset(&tile.light, @splat(0));
             self.composer.add(box, &tile.light, file.edge);
             for (&tile.codes, &tile.light) |*code, light| {
                 const sum = @as(RGB, @floatFromInt(@as(@Vector(3, u16), code.*))) + light * @as(RGB, @splat(65535));
                 code.* = @as(@Vector(3, u16), @round(capped(sum)));
             }
-            try self.output.put(bytes, at);
+            try self.output.file.put(bytes, i);
         }
     };
 };
 
 // A small bright point may exceed the headroom measured on the proof.
 // Keep the channel ratios in both the preview and the file.
-fn capped(value: RGB) RGB {
+pub fn capped(value: RGB) RGB {
     const peak = @reduce(.Max, value);
     return if (peak > 65535) value * @as(RGB, @splat(65535 / peak)) else value;
 }
@@ -665,7 +622,8 @@ pub fn Picture(comptime Pixel: type) type {
     };
 }
 
-fn cubic(t: f32) [4]f32 {
+/// Shares of the four pixels around a place, `t` past the second.
+pub fn cubic(t: f32) [4]f32 {
     return .{
         ((2 - t) * t - 1) * t / 2,
         ((3 * t - 5) * t * t + 2) / 2,
@@ -814,8 +772,20 @@ fn layout(sources: []const Source) ?Canvas {
     return .{ .scale = scale, .left = first[0], .top = first[1], .width = @intFromFloat(last[0] - first[0] + 1), .height = @intFromFloat(last[1] - first[1] + 1) };
 }
 
-pub export fn sg_panorama_made(start: [*]const u8, len: usize) bool {
-    return file.record(start[0..len]) != null;
+/// 0 for a file that flowstate didn't merge.
+pub export fn sg_merged_kind(start: [*]const u8, len: usize) c_int {
+    return if (file.record(start[0..len])) |record| @backingInt(record.kind) else 0;
+}
+
+/// Inside `start`, or null for a file that flowstate didn't merge.
+pub export fn sg_merged_record(start: [*]const u8, len: usize, size: *usize) ?[*]const u8 {
+    const record = file.record(start[0..len]) orelse return null;
+    size.* = record.json.len;
+    return record.json.ptr;
+}
+
+pub export fn sg_merged_noise_reduced(start: [*]const u8, len: usize) bool {
+    return file.noiseReduced(start[0..len]);
 }
 
 pub export fn sg_panorama_create(count: usize) ?*Panorama {
@@ -1113,16 +1083,16 @@ fn mergedFile(scene: enum { plain, equal, bracket }) !void {
     const fd = stdio.fileno(out);
     // No drive holds this much.
     if (comptime @import("builtin").os.tag.isDarwin()) {
-        try t.expectError(error.Disk, reserve(fd, 1 << 45));
+        try t.expectError(error.Disk, file.reserve(fd, 1 << 45));
         try t.expectEqual(@backingInt(std.c.E.NOSPC), std.c._errno().*);
     }
     try t.expectEqual(0, sg_panorama_begin(self, "", 0, &frames[0], fd, std.math.maxInt(usize)));
     for ([_]usize{ 1, 0 }) |i| try t.expectEqual(0, sg_panorama_merge(self, i, "", 0, &frames[i], null));
     try t.expectEqual(1, sg_panorama_merge(self, 0, "", 0, &frames[0], null));
     const across, const down = file.tiles(self.size);
-    const data = try t.allocator.alloc(u8, self.output.?.header.size + across * down * file.tile_bytes);
+    const data = try t.allocator.alloc(u8, self.output.?.file.header.size + across * down * file.tile_bytes);
     defer t.allocator.free(data);
-    try transfer(std.c.pread, fd, data, 0);
+    try file.transfer(std.c.pread, fd, data, 0);
     var joined: ?*Prepared = null;
     var size: [2]usize = undefined;
     try t.expectEqual(0, develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &joined, &size[0], &size[1]));

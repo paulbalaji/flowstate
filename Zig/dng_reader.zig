@@ -1346,6 +1346,16 @@ pub fn checkedProblem(root: Ifd) anyerror {
 
 /// Parse the complete frame before handing ownership to the shared pipeline.
 pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
+    return open(root, found, true);
+}
+
+/// What `prepare` would refuse, without decoding a pixel. Its frame has none.
+pub fn inspect(root: Ifd) !develop.Prepared {
+    const frame = try open(root, null, false);
+    return if (try damagedStorage(root.data)) error.TruncatedBlock else frame;
+}
+
+fn open(root: Ifd, found: ?*Grid, comptime decoded: bool) !develop.Prepared {
     if (root.find(50706) == null) return error.MissingDngVersion;
     const raw = try rawDirectory(root);
     if (raw.offset != root.offset and try checkedCamera(raw)) return error.CheckedCamera;
@@ -1388,7 +1398,7 @@ pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
         if (@abs(baseline + offset) <= 16) baseline += offset else estimated = true;
     }
     if (found) |grid| grid.guessed_white = !recorded;
-    const pixels, const measured = if (linear) blk: {
+    const pixels: []Camera, const measured = if (!decoded) .{ &.{}, null } else if (linear) blk: {
         const rgb = try rgbFrame(raw, g);
         break :blk .{ rgb, noise.estimateCamera(rgb, g.cols, .{}) };
     } else try cameraFrame(raw, g, red, neutral, found);

@@ -4,7 +4,7 @@ import os
 
 package struct Failure: LocalizedError {
     static let unreadableOriginal = Failure("Can’t read the original. Reconnect the drive or locate the original in Library.")
-    static let changedOriginal = Failure("Original changed since import. Locate the original file in Library.")
+    package static let changedOriginal = Failure("Original changed since import. Locate the original file in Library.")
     package let errorDescription: String?
     package init(_ message: String) { errorDescription = message }
 }
@@ -198,6 +198,10 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         var correctable: Bool
         var requiresLensWarp: Bool?
         var nefWarpChecked: Bool?
+        /// The file's photos had their colour noise reduced before they were merged.
+        var noiseReduced: Bool?
+        var recipe: DoubleExposure.Recipe?
+        var written: Written?
         var edits = Edits()
         // Nil in projects from before versions existed. Read renderingVersion.
         var rendering: Rendering?
@@ -255,7 +259,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
 
     package func rejoining(_ original: Photo) -> Photo {
         precondition(original.virtualCopy == nil)
-        var copy = self
+        var copy = caughtUp(with: original)
         copy.url = original.url
         copy.digest = original.digest
         copy.dngDigest = original.dngDigest
@@ -307,6 +311,12 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     package fileprivate(set) var correctable: Bool { get { record[0].correctable } set { record[0].correctable = newValue } }
     package var requiresLensWarp: Bool? { get { record[0].requiresLensWarp } set { record[0].requiresLensWarp = newValue } }
     var nefWarpChecked: Bool? { get { record[0].nefWarpChecked } set { record[0].nefWarpChecked = newValue } }
+    var noiseReduced: Bool? { get { record[0].noiseReduced } set { record[0].noiseReduced = newValue } }
+    /// How a double exposure was made.
+    package internal(set) var recipe: DoubleExposure.Recipe? { get { record[0].recipe } set { record[0].recipe = newValue } }
+    /// A file that this project merged itself: its checksum then, and its name without a number.
+    package struct Written: Codable, Equatable, Sendable { package let digest, stem: String }
+    package var written: Written? { get { record[0].written } set { record[0].written = newValue } }
     package var edits: Edits { get { record[0].edits } set { record[0].edits = newValue } }
     package internal(set) var rendering: Rendering? { get { record[0].rendering } set { record[0].rendering = newValue } }
     package typealias Mark = (rating: Int, flag: Flag)
@@ -343,23 +353,16 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
             // Keep all edits from the snapshot. Only the source details can
             // have become known between a provisional edit and its Undo.
             restored.pending = pending
-            restored.width = width
-            restored.height = height
-            restored.camera = camera
-            restored.lens = lens
-            restored.capture = capture
-            restored.settings = settings
-            restored.exif = exif
+            restored.takeDetails(from: self)
             if snapshot.pending?.credit == "", snapshot.photographer.isEmpty, let artist = exif?.artist {
                 restored.photographer = artist
             }
-            restored.correctable = correctable
-            restored.requiresLensWarp = requiresLensWarp
-            restored.nefWarpChecked = nefWarpChecked
-            restored.picture = picture
+            // Where its Colour Noise starts only shows once the file is read.
+            if restored.edits.finishing == snapshot.initialEdits.finishing { restored.edits.finishing = initialEdits.finishing }
             restored.rendering = rendering
         } else {
             precondition(virtualCopy == snapshot.virtualCopy)
+            restored = snapshot.caughtUp(with: self)
         }
         restored.exifOrientation = exifOrientation
         restored.orientationRead = orientationRead
@@ -368,6 +371,33 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         restored.dngDigest = dngDigest
         return restored
     }
+
+    /// What only the file says.
+    private mutating func takeDetails(from other: Photo) {
+        (width, height, camera, lens) = (other.width, other.height, other.camera, other.lens)
+        (capture, settings, exif, picture) = (other.capture, other.settings, other.exif, other.picture)
+        (correctable, requiresLensWarp, nefWarpChecked) = (other.correctable, other.requiresLensWarp, other.nefWarpChecked)
+        (noiseReduced, recipe, written) = (other.noiseReduced, other.recipe, other.written)
+    }
+
+    /// The same photo in the file that Update has written for it. Its edits stay.
+    package func updated(from file: Photo) -> Photo {
+        var photo = self
+        let size = uprightSize
+        photo.takeDetails(from: file)
+        (photo.url, photo.digest, photo.dngDigest) = (file.url, file.digest, file.dngDigest)
+        (photo.exifOrientation, photo.orientationRead) = (file.exifOrientation, file.orientationRead)
+        photo.edits = edits.fitted(from: size, to: photo.uprightSize)
+        photo.snapshots = snapshots?.map { snapshot in
+            var next = snapshot
+            next.edits = snapshot.edits.fitted(from: size, to: photo.uprightSize)
+            return next
+        }
+        return photo
+    }
+
+    // Undo can bring back a photo from before Update wrote its file again.
+    private func caughtUp(with now: Photo) -> Photo { now.recipe != nil && !now.sameOriginal(as: self) ? updated(from: now) : self }
 
     package func matches(_ query: String) -> Bool {
         PhotoModel.matches(self, filter: SavedFilter(name: "", search: query))
@@ -426,7 +456,7 @@ package final class Project {
     }
 
     private var closeInBackground = false
-    var atOriginalPath: Bool { sg_project_at_path(db) }
+    package var atOriginalPath: Bool { sg_project_at_path(db) }
     package let previews: URL
 
     package let file: URL
@@ -823,7 +853,7 @@ package final class Project {
             pages.append(String(decoding: UnsafeBufferPointer(start: rows, count: length), as: UTF8.self))
         }
         for photo in restoringEdits { try writeClassicEdits(photo, undo: true) }
-        if !undoClassic && !forgetting { try setRemoved(photos, true) }
+        if !undoClassic && !forgetting { try setRemoved(Self.contents(photos), true) }
         try check(sg_project_commit(db))
         return Removal(rows: pages, classic: undoClassic)
     }
@@ -836,12 +866,13 @@ package final class Project {
             try check(sg_project_restore(db, page, String(decoding: targets, as: UTF8.self), removal.classic))
         }
         for photo in reapplyingEdits { try writeClassicEdits(photo, undo: false) }
-        try setRemoved(photos, false)
+        try setRemoved(Self.contents(photos), false)
         try check(sg_project_commit(db))
     }
 
-    private func setRemoved(_ photos: [Photo], _ removed: Bool) throws {
-        let digests = photos.filter { $0.virtualCopy == nil && !$0.needsDetails }.map(\.digest)
+    private static func contents(_ photos: [Photo]) -> [String] { photos.filter { $0.virtualCopy == nil && !$0.needsDetails }.map(\.digest) }
+
+    private func setRemoved(_ digests: [String], _ removed: Bool) throws {
         try check(sg_project_set_removed(db, String(decoding: JSONEncoder().encode(digests), as: UTF8.self), removed))
     }
 
@@ -1000,6 +1031,31 @@ package final class Project {
         let records = try relinkRecords(moves, relocation: nil)
         for move in moves { try await move.checkUnchanged() }
         return try writeRelinks(moves, records: records, relocation: nil)
+    }
+
+    /// Update has written a double exposure again, as another file. The photo and its virtual copies go there in one
+    /// save, with everything that it says. A tracked folder must not offer the file that they leave.
+    @MainActor package func move(_ family: [Photo], to moved: [Photo]) throws {
+        precondition(!saves.running && !saves.hasPendingChanges)
+        try saveBatch([.init(name: moved[0].name) { project in
+            try project.check(sg_project_begin_relink(project.db))
+            defer { sg_project_rollback(project.db) }
+            for (old, new) in zip(family, moved) {
+                try project.check(sg_project_relink_photo(project.db, old.projectKey, new.projectKey, new.url.absoluteString, ""))
+            }
+            try project.check(sg_project_commit(project.db))
+            try project.save(moved)
+            try project.hide(family[0].digest)
+            try project.hide(moved[0].digest, false)
+        }], token: UUID().uuidString, retry: false)
+    }
+
+    /// Keeps tracked folders from offering these contents as a new photo.
+    package func hide(_ digest: String, _ hidden: Bool = true) throws {
+        try check(sg_project_begin_removal(db))
+        defer { sg_project_rollback(db) }
+        try setRemoved([digest], hidden)
+        try check(sg_project_commit(db))
     }
 
     private func relinkRecords(_ moves: [VerifiedMove], relocation: FolderRelocation?) throws -> RelinkResult {

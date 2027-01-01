@@ -14,7 +14,7 @@ struct UnfinishedWork {
         let importing = kind == .importing
         if kind == .merging {
             alert.messageText = "Quit while merging?"
-            alert.informativeText = "The panorama isn’t finished yet."
+            alert.informativeText = "The new photo isn’t finished yet."
             alert.addButton(withTitle: "Keep Merging")
             alert.addButton(withTitle: "Quit")
             return alert
