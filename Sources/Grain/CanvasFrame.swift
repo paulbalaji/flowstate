@@ -200,6 +200,59 @@ final class PicturePreview {
     // the parsed gradients with the preview that borrows them. A brush
     // or a range limit has inputs outside the record and its own owner.
     private var gradients: (json: String, set: MaskSet)?
+    private var painted: PaintedFit?
+    var paintedMaskOwner: ObjectIdentifier? { painted.map { ObjectIdentifier($0.owner) } }
+
+    private final class PaintedFit {
+        let source: Photo.RenderID
+        let turns: Int
+        let owner: MaskSet
+        let bytes: UInt64
+
+        init(photo: Photo, owner: MaskSet, bytes: UInt64) {
+            source = photo.renderID
+            turns = photo.edits.turns
+            self.owner = owner
+            self.bytes = bytes
+            PhotoBudget.detail(from: 0, to: bytes)
+        }
+
+        deinit { PhotoBudget.detail(from: bytes, to: 0) }
+    }
+
+    // Apply the current mask record to previously rasterised heads.
+    // Only the screen preview borrows these planes.
+    func paintedMask(_ record: MaskRecord, photo: Photo, guide: () throws -> BrushGuide?) throws -> MaskSet? {
+        matchPaintedMask(to: photo)
+        guard !record.incomplete, !record.limited, let book = record.book else { return nil }
+        let set = try MaskSet(record)
+        let w = UInt32(width), h = UInt32(height)
+        if let painted {
+            guard sg_brush_borrow_fit(set.handle, painted.owner.handle) else { return nil }
+            return set
+        }
+        painted = nil
+        let bytes = sg_brush_fit_bytes(book.handle, w, h)
+        guard bytes <= 64 << 20 else { return nil }
+        guard let source = try guide() else { return nil }
+        guard source.withPixels({ sg_brush_bind_fit(set.handle, book.handle, w, h, UInt32(source.width), UInt32(source.height), $0) }) else {
+            throw Failure("Could not draw the saved masks.")
+        }
+        painted = PaintedFit(photo: photo, owner: set, bytes: bytes)
+        return set
+    }
+
+    func discardPaintedMask() { painted = nil }
+
+    func matchPaintedMask(to photo: Photo) {
+        guard let painted else { return }
+        guard painted.source == photo.renderID, painted.turns == photo.edits.turns, !photo.edits.cropped,
+              let record = photo.edits.masks, !record.limited, !record.incomplete, let book = record.book,
+              sg_brush_fit_matches(painted.owner.handle, book.handle) else {
+            discardPaintedMask()
+            return
+        }
+    }
 
     private func maskInput(_ record: MaskRecord?, _ prepared: MaskSet?) throws -> MaskSet? {
         guard prepared == nil, let record, !record.needsPlane, record.brushFailure == nil else {
@@ -235,11 +288,11 @@ final class PicturePreview {
     }
 
     func render(_ edits: Edits, edge: Int, device: MTLDevice, prepared: MaskSet? = nil,
-                reuse: UnsafeMutablePointer<sg_brush_region>? = nil) throws -> CIImage {
+                keepBrushTarget: Bool = false, reuse: UnsafeMutablePointer<sg_brush_region>? = nil) throws -> CIImage {
         try edits.withEngineSettings(edge: edge, raw: camera != nil, mixed: camera?.noise.mix != nil, prepared: maskInput(edits.masks, prepared)) { develop in
             var w = 0, h = 0
             guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
-            guard let image = try Self.image(device, width: w, height: h, target: reuse == nil ? nil : brushTarget, save: { if prepared != nil { self.brushTarget = $0 } }, draw: { texture in
+            guard let image = try Self.image(device, width: w, height: h, target: reuse == nil ? nil : brushTarget, save: { if keepBrushTarget { self.brushTarget = $0 } }, draw: { texture in
                 if let camera {
                     var settings = camera.settings(edits)
                     settings.develop = develop

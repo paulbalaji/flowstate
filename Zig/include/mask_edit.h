@@ -125,6 +125,11 @@ bool sg_brush_bind(struct sg_masks *, const sg_brush_book *, uint32_t w, uint32_
                    const uint8_t *rgba, sg_brush_drag *live);
 bool sg_brush_bind_layer(struct sg_masks *, const sg_brush_book *, uint32_t w, uint32_t h,
                          const uint8_t *rgba, size_t mask);
+uint64_t sg_brush_fit_bytes(const sg_brush_book *, uint32_t w, uint32_t h);
+bool sg_brush_bind_fit(struct sg_masks *, const sg_brush_book *, uint32_t w, uint32_t h,
+                       uint32_t native_w, uint32_t native_h, const uint8_t *rgba);
+bool sg_brush_fit_matches(const struct sg_masks *owner, const sg_brush_book *);
+bool sg_brush_borrow_fit(struct sg_masks *, const struct sg_masks *owner);
 void sg_brush_changed(struct sg_masks *);
 
 // Make a changed copy of a set, or of no masks when set is NULL. On success the

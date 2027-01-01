@@ -15,6 +15,83 @@ extension Checks {
     private static let tip = BrushTip(radius: 0.04, feather: 0.5, flow: 0.7, followEdges: true)
     private static let size = CGSize(width: 900, height: 600)
 
+    @MainActor private static func paintedSlider(_ folder: URL) async throws {
+        let path = folder.appending(path: "slider.jpg")
+        let away = path.appendingPathExtension("away")
+        try fixture(at: path, stripes: true)
+        let viewer = Imaging(previews: folder)
+        let original = try await viewer.ingest(path)
+        _ = try await viewer.canvas(original, revision: 0, scrubbing: false, onScreen: true)
+        let brush = try BrushSession(recording: original, width: original.width, height: original.height, target: .new)
+        try brush.down(tip)
+        try brush.input(CGPoint(x: 140, y: 150), in: size)
+        let painted = try brush.lift()
+        guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }) else { throw Failure("No Exposure") }
+        func expose(_ value: Double) throws -> Photo {
+            var photo = painted
+            photo.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, value), to: painted.edits.masks).record
+            return photo
+        }
+        func draw(_ photo: Photo, held: Bool = true) async throws -> CanvasFrame {
+            try await viewer.canvas(photo, revision: 1, scrubbing: held, onScreen: true).0
+        }
+        viewer.trackBrushDrag(original.digest)
+        let file = FileManager.default
+        try file.moveItem(at: path, to: away)
+        defer { if file.fileExists(atPath: away.path) { try? file.moveItem(at: away, to: path) } }
+        var owner: ObjectIdentifier?
+        var previous: [UInt8]?
+        for step in 1...10 {
+            let shown = try await draw(expose(-0.2 * Double(step)))
+            let next = try await pixels(shown)
+            guard shown.source == .rendered, let current = await viewer.paintedMaskOwner,
+                  owner == nil || current == owner, previous != next else {
+                throw Failure("Held mask Exposure did not reuse coverage and draw the requested value at step \(step).")
+            }
+            owner = current
+            previous = next
+        }
+        try file.moveItem(at: away, to: path)
+        print("PASS ten painted slider steps rasterise once with the JPEG unavailable")
+
+        let exposed = try expose(-1.5)
+        let settled = try await draw(exposed, held: false)
+        let expected = try await viewer.exportFrame(exposed, edge: 2048, format: .RGBA8).image
+        try await compareCanvas([(settled, expected)], clipping: false)
+        viewer.trackBrushDrag(nil)
+        viewer.trackBrushDrag(original.digest)
+        _ = try await draw(exposed)
+        try expect(await viewer.paintedMaskOwner == owner, "Fit coverage survives release and a second adjustment")
+
+        let changed = try BrushSession(recording: exposed, width: original.width, height: original.height, target: .paint(0, 0))
+        var plain = tip
+        plain.followEdges = false
+        try changed.down(plain)
+        try changed.input(CGPoint(x: 520, y: 400), in: size)
+        let paintedAgain = try changed.lift()
+        var cropped = exposed
+        cropped.edits.framing = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 0)
+        var turned = exposed
+        turned.edits.turns = 1
+        let otherPath = folder.appending(path: "slider-other.jpg")
+        try fixture(at: otherPath, stripes: false)
+        let other = try await viewer.ingest(otherPath)
+        var synced = exposed
+        synced.edits.sync(from: exposed.edits, to: paintedAgain.edits)
+        try expect(synced.edits.masks == paintedAgain.edits.masks, "Auto Sync applies the changed brush head")
+        for (name, before, after) in [
+            ("stroke", exposed, paintedAgain), ("Undo", paintedAgain, exposed), ("Auto Sync", exposed, synced),
+            ("crop", exposed, cropped), ("turn", exposed, turned),
+            ("virtual copy", exposed, exposed.copyVersion()), ("another photo", exposed, other)
+        ] {
+            viewer.trackBrushDrag(before.digest)
+            _ = try await draw(before)
+            try expect(await viewer.paintedMaskOwner != nil, "Fit coverage is ready before " + name)
+            _ = try await draw(after, held: false)
+            try expect(await viewer.paintedMaskOwner == nil, "Fit coverage is dropped after " + name)
+        }
+    }
+
     // Run only in the child. The parent kills it inside the UPDATE trigger.
     @MainActor static func brushCrash() async throws {
         let folder = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
@@ -145,6 +222,7 @@ extension Checks {
         let file = folder.appending(path: "Paint.flowstate")
         let source = folder.appending(path: "photo.jpg")
         let engine = Imaging(previews: folder)
+        try await paintedSlider(folder)
         try await brushReplay(folder, engine: engine)
         try fixture(at: source, stripes: false)
         let original = try await engine.ingest(source)

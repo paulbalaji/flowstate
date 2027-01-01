@@ -109,6 +109,7 @@ package actor Imaging {
 
     private var canvasRenderer: CanvasFrame.Renderer?
     private var lastCanvas: (source: Photo.RenderID, revision: Int, edits: Edits, scrubbing: Bool, frame: CanvasFrame)?
+    var paintedMaskOwner: ObjectIdentifier? { livePicture?.paintedMaskOwner }
 
     // Grid can reuse the finished Fit texture without keeping the buffers
     // used to recompute it on every slider change.
@@ -129,6 +130,7 @@ package actor Imaging {
     // can read the native samples again after a large export.
     func releaseNativeSamples() async {
         stopBrushDrag()
+        livePicture?.discardPaintedMask()
         activePicture?.original = nil
         await engine.releaseNativeSamples()
         context.clearCaches()
@@ -136,6 +138,7 @@ package actor Imaging {
 
     package func trimCaches(keeping photo: Photo?) async {
         stopBrushDrag()
+        livePicture?.discardPaintedMask()
         frames.withLock { cache in
             cache = cache.mapValues { frames in
                 frames.filter { $0.source.digest == photo?.digest && $0.edits == photo?.edits }
@@ -167,6 +170,7 @@ package actor Imaging {
 
     private func drawCanvas(_ photo: Photo, revision: Int, scrubbing: Bool, onScreen: Bool) async throws -> (CanvasFrame, FileStamp?) {
         let masks = photo.edits.masks
+        livePicture?.matchPaintedMask(to: photo)
         // While dragging, read native coverage over the Fit picture.
         // The settled photo and export apply the limit before reduction.
         updateBrushDrag()
@@ -174,6 +178,10 @@ package actor Imaging {
         let guide = quickLimit ? try await savedGuide(photo) : nil
         if let guide, brushDrag == photo.digest { dragGuide = guide }
         let native = masks?.needsOriginal == true && guide == nil
+        // The ordinary Metal Fit picture can apply the current adjustments
+        // while the exact native draw is reserved for the end of the drag.
+        let quickPaint = native && scrubbing && brushDrag == photo.digest && photo.isJPEG &&
+            !photo.edits.cropped && masks?.book != nil && masks?.limited == false && masks?.incomplete == false
         // Coalesce cold requests with preparation for the inspector. The
         // actor stays available for thumbnails while the original loads.
         var away = false
@@ -193,12 +201,15 @@ package actor Imaging {
             if lastCanvas.scrubbing != scrubbing, masks != nil || lastCanvas.frame.source != .rendered { return nil }
             return lastCanvas.frame
         }
-        let held = onScreen && !photo.isRaw ? heldPicture(photo) : nil
+        var held = onScreen && !photo.isRaw ? heldPicture(photo) : nil
         if let frame = current() { return (frame, held?.stamp) }
         let painted = native && photo.isRaw ? try await engine.paintedSource(photo, imaging: self) : nil
         let source: CIImage?
-        if let held { source = held.frame }
-        else { source = native || photo.isRaw ? nil : try await picturePreview(photo) }
+        if let held, !quickPaint || masks?.needsGuide != true || held.original != nil { source = held.frame }
+        else {
+            source = (native && !quickPaint) || photo.isRaw ? nil : try await picturePreview(photo)
+            if quickPaint { held = heldPicture(photo) }
+        }
         // Fit and Navigator can both be waiting for the same original.
         try Task.checkCancellation()
         if let frame = current() { return (frame, held?.stamp) }
@@ -209,8 +220,9 @@ package actor Imaging {
         let live = try autoreleasepool { () throws -> CanvasFrame? in
             var limits: MaskSet?
             var shown = Preview.Source.rendered
-            if native {
-                livePicture = nil
+            if native && !quickPaint {
+                if livePicture?.paintedMaskOwner == nil || livePicture?.source !== held?.frame { livePicture = nil }
+                return nil
             } else if photo.isRaw {
                 if let guide, let masks { limits = try guide.prepared(masks) }
                 var camera = engine.frame(photo, masks: limits)
@@ -237,11 +249,19 @@ package actor Imaging {
             if let livePicture, livePicture.opaque {
                 let prepared = try masks.flatMap { record -> MaskSet? in
                     if let guide { return try limits ?? guide.prepared(record) }
+                    if quickPaint {
+                        return try livePicture.paintedMask(record, photo: photo) {
+                            if record.needsGuide, let activeGuide, activeGuide.matches(photo) { return activeGuide }
+                            guard let original = held?.original ?? (record.needsGuide ? nil : source) else { return nil }
+                            return try brushGuide(Int(original.extent.width), Int(original.extent.height), guided: record.needsGuide) { original }
+                        }
+                    }
                     guard let book = record.book else { return nil }
                     let set = try MaskSet(record)
                     try BrushGuide(width: livePicture.width, height: livePicture.height, rgba: nil).bind(set.handle, book: book)
                     return set
                 }
+                if quickPaint, prepared == nil { return nil }
                 let image = try livePicture.render(photo.edits, edge: 2048, device: renderer.queue.device, prepared: prepared)
                 unreadable.withLock { _ = $0.remove(photo.id) }
                 return try CanvasFrame(renderer: renderer, context: context, image: image, source: shown, nativeSize: nativeSize(photo))
@@ -1081,7 +1101,10 @@ package actor Imaging {
     package func stillCurrent(_ photo: Photo, stamp: FileStamp) async throws -> Bool {
         guard try await photo.askStamp() != stamp else { return true }
         // Re-enter the ordinary checked path, including offline previews and metadata-only changes.
-        if activePicture?.url == photo.url, activePicture?.stamp == stamp { activePicture = nil }
+        if activePicture?.url == photo.url, activePicture?.stamp == stamp {
+            if livePicture?.source === activePicture?.frame { livePicture = nil }
+            activePicture = nil
+        }
         if previousPicture?.url == photo.url, previousPicture?.stamp == stamp { previousPicture = nil }
         if lastCanvas?.source == photo.renderID { lastCanvas = nil }
         return false
