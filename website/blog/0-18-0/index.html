@@ -302,22 +302,121 @@
     <section class="measured timings" id="measurements" aria-labelledby="measurements-title">
       <div>
         <h2 id="measurements-title">Time, processor work and memory</h2>
-        <p>For each job we measure the wait, processor time across all cores and peak physical memory.</p>
+        <p>We compared 0.17.0 with the 3dee320f build of 0.18.0 on a 48&nbsp;GiB Mac running macOS 27.3.1. The smaller memory limits were set in flowstate. Peak memory is the highest physical footprint in each run.</p>
       </div>
       <div>
-        <!-- DRAFT: replace the empty cells with release_times charts and tables after measuring the final app. -->
+        <p>Each export batch wrote 20 full-size JPEGs with Colour Noise 25 and Sharpening 40. Timing starts after planning.</p>
+        <!-- times: exportSummary -->
+        <p>At Noise 50, the batches took 11 to 13% less time, using the median change across four alternating pairs for each setting.</p>
+        <!-- /times -->
+        <!-- times: noiseWall -->
+        <figure class="times bars">
+          <div role="img" aria-label="Mixed RAW, 16 GiB, Noise 50, 4.46 s before and 3.97 s now. Leica Q3, 8 GiB, Noise 50, 11.7 s before and 10.3 s now. Leica Q3, 16 GiB, Noise 50, 7.95 s before and 7.02 s now.">
+            <p>Mixed RAW, 16&nbsp;GiB, Noise 50 <strong>1.1x faster</strong></p>
+            <div><span>0.17.0</span><svg class="old" width="37.201%"><rect width="100%" height="100%"/></svg><span>4.46 s</span></div>
+            <div><span>0.18.0</span><svg class="new" width="33.049%"><rect width="100%" height="100%"/></svg><span>3.97 s</span></div>
+            <p>Leica Q3, 8&nbsp;GiB, Noise 50 <strong>1.1x faster</strong></p>
+            <div><span>0.17.0</span><svg class="old" width="97.903%"><rect width="100%" height="100%"/></svg><span>11.7 s</span></div>
+            <div><span>0.18.0</span><svg class="new" width="85.713%"><rect width="100%" height="100%"/></svg><span>10.3 s</span></div>
+            <p>Leica Q3, 16&nbsp;GiB, Noise 50 <strong>1.1x faster</strong></p>
+            <div><span>0.17.0</span><svg class="old" width="66.216%"><rect width="100%" height="100%"/></svg><span>7.95 s</span></div>
+            <div><span>0.18.0</span><svg class="new" width="58.536%"><rect width="100%" height="100%"/></svg><span>7.02 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text x="25.000%" y="100%" dy="1.4em">3</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">6</text><line x1="75.000%" x2="75.000%" y2="100%"/><text x="75.000%" y="100%" dy="1.4em">9</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">12 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Twenty full-size JPEGs per batch at Noise 50. Twenty different RAWs from six cameras. Seventeen Leica Q3 RAWs and three virtual copies, each at +0.35&nbsp;EV.</figcaption>
+        </figure>
+        <!-- /times -->
+        <!-- times: mixedProcessor -->
+        <p>With Noise at 0 and a 16&nbsp;GiB limit, the mixed batch used 8% more processor time. It used 13.2 s across all cores, up from 12.2 s.</p>
+        <!-- /times -->
+        <!-- times: cpu -->
+        <figure class="times bars">
+          <div role="img" aria-label="Mixed RAW, 16 GiB, 20.3 s before and 19.0 s now. Leica Q3, 8 GiB, 26.4 s before and 21.7 s now. Leica Q3, 16 GiB, 25.7 s before and 21.5 s now.">
+            <p>Mixed RAW, 16&nbsp;GiB <strong>6% less</strong></p>
+            <div><span>0.17.0</span><svg class="old" width="67.504%"><rect width="100%" height="100%"/></svg><span>20.3 s</span></div>
+            <div><span>0.18.0</span><svg class="new" width="63.474%"><rect width="100%" height="100%"/></svg><span>19.0 s</span></div>
+            <p>Leica Q3, 8&nbsp;GiB <strong>17% less</strong></p>
+            <div><span>0.17.0</span><svg class="old" width="87.909%"><rect width="100%" height="100%"/></svg><span>26.4 s</span></div>
+            <div><span>0.18.0</span><svg class="new" width="72.311%"><rect width="100%" height="100%"/></svg><span>21.7 s</span></div>
+            <p>Leica Q3, 16&nbsp;GiB <strong>16% less</strong></p>
+            <div><span>0.17.0</span><svg class="old" width="85.502%"><rect width="100%" height="100%"/></svg><span>25.7 s</span></div>
+            <div><span>0.18.0</span><svg class="new" width="71.822%"><rect width="100%" height="100%"/></svg><span>21.5 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="16.667%" x2="16.667%" y2="100%"/><text class="between" x="16.667%" y="100%" dy="1.4em">5</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">10</text><line x1="50.000%" x2="50.000%" y2="100%"/><text class="between" x="50.000%" y="100%" dy="1.4em">15</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">20</text><line x1="83.333%" x2="83.333%" y2="100%"/><text class="between" x="83.333%" y="100%" dy="1.4em">25</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">30 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Total processor time for 20 full-size JPEGs at Noise 50, summed across cores.</figcaption>
+        </figure>
+        <!-- /times -->
+        <p style="margin-top: var(--step)">We also merged three overlapping synthetic DNGs and timed from the sketch through alignment, preview and saving. In a separate check we read and compared 15 Canon EOS R6 III photos from 14 different scenes without overlap. Both versions finished that check by saying the photos couldn’t be joined. We ran two alternating pairs at each memory limit for each job.</p>
+        <!-- times: memory -->
+        <figure class="times bars">
+          <div role="img" aria-label="Mixed RAW, Noise 50, 2,053 MB before and 1,321 MB now. Three-photo panorama, 805 MB before and 444 MB now. Reading and comparing 15 R6 III photos, 2,052 MB before and 1,016 MB now.">
+            <p>Mixed RAW, Noise 50 <strong>35% less</strong></p>
+            <div><span>0.17.0</span><svg class="old" width="82.100%"><rect width="100%" height="100%"/></svg><span>2,053 MB</span></div>
+            <div><span>0.18.0</span><svg class="new" width="52.828%"><rect width="100%" height="100%"/></svg><span>1,321 MB</span></div>
+            <p>Three-photo panorama <strong>44% less</strong></p>
+            <div><span>0.17.0</span><svg class="old" width="32.192%"><rect width="100%" height="100%"/></svg><span>805 MB</span></div>
+            <div><span>0.18.0</span><svg class="new" width="17.756%"><rect width="100%" height="100%"/></svg><span>444 MB</span></div>
+            <p>Reading and comparing 15 R6 III photos <strong>50% less</strong></p>
+            <div><span>0.17.0</span><svg class="old" width="82.064%"><rect width="100%" height="100%"/></svg><span>2,052 MB</span></div>
+            <div><span>0.18.0</span><svg class="new" width="40.656%"><rect width="100%" height="100%"/></svg><span>1,016 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="20.000%" x2="20.000%" y2="100%"/><text class="between" x="20.000%" y="100%" dy="1.4em">500</text><line x1="40.000%" x2="40.000%" y2="100%"/><text class="between" x="40.000%" y="100%" dy="1.4em">1,000</text><line x1="60.000%" x2="60.000%" y2="100%"/><text class="between" x="60.000%" y="100%" dy="1.4em">1,500</text><line x1="80.000%" x2="80.000%" y2="100%"/><text class="between" x="80.000%" y="100%" dy="1.4em">2,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">2,500 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. Median of the peak physical memory in each run with a 16&nbsp;GiB limit.</figcaption>
+        </figure>
+        <!-- /times -->
+        <h3 style="margin-top: var(--block)">Other elapsed times</h3>
+        <!-- times: table -->
         <table>
-          <thead><tr><td></td><th scope="col">0.17.0</th><th scope="col">0.18.0</th></tr></thead>
+          <thead><tr><td></td><th scope="col">0.17.0</th><th scope="col">0.18.0</th><th scope="col">Change</th></tr></thead>
           <tbody>
-            <tr><th scope="row">First change at Fit</th><td></td><td></td></tr>
-            <tr><th scope="row">Held slider and release at Fit</th><td></td><td></td></tr>
-            <tr><th scope="row">Slider with a film, against Colour</th><td></td><td></td></tr>
-            <tr><th scope="row">First film on a RAW and on a JPEG</th><td></td><td></td></tr>
-            <tr><th scope="row">Full-size RAW exports with Noise, 8, 16 and 48&nbsp;GB</th><td></td><td></td></tr>
-            <tr><th scope="row">Panorama preview and merge</th><td></td><td></td></tr>
-            <tr><th scope="row">Double exposure window, merge and first Grid preview</th><td></td><td></td></tr>
+            <tr><th scope="rowgroup" colspan="4">Full-size JPEG export</th></tr>
+            <tr><th scope="row">Mixed RAW, 16&nbsp;GiB, Noise 0</th><td>2.19 s</td><td>2.13 s</td><td>level</td></tr>
+            <tr><th scope="row">Leica Q3, 8&nbsp;GiB, Noise 0</th><td>6.05 s</td><td>6.02 s</td><td>level</td></tr>
+            <tr><th scope="row">Leica Q3, 16&nbsp;GiB, Noise 0</th><td>3.76 s</td><td>3.71 s</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Panorama and comparison</th></tr>
+            <tr><th scope="row">Three-photo panorama, 8&nbsp;GiB</th><td>737 ms</td><td>712 ms</td><td>level</td></tr>
+            <tr><th scope="row">Three-photo panorama, 16&nbsp;GiB</th><td>734 ms</td><td>710 ms</td><td>level</td></tr>
+            <tr><th scope="row">Three-photo panorama, 48&nbsp;GiB</th><td>747 ms</td><td>721 ms</td><td>level</td></tr>
+            <tr><th scope="row">Reading and comparing 15 R6 III photos, 8&nbsp;GiB</th><td>2.48 s</td><td>2.06 s</td><td>1.2x faster</td></tr>
+            <tr><th scope="row">Reading and comparing 15 R6 III photos, 16&nbsp;GiB</th><td>1,514 ms</td><td>1,273 ms</td><td>1.1x faster</td></tr>
+            <tr><th scope="row">Reading and comparing 15 R6 III photos, 48&nbsp;GiB</th><td>1,221 ms</td><td>1,253 ms</td><td>level</td></tr>
           </tbody>
         </table>
+        <!-- /times -->
+        <h3 style="margin-top: var(--step)">Processor time for Leica Q3 at Noise 0</h3>
+        <!-- times: cpuMs -->
+        <table>
+          <thead><tr><td></td><th scope="col">0.17.0</th><th scope="col">0.18.0</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Full-size JPEG export</th></tr>
+            <tr><th scope="row">Leica Q3, 8&nbsp;GiB, Noise 0</th><td>17.5 s</td><td>17.4 s</td><td>level</td></tr>
+            <tr><th scope="row">Leica Q3, 16&nbsp;GiB, Noise 0</th><td>17.4 s</td><td>17.2 s</td><td>level</td></tr>
+          </tbody>
+        </table>
+        <!-- /times -->
+        <h3 style="margin-top: var(--step)">Other peak memory readings</h3>
+        <!-- times: peakMB -->
+        <table>
+          <thead><tr><td></td><th scope="col">0.17.0</th><th scope="col">0.18.0</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Full-size JPEG export</th></tr>
+            <tr><th scope="row">Mixed RAW, 16&nbsp;GiB, Noise 0</th><td>1,392 MB</td><td>1,041 MB</td><td>25% less</td></tr>
+            <tr><th scope="row">Leica Q3, 8&nbsp;GiB, Noise 0</th><td>740 MB</td><td>740 MB</td><td>level</td></tr>
+            <tr><th scope="row">Leica Q3, 8&nbsp;GiB, Noise 50</th><td>664 MB</td><td>667 MB</td><td>level</td></tr>
+            <tr><th scope="row">Leica Q3, 16&nbsp;GiB, Noise 0</th><td>1,643 MB</td><td>1,384 MB</td><td>15% less</td></tr>
+            <tr><th scope="row">Leica Q3, 16&nbsp;GiB, Noise 50</th><td>1,306 MB</td><td>1,388 MB</td><td>7% more</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Panorama and comparison</th></tr>
+            <tr><th scope="row">Three-photo panorama, 8&nbsp;GiB</th><td>803 MB</td><td>442 MB</td><td>44% less</td></tr>
+            <tr><th scope="row">Three-photo panorama, 48&nbsp;GiB</th><td>805 MB</td><td>441 MB</td><td>45% less</td></tr>
+            <tr><th scope="row">Reading and comparing 15 R6 III photos, 8&nbsp;GiB</th><td>1,212 MB</td><td>797 MB</td><td>34% less</td></tr>
+            <tr><th scope="row">Reading and comparing 15 R6 III photos, 48&nbsp;GiB</th><td>2,996 MB</td><td>1,045 MB</td><td>65% less</td></tr>
+          </tbody>
+        </table>
+        <!-- /times -->
       </div>
     </section>
   </main>
