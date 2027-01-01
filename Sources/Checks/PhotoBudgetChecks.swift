@@ -110,6 +110,136 @@ extension Checks {
         return nil
     }
 
+    @MainActor static func savedTileOrder(_ photo: Photo, quick: Imaging.Preview, in folder: URL, writer: Imaging) async throws {
+        let app = Imaging(previews: folder, alone: { true })
+        var previous = photo
+        previous.edits.exposure += 0.25
+        guard let file = try app.file(app.gridKey(photo)), let old = try app.file(app.gridKey(previous)) else {
+            throw Failure("Missing tile names")
+        }
+        // Grid missed the file. The filmstrip finishes its save before Grid gets a turn.
+        let bytes = try Data(contentsOf: file)
+        try FileManager.default.removeItem(at: file)
+        let screen = await app.startPhoto(photo, .screen)
+        defer { screen() }
+        let late = Task { try await app.thumbnail(photo) }
+        for _ in 0..<500 where PhotoBudget.counts.waiting == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        let waiting = PhotoBudget.counts.waiting == 1
+        try bytes.write(to: file)
+        screen()
+        let shown = try await late.value
+        try expect(waiting && shown.settled, "Grid finds the filmstrip's finished picture after admission")
+        await app.tilesSaved()
+        try expect(try Data(contentsOf: file) == bytes, "a late Grid read never recompresses the filmstrip's JPEG")
+
+        // A new edit hits memory while the old Fit is still queued.
+        let hold = await app.startPhoto(photo, .screen)
+        defer { hold() }
+        let slow = Task { try await app.settledThumbnail(previous, after: quick) }
+        for _ in 0..<500 where PhotoBudget.counts.waiting == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        let blocked = PhotoBudget.counts.waiting == 1
+        let current = try await app.thumbnail(photo)
+        hold()
+        let finished = try await slow.value
+        await app.tilesSaved()
+        let kept = try Data(contentsOf: file)
+        try expect(blocked && current.settled && finished?.settled == true && kept == bytes && !FileManager.default.fileExists(atPath: old.path),
+                   "an older edit finishing last cannot replace the current tile")
+
+        // After a trim and another edit, only memory can restore the first JPEG offline.
+        await writer.trimCaches(keeping: nil)
+        try expect(try await writer.thumbnail(photo).finish == .saved, "Grid reads the saved picture after a trim")
+        let tile = try await writer.thumbnail(previous)
+        if !tile.settled { _ = try await writer.settledThumbnail(previous, after: tile) }
+        await writer.tilesSaved()
+        try expect(Imaging.exists(old) && !Imaging.exists(file), "Grid saved the replacement edit")
+        let away = photo.url.appendingPathExtension("away")
+        try FileManager.default.moveItem(at: photo.url, to: away)
+        let undo = try await writer.thumbnail(photo)
+        await writer.tilesSaved()
+        try FileManager.default.moveItem(at: away, to: photo.url)
+        try expect(undo.settled && (try? Data(contentsOf: file)) == bytes && !Imaging.exists(old),
+                   "Offline Undo restores the exact JPEG and removes the replaced edit")
+    }
+
+    @MainActor static func concurrentTiles(_ photo: Photo, in folder: URL) async throws {
+        // Both views miss before either has a turn. A second Fit used to
+        // open the original again even if the first finished in the queue.
+        let app = Imaging(previews: folder, alone: { true })
+        let quick = try await app.thumbnail(photo)
+        func pair(_ next: Photo, cancel: Bool) async throws -> (Imaging.Preview?, Imaging.Preview) {
+            let screen = await app.startPhoto(photo, .screen)
+            let first = Task { try await app.settledThumbnail(photo, after: quick) }
+            let second = Task { try await app.settledThumbnail(next, after: quick) }
+            for _ in 0..<500 where PhotoBudget.counts.waiting < 2 { try await Task.sleep(for: .milliseconds(2)) }
+            let blocked = PhotoBudget.counts.waiting == 2 && PhotoBudget.counts.running == 0
+            if cancel { first.cancel() }
+            screen()
+            try expect(blocked, "both tiles give the screen priority")
+            let a: Imaging.Preview?
+            do { a = try await first.value }
+            catch is CancellationError where cancel { a = nil }
+            guard let b = try await second.value, b.settled else { throw Failure("The second view lost its tile") }
+            return (a,b)
+        }
+        let (a,b) = try await pair(photo, cancel: false)
+        try expect(a?.image === b.image, "the Grid and filmstrip receive one finished RAW picture")
+        await app.tilesSaved()
+        try await savedTileOrder(photo, quick: quick, in: folder, writer: app)
+        var changed = photo
+        changed.edits.exposure += 1
+        let (_, later) = try await pair(changed, cancel: false)
+        try expect(later.image !== b.image, "a later edit cannot receive the previous picture")
+        let (cancelled,remaining) = try await pair(photo, cancel: true)
+        try expect(cancelled == nil && remaining.settled, "cancelling a queued tile keeps its other view")
+        await app.tilesSaved()
+
+        // Pause the first real read, then cancel its owner while another
+        // view still needs the same edit. No waiting task owns a buffer.
+        let fresh = Imaging(previews: folder)
+        let gate = DispatchSemaphore(value: 0)
+        PhotoBudget.asking = { url in if url == photo.url { gate.wait() } }
+        defer { PhotoBudget.asking = { _ in }; gate.signal() }
+        let producer = Task { try await fresh.settledThumbnail(photo, after: quick) }
+        for _ in 0..<500 {
+            if await PhotoBudget.subscribers(photo.url) == 1 { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        let active = await PhotoBudget.subscribers(photo.url) == 1
+        let budget = PhotoBudget.counts
+        // Lend the reader's slot so a waiter can join even on a one-slot Mac.
+        await PhotoBudget.simulateSilence(.seconds(2))
+        func join() async throws -> Task<Imaging.Preview?, Error> {
+            let waiter = Task { try await fresh.settledThumbnail(photo, after: quick) }
+            for _ in 0..<500 {
+                if await fresh.tileWaiters == 1 { return waiter }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            waiter.cancel()
+            throw Failure("The second view never joined the draw")
+        }
+        let leaving = try await join()
+        leaving.cancel()
+        do { _ = try await leaving.value; throw Failure("Cancelled waiter was delivered") }
+        catch is CancellationError {}
+        let second = try await join()
+        let parked = PhotoBudget.counts
+        let front = await fresh.startPhoto(photo, .screen)
+        let priority = PhotoBudget.counts.screens == 1
+        front()
+        producer.cancel()
+        PhotoBudget.asking = { _ in }
+        gate.signal()
+        do { _ = try await producer.value; throw Failure("Cancelled tile was delivered") }
+        catch is CancellationError {}
+        let saved = try await second.value
+        await fresh.tilesSaved()
+        try expect(active && saved?.settled == true, "the remaining view finishes after its reader is cancelled")
+        try expect(priority && budget.running == 1 && budget.reserved > 0 &&
+                   parked.running == 0 && parked.reserved == 0 && PhotoBudget.counts == (0, 0, 0, 0),
+                   "a waiting view costs no second slot and gives the screen priority")
+    }
+
     /// Stop the file call itself. Keep every blocked thread until the healthy project has finished.
     @MainActor static func silentReadChecks() async throws {
         let fm = FileManager.default, folder = fm.temporaryDirectory.appending(path: UUID().uuidString)
@@ -124,6 +254,12 @@ extension Checks {
         let jpg = drive.appending(path: "slow.jpg"), dng = drive.appending(path: "slow.dng")
         try fixture(at: jpg, stripes: true)
         try noisyDNG.write(to: dng)
+        do {
+            let tiles = try viewer()
+            var edit = try await tiles.ingest(dng)
+            edit.edits.exposure = 0.5
+            try await concurrentTiles(edit, in: tiles.previews)
+        }
         let source = try viewer(), photo = try await source.ingest(jpg)
         let dates = try await ImportBatch(engine: source, destination: nil, photographer: "", library: [])
         let pending = try await dates.list([jpg])[0]

@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Dark greens can look less strong than before with Noise Reduction. flowstate drew them too strong on some cameras, such as the Canon EOS 90D.
 - **Detail** and **Contrast** no longer show under Noise Reduction for RAW photos that use the new one. Their values stay in your photos, presets and copied settings.
 - The first time you use Noise on a photo, flowstate reads the original again. If its drive is away, the photo stays on screen and a label says that Noise is approximate or still the earlier one. If the photo can’t follow the slider at all, the slider goes back and nothing is saved.
+- With the filmstrip open, Grid finishes showing edited RAW photos sooner after **Sync** or applying a preset.
 
 ### Fixed
 
@@ -40,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
 - The info overlay ends without an empty line on photos that have no camera settings.
 - Reopening **Import** straight after **Copy** leaves the photos just verified unticked, even while the project is still being checked.
+- Fine colours in Grid and the filmstrip no longer fade with repeated visits. Undo can restore a saved preview still in memory even with the drive disconnected.
 
 ## [0.16.0] - 2027-01-01
 

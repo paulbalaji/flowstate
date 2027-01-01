@@ -129,19 +129,17 @@ Loupe can decode the camera picture while it checks the same bytes against the o
 
 ### Drawing Grid
 
-Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together. If a reduced JPEG scan or thumbnail is unavailable, decode the original as for Develop. Keep ImageIO’s thumbnail choice, because a smaller embedded JPEG can be a mask. Read the main JPEG scan at one eighth size before checking its status. A thumbnail can survive truncation.
+Grid reuses the original for a settled tile. Three JPEGs can draw together. Use ImageIO’s thumbnail choice because a smaller embedded JPEG can be a mask. Check the main scan at one eighth size for truncation. Without a reduced scan or thumbnail, decode as in Develop.
 
-Count the 600 ms for a tile to stay in view from its request. A photo that waited in the queue can refine as soon as its first picture arrives.
+Count 600 ms from the tile request, including time queued. Grid and the filmstrip share a RAW draw after admission only for matching photos, revisions, edits and quality. Waiters release their reservation and retry if the producer cancels. A reduction that arrives while queued can supply a quick tile, never Fit.
 
-For edited RAWs, Grid uses Develop’s Metal preview to make the 2,048 px picture as soon as the shader library is ready. Until then it uses the CPU so the first tile needn’t wait for compilation. Keep the JPEG for Loupe when the drive is away.
+Grid saves 640 px JPEGs in 4:4:4. Its 24 cached tiles keep the encoded bytes for offline Undo and virtual copies. Only the latest requested edit owns the save. Write its replacement before removing an old tile. The [space limit](zig.md#saved-previews) can evict older tiles.
 
-After scrolling stops on Macs with 16 to under 24 GiB, Grid can decode two RAWs while idle. If editing starts during the second decode, wait for the first before filtering. From 24 GiB, Grid can overlap as many RAW reads as the reduced frame cache holds. The shared photo budget limits Grid to six jobs before choosing a source, because even a saved picture can need an original for an exposure mask or noise reduction.
+Edited RAWs use Develop’s Metal preview for the 2,048 px picture, or the CPU until compilation finishes. Keep the JPEG for offline Loupe.
 
-Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
+Budget six Grid jobs before choosing sources. Even saved previews may need originals for exposure masks or noise reduction. Decode one RAW at a time under memory pressure or below 16 GiB. From 16 to under 24 GiB, decode two while idle. If editing starts, finish the first before filtering the second. From 24 GiB, overlap reads up to the reduced frame cache capacity. Once Metal is ready, later RAWs can use the three JPEG readers. Each holds its reduction through drawing.
 
-From 24 GiB, later RAWs can use the three JPEG readers once Metal is ready. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
-
-On smaller Macs and under memory pressure, Grid prepares one original at a time.
+Finish full-size rendering outside the preparation queue. Keep the photo reservation through resizing.
 
 Export takes the journal snapshot before returning to Grid. Navigator and the histogram take priority while drawing. Running jobs continue during a drag. Until 200 ms after the last interactive draw or a return to Grid, new Grid, import, export and preview jobs take turns between draws, oldest first. After a draw over 25 ms, leave at least 0.7 s between starts. To avoid redraws, new rows wait up to a second for release, copied RAWs up to ten. Grid and Add share one check per pending original.
 
