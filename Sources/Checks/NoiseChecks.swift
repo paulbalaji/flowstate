@@ -15,10 +15,15 @@ extension Checks {
         struct Small { let width, height: Int; let cropped, known: Bool }
         var sizes = [Small]()
         for edge in 1...40 {
-            for (width, height) in [(edge, 97), (97, edge), (edge, edge)] { for cropped in [false, true] { for known in [false, true] {
-                sizes.append(Small(width: width, height: height, cropped: cropped, known: known))
-            } } }
-            // Fit makes these smaller.
+            // The cut-offs depend on the shorter edge. Rotate the shapes and alternate which file supplies a profile.
+            let shapes = [(edge, 97), (97, edge), (edge, edge)]
+            for cropped in [false, true] {
+                let (width, height) = shapes[(edge + (cropped ? 1 : 0)) % shapes.count]
+                sizes.append(Small(width: width, height: height, cropped: cropped, known: edge.isMultiple(of: 2) == cropped))
+            }
+        }
+        // Fit makes these smaller. Straddle the metering, measurement and cleaning cut-offs in both directions.
+        for edge in [7, 8, 33, 34, 39, 40] {
             for (width, height) in [(edge, 2999), (2999, edge)] { sizes.append(Small(width: width, height: height, cropped: false, known: false)) }
         }
         let all = sizes, lanes = 8
@@ -32,7 +37,7 @@ extension Checks {
                 for i in stride(from: lane, to: all.count, by: lanes) {
                     let size = all[i], name = "\(size.width) x \(size.height)\(size.cropped ? " of a larger sensor" : "")\(size.known ? " with a noise profile" : "")"
                     let url = folder.appending(path: "\(i).dng")
-                    try syntheticDNG(model: "Small", at: url, width: size.cropped ? 768 : size.width, height: size.cropped ? 512 : size.height,
+                    try syntheticDNG(model: "Small", at: url, width: size.cropped ? 128 : size.width, height: size.cropped ? 128 : size.height,
                                      crop: size.cropped ? (size.width, size.height) : nil, noise: size.known ? (1e-4, 1e-6) : nil, grain: 600)
                     guard var photo = try? await app.ingest(url) else {
                         // No camera leaves a single row or column.

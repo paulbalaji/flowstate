@@ -41,7 +41,8 @@ import UniformTypeIdentifiers
 
     static func run(root: URL) async throws {
         let manager = FileManager.default
-        let card = root.appending(path: "DCIM")
+        // Scan the card without picking up earlier exports in this run's Trash.
+        let volume = root.appending(path: "Card"), card = volume.appending(path: "DCIM")
         let out = root.appending(path: "Output")
         for dir in [card, out] { try manager.createDirectory(at: dir, withIntermediateDirectories: true) }
         let library = try Project.fixture(at: root.appending(path: ".library"))
@@ -72,7 +73,7 @@ import UniformTypeIdentifiers
             print("Sample", sample.format, sample.width, sample.height)
         }
         try Data([0, 1]).write(to: card.appending(path: "file.txt"))
-        let files = try await engine.files(in: [root, input])
+        let files = try await engine.files(in: [volume, input])
         try expect(files.count == 2, "recursive scan ignores unrelated files and overlapping paths")
         var photo = try await engine.ingest(input)
         try await photoBudgetChecks(engine, photo: photo)
@@ -625,26 +626,28 @@ import UniformTypeIdentifiers
     }
 
     /// Some checks take long and share nothing, so they run beside others, each with a folder and an engine of its own.
-    static func apart(_ checks: @Sendable (URL, Imaging) async throws -> Void) async throws {
+    static func apart(file: StaticString = #fileID, line: Int = #line, _ checks: @Sendable (URL, Imaging) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        let start = ContinuousClock.now
         try await checks(root, Imaging(previews: try Project.fixture(at: root.appending(path: ".library")).previews))
+        // A group can include a whole editing session, notably cameraNoiseChecks. Report it even then.
+        let took = start.duration(to: .now)
+        if took > .seconds(30) { print("SLOW \(took.components.seconds) s · \(file):\(line)") }
     }
 
     static func pictureChecks() async throws {
         async let crops: Void = apart { try await CropChecks.run($0, engine: $1) }
-        // Not pictures alone, but the pictures take 15 s in CI and the files take minutes.
+        async let noise: Void = apart { root, _ in try await cameraNoiseChecks(root) }
         async let versions: Void = apart { root, _ in try await renderingChecks(root: root) }
         async let stale: Void = staleChecks()
         try await subjectChecks()
         try await brushChecks()
-        try await apart { root, _ in try await smallNoiseChecks(root) }
-        try await apart { root, _ in try await cameraNoiseChecks(root) }
         try await maskPlaceCheck()
         try await maskTurnCheck()
         try await maskGuardOnPicture()
-        _ = try await (crops, versions, stale)
+        _ = try await (crops, versions, stale, noise)
     }
 
     static func fileChecks(root: URL) async throws {
@@ -688,11 +691,14 @@ import UniformTypeIdentifiers
             if part != "0/2" {
                 try await photoBudgetWakeCheck()
                 try await silentReadChecks()
+                // The time of the last edit belongs to the whole process. No other slider may move yet.
+                try await apart { _, engine in try await waitsForEdits(engine) }
             }
             // Memory counts for the whole process, so nothing else may run yet.
             if part != "1/2" {
                 try await gridMemoryChecks()
                 try await exportMemoryChecks()
+                try await apart { root, _ in try await smallNoiseChecks(root) }
             }
             switch part {
             case nil:

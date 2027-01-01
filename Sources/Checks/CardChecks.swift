@@ -328,7 +328,7 @@ extension Checks {
     }
 
     /// New rows and RAW checks give way to a held slider, and the checks also to the second after it.
-    private static func waitsForEdits(_ engine: Imaging) async throws {
+    static func waitsForEdits(_ engine: Imaging) async throws {
         let clock = RunningClock()
         defer { clock.stop() }
         PhotoBudget.drag(engine, held: true)
@@ -407,7 +407,6 @@ extension Checks {
         let engine = Imaging(previews: try Project.fixture(at: root.appending(path: "Library")).previews)
         try await cardAgain(root, engine: engine, jpeg: bytesA)
         try await damagedAgain(root, engine: engine)
-        try await waitsForEdits(engine)
         try await copyChecks(root, engine: engine, jpeg: bytesA)
         let one = try await ImportBatch(engine: engine, destination: alex, photographer: "Alex", library: [])
         guard let photo = try await one.add(a) else { throw Failure("First card skipped.") }
