@@ -1569,8 +1569,14 @@ pub const Preview = struct {
             try self.colour(&plan, options, s, 4, false);
         } else plan.texture_rows = self.texture_rows;
         if (stages.has(.sharpen)) {
-            const original = region.Original{ .camera = .{ .frame = frame, .settings = options } };
-            plan.detail_floor = try original.floor(canvas, s);
+            // The mix has consumed local Noise. Local Sharpening comes
+            // after the measurement, so neither belongs on the sample grid.
+            var colour_edits = s;
+            colour_edits.masks = null;
+            var measured = options;
+            measured.develop = &colour_edits;
+            const original = region.Original{ .camera = .{ .frame = frame, .settings = measured } };
+            plan.detail_floor = try original.liveFloor(canvas, colour_edits, if (self.noise) |*mix| mix else null, null);
         }
         var input = lens(&plan, s, try plan.spatial(self.width, self.height, self.edge, s), self.source, canvas, false);
         if (moved) {
@@ -1745,15 +1751,16 @@ pub fn piece(shown: *const raw.Prepared, noise: ?*const clean_mix.Mix, source: r
 pub export fn sg_preview_local(s: *const d.Settings) bool {
     const stages = Stages.init(s.*, &.{}, false, 0);
     if (stages.wide() or stages.noise()) return false;
-    // A bare sharpening pass can sample the original's colour grid.
-    // Local masks and spatial edits require a full scene for that grid.
-    if (s.sharpen != 0 and (s.texture != 0 or s.glow.on() or s.masks != null)) return false;
+    // Sharpening needs the original's colour grid. Noise already mixed
+    // on the sensor and Sharpening itself do not change the colour passes.
+    if (s.glow.on() and (s.sharpen != 0 or s.masks != null)) return false;
     if (s.masks) |masks| {
-        // The light borrowed from Fit has no mask coverage.
-        if (s.glow.on()) return false;
-        inline for (.{ restart.Stage.highlights, restart.Stage.clarity, restart.Stage.dehaze, restart.Stage.sharpen }) |stage|
-            if (masks.changes[@backingInt(stage)] != 0) return false;
-        if (!s.noise_done and masks.changes[@backingInt(restart.Stage.luminance)] != 0) return false;
+        const sharp = s.sharpen != 0 or masks.changes[@backingInt(restart.Stage.sharpen)] != 0;
+        for (masks.changes, std.enums.values(restart.Stage)) |change, stage| {
+            if (change == 0 or (stage == .luminance and s.noise_done)) continue;
+            if (stage == .luminance or stage == .highlights or stage == .clarity or stage == .dehaze) return false;
+            if (sharp and stage != .sharpen) return false;
+        }
     }
     return true;
 }
@@ -2210,7 +2217,7 @@ pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !restart
     const src = try plan.spatial(w, h, @max(w, h), s);
     // Only a local section already has its final margin. Whole scenes
     // can still be cropped, cached or denoised before sharpening.
-    const sharpen = pic.canvas != null and s.sharpen != 0 and s.masks == null and sg_preview_local(&s);
+    const sharpen = pic.canvas != null and s.sharpen != 0 and s.texture == 0 and s.masks == null and sg_preview_local(&s);
     if (sharpen) {
         const original = region.Original{ .camera = source orelse return error.Invalidated };
         plan.detail_floor = try original.floor(pic.canvas.?, s);

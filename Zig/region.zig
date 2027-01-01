@@ -9,6 +9,7 @@ const sdr = @import("sdr_profile.zig");
 const geometry = @import("geometry.zig");
 const preview = @import("preview.zig");
 const noise = @import("noise.zig");
+const Mix = @import("clean_mix.zig").Mix;
 const allocator = std.heap.page_allocator;
 const Pixel = [4]u16;
 pub const Size = [2]usize;
@@ -260,7 +261,24 @@ pub const Original = union(enum) {
         }
     }
 
+    // The piece has its own sensor margin. Only the profile sees that origin.
+    // All subsequent passes work in upright coordinates on the full canvas.
+    fn readPiece(self: Original, pic: *d.Picture, mix: ?*const Mix) !void {
+        const origin = pic.origin;
+        var piece = try preview.piece(self.camera.frame, mix, .{ .x = origin[0], .y = origin[1], .width = pic.width, .height = pic.height });
+        defer piece.deinit();
+        pic.origin = piece.origin;
+        try preview.profileSection(&piece.frame, self.camera.settings, pic, false);
+        pic.origin = origin;
+        pic.camera = .{ .meter = self.camera.frame.meter };
+        pic.cancelled = self.camera.settings.cancelled;
+    }
+
     pub fn floor(self: Original, size: Size, s: d.Settings) !f32 {
+        return self.liveFloor(size, s, null, null);
+    }
+
+    pub fn liveFloor(self: Original, size: Size, s: d.Settings, mix: ?*const Mix, guides: ?*@import("guides.zig").Guides) !f32 {
         if (@min(size[0], size[1]) < 2) return 0;
         // Pack the 32 x 32 pairs of diagonals in the same order as export.
         // On a tiny original the grid would be larger than the picture.
@@ -268,8 +286,37 @@ pub const Original = union(enum) {
         const area = if (sparse) Rect{ .width = 64, .height = 64 } else Rect{ .width = size[0], .height = size[1] };
         var grid = try area.picture(size);
         defer allocator.free(grid.pixels);
-        try self.read(&grid, sparse);
-        try d.applyRange(&grid, s, allocator, null, .calibration, .calibration, .grading);
+        if (mix == null and s.texture == 0 and guides == null) {
+            try self.read(&grid, sparse);
+            try d.applyRange(&grid, s, allocator, null, .calibration, .calibration, .grading);
+            return noise.noiseFloor(&grid);
+        }
+
+        // Texture must see real neighbours before we gather the diagonals.
+        // Combine overlapping rows, keeping only one padded band at a time.
+        const margin: usize = if (s.texture != 0) @import("texture.zig").radius else 0;
+        var first: usize = 0;
+        while (first < area.height) {
+            const y = coordinate(first, size[1], 0, sparse);
+            var end = @min(first + 2, area.height);
+            while (end < area.height and coordinate(end, size[1], 0, sparse) - y < 256) {
+                if (size[1] > 256 and coordinate(end, size[1], 0, sparse) > coordinate(end - 1, size[1], 0, sparse) + 2 * margin + 1) break;
+                end = @min(end + 2, area.height);
+            }
+            const rows = Rect{ .y = y, .width = size[0], .height = coordinate(end - 1, size[1], 0, sparse) + 1 - y };
+            var band = try rows.expanded(size, margin).picture(size);
+            defer allocator.free(band.pixels);
+            if (mix != null) try self.readPiece(&band, mix) else try self.read(&band, false);
+            try d.applyRange(&band, s, allocator, null, .calibration, .calibration, .contrast);
+            band.guides = guides;
+            try d.applyRange(&band, s, allocator, null, .highlights, .calibration, .dehaze);
+            for (first..end) |j| {
+                const row = coordinate(j, size[1], 0, sparse) - band.origin[1];
+                const source = band.rows(row, row + 1);
+                for (grid.rows(j, j + 1), 0..) |*pixel, i| pixel.* = source[coordinate(i, size[0], 0, sparse)];
+            }
+            first = end;
+        }
         return noise.noiseFloor(&grid);
     }
 
@@ -563,22 +610,16 @@ const Native = struct {
     /// Noise comes before everything these guides hold. The section starts again
     /// from the camera's samples. The fields of the whole photo behind Highlights,
     /// Clarity and Dehaze stay as they are until the drag ends.
-    fn rebase(n: *Native, edits: raw.Settings, s: d.Settings, noise_: ?*const @import("clean_mix.zig").Mix) !void {
-        const frame = n.original.camera.frame;
-        var piece = try preview.piece(frame, noise_, n.view.source);
-        defer piece.deinit();
-        const r = n.view.source;
-        var src = d.Picture{ .pixels = n.base, .width = r.width, .height = r.height, .origin = piece.origin, .full_long_edge = @max(n.view.size[0], n.view.size[1]) };
+    fn rebase(n: *Native, edits: raw.Settings, s: d.Settings, noise_: ?*const Mix) !void {
+        const original = Original{ .camera = .{ .frame = n.original.camera.frame, .settings = edits } };
+        var src = n.view.source.wrap(n.view.size, n.base);
         n.mixed = true;
-        try preview.profileSection(&piece.frame, edits, &src, false);
-        src.origin = .{ r.x, r.y };
-        src.canvas = n.view.size;
-        src.camera = .{ .meter = frame.meter };
+        try original.readPiece(&src, noise_);
         try d.applyRange(&src, s, allocator, null, .calibration, .calibration, .contrast);
         n.mixed = noise_ != null;
     }
 
-    pub fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, noise_: ?*const @import("clean_mix.zig").Mix, target: ?*anyopaque) ![*]const Pixel {
+    pub fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, noise_: ?*const Mix, target: ?*anyopaque) ![*]const Pixel {
         const s = (edits.develop orelse return error.Invalidated).*;
         if (s.grain != 0) return error.Invalidated;
         const again = noise_ != null or n.mixed;
@@ -587,7 +628,15 @@ const Native = struct {
         if (n.live == null) n.live = preview.guided(n.original.camera.frame, n.view.source, n.guides.storage.buffer) orelse return error.Metal;
         n.live.?.fit = fit;
         defer n.live.?.fit = null;
-        return preview.renderGuides(n.live.?, &n.guides, n.view, n.floor, edits, target);
+        // Only the moving frame needs a new measurement. Keep the resting
+        // floor and the published whole-photo fields intact for release.
+        var level = n.floor;
+        if (noise_ != null and s.sharpen != 0) {
+            const original = Original{ .camera = .{ .frame = n.original.camera.frame, .settings = edits } };
+            const wide = preview.Stages.init(s, &.{}, false, 0).wide();
+            level = try original.liveFloor(n.view.size, s, noise_, if (wide) &n.guides else null);
+        }
+        return preview.renderGuides(n.live.?, &n.guides, n.view, level, edits, target);
     }
 
     fn matches(n: *Native, edits: raw.Settings, s: d.Settings, rebased: bool) bool {
@@ -698,7 +747,7 @@ pub export fn sg_guides_complete(n: *Native, edits: *const raw.Settings) bool {
 }
 
 // The whole photo at Fit lends its glow while a slider moves.
-pub export fn sg_guides_texture(n: *Native, edits: *const raw.Settings, fit: ?*preview.Preview, noise_: ?*const @import("clean_mix.zig").Mix, target: *anyopaque) bool {
+pub export fn sg_guides_texture(n: *Native, edits: *const raw.Settings, fit: ?*preview.Preview, noise_: ?*const Mix, target: *anyopaque) bool {
     _ = n.drawLive(edits.*, fit, noise_, target) catch return false;
     return true;
 }
@@ -1056,8 +1105,8 @@ test "live sections follow a crop, a turn and Transform with every control that 
             for (patch, 0..) |pixel, i| for (pixel, drawn[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
         }
     }
-    // Local texture and masks change the global sample for sharpening.
-    // Check the section against the export when it needs the full scene.
+    // The grid can now read neighbours for Texture even at Noise zero.
+    // Masks before sharpening still need the full scene.
     for ([_]d.Settings{
         .{ .masks = &spatial },
         .{ .masks = &mask, .turns = 1, .sharpen = 35 },
@@ -1069,12 +1118,16 @@ test "live sections follow a crop, a turn and Transform with every control that 
         for ([_]f64{ 0, 0.7 }) |ev| {
             const options = raw.Settings{ .develop = &edits, .exposure_ev = ev };
             var seconds: f64 = undefined;
-            try std.testing.expect(!preview.sg_preview_local(&edits) and preview.sg_preview_render(live, &options, &seconds) == null);
+            const drawn = preview.sg_preview_render(live, &options, &seconds);
+            if (edits.masks != null) {
+                try std.testing.expect(!preview.sg_preview_local(&edits) and drawn == null);
+            } else try std.testing.expect(drawn != null);
             try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, plan.width, plan.height, &options));
             try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, patch.ptr, null, null));
             for (patch, 0..) |pixel, i| {
                 const expected = full[(rect.y + i / rect.width) * plan.width + rect.x + i % rect.width];
                 for (pixel, expected) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
+                if (drawn) |step| for (step[i], expected) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
             }
         }
     }

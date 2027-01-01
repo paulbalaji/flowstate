@@ -423,3 +423,51 @@ test "Noise in the camera frame isn't filtered a second time on the processor" {
     try d.apply(&picture, .{ .masks = &set }, t.allocator);
     try t.expect(!std.mem.eql(f32, &pixels, &other));
 }
+
+test "unmasked sharpening follows a change of Noise from 30 to 60 at 100%" {
+    if (metals().len < 2) return error.SkipZigTest;
+    const pair = try Pair.init(true, .right);
+    defer pair.deinit();
+    const rest = try pair.whole(.{ .clean = pair.quiet, .amount = 30, .colour = 25 });
+    defer raw.sg_raw_release(rest);
+    const rect = @import("region.zig").Rect{ .x = 40, .y = 52, .width = 72, .height = 60 };
+    const live = gpu.sg_preview_region(rest, rect) orelse return error.Metal;
+    defer gpu.sg_preview_release(live);
+    const mix = Mix{ .clean = pair.quiet, .amount = 60, .colour = 25 };
+    const settled = try pair.whole(mix);
+    defer raw.sg_raw_release(settled);
+    const fresh = gpu.sg_preview_region(settled, rect) orelse return error.Metal;
+    defer gpu.sg_preview_release(fresh);
+    var seconds: f64 = undefined;
+    const edits = d.Settings{ .sharpen = 60, .noise_done = true };
+    const options = raw.Settings{ .develop = &edits };
+    const expected = gpu.sg_preview_render(fresh, &options, &seconds) orelse return error.Metal;
+    const actual = gpu.sectionWith(live, &options, &mix) orelse return error.Metal;
+    try t.expectEqualSlices([4]u16, expected[0 .. 72 * 60], actual[0 .. 72 * 60]);
+}
+
+test "local sharpening on a cleaned mosaic follows Noise under Texture and matches export" {
+    if (metals().len < 2) return error.SkipZigTest;
+    const pair = try Pair.init(true, .right);
+    defer pair.deinit();
+    const rest = try pair.whole(.{ .clean = pair.quiet, .amount = 30, .colour = 25 });
+    defer raw.sg_raw_release(rest);
+    const rect = @import("region.zig").Rect{ .x = 40, .y = 52, .width = 72, .height = 60 };
+    const live = gpu.sg_preview_region(rest, rect) orelse return error.Metal;
+    defer gpu.sg_preview_release(live);
+    var set = try masks.Set.init(&.{.{ .components = &.{half(0.4, 0.6)}, .edits = .{ .noise = 30, .sharpness = 75 } }});
+    defer set.deinit();
+    const mix = Mix{ .clean = pair.quiet, .amount = 80, .masks = &set, .colour = 25 };
+    const settled = try pair.whole(mix);
+    defer raw.sg_raw_release(settled);
+    const full = try t.allocator.alloc([4]u16, w * h);
+    defer t.allocator.free(full);
+    const edits = d.Settings{ .texture = 50, .masks = &set, .noise_done = true };
+    const options = raw.Settings{ .develop = &edits };
+    try t.expectEqual(0, raw.sg_raw_profile(settled, 1, full.ptr, settled.width, settled.height, &options));
+    const actual = gpu.sectionWith(live, &options, &mix) orelse return error.Metal;
+    for (0..rect.height) |y| for (0..rect.width) |x| {
+        const expected = full[(rect.y + y) * settled.width + rect.x + x];
+        for (expected, actual[y * rect.width + x]) |a, b| try t.expect(@max(a, b) - @min(a, b) <= 257);
+    };
+}
