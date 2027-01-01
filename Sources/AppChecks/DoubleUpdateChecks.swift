@@ -76,6 +76,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try stage.click("Library")
     try shoot.menu("Create Virtual Copy")
     guard let copy = lib.active, copy.virtualCopy != nil, copy.name == name else { throw Failure("No virtual copy") }
+    try nextTurn("The copy is a step of its own")
     lib.change([copy.id], editsOnly: true) { $0.edits.exposure = -1 }
     func kept(_ step: String) throws {
         let family = try shoot.family(name)
@@ -127,10 +128,10 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
 
     // Undo takes back an edit and leaves the file. A crop from before keeps its shape.
     try stage.key(6, "z", .command)
-    try waitFor("Undo did not reach the copy") { try shoot.family(name).map(\.edits.exposure) == [1, 1] }
+    try waitFor("Undo did not reach the copy: \((try? shoot.family(name).map(\.edits.exposure)) ?? []) \(stage.state)") { try shoot.family(name).map(\.edits.exposure) == [1, 1] }
     guard try shoot.family(name).allSatisfy(square), try sum(made.url) == second else { throw Failure("Undo changed the crop or the file") }
     try stage.key(6, "z", [.command, .shift])
-    try waitFor("Redo did not reach the copy") { try shoot.family(name).map(\.edits.exposure) == [1, -1] }
+    try waitFor("Redo did not reach the copy: \((try? shoot.family(name).map(\.edits.exposure)) ?? [])") { try shoot.family(name).map(\.edits.exposure) == [1, -1] }
     _ = lib.select([made.id])
     lib.change([made.id], editsOnly: true) { $0.edits.exposure = 0; $0.edits.framing = nil }
     guard let saved = try shoot.photo(name).snapshots?.first else { throw Failure("No snapshot") }
