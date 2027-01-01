@@ -447,3 +447,37 @@ test "a cancelled render stops between stages" {
     const develop = stages.Settings{ .contrast = 10 };
     try std.testing.expectEqual(9, sg_rgb_look(&source, 1, 1, 1, &.{ .develop = &develop, .cancelled = S.yes }, &out, 1, 1));
 }
+
+test "film Strength moves smoothly from the edited Monochrome mix to each print" {
+    const profiles = @import("film_profile.zig");
+    const w = 24;
+    const h = 16;
+    var source: [w * h]Pixel = undefined;
+    for (&source, 0..) |*p, i| p.* = .{ @truncate(337 * i), @truncate(571 * i), @truncate(263 * i), 65535 };
+    const mix = [8]f32{ 0, 0, 0, 0, 0, -100, 0, 0 };
+    for ([_][*:0]const u8{ "b1", "b2", "b3", "b4" }) |key| {
+        var s = stages.Settings{ .highlights = -92, .contrast = 45, .black_and_white = true, .grey_mix = mix };
+        const options = Settings{ .develop = &s };
+        var a: [w * h]Pixel = undefined;
+        var b: [w * h]Pixel = undefined;
+        try std.testing.expectEqual(0, sg_rgb_look(&source, w, h, w, &options, &a, w, h));
+        s.black_and_white = false;
+        s.grey_mix = @splat(0);
+        try std.testing.expect(profiles.sg_film_build(key, 0, &mix, true, &s.film));
+        defer profiles.sg_film_release(s.film.table.?);
+        var peak: u64 = 0;
+        var total: u64 = 0;
+        for (1..101) |step| {
+            s.film.strength = @as(f32, @floatFromInt(step)) / 100;
+            try std.testing.expectEqual(0, sg_rgb_look(&source, w, h, w, &options, &b, w, h));
+            var change: u64 = 0;
+            for (a, b) |prev, next| {
+                for (prev, next) |x, y| change += @max(x, y) - @min(x, y);
+            }
+            peak = @max(peak, change);
+            total += change;
+            a = b;
+        }
+        try std.testing.expect(peak * 100 <= 2 * total);
+    }
+}
