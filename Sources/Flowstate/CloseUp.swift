@@ -2,20 +2,23 @@ import Grain
 import SwiftUI
 
 /// Use the same integer viewport as 100%, including at the edges of a crop.
-struct CloseUpArea: Equatable {
-    let pixels: CGRect
-    let region: CGRect
+struct CloseUpSpot: Equatable, Sendable {
+    var point = CGPoint(x: 0.5, y: 0.5)
+    let side: CGFloat
 
-    init(size: CGSize, point: CGPoint, side: CGFloat) {
-        pixels = WorkspaceLayout.viewport(photo: size, backing: CGSize(width: side, height: side), centre: point, zoom: 1)
-        region = pixels.applying(CGAffineTransform(scaleX: 1 / size.width, y: 1 / size.height))
+    func pixels(in size: CGSize) -> CGRect {
+        WorkspaceLayout.viewport(photo: size, backing: CGSize(width: side, height: side), centre: point, zoom: 1)
+    }
+
+    func region(in size: CGSize) -> CGRect {
+        pixels(in: size).applying(CGAffineTransform(scaleX: 1 / size.width, y: 1 / size.height))
     }
 }
 
 struct CloseUp: View {
     let lib: Library
     let photo: Photo
-    let area: CloseUpArea?
+    let spot: CloseUpSpot?
     let height: CGFloat
     @Environment(\.displayScale) private var scale
     @Environment(\.workspaceAppearance) private var appearance
@@ -24,11 +27,11 @@ struct CloseUp: View {
         let source: Photo.RenderID
         let edits: Edits
         let revision: Int
-        let pixels: CGRect
+        let spot: CloseUpSpot
     }
 
     @ViewState private var ahead: (Request, CGImage)?
-    @ViewState private var result: (Request, CGImage?)?
+    @ViewState private var result: (Request, Result<CGImage, Error>)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -42,9 +45,9 @@ struct CloseUp: View {
             Group {
                 if let issue = lib.issue(for: photo) {
                     Text(issue.badgeTitle)
-                } else if let area, !lib.drafting, !photo.needsDetails {
+                } else if let spot, !lib.drafting, !photo.needsDetails {
                     patch(Request(source: photo.renderID, edits: photo.edits,
-                                  revision: lib.revision(for: photo), pixels: area.pixels))
+                                  revision: lib.revision(for: photo), spot: spot))
                 } else {
                     Text("Loading…")
                 }
@@ -61,33 +64,44 @@ struct CloseUp: View {
         // Draw a matching read-ahead immediately. Never show the previous photo
         // while the task for the current selection gets its first turn.
         let cached = ahead?.0 == request ? ahead?.1 : nil
-        let ready = result?.0 == request ? result : nil
+        let ready = result?.0 == request ? result?.1 : nil
         return ZStack {
-            if let image = cached ?? ready?.1 {
+            if let image = cached ?? (try? ready?.get()) {
                 Image(image, scale: scale, label: Text("Close-up, \(photo.name)")).interpolation(.none)
+            } else if case .failure(let error) = ready {
+                Text(error.localizedDescription)
             } else {
-                Text(ready == nil ? "Loading…" : OriginalIssue.unreadable.badgeTitle)
+                Text("Loading…")
             }
         }.task(id: request) {
-            let image: CGImage?
-            if let cached {
-                image = cached
-            } else {
-                image = try? await lib.viewer.detailImage(photo, rect: request.pixels)
+            do {
+                let image: CGImage
+                if let cached {
+                    image = cached
+                } else {
+                    // A first Fit may still be opening. Wait for its decoded dimensions.
+                    let frame = try await lib.viewer.canvas(photo, revision: request.revision)
+                    guard let size = frame.nativeSize else { return }
+                    let rect = request.spot.pixels(in: size)
+                    guard let patch = try await lib.viewer.detailImage(photo, rect: rect) else { throw Failure("Preview only") }
+                    image = patch
+                }
+                try Task.checkCancellation()
+                result = (request, .success(image))
+            } catch {
+                if !Task.isCancelled { result = (request, .failure(error)) }
+                return
             }
-            guard !Task.isCancelled else { return }
-            result = (request, image)
             ahead = nil
-            guard image != nil else { return }
             while !PhotoBudget.idle {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             }
-            guard let next = lib.nextCloseUp, let size = Imaging.outputSize(next, native: next.uprightSize) else { return }
-            var spot = lib.closeUpPoint
-            if spot == nil, next.focusFrame != nil { spot = await next.focusArea() }
-            let area = CloseUpArea(size: size, point: spot ?? CGPoint(x: 0.5, y: 0.5), side: (height * scale).rounded())
-            let key = Request(source: next.renderID, edits: next.edits, revision: lib.revision(for: next), pixels: area.pixels)
-            if !Task.isCancelled, let patch = try? await lib.viewer.nextDetail(next, rect: area.pixels), !Task.isCancelled {
+            guard let next = lib.nextCloseUp else { return }
+            var spot = CloseUpSpot(side: request.spot.side)
+            if let point = lib.closeUpPoint { spot.point = point }
+            else if next.focusFrame != nil, let point = await next.focusArea() { spot.point = point }
+            let key = Request(source: next.renderID, edits: next.edits, revision: lib.revision(for: next), spot: spot)
+            if !Task.isCancelled, let patch = try? await lib.viewer.nextDetail(next, rect: key.spot.pixels), !Task.isCancelled {
                 ahead = (key, patch)
             }
         }

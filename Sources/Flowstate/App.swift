@@ -253,6 +253,10 @@ struct Flowstate: App {
                     .disabled(projects.busy || library?.canPanorama != true)
             }
             CommandGroup(after: .toolbar) {
+                Button("Close-up") { library?.send(.closeUp) }
+                    .keyboardShortcut("n", modifiers: [])
+                    .disabled(projects.busy || library?.canInspect != true || library?.presenting == true || library?.editingText == true)
+                Divider()
                 AppearancePicker(choice: $appearance)
             }
             CommandMenu("Settings") {
@@ -341,11 +345,6 @@ struct Workspace: View {
     @ViewState private var centre: CGPoint?
     @ViewState private var cameraArea: (Photo.RenderID, CGPoint)?
     @Environment(\.displayScale) private var scale
-    private var canInspect: Bool {
-        state.develop && !state.full && !state.compare && !state.before &&
-            !state.crop && !state.healing && !state.masking && !state.sampling
-    }
-    private var inspecting: Bool { state.close_up && state.sidebar && state.zoom == 0 && canInspect }
 
     private func inspectedPhoto(_ photo: Photo) -> Photo {
         var item = lib.cropPreview(photo)
@@ -353,12 +352,12 @@ struct Workspace: View {
         return item
     }
 
-    private func closeUp(_ photo: Photo, height: CGFloat) -> CloseUpArea? {
-        guard photo.width > 0, photo.height > 0,
-              let size = Imaging.outputSize(photo, native: photo.uprightSize) else { return nil }
-        let focus = cameraArea.flatMap { $0.0 == photo.focusFrame ? $0.1 : nil }
-        return CloseUpArea(size: size, point: lib.closeUpPoint ?? focus ?? CGPoint(x: 0.5, y: 0.5),
-                           side: (height * scale).rounded())
+    private func closeUp(_ photo: Photo, height: CGFloat) -> CloseUpSpot? {
+        let side = (height * scale).rounded()
+        if let point = lib.closeUpPoint { return CloseUpSpot(point: point, side: side) }
+        guard let frame = photo.focusFrame else { return CloseUpSpot(side: side) }
+        guard let cameraArea, cameraArea.0 == frame else { return nil }
+        return CloseUpSpot(point: cameraArea.1, side: side)
     }
 
     private var zoomCentre: Binding<CGPoint> {
@@ -713,10 +712,10 @@ struct Workspace: View {
         VStack(spacing: 0) {
             if let photo = lib.active {
                 Group {
-                    if inspecting {
+                    if lib.inspecting {
                         DraftContent {
                             let picture = inspectedPhoto(photo)
-                            CloseUp(lib: lib, photo: picture, area: closeUp(picture, height: layout.navigator), height: layout.navigator)
+                            CloseUp(lib: lib, photo: picture, spot: closeUp(picture, height: layout.navigator), height: layout.navigator)
                         }
                     } else {
                         SidebarGroup("Navigator") {
@@ -731,10 +730,10 @@ struct Workspace: View {
                                 .accessibilityLabel("Navigator preview, \(photo.name)")
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityAction { lib.send(.space) }
-                        } actions: { hovering in
-                            if canInspect {
+                        } actions: { _ in
+                            if lib.canInspect {
                                 Button { lib.send(.closeUp) } label: { Image(systemName: "viewfinder") }
-                                    .buttonStyle(HeadingButtonStyle(shown: hovering)).help("Close-up (N)").accessibilityLabel("Close-up")
+                                    .buttonStyle(HeadingButtonStyle(shown: true)).help("Close-up (N)").accessibilityLabel("Close-up")
                             }
                         }
                     }
@@ -1001,6 +1000,7 @@ struct Workspace: View {
         if let photo = lib.active {
             if single || state.full {
                 GeometryReader { area in
+                    let focusPhoto = lib.inspecting ? inspectedPhoto(photo) : photo
                     let layout = WorkspaceLayout.Comparison(size: area.size, width: photo.width,
                                                              height: photo.height, turns: photo.edits.turns)
                     let split = layout.stacked ? AnyLayout(VStackLayout(spacing: layout.gap))
@@ -1019,21 +1019,27 @@ struct Workspace: View {
                                               masks: lib.masking ? lib.masks : nil,
                                               heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
-                                              closeUp: inspecting ? closeUp(inspectedPhoto(photo), height: navigatorHeight) : nil,
+                                              closeUp: lib.inspecting ? closeUp(focusPhoto, height: navigatorHeight) : nil,
                                               visibleRegion: showRegion ? $visibleRegion : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: zoomCentre,
                                               toggleZoom: { lib.send(.zoom) })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .frame(width: area.size.width, height: area.size.height)
-                    .task(id: lib.develop && (centre == nil || inspecting) ? photo.focusFrame : nil) {
+                    .task(id: lib.develop && (centre == nil || lib.inspecting) ? focusPhoto.focusFrame : nil) {
                         cameraArea = nil
-                        guard lib.develop, centre == nil || inspecting, let frame = photo.focusFrame,
-                              let area = await photo.focusArea(), !Task.isCancelled else { return }
-                        cameraArea = (frame, area)
+                        guard lib.develop, centre == nil || lib.inspecting, let frame = focusPhoto.focusFrame else { return }
+                        let area = await focusPhoto.focusArea()
+                        guard !Task.isCancelled else { return }
+                        cameraArea = (frame, area ?? CGPoint(x: 0.5, y: 0.5))
                     }
-                    .onChange(of: state.zoom) { _, zoom in
-                        guard zoom > 0, centre == nil else { return }
+                    .onChange(of: state.zoom) { previous, zoom in
+                        guard zoom > 0 else { return }
+                        if previous == 0, state.close_up, state.sidebar, lib.canInspect, let point = lib.closeUpPoint {
+                            centre = point
+                            return
+                        }
+                        guard centre == nil else { return }
                         if zoom == 1, lib.develop, !lib.cropTool, let (frame, area) = cameraArea, frame == photo.focusFrame {
                             centre = area
                         } else {

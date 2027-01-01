@@ -116,6 +116,8 @@ final class Library {
         lastDevelopID = current
     }
 
+    var canInspect: Bool { current != nil && sg_can_close_up(workspace) }
+    var inspecting: Bool { sg_show_close_up(workspace) }
     var closeUpPoint: CGPoint?
     private(set) var workspace = sg_workspace_init() {
         didSet {

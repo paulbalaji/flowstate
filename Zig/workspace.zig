@@ -58,6 +58,14 @@ export fn sg_workspace_init() Workspace {
     return .{};
 }
 
+export fn sg_can_close_up(s: Workspace) bool {
+    return s.develop and !s.compare and !s.crop and !s.healing and !s.masking and !s.sampling and !s.before and !s.full;
+}
+
+export fn sg_show_close_up(s: Workspace) bool {
+    return s.close_up and s.sidebar and s.zoom == 0 and sg_can_close_up(s);
+}
+
 export fn sg_set_zoom(s: *Workspace, value: u8) void {
     if (!s.single()) s.loupe = true;
     s.magnify(@min(value, 2));
@@ -121,8 +129,8 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             s.compare = false;
         },
         .close_up => {
-            if (!s.develop or s.compare or s.crop or s.healing or s.masking or s.sampling or s.before or s.full) return false;
-            s.close_up = !s.close_up or !s.sidebar or s.zoom != 0;
+            if (!sg_can_close_up(s.*)) return false;
+            s.close_up = !sg_show_close_up(s.*);
             if (s.close_up) {
                 s.sidebar = true;
                 s.magnify(0);
@@ -152,7 +160,7 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
                 sg_end_tools(s);
                 return true;
             }
-            if (s.close_up and !s.full and !s.compare and !s.before and !s.sampling and s.zoom == 0 and s.sidebar) {
+            if (sg_show_close_up(s.*)) {
                 s.close_up = false;
                 return true;
             }

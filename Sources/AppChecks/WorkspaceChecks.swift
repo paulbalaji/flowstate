@@ -2480,7 +2480,11 @@ func menuStep(_ name: String) {
                 }
                 try await wait("A click on \(page.rawValue) at \(place) of \(window.frame.size) shows \(lib.page.rawValue)") { lib.page == page }
             }
-            for page in [Page.develop, .library, .export, .develop, .library] { try await click(page) }
+            try await click(.develop)
+            try await wait("View does not know N: \(item("Close-up"))") {
+                lib.workspace.close_up || press(45, []) && lib.workspace.close_up
+            }
+            for page in [Page.library, .export, .develop, .library] { try await click(page) }
             // Import starts here and not in the user's Pictures.
             let card = Projects.home.appending(path: "Card")
             try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)

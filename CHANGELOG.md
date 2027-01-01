@@ -8,9 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Check focus, sharpening, noise and grain at 100% while the whole photo stays in view. In Develop press **N** and click a spot on the photo. This replaces the fixed preview in Detail.
+- Check focus, sharpening, noise and grain at 100% while the whole photo stays in view. In Develop press **N** and click a spot on the photo.
 - Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
 - Open larger uncompressed, tiled linear DNGs when memory allows.
+
+### Changed
+
+- The close-up in the Navigator replaces the fixed preview in Detail. Click anywhere on the photo to choose what to inspect.
 
 ### Fixed
 

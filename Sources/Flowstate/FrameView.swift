@@ -64,7 +64,7 @@ struct FrameView: View {
     var heal: Library?
     var sampling: ((CGPoint) -> Void)?
     var navigator: Binding<CGRect>?
-    var closeUp: CloseUpArea?
+    var closeUp: CloseUpSpot?
     var visibleRegion: Binding<CGRect>?
     var zoom = 0
     var centre: Binding<CGPoint> = .constant(CGPoint(x: 0.5, y: 0.5))
@@ -116,7 +116,7 @@ private struct DevelopPhoto: View {
     let scrubbing: Bool
     let previewing: Bool
     let navigator: Binding<CGRect>?
-    let closeUp: CloseUpArea?
+    let closeUp: CloseUpSpot?
     let visibleRegion: Binding<CGRect>?
     let zoom: Int
     let centre: Binding<CGPoint>
@@ -239,7 +239,9 @@ private struct DevelopPhoto: View {
                                                    ? Style.inside(appearance.frame.radius, by: appearance.frame.zoomInset) : 0))
                         .overlay(alignment: .topLeading) {
                             if let navigator { NavigatorOutline(region: navigator, size: visible) }
-                            if let closeUp { NavigatorOutline(region: .constant(closeUp.region), size: visible) }
+                            if let closeUp, let native {
+                                NavigatorOutline(region: .constant(closeUp.region(in: native)), size: visible)
+                            }
                         }
                         .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
                         .frame(width: area.size.width, height: area.size.height)
@@ -361,7 +363,7 @@ private struct DevelopPhoto: View {
                             sampling(point(pt, geo.size, pixels, dimensions))
                         }.pointer(.crosshair)
                     }
-                } else if closeUp != nil, let openingIn {
+                } else if let openingIn, openingIn.inspecting {
                     GeometryReader { geo in
                         Color.clear.contentShape(Rectangle())
                             .onTapGesture { pt in

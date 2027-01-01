@@ -1633,12 +1633,17 @@ extension Imaging {
 
     // Give back the neighbour’s full decode when the small region is ready.
     // Its queue shares the colour context without evicting the active photo.
-    package func nextDetail(_ photo: Photo, rect: CGRect) async throws -> CGImage? {
+    package func nextDetail(_ photo: Photo, rect: @Sendable (CGSize) -> CGRect) async throws -> CGImage? {
         let next = Imaging(sharingContextWith: self)
         return try await next.withPhoto(photo, .preview, bytesPerPixel: 48) {
             try await PhotoBudget.$spare.withValue(true) {
                 try PhotoBudget.checkReader()
-                return try await next.readDetail(photo, rect: rect, pan: false)
+                try checkDetailMemory(photo, rect: .zero)
+                if photo.isRaw { _ = try await next.engine.prepare(photo, memory: memory) }
+                else { _ = try await next.picturePreview(photo) }
+                try PhotoBudget.checkReader()
+                guard let size = await next.nativeSize(photo) else { return nil }
+                return try await next.readDetail(photo, rect: rect(size), pan: false)
             }
         }
     }
