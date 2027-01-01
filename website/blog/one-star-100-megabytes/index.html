@@ -60,7 +60,7 @@
         <p class="line">In 0.8.0 the list on screen and the one that replaces it share every photo you didn’t rate.</p>
       </div>
       <!-- story -->
-<p>Give a photo a star in 0.7.0 and we’d copy the record of every photo in the project to change one integer. In 0.8.0 we copy that one record and a list of pointers. The list you’re looking at and the list that’s about to replace it share the rest. The three lines that did the copying are still there. So what did we change?</p>
+<p>Give a photo a star in 0.7.0 and we’d copy every record in the project to change one integer. In 0.8.0 we copy one record and a list of pointers. The three lines that did the copying are still there. So what did we change?</p>
 <figure class="diagram">
 <svg height="176" role="img" aria-label="Two lists of six pointers. Five pointers in both lists lead to the same five records. The fourth leads to the old record from the list on screen and to a new red record from the new list">
 <text class="head" x="0" y="14">The list on screen</text>
@@ -131,7 +131,7 @@
 </span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> A grid snapshot copies a list of references. Swift's </i><b><i>copy-on-write</i></b>
 </span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> array gives each changed photo its own record, including across tasks.</i>
 </span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">private</span> <span class="k">var</span> record: [<span class="t"><wbr>Record</span>]</mark></span></code></pre>
-<figcaption>0.8.0. The stride of <code>Photo</code> is 8 bytes.</figcaption>
+<figcaption>0.8.0. In our development test the stride of <code>Photo</code> fell to 8 bytes.</figcaption>
 </figure>
 <figure class="code" data-file="Sources/Grain/Catalogue.swift" data-lines="316-317" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Grain/Catalogue.swift#L316-L317">Sources/Grain/Catalogue.swift</a> <span>Lines 316 to 317</span></p><!-- /drawn -->
@@ -225,7 +225,7 @@
 <figcaption>Development builds. Many photos changed, or all of them read. Shorter is better in both charts. 50,000 generated records with distinct paths and one shared JPEG digest. M5 Pro with 48&nbsp;GB, macOS 27.3.1, medians of five alternating pairs after a warm-up, each in its own process. We alternated two ratings 20 times per run. The key row includes laying out a 1,320&nbsp;×&nbsp;830 point window kept in the background, not putting it on screen.</figcaption>
 </figure>
 <p>A star took 11.36 to 11.95&nbsp;ms before and 5.55 to 6.02&nbsp;ms after. We still have to save and lay out the window. Paste now needs 1,000 separate records as well as the new list. The times for Paste before and after the change fell in overlapping ranges, so we’d call that level.</p>
-<p>The last row of the second chart is the price. Walking all 50,000 photos to count picks and read dates used to run through one block of memory in order. Now every photo is a pointer to a record somewhere on the heap, and the walk takes twice as long, 8.10&nbsp;ms against 3.96. It happens once when a project opens, and opening as a whole stayed within noise, 344 against 336&nbsp;ms. A star happens at every keypress of a cull.</p>
+<p>The last row of the second chart is the price. Walking all 50,000 photos to count picks and read dates used to run through one block of memory in order. Following a pointer to each record took more than twice as long, 8.10&nbsp;ms against 3.96. It happens once when a project opens, and opening as a whole stayed within noise, 344 against 336&nbsp;ms. A star happens at every keypress of a cull.</p>
 
 <h2 id="what-if-we-only-have-one-list">What if we only have one list?</h2>
 <p>We’d expect it to take a little more memory. We’ve traded one 100.4&nbsp;MB block for 400&nbsp;KB of references and 50,000 separately allocated records, each with its own overhead.</p>

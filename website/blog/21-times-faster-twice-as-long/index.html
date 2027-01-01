@@ -60,7 +60,7 @@
       </div>
       <!-- story -->
 <p>Open a photo and go straight to 100%. In 0.7.0 that took 1,151&nbsp;ms. In 0.8.0 it takes 407, and for the first part of it we don’t use the full RAW at all. We draw Fit from a smaller copy. To check focus you need all 60 million sensor values. Then you’re the one waiting for them, so when do we start?</p>
-<p>These are medians of five alternating runs with a 60 megapixel Leica Q3 file on an M5 Pro with 48&nbsp;GB, each in a new process. 0.8.0 had saved its smaller copy beforehand. 0.7.0 doesn’t make one. Neither had read the full RAW. The numbers are from the <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.8.0.json">measurements for the release</a>.</p>
+<p>We timed <a href="https://github.com/paulbalaji/flowstate/commit/0590e1e18e1e9115c452f506fb22eea2b97d991d">this build</a> just before 0.8.0 shipped. A later change to Grid left this zoom alone. The <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.8.0.json">times</a> are medians of five alternating pairs on an M5 Pro with 48&nbsp;GB. Each run opened the same 60 megapixel Leica Q3 file in a fresh process. Only 0.8.0 had a smaller copy saved. Neither had the full RAW in memory.</p>
 <figure class="bars" data-unit="ms" data-card>
       <!-- drawn --><div class="times" style="--version: 3.25rem; --label: 5rem" aria-hidden="true">
         <div>
@@ -84,7 +84,7 @@
 </figure>
 <h2 id="what-did-the-first-trial-do-to-the-zoom">What did the first trial do to the zoom?</h2>
 <p>Why read 60 million sensor values and work out the colour at each one to draw a picture the size of the window? When you add a photo we now try to save a smaller copy you can still edit. That’s what Develop opens at Fit.</p>
-<p>We timed that in a development build first. The next photo was ready 21 times faster. And the first zoom to 100%? It took twice as long. We’d moved the work to the point where you want to check focus.</p>
+<p>We timed that in a development build first. The next photo was ready 21 times faster. And the first zoom to 100%? It took more than twice as long. We’d moved the work to the point where you want to check focus.</p>
 <figure class="table">
   <table>
     <thead><tr><td></td><th>Before</th><th>First trial</th></tr></thead>
@@ -96,7 +96,7 @@
   <figcaption>Two development builds. Medians of five alternating pairs on a public Leica Q3 sample at ISO 100. We can’t say which page it was downloaded from. We timed the two steps separately, so don’t add them up.</figcaption>
 </figure>
 <h2 id="how-long-do-we-give-you-to-move-on">How long do we give you to move on?</h2>
-<p>We could start reading the RAW in the background as soon as you open the photo. But if you’re going through a shoot we’d be starting about four seconds of processor work for every photo you go past. In 0.8.0 we give you a quarter of a second to move on first.</p>
+<p>We could start reading the RAW in the background as soon as you open the photo. In that first trial we’d have started about four seconds of processor work per photo, even on the ones you skip. In 0.8.0 we give you a quarter of a second to move on first.</p>
 <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="255-274" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088" data-before="9c335f2f70fd6e2a6056a6215b4897364b966011">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Flowstate/PhotoCanvas.swift#L255-L274">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 255 to 274</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Wait only at Fit. A zoom before the delay gets the usual foreground</i>
@@ -201,7 +201,7 @@
   </script>
   <figcaption>0.7.0 and the candidate, not 0.8.0 as released. <span class="play">Choose what you do with a photo.</span> The full width is 2.2 seconds. Each coloured bar shows the median for that step. The medians won’t add up to the median for the whole run. We drew the one second of looking at 1,000&nbsp;ms.</figcaption>
 </figure>
-<p>Zoom straight away and the background read hasn’t even started. In the candidate the wait for detail went up 46%, from 585&nbsp;ms to 857.</p>
+<p>Zoom straight away and the background read hasn’t even started. In the candidate the wait for detail went up 47%, from 585&nbsp;ms to 857.</p>
 <h2 id="why-are-the-release-numbers-different">Why are the release numbers different?</h2>
 <p>In the candidate, opening and zooming straight away took 900&nbsp;ms together, down from 1,115. In 0.8.0 it takes 407&nbsp;ms, down from 1,151. Both had the reduced copy and neither had a head start on the full RAW.</p>
 <p>Before the release we also got faster at the full read itself. Open a Q3 RAW for the first time and 0.8.0 draws it in 215&nbsp;ms, where 0.7.0 took 545. We think that’s where the zoom got its time back. We didn’t time that change on its own.</p>

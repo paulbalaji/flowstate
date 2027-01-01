@@ -73,7 +73,7 @@
 
 <h2 id="where-did-the-difference-go">Where did the difference go?</h2>
 <p>We edit in linear ProPhoto. It can hold colours well outside sRGB. The 3 by 3 matrix that takes us from one to the other will happily give us a red above 1 or a green below 0. What do we do with those?</p>
-<p>Take two reds from the 16-bit ProPhoto image at the end of an edit, 53759, 13739, 16119 and 57897, 17209, 16671. The second is brighter.</p>
+<p>Let’s work it out for two example 16-bit ProPhoto pixels, 53759, 13739, 16119 and 57897, 17209, 16671. The second is brighter.</p>
 <figure class="table">
 <table>
 <thead><tr><td></td><th>Red</th><th>Green</th><th>Blue</th></tr></thead>
@@ -84,7 +84,7 @@
 <tr><th>Both, as 8-bit sRGB</th><td>255</td><td>0</td><td>79</td></tr>
 </tbody>
 </table>
-<figcaption>Two pixels worked out from the formula. Double precision arithmetic on the shader’s own numbers, starting with opaque pixels. We haven’t read them back from a file or counted how often this happens in a photo.</figcaption>
+<figcaption>Double precision arithmetic on the shader’s own numbers, starting with opaque pixels. We haven’t read them back from a file or counted how often this happens in a photo.</figcaption>
 </figure>
 <p>We need a red of 1.356 for the first colour and even more for the second. We can only go up to 1. Both greens are below zero. Clip each channel to the range from 0 to 1 and we’ve lost a difference of 0.18 in red and 0.014 in green.</p>
 <p>Blue looks the same in the table because we’ve rounded it. There’s still 0.0004 between the two. In this case that’s too little to put them on different sides of an 8-bit step.</p>

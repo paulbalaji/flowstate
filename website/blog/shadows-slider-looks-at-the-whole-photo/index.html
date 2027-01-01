@@ -60,8 +60,8 @@
         <p class="line">One grey patch on black and on white. 0.15.0 lifted it the same on both, Lightroom Classic didn’t.</p>
       </div>
       <!-- story -->
-<p>Five days after 0.1.0 we measured our Shadows slider again, in 0.15.0, on a grey patch with black around it and then white. At +50 the patch came out at 0.1482 both times, where white is 1. In Lightroom Classic it came out at 0.3747 on black and 0.2256 on white, although the two charts have the same histogram.</p>
-<p>We ran our renderer from a script, not through Export. We could make our slider stronger. Which of Lightroom’s two numbers should we aim for?</p>
+<p>On 31 December we ran the 0.15.0 renderer from a script on a grey patch surrounded by black, then by white. At Shadows +50 the patch came out at 0.1482 both times, where white is 1. In Lightroom Classic it came out at 0.3747 on black and 0.2256 on white, although the two charts have the same histogram.</p>
+<p>We could make Shadows stronger. Which of Lightroom’s two numbers should we aim for?</p>
 
 <h2 id="how-do-you-change-the-background-without-changing-the-histogram">How do you change the background without changing the histogram?</h2>
 <p>We made a RAW file with a grey ramp along the top and six patches in a row at 0%, 1%, 5%, 18%, 50% and 100% of full brightness. We made half the background black and half white. Then we swapped the two halves under the same patches.</p>
@@ -112,7 +112,7 @@
 <tr><th>flowstate 0.15.0</th><td>0.0717</td><td>0.1482</td><td>0.1482</td></tr>
 </tbody>
 </table>
-<figcaption>The 5% patch, linear brightness, from 16-bit files. <span class="play">Switch the field and the slider. The patches are drawn from the measured numbers, they aren’t the files.</span> Only 0 and +50 were measured, so there’s nothing between them to show. A grey looks darker on white to the eye anyway: read the numbers.</figcaption>
+<figcaption>Linear brightness of the 5% patch in 16-bit files. A script ran flowstate’s renderer. Lightroom used Export. <span class="play">Switch the field and the slider. The patches are drawn from the measured numbers, they aren’t the files.</span> Only 0 and +50 were measured, so there’s nothing between them to show. A grey looks darker on white to the eye anyway: read the numbers.</figcaption>
 <script>
 {
   const measured = { theirs: { 0: { black: .0722, white: .0722 }, 50: { black: .3747, white: .2256 } }, ours: { 0: { black: .0717, white: .0717 }, 50: { black: .1482, white: .1482 } } }
@@ -151,9 +151,10 @@
 <li>Only +50. There are two points for each field, so nothing here says how the effect grows along the slider.</li>
 <li>We used flat fields with hard edges and as much contrast as we could give them.</li>
 </ul>
+<p>On 23 December, before any release, our 5% patch went from 0.0644 to 0.0926 on both backgrounds.</p>
 <aside>
-<p><strong>Since then, 27 December, 0.2.0.</strong> flowstate’s Shadows uses a guide built from smaller copies of the photo. We keep strong edges in the guide to limit how much light crosses them.</p>
-<p>When we first ran the chart on 23 December, before any release, our patch went from 0.0644 to 0.0926 on both backgrounds. In 0.15.0 the darker 1% patch does see a little of the background: 0.0193 on black and 0.0187 on white.</p>
+<p><strong>Since then, 27 December, 0.2.0.</strong> We gave Shadows a guide built from smaller copies of the photo. It keeps strong edges to limit how much light crosses them.</p>
+<p>At +50 in 0.15.0 the darker 1% patch does see the background. It measures 0.0193 on black and 0.0187 on white.</p>
 </aside>
 <figure class="code" data-file="Zig/develop_local.zig" data-lines="17-23" data-commit="63aee6bf95617f3a3e74a46cecbb952769b022e5">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/63aee6bf95617f3a3e74a46cecbb952769b022e5/Zig/develop_local.zig#L17-L23">Zig/develop_local.zig</a> <span>Lines 17 to 23</span></p><!-- /drawn -->

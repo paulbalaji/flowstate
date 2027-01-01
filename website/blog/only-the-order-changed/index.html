@@ -59,7 +59,7 @@
         <p class="line">Since 0.7.0 Try starts with the rows you can see in full. Before, a half-hidden row could go first.</p>
       </div>
       <!-- story -->
-<p>Try a preset and a grid of sixteen photos can ask for sixteen RAWs at once. We open two at a time. In 0.6.0 those two could come from the bottom row, the one the window cuts in half, while you looked at rows that were still waiting. Since 0.7.0 the rows you can see in full go first. That doesn’t open a RAW any faster. It changes which ones you wait for.</p>
+<p>Try a preset and sixteen tiles can ask for their RAWs at once. In 0.6.0 we opened two at a time. Both could come from the half-hidden bottom row while the others waited. In 0.7.0 we still opened two, but the rows in full view went first. That changes which photos you wait for.</p>
 <figure class="diagram">
 <svg height="212" role="img" aria-label="A grid of four tiles a row. The three rows in full view are marked 0 and the first two tiles are red. The fourth row, cut by the bottom of the window, is marked 1. The row below the window is marked 2">
 <rect class="box on" x="1%" y="4" width="23%" height="32"/><text x="12.5%" y="25" text-anchor="middle">0</text>
@@ -88,8 +88,8 @@
 </figure>
 
 <h2 id="why-were-we-opening-sixteen-raws">Why were we opening sixteen RAWs?</h2>
-<p>Try shows you what a preset does to a grid of your photos. For a RAW we need the original. In our test window we could see three full rows of four. The fourth row started at 664&nbsp;pt and the view ended at 786&nbsp;pt. That left 122&nbsp;pt of each 217&nbsp;pt tile showing, enough for all four to ask for their RAWs.</p>
-<p>Opening a RAW keeps most cores busy, which is why we only open two at a time. Which two?</p>
+<p>Try shows the preset on a grid of photos. For a RAW we need the original. In our test window we could see three full rows of four. The fourth row started at 664&nbsp;pt and the view ended at 786&nbsp;pt. That left 122&nbsp;pt of each 217&nbsp;pt tile showing, enough for all four to ask for their RAWs.</p>
+<p>Opening a RAW keeps most cores busy, so we set the limit at two. Which two?</p>
 <figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="205-215" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Sources/Flowstate/PresetTrial.swift#L205-L215">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 205 to 215</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Reading a RAW keeps most cores busy, so two at a time. The row that came into</i>
@@ -238,7 +238,7 @@
 <figcaption>Shorter is better. Development builds, medians of five alternating pairs after a warm-up pair, each in a fresh process, on an M5 Pro with macOS 27.3.1. 400 photos in the grid, made from sixteen different RAWs. Time from choosing the Exposure preset until the edited previews are ready, before the display shows them.</figcaption>
 </figure>
 <p>By the time the twelve were ready we’d used 38.5&nbsp;s of processor time, down from 49.7&nbsp;s. Median peak resident memory rose 3.8%, from 2,190&nbsp;MB to 2,273&nbsp;MB.</p>
-<p>The first tile used to take 1,193, 1,230, 1,068, 807 and 50&nbsp;ms across the five pairs. Now it took 131 to 144&nbsp;ms. The old build won the one pair where its first tile took 50&nbsp;ms. For all sixteen we lost three of the five pairs and finished 0.4% later at the median.</p>
+<p>The first tile used to take 1,193, 1,230, 1,068, 807 and 50&nbsp;ms across the five pairs. Now it took 131 to 144&nbsp;ms. The old build won the one pair where its first tile took 50&nbsp;ms. For all sixteen we lost three of the five pairs and finished 19&nbsp;ms later at the median.</p>
 <p>The sixteen RAWs came from <a href="https://www.fotopolis.pl/">Fotopolis</a>, <a href="https://www.photographyblog.com/">Photography Blog</a>, <a href="https://froknowsphoto.com/">FroKnowsPhoto</a>, <a href="https://www.dkamera.de/">dkamera</a>, <a href="https://www.prophotos.ru/">Prophotos</a>, <a href="https://dc.watch.impress.co.jp/">DC Watch</a>, <a href="https://discuss.pixls.us/">PIXLS.US</a> and the CC0 set at <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he/lightcraft-r6iii-cc0-samples</a>. We haven’t measured this with the pointer over a tile or on a Mac with 8&nbsp;GB.</p>
       <!-- /story -->
       </article>

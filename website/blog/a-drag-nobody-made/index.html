@@ -59,7 +59,7 @@
         <p class="line">After each draw 0.14.0 kept 200&nbsp;ms free for your next drag. Drawing the histogram counted too.</p>
       </div>
       <!-- story -->
-<p>Press Return in Export and 0.14.0 took 432&nbsp;ms to turn a Ricoh GR III RAW into a JPEG in your folder. In 0.15.0 it takes 217. One of the things we took out was a pause for the next movement of a slider. You’d just pressed Return. But closing Export draws the histogram, and after every draw we kept 200&nbsp;ms free in case you were dragging.</p>
+<p>From pressing Return in Export to a finished JPEG, a Ricoh GR III RAW took 432&nbsp;ms in 0.14.0 and 217 in <a href="https://github.com/paulbalaji/flowstate/commit/09db80d874c51f0767d226b9710737e50922a621">the build we timed</a> just before 0.15.0 shipped. Closing Export draws the histogram. Why wait another 200&nbsp;ms for a slider you weren’t dragging?</p>
 <figure class="bars" data-unit="ms">
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 4rem" aria-hidden="true">
         <div>
@@ -83,7 +83,7 @@
 <tr><th>GR III, report open</th><td>396</td><td>256</td></tr>
 </tbody>
 </table>
-<figcaption>Shorter is better. One RAW without edits, from Return to the finished JPEG. Averages of two runs, and the middle of three with the report open, on an M5 Pro with 48&nbsp;GB and the limits we set on a Mac with 8&nbsp;GB. This is everything that changed between the two versions, not the pause alone. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.15.0.json">Measurements and method</a></figcaption>
+<figcaption>Shorter is better. One RAW without edits, from Return to the finished JPEG. Averages of two runs, and the middle of three with the report open, on an M5 Pro with 48&nbsp;GB and the limits we set on a Mac with 8&nbsp;GB. The times include other changes too. After timing we changed how Export tracks finished files and reports what it saved when you press Stop. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.15.0.json">Measurements and method</a></figcaption>
 </figure>
 
 <h2 id="what-would-happen-if-we-took-the-pause-out">What would happen if we took the pause out?</h2>
@@ -174,7 +174,7 @@
 <h2 id="what-did-we-gain-and-what-did-it-cost">What did we gain, and what did it cost?</h2>
 <p>We saw the timer twice, at 199.5 and 199.3&nbsp;ms, and we’d rely on that. What we gained by starting the export earlier comes from one pair of runs per case, so we’d rely on it less. An earlier pair gave 575 to 198&nbsp;ms and 699 to 351&nbsp;ms.</p>
 <p>In the release measurements peak memory stayed level, at 728&nbsp;MB for the GR III and 1,100&nbsp;MB for the Q3.</p>
-<p>It rose with the report open. Open Export again right after Return and the peak on the GR III went from 847&nbsp;MB in 0.14.0 to 933&nbsp;MB in 0.15.0. That’s 10% more.</p>
+<p>When we reopened Export right after Return, the peak on the GR III went from 847&nbsp;MB to 933&nbsp;MB in the same runs. That’s 10.2% more.</p>
 <p>The Q3 files are from <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">fotopolis.pl</a>. For the release we took a GR III file from the test scene of <a href="https://www.heise.de/ct/">c’t</a>, for the development runs one from <a href="https://discuss.pixls.us/t/51870">discuss.pixls.us</a>. We didn’t compare with Lightroom.</p>
       <!-- /story -->
       </article>
