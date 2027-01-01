@@ -1056,8 +1056,10 @@ final class Library {
 
     private func resolveBalances(for digest: String) throws {
         guard !closed, let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
-        let changes = updated(slots) { $0.resolveBalance(frame.asShotWhite) }
+        let asShot = frame.asShotWhite
+        let changes = updated(slots) { $0.resolveBalance(asShot) }
         try save(changes)
+        model.resolveBalance(asShot, at: slots, inverses: inverses.allObjects)
         for (i, photo) in zip(slots, changes) { photos[i] = photo }
         pendingBalances[digest] = nil
         index(changed: slots)

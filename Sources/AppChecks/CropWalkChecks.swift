@@ -2,7 +2,35 @@ import AppKit
 @testable import Flowstate
 @testable import Grain
 import SQLite3
+import SwiftUI
 import os
+
+/// Holds the original's next read until the check reaches the state it needs.
+@MainActor private final class HeldOriginalRead {
+    private let gate = DispatchGroup()
+    private let requested = OSAllocatedUnfairLock(initialState: false)
+    private let previous = PhotoBudget.asking
+    private var held = true
+
+    init(_ file: URL) {
+        gate.enter()
+        PhotoBudget.asking = { [gate, requested, previous] url in
+            previous(url)
+            guard url == file else { return }
+            requested.withLock { $0 = true }
+            gate.wait()
+        }
+    }
+
+    var asked: Bool { requested.withLock { $0 } }
+
+    func resume() {
+        guard held else { return }
+        held = false
+        PhotoBudget.asking = previous
+        gate.leave()
+    }
+}
 
 /// What becomes of a crop when something else happens to it or its photos.
 @MainActor struct CropWalks {
@@ -548,7 +576,12 @@ import os
         let folder = root.appending(path: locate ? "Return" : "Restore")
         let project = try Project.fixture(at: folder)
         let url = folder.appending(path: "B.dng"), bytes = try greyDNG(4000)
-        let photo = try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
+        var photo = try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
+        if !locate {
+            guard let digest = Imaging.dngDigest(url, bytes) else { throw Failure("No digest for the RAW fixture") }
+            photo.edits.warmth = 200
+            photo.dngDigest = digest
+        }
         let jpeg = try workspaceJPEG()
         var source = try workspacePhoto(folder.appending(path: "A.jpg"), bytes: jpeg, width: 24, height: 16)
         try jpeg.write(to: source.url)
@@ -587,12 +620,34 @@ import os
             lib.monitor?.request()
             try waitFor("Sidecar check") { !lib.checkingOriginals }
             guard !lib.viewer.canEdit(photo, issue: nil) else { throw Failure("Sidecar released the replacement") }
+            let actions = try SpokenView(VStack { ProjectActions(projects: Projects(library: lib), library: lib) },
+                                         size: CGSize(width: 400, height: 700))
+            defer { actions.close() }
+            let read = HeldOriginalRead(url)
+            defer { read.resume() }
+            try actions.press("Check Originals")
             try bytes.write(to: url, options: .atomic)
-            try waitFor("Restore missed") { lib.issue(for: photo) == nil && !lib.checkingOriginals }
+            try waitFor("Check Originals did not reach the restored RAW's balance") {
+                read.asked && lib.issue(for: photo) == nil
+            }
+            try stage.key(0, "a", .command)
+            try stage.key(9, "V", [.command, .shift])
+            let pending = try project.savedPhotos()[1]
+            guard pending.url == url, pending.edits == photo.edits, lib.status.contains("Skipped") else {
+                throw Failure("Paste changed the RAW while its balance was pending: \(lib.status)")
+            }
+            read.resume()
+            try waitFor("Check Originals did not resolve the balance") {
+                !lib.photos[1].pendingBalance && !lib.checkingOriginals
+            }
         }
         try stage.key(0, "a", .command)
+        let white = lib.photos[1].edits.white
         try stage.key(9, "V", [.command, .shift])
-        guard try project.savedPhotos()[1].edits.exposure == 1 else { throw Failure("Paste after restore: \(lib.status)") }
+        let saved = try project.savedPhotos()[1]
+        guard saved.url == url, saved.edits.exposure == 1, saved.edits.white == white, locate || white != nil else {
+            throw Failure("Paste after restore: \(lib.status)")
+        }
         return true
     }
 
@@ -754,16 +809,45 @@ import os
             try jpeg(1).write(to: photo.url)
         }
         let family = try lib.project.relinkForCheck(photo, to: file)
+        let read = raw ? HeldOriginalRead(file) : nil
+        defer { read?.resume() }
         lib.applyRelinks([photo.url: family])
         guard !lib.cropTool else { throw Failure("Cancel is still offered for a saved crop") }
         if !crop { try stage.window.send(.leftMouseUp, at: stage.window.mouse) }
-        guard lib.active?.url == file, lib.active?.edits == expected, lib.error == nil,
-              try lib.project.afterSaves().savedPhotos().map(\.edits) == [expected, photo.edits] else {
-            throw Failure("Locate lost \(tool) or changed the virtual copy: \(lib.error ?? lib.status)")
+        func kept(_ edits: [Edits], after step: String) throws {
+            let saved = try lib.project.savedPhotos()
+            guard lib.active?.url == file, lib.photos.map(\.edits) == edits,
+                  saved.map(\.url) == [file, file], saved.map(\.edits) == edits, lib.error == nil else {
+                throw Failure("\(step) did not keep the edits and new path: \(saved.map { ($0.edits.turns, $0.edits.exposure, $0.pendingBalance) }) · \(lib.error ?? lib.status)")
+            }
         }
-        undo.undo()
-        guard lib.active?.url == file, try lib.project.afterSaves().savedPhotos().allSatisfy({ $0.edits == photo.edits }) else {
-            throw Failure("One Undo should remove the whole edit and keep the new path")
+        try kept([expected, photo.edits], after: "Locate")
+        if let read {
+            try waitFor("No pending read of the relocated RAW") { read.asked }
+            undo.undo()
+            try kept([photo.edits, photo.edits], after: "One Undo while the read is held")
+            guard !undo.canUndo, undo.canRedo else { throw Failure("Locate left more than one Undo step") }
+            undo.redo()
+            try kept([expected, photo.edits], after: "Redo while the read is held")
+
+            read.resume()
+            try waitFor("Relocated RAW balance did not resolve") { lib.photos.allSatisfy { !$0.pendingBalance } }
+            guard let asShot = lib.engineFrame(lib.photos[0])?.asShotWhite else { throw Failure("No As Shot balance") }
+            var prior = photo, edited = photo
+            edited.edits = expected
+            prior.resolveBalance(asShot)
+            edited.resolveBalance(asShot)
+            try kept([edited.edits, prior.edits], after: "Reading the balance")
+            undo.undo()
+            try kept([prior.edits, prior.edits], after: "One Undo after the read")
+            guard !undo.canUndo, undo.canRedo, lib.viewer.canEdit(lib.photos[0], issue: lib.issue(for: lib.photos[0])) else {
+                throw Failure("Undo left another step or made the RAW uneditable")
+            }
+            undo.redo()
+            try kept([edited.edits, prior.edits], after: "Redo after the read")
+        } else {
+            undo.undo()
+            try kept([photo.edits, photo.edits], after: "One Undo")
         }
         return true
     }

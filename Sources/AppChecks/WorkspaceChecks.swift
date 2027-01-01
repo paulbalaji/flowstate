@@ -336,7 +336,7 @@ private let longerChecks = [
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
         check("A RAW read resumes after two drive interruptions") { try walks.interruptedRAW(cancelRetry: false) }
         check("A RAW read resumes after cancelling a retry") { try walks.interruptedRAW(cancelRetry: true) }
-        check("Grid pastes to a restored RAW without opening it") { try walks.restoredRAW(locate: false) }
+        check("Check Originals restores a RAW and Paste skips it while its balance is pending") { try walks.restoredRAW(locate: false) }
         check("Grid pastes after Locate Original returns to a formerly replaced RAW") { try walks.restoredRAW(locate: true) }
         check("A replaced RAW stops repeated reads and skips Exposure") { try walks.replacedRAW() }
         check("Locate Original leaves another photo’s crop cancellable") { try walks.locateDuring(.cancel) }
@@ -472,6 +472,7 @@ private let longerChecks = [
     check("A double exposure that the app couldn’t open is refused before it’s written and never gets a name") { try checkDoubles(root, .refusals) }
     check("A virtual copy that comes back after Update has the new file’s frame and recipe, and its own edits") { try checkDoubles(root, .removal) }
     check("Copied settings, a held slider and exports follow a double exposure to the file that Update writes") { try checkDoubles(root, .follows) }
+    check("Update holds Exposure while the copy’s balance is pending") { try checkDoubles(root, .balance) }
     check("A crash right before or after Update saves leaves a whole double exposure, and no folder offers the other file") { try checkDoubles(root, .crash) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }

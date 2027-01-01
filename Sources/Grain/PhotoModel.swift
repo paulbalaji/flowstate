@@ -251,6 +251,28 @@ extension PhotoModel {
         return Inverse(ids, .photos(zip(slots, changes).map { (photos[$0], photos[$0].edits != $1.edits) }))
     }
 
+    /// Reading As Shot changes how the same edits are stored, including edits Undo can bring back.
+    package func resolveBalance(_ asShot: WhiteBalance, at slots: [Int], inverses: [Inverse]) {
+        let ids = Set(slots.map { sg_model_identity(model, $0) })
+        for id in ids {
+            guard var edits = recent[id] else { continue }
+            for i in edits.indices { edits[i].resolveBalance(asShot) }
+            recent[id] = edits
+        }
+        for inverse in inverses {
+            let members = inverse.ids.indices.filter { ids.contains(inverse.ids[$0]) }
+            guard !members.isEmpty else { continue }
+            switch inverse.values {
+            case .edits(var edits):
+                for i in members { edits[i].resolveBalance(asShot) }
+                inverse.values = .edits(edits)
+            case .photos(var snapshots):
+                for i in members { snapshots[i].0.edits.resolveBalance(asShot) }
+                inverse.values = .photos(snapshots)
+            }
+        }
+    }
+
     /// After Update, for what Undo and History can bring back. Photos in `inverses` know their own size.
     package func fit(at slot: Int, from old: CGSize, to new: CGSize, inverses: [Inverse]) {
         let id = sg_model_identity(model, slot)
