@@ -417,8 +417,11 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
 
 // MARK: What follows the photo to its new file
 
+enum UpdateBalanceRead { case beforeUpdate, afterUpdate }
+
 /// Settings copied from it, a slider that is held down, its exports and tracked folders all know the new file.
-@MainActor func followIt(_ shoot: Shoot, pendingBalance: Bool = false) throws {
+@MainActor func followIt(_ shoot: Shoot, balance: UpdateBalanceRead? = nil) throws {
+    let pendingBalance = balance != nil
     let stage = shoot.stage, lib = shoot.lib, name = "Couple-Swans.dng", next = "Couple-Swans-2.dng", manager = FileManager.default
     try shoot.pick(["Swans.dng"])
     try stage.key(30, "]", .command)
@@ -469,6 +472,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try shoot.settled()
     try shoot.allowed()
     var early = 0.0
+    var resolvedEdits: Edits?
     try shoot.holding(0, of: next) { gate, held in
         try stage.click("Update")
         try waitFor("Update never read its new file: \(lib.status)") { held() }
@@ -500,12 +504,16 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
                 throw Failure("Held Exposure \(lib.draft?.edits.exposure ?? 0), selected copy \(lib.draft?.id == copy.id), pending \(lib.draft?.pendingBalance == true), old read held \(oldRead?.asked == true)")
             }
             early = draft.edits.exposure
+            if let oldRead, balance == .beforeUpdate {
+                resolvedEdits = try resolveHeldBalance(lib, read: oldRead, draft: draft)
+            }
             gate.signal()
-            if let oldRead {
+            if let oldRead, balance == .afterUpdate {
                 try waitFor("Update did not publish its new file: \(lib.status)") { lib.active?.name == next }
                 oldRead.resume()
             }
             try waitFor("Update did not end: \(lib.status)") { lib.job == nil }
+            if let error = lib.error { throw Failure(error) }
         }
     }
     try waitFor("The slider stays held") { lib.draft == nil }
@@ -516,6 +524,14 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     }
     menuStep("A slider held down")
     if pendingBalance {
+        if let resolvedEdits {
+            let updated = family[1]
+            let expected = resolvedEdits.fitted(from: copy.uprightSize, to: updated.uprightSize)
+            guard updated.edits == expected,
+                  try lib.project.savedPhotos().first(where: { $0.id == updated.id })?.edits == expected else {
+                throw Failure("Update lost the resolved Exposure or white balance")
+            }
+        }
         try checkUpdatedBalance(shoot, next: next, copy: copy)
         return
     }

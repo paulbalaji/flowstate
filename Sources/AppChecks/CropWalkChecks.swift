@@ -32,6 +32,26 @@ import os
     }
 }
 
+@MainActor func resolveHeldBalance(_ lib: Library, read: HeldOriginalRead, draft: Photo) throws -> Edits {
+    try waitFor("The held RAW never reached the read gate") { read.asked }
+    read.resume()
+    try waitFor("As Shot did not resolve under held Exposure") { lib.active?.pendingBalance == false }
+    guard let active = lib.active, active.id == draft.id, let frame = lib.engineFrame(active),
+          lib.holdingDrag, let held = lib.draft, held.id == draft.id, held.edits.exposure == draft.edits.exposure else {
+        throw Failure("As Shot changed the held adjustment")
+    }
+    var resolved = draft
+    resolved.resolveBalance(frame.asShotWhite)
+    let original = try frame.image(draft.edits, edge: 320, geometryOnly: false)
+    let current = try frame.image(held.edits, edge: 320, geometryOnly: false)
+    let saved = try frame.image(resolved.edits, edge: 320, geometryOnly: false)
+    guard let originalPixels = original.dataProvider?.data, let currentPixels = current.dataProvider?.data,
+          let savedPixels = saved.dataProvider?.data, CFEqual(originalPixels, currentPixels), CFEqual(originalPixels, savedPixels) else {
+        throw Failure("Resolving As Shot changed the held picture")
+    }
+    return resolved.edits
+}
+
 /// What becomes of a crop when something else happens to it or its photos.
 @MainActor struct CropWalks {
     let root: URL
@@ -1014,19 +1034,20 @@ import os
         return true
     }
 
-    func locateDuringEdit(crop: Bool, raw: Bool = false) throws -> Bool {
+    func locateDuringEdit(crop: Bool, raw: Bool = false, readsBeforeLocate: Bool = false) throws -> Bool {
         let tool = crop ? "Crop" : "Exposure"
-        let file = root.appending(path: "Located \(tool)." + (raw ? "dng" : "jpg"))
+        let name = tool + (readsBeforeLocate ? " after As Shot" : "")
+        let file = root.appending(path: "Located \(name)." + (raw ? "dng" : "jpg"))
         let lib: Library, photo: Photo
         if raw {
-            let old = root.appending(path: "Held \(tool).dng"), bytes = try greyDNG(5000)
+            let old = root.appending(path: "Held \(name).dng"), bytes = try greyDNG(5000)
             try bytes.write(to: file)
-            try greyDNG(8000).write(to: old)
+            try (readsBeforeLocate ? bytes : greyDNG(8000)).write(to: old)
             var pending = try workspacePhoto(old, bytes: bytes, width: 768, height: 512)
             pending.edits.warmth = 200
             var copy = pending
             copy.virtualCopy = "Proof"
-            let project = try Project.fixture(at: root.appending(path: "Held \(tool)"))
+            let project = try Project.fixture(at: root.appending(path: "Held \(name)"))
             try project.save([pending, copy])
             lib = try Library(project: project)
             photo = lib.photos[0]
@@ -1034,12 +1055,14 @@ import os
         } else {
             (lib, photo) = try legacy("Locate during \(tool)")
         }
+        let oldRead = readsBeforeLocate ? HeldOriginalRead(photo.url) : nil
+        defer { oldRead?.resume() }
         lib.select(photo)
         let stage = try Stage(lib), undo = UndoManager()
         defer { stage.close() }
         lib.undo = undo
         try stage.key(2, "d")
-        let expected: Edits
+        var expected: Edits
         if crop {
             try stage.key(15, "r")
             try waitFor("Crop did not open") { stage.spoken.contains("Rotate right") }
@@ -1058,7 +1081,13 @@ import os
             expected = draft.edits
         }
 
-        if raw {
+        var previous = [photo.edits, photo.edits]
+        if let oldRead {
+            guard let draft = lib.draft, draft.pendingBalance else { throw Failure("Expected held Exposure with relative white balance") }
+            expected = try resolveHeldBalance(lib, read: oldRead, draft: draft)
+            previous = lib.photos.map(\.edits)
+            try greyDNG(8000).write(to: photo.url)
+        } else if raw {
             try run {
                 guard try await lib.viewer.prepareEngine(photo) == .failed(Failure.changedOriginal.localizedDescription)
                 else { throw Failure("Expected the old RAW path to fail") }
@@ -1068,19 +1097,20 @@ import os
             try jpeg(1).write(to: photo.url)
         }
         let family = try lib.project.relinkForCheck(photo, to: file)
-        let read = raw ? HeldOriginalRead(file) : nil
+        let read = raw && !readsBeforeLocate ? HeldOriginalRead(file) : nil
         defer { read?.resume() }
         lib.applyRelinks([photo.url: family])
         guard !lib.cropTool else { throw Failure("Cancel is still offered for a saved crop") }
         if !crop { try stage.window.send(.leftMouseUp, at: stage.window.mouse) }
         func kept(_ edits: [Edits], after step: String) throws {
             let saved = try lib.project.savedPhotos()
-            guard lib.active?.url == file, lib.photos.map(\.edits) == edits,
+            guard lib.draft == nil, lib.active?.url == file, lib.photos.map(\.edits) == edits,
                   saved.map(\.url) == [file, file], saved.map(\.edits) == edits, lib.error == nil else {
                 throw Failure("\(step) did not keep the edits and new path: \(saved.map { ($0.edits.turns, $0.edits.exposure, $0.pendingBalance) }) · \(lib.error ?? lib.status)")
             }
         }
-        try kept([expected, photo.edits], after: "Locate")
+        let editedFamily = [expected, previous[1]]
+        try kept(editedFamily, after: "Locate")
         if let read {
             try waitFor("No pending read of the relocated RAW") { read.asked }
             undo.undo()
@@ -1106,7 +1136,12 @@ import os
             try kept([edited.edits, prior.edits], after: "Redo after the read")
         } else {
             undo.undo()
-            try kept([photo.edits, photo.edits], after: "One Undo")
+            try kept(previous, after: "One Undo")
+            if readsBeforeLocate {
+                guard !undo.canUndo, undo.canRedo else { throw Failure("Locate left more than one Undo step") }
+                undo.redo()
+                try kept(editedFamily, after: "Redo")
+            }
         }
         return true
     }

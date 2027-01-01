@@ -423,7 +423,8 @@ final class Library {
         guard let active, active.id == id, let draft, draft.id == id else { return }
         before = false
         saveGesture(active, draft.edits)
-        if reconnecting.isEmpty || self.active?.edits == draft.edits || canRetryGesture { self.draft = nil }
+        // The save can resolve a relative RAW balance that was held in the draft.
+        if reconnecting.isEmpty || self.active?.edits == resolvingBalance(draft).edits || canRetryGesture { self.draft = nil }
     }
 
     // A gesture already in progress needs only the project. A drive can

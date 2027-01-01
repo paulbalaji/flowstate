@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A RAW photo looks the same at **Fit** the first time you open it and after you restart flowstate, and **Subject** finds the same mask. Single pixels used to come out slightly lighter or darker, most visibly with strong Exposure and Shadows.
 - RAWs stay editable after Undo, Redo, applying a snapshot or finishing a slider drag that started before the original was read. Paste can use white balance copied before the read while the original’s frame is still in memory.
+- **Locate Original** and double exposure **Update** keep a held Exposure adjustment when the RAW’s As Shot white balance finishes loading during the drag.
 - Putting your Mac to sleep during a save no longer counts towards the three seconds before editing pauses.
 - **Merge to Panorama…** names up to three photos that added nothing and counts any others.
 - DNGs with many overlapping areas of faulty pixels open faster. Listed pixels stay out of noise measurements even when no neighbour can replace them.
