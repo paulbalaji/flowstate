@@ -336,7 +336,7 @@ private let longerChecks = [
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
         check("A RAW read resumes after two drive interruptions") { try walks.interruptedRAW(cancelRetry: false) }
         check("A RAW read resumes after cancelling a retry") { try walks.interruptedRAW(cancelRetry: true) }
-        check("Grid pastes to a restored RAW without opening it") { try walks.restoredRAW(locate: false) }
+        check("Check Originals restores a RAW and Paste skips it while its balance is pending") { try walks.restoredRAW(locate: false) }
         check("Grid pastes after Locate Original returns to a formerly replaced RAW") { try walks.restoredRAW(locate: true) }
         check("A replaced RAW stops repeated reads and skips Exposure") { try walks.replacedRAW() }
         check("Locate Original leaves another photo’s crop cancellable") { try walks.locateDuring(.cancel) }
@@ -351,6 +351,11 @@ private let longerChecks = [
         check("Locate Original keeps the crop targets for later Auto Sync") { try walks.locateDuring(.syncLater) }
         check("Locate Original leaves a number on another photo open") { try walks.locateDuring(.typing) }
         check("A photo leaving the folder leaves Exposure open on its neighbour") { try walks.locateDuring(.typing, leavingFolder: true) }
+        check("Finishing a slider held through the RAW read keeps the resolved white balance") { try walks.keepBalanceThroughRead(snapshot: false) }
+        check("A snapshot made before the RAW read keeps the resolved white balance") { try walks.keepBalanceThroughRead(snapshot: true) }
+        check("Redo keeps a warm RAW resolved and Undo lets a cold RAW resolve when opened") { try walks.reopenBalanceAfterUndo() }
+        check("Try Again keeps the resolved RAW balance on disk, in the list and in Undo") { try walks.retryBalanceSave() }
+        check("Paste of a balance copied before the read works after Undo removal and restoring History") { try walks.pasteBalanceCopiedBeforeRead() }
         check("Locate Original keeps Crop while RAW white balance is pending") { try walks.locateDuringEdit(crop: true, raw: true) }
         check("Locate Original keeps held Exposure while RAW white balance is pending") { try walks.locateDuringEdit(crop: false, raw: true) }
         check("Locate Original keeps the open crop as one Undo step") { try walks.locateDuringEdit(crop: true) }
@@ -474,6 +479,7 @@ private let longerChecks = [
     check("A double exposure that the app couldn’t open is refused before it’s written and never gets a name") { try checkDoubles(root, .refusals) }
     check("A virtual copy that comes back after Update has the new file’s frame and recipe, and its own edits") { try checkDoubles(root, .removal) }
     check("Copied settings, a held slider and exports follow a double exposure to the file that Update writes") { try checkDoubles(root, .follows) }
+    check("Update holds Exposure while the copy’s balance is pending") { try checkDoubles(root, .balance) }
     check("A crash right before or after Update saves leaves a whole double exposure, and no folder offers the other file") { try checkDoubles(root, .crash) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
@@ -2024,6 +2030,8 @@ let menuCheck = "--check-menu"
     return true
 }
 
+private let menuFailurePrefix = "Check failed: "
+
 /// Starts flowstate itself for a check that needs its menu bar.
 @MainActor func runInApp(_ arguments: [String], home: URL, output: URL, environment: [String: String] = [:]) throws {
     let app = Process()
@@ -2050,7 +2058,11 @@ let menuCheck = "--check-menu"
         try waitFor("The app did not check its menu\n\(trace())") { try log.offset() != start || !app.isRunning }
     }
     guard app.terminationStatus == 0 else {
-        throw Failure(trace())
+        let output = trace().trimmingCharacters(in: .whitespacesAndNewlines)
+        if let marker = output.range(of: "\n" + menuFailurePrefix, options: .backwards) {
+            throw Failure("\(output[marker.upperBound...])\n\n\(output[..<marker.lowerBound])")
+        }
+        throw Failure("Menu check exited with status \(app.terminationStatus)\n\(output)")
     }
 }
 
@@ -2560,7 +2572,7 @@ func menuStep(_ name: String) {
                         if let transform { try checkTransformTransfers(projects, transform) } else if let panorama { try checkPanorama(projects, panorama) } else if let double { try checkDouble(projects, double) } else { try checkExportVisits(projects) }
                         exit(0)
                     }
-                    catch { print(error.localizedDescription); exit(1) }
+                    catch { print(menuFailurePrefix + error.localizedDescription); exit(1) }
                 }
             }
         }
@@ -2644,7 +2656,7 @@ func menuStep(_ name: String) {
             }
             exit(0)
         } catch {
-            print(error.localizedDescription)
+            print(menuFailurePrefix + error.localizedDescription)
             exit(1)
         }
     }

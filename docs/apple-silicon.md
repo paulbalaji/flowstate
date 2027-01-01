@@ -57,7 +57,7 @@ Develop starts immediately. Grid and Try take the next places, then Add and expo
 The process budget includes caches and partial files. Below 16 GiB of RAM allow 2.5 GB, from 16 GiB allow 5 GB, from 24 GiB 8 GB and from 36 GiB 12 GB.
 Memory pressure, serious heat or Low Power Mode limit work to one photo. An idle queue admits one despite cached data.
 
-Export queues up to three consecutive deliveries by original size. Charge outputs separately, including mask planes. Count shared RAWs until the last copy finishes. RAW to JPEG reserves 24 bytes/pixel plus 85 MB with mosaic Noise or 64 MB without. Allow at least 243 MB for small RAWs and 640 MB for a DNG, which can hold the whole sensor behind a crop. Unmasked JPEG inputs reserve 44 bytes/pixel plus 128 MB, or 52 plus 224 MB for neighbouring pixels. Check 3% spare above peak physical footprint over idle per process. Release after verification, before serial replacement.
+Export queues up to three consecutive deliveries by original size. Charge outputs separately, including mask planes. Count shared RAWs until the last copy finishes. RAW to JPEG reserves 24 bytes/pixel plus 85 MB with mosaic Noise (116 MB for CR3) or 64 MB without. Allow at least 243 MB for small RAWs and 640 MB for a DNG, which can hold the whole sensor behind a crop. Unmasked JPEG inputs reserve 44 bytes/pixel plus 128 MB, or 52 plus 224 MB for neighbouring pixels. Check 3% spare above peak physical footprint over idle per process. Release after verification, before serial replacement.
 
 Reuse ProPhoto16 pages only after all reads, including alpha and Metal retries.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
@@ -86,7 +86,7 @@ Panorama alignment admits reads by working bytes and releases each place once on
 
 ### Opening RAWs
 
-When Develop has no saved reduction, it checks the original’s digest while preparing the RAW from the same bytes. Only after verification can it keep the frame, save a reduction or report a decode error.
+When Develop has no saved reduction, it checks the original’s digest while preparing the RAW from the same bytes. Only after verification can it keep the frame, save a reduction or report a decode error. Metal writes a 2,048 pixel reduction in the steps of its saved file, so Fit draws the same bytes before and after a relaunch.
 
 Bayer reconstruction pairs neighbouring estimates of green but keeps each site’s direction and noise decisions. Check every Bayer sample’s range before writing any RGB.
 

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 @testable import Grain
 import os
 
-enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", slivers = "Double slivers", removal = "Double removal", follows = "Double follows", crash = "Double crash" }
+enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", slivers = "Double slivers", removal = "Double removal", follows = "Double follows", balance = "Double balance", crash = "Double crash" }
 
 /// DOUBLE_PHOTOS and DOUBLE_PICTURES try real photos and keep what the window shows.
 @MainActor func checkDoubles(_ root: URL, _ run: DoubleRun) throws -> Bool {
@@ -56,6 +56,7 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     case .slivers: try showSlivers(shoot, pictures: pictures)
     case .removal: try removeCopy(shoot)
     case .follows: try followIt(shoot)
+    case .balance: try followIt(shoot, pendingBalance: true)
     case .crash: try crash(shoot, environment["DOUBLE_STEP"] ?? "")
     }
 }
@@ -516,9 +517,13 @@ func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     lib.change([try shoot.photo(pair[0]).id], editsOnly: true) { $0.edits.exposure = 1 }
 
     // Copy, Auto Sync and Sync work as with any photo.
-    try shoot.click(pair[0])
+    try shoot.pick([pair[0]])
     try shoot.menu("Copy Settings…")
+    try waitFor("Copy Settings did not show Copy for \(lib.active?.name ?? "no photo")") {
+        lib.sheet == .copySettings && stage.spoken.frame("Copy").width > 0
+    }
     try stage.click("Copy")
+    try waitFor("Copy Settings did not finish") { lib.sheet == nil && lib.canPaste }
     try shoot.click(name)
     try shoot.menu("Paste Settings")
     try waitFor("Paste did not reach it") { exposures() == [1, 0, 1] }
