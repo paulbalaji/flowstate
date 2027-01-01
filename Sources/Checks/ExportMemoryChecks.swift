@@ -42,8 +42,9 @@ extension Checks {
             let record = folder.appending(path: "photo.json")
             try JSONEncoder().encode(photo).write(to: record)
             var cases: [(ExportFormat, String)] = [(.jpeg, "exposure"), (.tiff, "exposure"), (.tiff, "brush")]
-            if photo.isRaw { cases.append((.raw, "exposure")) }
-            else if url == large { cases = [(.jpeg, "sharpening")] }
+            if photo.isRaw {
+                cases += [(.raw, "exposure"), (.jpeg, "noise"), (.jpeg, "noise and sharpening")]
+            } else if url == large { cases = [(.jpeg, "sharpening")] }
             else { cases.append((.jpeg, "texture")) }
             for (format, edit) in cases {
                 let child = Process()
@@ -71,6 +72,11 @@ extension Checks {
         case "texture":
             photo.edits.basic = BasicEdits()
             photo.edits.basic?.texture = 65
+        case "noise", "noise and sharpening":
+            photo.edits.exposure = 0.35
+            photo.edits.finishing = FinishingEdits()
+            photo.edits.finishing?.luminance = 50
+            photo.edits.finishing?.sharpen = edit == "noise" ? 0 : 80
         case "sharpening":
             photo.edits.finishing = FinishingEdits()
             photo.edits.finishing?.sharpen = 40

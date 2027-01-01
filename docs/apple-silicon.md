@@ -57,7 +57,7 @@ Develop starts immediately. Grid and Try take the next places, then Add and expo
 The process budget includes caches and partial files. Below 16 GiB of RAM allow 2.5 GB, from 16 GiB allow 5 GB, from 24 GiB 8 GB and from 36 GiB 12 GB.
 Memory pressure, serious heat or Low Power Mode limit work to one photo. An idle queue admits one despite cached data.
 
-Export queues up to three consecutive deliveries by original size. Charge each output separately, including mask planes. Count shared RAWs until the last copy finishes. Unmasked JPEGs reserve 44 bytes/pixel plus 128 MB, or 52 plus 224 MB for neighbouring pixels. Check 3% spare above peak physical footprint over idle per process. Release after verification, before serial replacement.
+Export queues up to three consecutive deliveries by original size. Charge outputs separately, including mask planes. Count shared RAWs until the last copy finishes. RAW to JPEG reserves 24 bytes/pixel plus 80 MB with mosaic Noise or 64 MB without. Unmasked JPEG inputs reserve 44 bytes/pixel plus 128 MB, or 52 plus 224 MB for neighbouring pixels. Check 3% spare above peak physical footprint over idle per process. Release after verification, before serial replacement.
 
 Reuse ProPhoto16 pages only after all reads, including alpha and Metal retries.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
@@ -139,7 +139,7 @@ After scrolling stops on Macs with 16 to under 24 GiB, Grid can decode two RAWs 
 
 Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
 
-From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
+From 24 GiB, later RAWs can use the three JPEG readers once Metal is ready. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
 
 On smaller Macs and under memory pressure, Grid prepares one original at a time.
 

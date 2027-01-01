@@ -85,7 +85,10 @@ package struct Delivery: Sendable {
                         // large RAWs. Keep three 60 MP brushes within 12 GB.
                         return max(128_000_000, bytes(Imaging.bytesPerPixel, plus: 0))
                     }
-                    return bytes(self == .jpeg ? 24 : 36)
+                    // The cleaned frame is released before sharpening. Allow for
+                    // its fixed cost once, including when Noise is used alone.
+                    if self == .tiff { return bytes(36) }
+                    return bytes(24, plus: photo.format != "RAF" && photo.edits.cameraNoise.mixed ? 80e6 : 64e6)
                 case "JPG", "JPEG", "HEIC", "TIF", "TIFF", "PNG":
                     // Finished photos also hold a float RGB plane. Mask
                     // workspaces can exceed 64 bytes/pixel on small photos.
