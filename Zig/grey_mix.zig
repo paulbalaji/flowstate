@@ -30,6 +30,37 @@ fn rows(table: *const mixer.Wheel, picture: *d.Picture, first: usize, end: usize
     }
 }
 
+// The ordinary profile keeps its hues until after the curves. The print
+// already has its filter, so only its edited lightness enters the blend.
+const Profile = @import("film_profile.zig").Profile;
+pub const Partial = struct {
+    profile: Profile,
+    plain: []f32,
+
+    pub fn save(self: Partial, picture: *d.Picture, first: usize, end: usize) void {
+        const table = self.profile.table.?;
+        for (picture.rows(first, end), first * picture.width..) |rgb, i| {
+            var y: f32 = @floatCast(scene.luminance(.{ rgb[0], rgb[1], rgb[2] }));
+            if (table.wheel) |*wheel| y *= factor(wheel, rgb, y);
+            self.plain[i] = y;
+        }
+    }
+
+    pub fn finish(self: Partial, picture: *d.Picture, first: usize, end: usize) void {
+        for (picture.rows(first, end), first * picture.width..) |*rgb, i| {
+            const y: f32 = @floatCast(scene.luminance(.{ rgb[0], rgb[1], rgb[2] }));
+            rgb.* = self.profile.paperLight(blend(self.plain[i], y, self.profile.strength));
+        }
+    }
+};
+
+pub fn blend(plain: f32, print: f32, strength: f32) f32 {
+    const power = @import("film.zig").power;
+    const a = power(plain, 1.0 / 2.2);
+    const b = power(print, 1.0 / 2.2);
+    return @floatCast(power(a + strength * (b - a), 2.2));
+}
+
 pub fn factor(table: *const mixer.Wheel, guide: [3]f32, green: f32) f32 {
     const r, const g, const b = guide;
     const peak = @max(r, g, b);

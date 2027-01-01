@@ -23,7 +23,7 @@ fn mix(a: f64, b: f64, t: f64) f64 {
     return a + (b - a) * t;
 }
 
-fn power(x: f64, comptime p: f64) f64 {
+pub fn power(x: f64, comptime p: f64) f64 {
     if (x == 0) return 0;
     return std.math.copysign(@exp2(@log2(@abs(x)) * p), x);
 }
@@ -98,10 +98,10 @@ pub const Table = struct {
     /// The four corners on a path through the cell in descending order of
     /// fractional distance. Equal channels cross their faces together.
     pub fn read(self: *const Table, light: Pixel) Pixel {
-        return self.blend(light, light, 1, false, false);
+        return self.blend(light, light, 1, false);
     }
 
-    pub fn blend(self: *const Table, light: Pixel, base: Pixel, strength: f32, mono: bool, finished: bool) Pixel {
+    pub fn blend(self: *const Table, light: Pixel, base: Pixel, strength: f32, finished: bool) Pixel {
         var index: usize = 0;
         var f: Pixel = undefined;
         var stride = [_]usize{ edge * edge, edge, 1 };
@@ -126,19 +126,11 @@ pub const Table = struct {
         const b = self.points[index + stride[0]];
         const d = self.points[index + edge * edge + edge + 1];
         const c = self.points[index + edge * edge + edge + 1 - stride[2]];
-        // The negative already includes the mix. The other end of
-        // Strength must include it too, using the original colour as guide.
-        var plain = base;
-        if (mono and strength < 1) {
-            var y: f32 = @floatCast(@import("import_scene.zig").luminance(.{ base[0], base[1], base[2] }));
-            if (self.wheel) |*wheel| y *= @import("grey_mix.zig").factor(wheel, base, y);
-            plain = @splat(y);
-        }
         inline for (0..3) |i| {
             const v = a[i] * (1 - f[0]) + b[i] * (f[0] - f[1]) + c[i] * (f[1] - f[2]) + d[i] * f[2];
             var encoded = v;
             if (strength < 1) {
-                encoded = @floatCast(mix(power(@max(0, plain[i]), 1.0 / 2.2), v, strength));
+                encoded = @floatCast(mix(power(@max(0, base[i]), 1.0 / 2.2), v, strength));
             }
             out[i] = @floatCast(power(encoded, 2.2));
         }
@@ -388,7 +380,7 @@ test "film Strength keeps out-of-gamut print values through the last step" {
     defer std.testing.allocator.destroy(table);
     @memset(&table.points, .{ -0.2, 0.3, 0.5 });
     const light: Pixel = @splat(0.1);
-    const near = table.blend(light, light, 0.99, false, false);
+    const near = table.blend(light, light, 0.99, false);
     const full = table.read(light);
     try std.testing.expect(near[0] < 0 and @abs(full[0] - near[0]) < 0.003);
 }

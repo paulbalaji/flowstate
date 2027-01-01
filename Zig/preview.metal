@@ -7,6 +7,10 @@ constant uint compiled [[function_constant(0)]];
 // compiled for them without the bend below.
 constant bool unbent = (compiled & (1u << 16)) != 0;
 constant uint features = compiled & ~(1u << 16);
+// The two colour passes share an input, a print table and a B&W wheel.
+// Only the edited Monochrome lightness survives into the print pass.
+constant bool plainSide = (features & (1u << 22)) != 0;
+constant bool partialPrint = (features & (1u << 23)) != 0;
 constant bool canvas = (features & (1u << 28)) != 0;
 typedef packed_float3 RGB;
 
@@ -457,8 +461,7 @@ float3 filmPrint(float3 light, float3 plain, device const Tables &t, device cons
     if (f.x < f.y) { f.xy = f.yx; step.xy = step.yx; }
     float3 v = float3(film[index]) * (1 - f.x) + float3(film[index + step.x]) * (f.x - f.y)
              + float3(film[index + 2451 - step.z]) * (f.y - f.z) + float3(film[index + 2451]) * f.z;
-    if (t.filmStrength < 1) {
-        if (t.filmMono) plain = monochrome(float3(grey(plain)), plain, t.grey);
+    if (!t.filmMono && t.filmStrength < 1) {
         v = mix(pow(max(plain, 0.f), 1.f / 2.2f), v, t.filmStrength);
     }
     return sign(v) * pow(abs(v), 2.2f);
@@ -530,7 +533,7 @@ float3 cameraResponse(float3 scene, device const Tables &t, float gain) {
         float amount = excess * smoothstep(0.f, colour.g / 8, excess) * smoothstep(0.25f, 0.75f, colour.g);
         colour.rb += float2(0.5f, 0.25f) * amount;
     }
-    if (t.filmStrength > 0) return colour;
+    if (!plainSide && t.filmStrength > 0) return colour;
     if (low(colour) == 1 && low(scene) > 1) return low(scene);
     if (high(colour) == 0 && high(scene) < 0) return high(scene);
     return colour;
@@ -555,7 +558,7 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index, devi
     if (t.map.rows) {
         float3 capture = transform(t.cameraMatrix, codes);
         plain = mappedColour(capture, t, gain, index);
-        if (t.filmStrength == 0) {
+        if (plainSide || t.filmStrength == 0) {
             float3 scene = capture * (gain * t.map.exposure);
             if (low(plain) == 1 && low(scene) > 1) plain = low(scene);
             if (high(plain) == 0 && high(scene) < 0) plain = high(scene);
@@ -563,13 +566,13 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index, devi
         }
         gain *= t.map.exposure;
     }
-    if (t.filmStrength == 0) {
+    if (plainSide || t.filmStrength == 0) {
         plain = cameraResponse(sensorLight(codes, t, gain, index), t, gain);
         return native ? balanceRounding(plain, codes, t) : plain;
     }
     float3 recovered = t.knee == 65535 ? filmLight(codes, t.neutral) : codes;
     float3 scene = sensorLight(recovered, t, gain, index);
-    if (!t.map.rows && t.filmStrength < 1) {
+    if (!t.filmMono && !t.map.rows && t.filmStrength < 1) {
         float3 original = all(recovered == codes) ? scene : sensorLight(codes, t, gain, index);
         plain = cameraResponse(original, t, gain);
         if (native) plain = balanceRounding(plain, codes, t);
@@ -764,6 +767,7 @@ float localContrast(float x, float ev, float s) {
 }
 
 kernel void colour(device const RGB *film [[buffer(8)]],
+                   device const float *plain [[buffer(2)]],
                    device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
@@ -795,7 +799,7 @@ kernel void colour(device const RGB *film [[buffer(8)]],
         if (features & (1u << 29)) v = transform(t.cameraMatrix, v);
         if (p.exposure < 1) v = darken(v, p.exposure);
         if (p.exposure > 1) v = composite(t.sourceTone, v, false);
-        if (features & (1u << 21)) v = filmPrint(v, saturate(v), t, film, true);
+        if (!plainSide && (features & (1u << 21))) v = filmPrint(v, saturate(v), t, film, true);
     }
     if (features & (1u << 30)) {
         for (uint c = 0; c < 3; ++c) v[c] = lookup(t.profileTone, v[c], false);
@@ -859,6 +863,16 @@ kernel void colour(device const RGB *film [[buffer(8)]],
     }
     if (features & 2048) {
         float y = grey(v);
+        uint at = features & (1u << 20) ? samplePosition.y * 64 + samplePosition.x : i;
+        if (plainSide) {
+            ((device float *)dst)[at] = monochrome(float3(y), v, t.grey).g;
+            return;
+        }
+        if (partialPrint) {
+            float a = plain[at];
+            float light = mix(sign(a) * pow(abs(a), 1.f / 2.2f), sign(y) * pow(abs(y), 1.f / 2.2f), t.filmStrength);
+            y = sign(light) * pow(abs(light), 2.2f);
+        }
         v = y;
         if (t.filmMono) {
             float u = 256 * sqrt(saturate(y));

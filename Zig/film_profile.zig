@@ -13,9 +13,18 @@ pub const Profile = extern struct {
     strength: f32 = 0,
     paper: ?*const film.Tint = null,
 
+    pub fn partialPrint(self: Profile) bool {
+        return self.paper != null and self.table != null and self.strength < 1;
+    }
+
     pub fn paperColour(self: Profile, rgb: [3]f32) [3]f32 {
-        const paper = self.paper orelse return rgb;
+        if (self.paper == null) return rgb;
         const y: f32 = @floatCast(@import("import_scene.zig").luminance(.{ rgb[0], rgb[1], rgb[2] }));
+        return self.paperLight(y);
+    }
+
+    pub fn paperLight(self: Profile, y: f32) [3]f32 {
+        const paper = self.paper.?;
         const u = 256 * @sqrt(std.math.clamp(y, 0, 1));
         const i: usize = @min(255, @as(usize, @intFromFloat(u)));
         const t = u - @as(f32, @floatFromInt(i));
@@ -29,11 +38,11 @@ pub const Profile = extern struct {
     }
 
     pub fn apply(self: Profile, light: [3]f32, base: [3]f32) [3]f32 {
-        return self.table.?.blend(light, base, self.strength, self.paper != null, false);
+        return self.table.?.blend(light, base, if (self.paper != null) 1 else self.strength, false);
     }
 
     pub fn picture(self: Profile, value: [3]f32) [3]f32 {
-        return self.table.?.blend(value, value, self.strength, self.paper != null, true);
+        return self.table.?.blend(value, value, if (self.paper != null) 1 else self.strength, true);
     }
 };
 
@@ -137,15 +146,11 @@ test "film Strength mixes in lightness and Frost retains its tint with a mix" {
     const full = edited.apply(light, light);
     try std.testing.expect(@abs(full[1] - plain.apply(light, light)[1]) > 0.01);
     try std.testing.expect(full[2] > full[0]);
-    edited.strength = 0;
-    const grey = edited.apply(light, light);
-    try std.testing.expectEqual(grey[0], grey[2]);
-    edited.strength = 0.5;
-    for (grey, full, edited.apply(light, light)) |a, b, mid| {
-        const pow = std.math.pow;
-        const expected = pow(f32, (pow(f32, a, 1.0 / 2.2) + pow(f32, b, 1.0 / 2.2)) / 2, 2.2);
-        try std.testing.expectApproxEqAbs(expected, mid, 1e-6);
-    }
+    const grey: f32 = 0.25;
+    const y: f32 = @floatCast(@import("import_scene.zig").luminance(.{ full[0], full[1], full[2] }));
+    const pow = std.math.pow;
+    const expected = pow(f32, (pow(f32, grey, 1.0 / 2.2) + pow(f32, y, 1.0 / 2.2)) / 2, 2.2);
+    try std.testing.expectApproxEqAbs(expected, @import("grey_mix.zig").blend(grey, y, 0.5), 1e-6);
 }
 
 test "film soft blues near black stay near black on a finished picture" {

@@ -1222,6 +1222,13 @@ fn renderProfile(frame: *const Prepared, selection: c_int, supplied: ?[]Linear, 
     // the whole working plane on allocation and again on release.
     const output = supplied orelse pages.buffer(allocator, Linear, frame.width * frame.height) catch return 5;
     defer if (supplied == null) pages.discard(allocator, output);
+    if (develop_settings.film.partialPrint()) {
+        var pic = stages.Picture{ .pixels = std.mem.bytesAsSlice(f32, std.mem.sliceAsBytes(output)), .width = frame.width, .height = frame.height, .full_long_edge = @max(frame.full_long_edge, frame.width, frame.height) };
+        const original = @import("region.zig").Original{ .camera = source };
+        original.partialPrint(&pic, develop_settings, false) catch |err| return Destination.failure(err);
+        stages.applyFrom(&pic, develop_settings, allocator, null, .saturation, .calibration) catch |err| return Destination.failure(err);
+        return target.encode(&pic);
+    }
     // Keep these tables off the native export worker's stack.
     const response = allocator.create(ProfileTables) catch return 5;
     defer allocator.destroy(response);
@@ -1738,9 +1745,13 @@ const Destination = struct {
                 return 7;
             };
         } else if (!std.meta.eql(remaining, stages.Settings{})) stages.apply(&picture, remaining, allocator) catch |err| return failure(err);
+        return self.encode(&picture);
+    }
+
+    fn encode(self: Destination, picture: *stages.Picture) c_int {
         if (picture.width != self.width or picture.height != self.height) return 7;
         if (self.data == null) return 0;
-        stages.parallel(&picture, self, Destination.encodeRows) catch |err| return failure(err);
+        stages.parallel(picture, self, Destination.encodeRows) catch |err| return failure(err);
         return 0;
     }
 

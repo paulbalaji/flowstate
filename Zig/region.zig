@@ -196,12 +196,16 @@ pub const Original = union(enum) {
         switch (self) {
             .camera => |src| {
                 const frame = src.frame;
-                if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
+                if (pic.canvas != null and preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
                 // A masked export can arrive on a small worker stack.
                 // Reserve the CPU tables only when we actually use them.
                 const response = try allocator.create(raw.ProfileTables);
                 defer allocator.destroy(response);
                 var job = try raw.profileJob(frame, src.settings, response, pic.rows(0, pic.height), null);
+                if (pic.canvas == null) {
+                    try job.render();
+                    return frame.rotation.apply(sdr.Linear, pic.rows(0, pic.height), job.width);
+                }
                 // A spatial response needs the sensor index, even for a
                 // narrow section or the sparse noise grid. Repacking the
                 // samples first would restart the map at every section.
@@ -260,13 +264,41 @@ pub const Original = union(enum) {
         }
     }
 
+    // Reuse the working RGB plane. Only one channel needs to survive
+    // while the other side goes through the same edits up to B&W Mix.
+    pub fn partialPrint(self: Original, pic: *d.Picture, s: d.Settings, grid: bool) !void {
+        const Partial = @import("grey_mix.zig").Partial;
+        const mix = Partial{ .profile = s.film, .plain = try allocator.alloc(f32, pic.width * pic.height) };
+        defer allocator.free(mix.plain);
+        defer self.attach(pic);
+        var side = self;
+        var edits = s;
+        switch (side) {
+            inline else => |*src| src.settings.develop = &edits,
+        }
+        edits.film = .{};
+        try side.read(pic, grid);
+        try d.applyRange(pic, edits, allocator, null, .calibration, .calibration, .regions);
+        try d.parallel(pic, mix, Partial.save);
+        edits.film = s.film;
+        edits.film.strength = 1;
+        try side.read(pic, grid);
+        try d.applyRange(pic, edits, allocator, null, .calibration, .calibration, .regions);
+        try d.parallel(pic, mix, Partial.finish);
+    }
+
     fn floor(self: Original, size: Size, s: d.Settings) !f32 {
         if (@min(size[0], size[1]) < 2) return 0;
         // Pack the 32 x 32 pairs of diagonals in the same order as export.
         var grid = try (Rect{ .width = 64, .height = 64 }).picture(size);
         defer allocator.free(grid.pixels);
-        try self.read(&grid, true);
-        try d.applyRange(&grid, s, allocator, null, .calibration, .calibration, .grading);
+        if (s.film.partialPrint()) {
+            try self.partialPrint(&grid, s, true);
+            try d.applyRange(&grid, s, allocator, null, .saturation, .calibration, .grading);
+        } else {
+            try self.read(&grid, true);
+            try d.applyRange(&grid, s, allocator, null, .calibration, .calibration, .grading);
+        }
         return noise.noiseFloor(&grid);
     }
 
@@ -284,6 +316,10 @@ pub const Original = union(enum) {
     }
 
     pub fn startScene(self: Original, pic: *d.Picture, s: d.Settings) !@import("develop_cache.zig").Stage {
+        if (s.film.partialPrint()) {
+            try self.partialPrint(pic, s, false);
+            return .saturation;
+        }
         const size = pic.canvas orelse Size{ pic.width, pic.height };
         if (pic.full_long_edge != @max(size[0], size[1]) or !self.useMetal(size, s)) {
             try self.read(pic, false);
@@ -333,7 +369,7 @@ pub const Original = union(enum) {
                 const ready = if (maps) |n| n.ready.load(.acquire) else false;
                 // Without another wide filter or a noise sample, no
                 // pixel after Glow can affect a distant part of the frame.
-                const crop = stages.has(.texture) and !denoise and !stages.surrounds() and
+                const crop = !s.film.partialPrint() and stages.has(.texture) and !denoise and !stages.surrounds() and
                     r.width * r.height < size[0] * size[1] / 4 and !self.useMetal(size, s);
                 const keep = if (scene != null) Scene.nearby(size, r, ready or crop) else null;
                 const full = Rect{ .width = size[0], .height = size[1] };
@@ -623,7 +659,8 @@ const Native = struct {
 pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Settings, rect: Rect, allow_scene: bool) ?*Native {
     const settings = edits.develop orelse return null;
     const local = settings.highlights == 0 and settings.shadows == 0 and settings.clarity == 0 and settings.dehaze == 0 and settings.texture == 0 and !settings.glow.on();
-    if (!local and !allow_scene) return null;
+    // A cached guide describes one scene. A partial print needs two.
+    if (settings.film.partialPrint() or (!local and !allow_scene)) return null;
     if (settings.masks != null or !edits.valid() or frame.reduced or frame.width * frame.height > 65_000_000 or
         frame.colour.storage.len < frame.width * frame.height) return null;
     const view = Section.init(.{ frame.width, frame.height }, settings.*, rect, true) catch return null;
