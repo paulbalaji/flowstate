@@ -21,7 +21,7 @@ pub fn recognises(data: []const u8) bool {
 pub fn parse(data: []const u8) !Input {
     if (!recognises(data) or data[0] != 'I') return error.UnsupportedOrf;
     return read(data) catch |err| switch (err) {
-        error.UnsupportedOrf => error.UnsupportedOrf,
+        error.UnsupportedOrf, error.MissingTag, error.InvalidDirectory, error.UnsupportedType => error.UnsupportedOrf,
         else => error.DamagedFile,
     };
 }
@@ -86,7 +86,7 @@ fn processing(exif: Ifd) !Processing {
         // The directory lives in the note, but its values use absolute file offsets.
         const child = try Ifd.init(exif.data, .little, pos);
         // Older 2040 records count just the entries, without the header or next pointer.
-        if (12 * child.rows.len > block.len or pos + 6 + 12 * child.rows.len > start + note.len) return error.InvalidDirectory;
+        if (12 * child.rows.len > block.len or pos + 6 + 12 * child.rows.len > start + note.len) return error.InvalidOffset;
         // Original red and blue gains have finer precision than the
         // duplicate rounded pair in the image processing directory.
         return .{ .info = child, .gains = gains };
@@ -141,7 +141,10 @@ fn read(data: []const u8) !Input {
         len = 0;
         for (0..offsets.len / 4) |i| {
             const size = @min(rows, h - i * rows) * w * 2;
-            if (tiff.word(offsets[4 * i ..], .little) != offset + len or tiff.word(lengths[4 * i ..], .little) != size) return error.InvalidStrip;
+            const start = tiff.word(offsets[4 * i ..], .little);
+            const length = tiff.word(lengths[4 * i ..], .little);
+            _ = try tiff.region(data, start, length);
+            if (start != offset + len or length != size) return error.UnsupportedOrf;
             len += size;
         }
     }

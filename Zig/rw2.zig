@@ -34,7 +34,7 @@ pub fn recognises(data: []const u8) bool {
 pub fn parse(data: []const u8) !Input {
     if (!recognises(data)) return error.UnsupportedRw2;
     return read(data) catch |err| switch (err) {
-        error.UnsupportedRw2 => error.UnsupportedRw2,
+        error.UnsupportedRw2, error.MissingTag, error.InvalidDirectory, error.UnsupportedType => error.UnsupportedRw2,
         else => error.DamagedFile,
     };
 }
@@ -97,7 +97,8 @@ fn read(data: []const u8) !Input {
         else => return error.UnsupportedRw2,
     };
     const limit = try scalar(root, 14);
-    if (limit == 0 or limit != try scalar(root, 15) or limit != try scalar(root, 16)) return error.InvalidLevels;
+    if (limit == 0) return error.InvalidLevels;
+    if (limit != try scalar(root, 15) or limit != try scalar(root, 16)) return error.UnsupportedRw2;
     // V6 and V8 linearity limits reserve the upper 1/256 of the 12- and 14-bit ranges.
     const white = if ((version == 6 or version == 8) and limit == 16383) limit - 64 else if (version == 8 and limit == 4095) limit - 16 else limit;
     var black: [4]u16 = undefined;
@@ -334,6 +335,12 @@ test "RW2 V4 keeps the last full split block and checks the crop before Add" {
     try input.decode(std.testing.allocator, &samples);
     for (samples, 0..) |value, i| try std.testing.expectEqual(@as(u16, if (i % 2 == 0) 0x512 else 0x680), value);
     try std.testing.expectError(error.DamagedFile, parse(bytes[0 .. bytes.len - 1]));
+    // The gains may be missing or recorded in another TIFF type.
+    for ([_][2]u16{ .{ 35, 3 }, .{ 36, 4 } }) |field| {
+        var other = bytes;
+        tiff.field(&other, 26 + 15 * 12, .little, field[0], field[1], 1, 512);
+        try std.testing.expectError(error.UnsupportedRw2, parse(&other));
+    }
     for ([_]usize{ 26 + 8, 26 + 12 + 8, 26 + 5 * 12 + 8, pointer + 8 }) |i| {
         var bad = bytes;
         @memset(bad[i..][0..4], 0);

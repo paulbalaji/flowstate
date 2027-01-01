@@ -172,9 +172,9 @@ pub const pef_layout = 103;
 pub const rw2_layout = 100;
 
 pub export fn sg_raw_problem(status: c_int) ?[*:0]const u8 {
-    if (status == orf_layout) return "flowstate can’t read this type of ORF file yet.";
-    if (status == pef_layout) return "flowstate can’t read this type of PEF file yet.";
-    if (status == rw2_layout) return "flowstate can’t read this type of RW2 compression yet.";
+    if (status == orf_layout) return "This type of ORF file isn’t supported yet.";
+    if (status == pef_layout) return "This type of PEF file isn’t supported yet.";
+    if (status == rw2_layout) return "This type of RW2 file isn’t supported yet.";
     if (status == dng_start + dng_problems.len) return "flowstate can’t read the image data in this DNG.";
     if (status < dng_start or status >= dng_start + dng_problems.len) return null;
     return dng_problems[@intCast(status - dng_start)].message.ptr;
