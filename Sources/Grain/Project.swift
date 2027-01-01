@@ -957,7 +957,11 @@ package final class Project {
             guard revision == sg_project_changes(db) else { continue }
             // A gesture can start during verification. Finish it under the old
             // keys, then read the saved families again if it submitted an edit.
-            if !moves.isEmpty { try saves.beforeRelink?() }
+            var moving = Set<Photo.ID>()
+            for move in moves where move.photo.url != move.destination {
+                if let family = records.families[move.photo.url] { moving.formUnion(family.map(\.id)) }
+            }
+            if !moving.isEmpty { try saves.beforeRelink?(moving) }
             if saves.hasPendingChanges { continue }
             return try writeRelinks(moves, records: records, relocation: relocation)
         }

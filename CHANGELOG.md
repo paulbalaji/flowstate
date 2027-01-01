@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Locate Original saves a crop, stroke or slider adjustment still in progress when verification finishes. Undo removes the edit and keeps the new path.
+- Locate Original finishes an edit only if it affects the photo being reconnected or one of its virtual copies, including through Auto Sync. A saved crop closes. Undo removes the edit and keeps the new path.
 - In Develop, editing shortcuts leave all selected photos unchanged when the photo on screen is offline.
 - Grid retries a failed JPEG preview on the next check and again if the file changes.
 

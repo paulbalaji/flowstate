@@ -352,10 +352,31 @@ final class Library {
     /// Before leaving the project or quitting.
     func keepEverything() -> Bool {
         if canRetryGesture { retryGesture() }
+        return keepCurrentEdit()
+    }
+
+    private func keepCurrentEdit() -> Bool {
         // A number counts even if another app has the key window.
         if let entry = keyboard.entry, entry.currentEditor() != nil, entry.window?.makeFirstResponder(nil) != true { return false }
         guard !canRetryGesture else { return false }
         return keepTool()
+    }
+
+    private func keepBeforeRelink(_ moving: Set<Photo.ID>) -> Bool {
+        if !moving.isDisjoint(with: waitingEdits.keys) {
+            retryGesture()
+            guard !canRetryGesture else { return false }
+        }
+        guard let active else { return true }
+        if !moving.contains(active.id) {
+            // Crop keeps the selection it will save to. Heal never syncs repairs.
+            let targets = pendingCrop?.selection ?? selected
+            guard !healing, canEdit(active), sg_sync_selection(workspace, targets.contains(active.id)),
+                  model.positions(moving.intersection(targets)).contains(where: { canEdit(photos[$0]) }) else { return true }
+        }
+        guard keepCurrentEdit() else { return false }
+        if cropTool { endTools() }
+        return true
     }
 
     private func cropped(_ photo: Photo, with pending: Edits) -> Edits? {
@@ -1326,9 +1347,9 @@ final class Library {
             filter = position.filter
         }
         photos = loaded
-        project.saves.beforeRelink = { [weak self] in
+        project.saves.beforeRelink = { [weak self] moving in
             guard let self else { return }
-            guard keepEverything() else { throw Failure(error ?? "Finish the current edit before reconnecting.") }
+            guard keepBeforeRelink(moving) else { throw Failure(error ?? "Finish the current edit before reconnecting.") }
         }
         project.saves.refused = { [weak self] in
             guard let self else { return }
@@ -2504,7 +2525,8 @@ final class Library {
             status = "Verifying \(file.lastPathComponent)…"
             let family = try await project.relinkInWorkspace(photo, to: file)
             applyRelinks([photo.url: family])
-            status = "Reconnected \(file.lastPathComponent)"
+            if statusIsAboutEdit { edited() }
+            status = (statusIsAboutEdit ? status + " " : "") + "Reconnected \(file.lastPathComponent)"
         }
     }
 
