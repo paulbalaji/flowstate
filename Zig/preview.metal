@@ -2536,6 +2536,8 @@ inline float4 direction(device const Sample *raw, int i, int y, constant Sensor 
     return float4(a.x, b.x, h*h, v*v);
 }
 
+struct Band { int row, green, vote; };
+
 inline int voteIndex(int x, int y, constant Sensor &s) { return y * ((s.width + 1) / 2) + x / 2; }
 inline int margin(int x, int y, constant Sensor &s) { return min(min(x, y), min(s.width-1-x, s.height-1-y)); }
 
@@ -2557,22 +2559,24 @@ inline int measuredGreen(device const Sample *raw, int x, int y, int2 vertical, 
 }
 
 kernel void bayerVotes(device const Sample *raw [[buffer(0)]], device float *votes [[buffer(3)]],
-                       constant bayer::Sensor &s [[buffer(4)]], uint2 pos [[thread_position_in_grid]]) {
-    int y = pos.y, x = 2 * pos.x + (y & 1);
+                       constant bayer::Sensor &s [[buffer(4)]], constant bayer::Band &band [[buffer(5)]],
+                       uint2 pos [[thread_position_in_grid]]) {
+    int y = pos.y + band.row, x = 2 * pos.x + (y & 1);
     if (bayer::margin(x, y, s) < 2) return;
     float4 d = bayer::direction(raw, y * s.width + x, y, s);
-    votes[bayer::voteIndex(x, y, s)] = d.z / (d.z + d.w);
+    votes[bayer::voteIndex(x, pos.y, s)] = d.z / (d.z + d.w);
 }
 
 kernel void bayerGreen(device const Sample *raw [[buffer(0)]], device Sample *green [[buffer(2)]],
                        device const float *votes [[buffer(3)]], constant bayer::Sensor &s [[buffer(4)]],
-                       uint2 pos [[thread_position_in_grid]]) {
+                       constant bayer::Band &band [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     using namespace bayer;
     // Each thread fills a measured green and its red or blue neighbour.
-    int y = pos.y, x = 2 * pos.x + (y & 1);
+    int y = pos.y + band.row, x = 2 * pos.x + (y & 1);
     int i = y * s.width + x, adjacent = y * s.width + (x ^ 1);
+    const int base = band.green * s.width;
     if (x >= s.width) {
-        green[adjacent] = close(scaled(16 * sample(raw, adjacent, s), s), s.knee);
+        green[adjacent - base] = close(scaled(16 * sample(raw, adjacent, s), s), s.knee);
         return;
     }
     int c = sample(raw, i, s), measured = scaled(16 * c, s), most = brightest(s.knee);
@@ -2582,18 +2586,18 @@ kernel void bayerGreen(device const Sample *raw [[buffer(0)]], device Sample *gr
         h[j] = sample(raw, y * s.width + mirror(x + offset, s.width), s);
         v[j] = sample(raw, mirror(y + offset, s.height) * s.width + x, s);
     }
-    if ((x ^ 1) < s.width) green[adjacent] = close(measuredGreen(raw, x ^ 1, y, v.xy, s), s.knee);
-    if (h.x + h.y + v.x + v.y == 4 * s.top) { green[i] = close(most, s.knee); return; }
+    if ((x ^ 1) < s.width) green[adjacent - base] = close(measuredGreen(raw, x ^ 1, y, v.xy, s), s.knee);
+    if (h.x + h.y + v.x + v.y == 4 * s.top) { green[i - base] = close(most, s.knee); return; }
     int edge = margin(x, y, s);
     float n = y & 1 ? s.blue : s.red;
     if (features == 0 || edge < 2 || c == s.top) {
-        green[i] = close(additive(c, h, v, n, edge >= 2, s), s.knee);
+        green[i - base] = close(additive(c, h, v, n, edge >= 2, s), s.knee);
         return;
     }
     float4 d = direction(raw, i, y, s);
     float dir = (d.x * d.z + d.y * d.w) / (d.z + d.w);
     if (s.shared && edge >= 4) {
-        int pitch = (s.width + 1) / 2, j = voteIndex(x, y, s), k = voteIndex(x - 1, y, s);
+        int pitch = (s.width + 1) / 2, j = voteIndex(x, y - band.vote, s), k = voteIndex(x - 1, y - band.vote, s);
         float diag = votes[k-pitch] + votes[k-pitch+1] + votes[k+pitch] + votes[k+pitch+1];
         float axis = votes[j-2*pitch] + votes[j+2*pitch] + votes[j-1] + votes[j+1];
         float corners = votes[j-2*pitch-1] + votes[j-2*pitch+1] + votes[j+2*pitch-1] + votes[j+2*pitch+1];
@@ -2615,16 +2619,16 @@ kernel void bayerGreen(device const Sample *raw [[buffer(0)]], device Sample *gr
         float gain = features == 3 && !(y & 1) ? (1/n - 2) * min(red, expected) / max(red, expected) * (dist / 1024.f) : 0;
         code = fade(additive(c, h, v, n, true, s, gain), code, weight);
     }
-    green[i] = close(code, s.knee);
+    green[i - base] = close(code, s.knee);
 }
 
 namespace bayer {
 struct Site { int g, c, below; };
 
-inline Site site(device const Sample *raw, device const Sample *green, int x, int y, constant Sensor &s) {
+inline Site site(device const Sample *raw, device const Sample *green, int x, int y, int base, constant Sensor &s) {
     int i = mirror(y, s.height) * s.width + mirror(x, s.width);
     int code = sample(raw, i, s);
-    return {open(green[i], s.knee), scaled(16 * code, s), max(0, s.black - code)};
+    return {open(green[i - base], s.knee), scaled(16 * code, s), max(0, s.black - code)};
 }
 
 inline float correction(Site a, Site b, int g, float n, float scale, int most) {
@@ -2674,9 +2678,10 @@ inline int diagonalCode(Site a, Site b, Site c, Site d, int g, int m, float n, f
 
 kernel void bayerColour(device const Sample *raw [[buffer(0)]], device Stored *rgb [[buffer(1)]],
                         device const Sample *green [[buffer(2)]], constant bayer::Sensor &s [[buffer(4)]],
-                        uint2 pos [[thread_position_in_grid]]) {
+                        constant bayer::Band &band [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     using namespace bayer;
-    int x = 4 * pos.x, y = pos.y, odd = y & 1, row = 2 * odd;
+    int x = 4 * pos.x, y = pos.y + band.row, odd = y & 1, row = 2 * odd;
+    const int base = band.green * s.width;
     float n = row ? s.blue : s.red, other = row ? s.red : s.blue;
     float scale = 65535.f / (s.white - s.black);
     int most = brightest(s.knee);
@@ -2689,9 +2694,9 @@ kernel void bayerColour(device const Sample *raw [[buffer(0)]], device Stored *r
         int column = x + 2 * k;
         // Only the first missing column can be needed as a mirror sample.
         int side = min(column + odd - 1, s.width);
-        centre[k] = site(raw, green, min(column - odd, s.width), y, s);
-        above[k] = site(raw, green, side, y - 1, s);
-        below[k] = site(raw, green, side, y + 1, s);
+        centre[k] = site(raw, green, min(column - odd, s.width), y, base, s);
+        above[k] = site(raw, green, side, y - 1, base, s);
+        below[k] = site(raw, green, side, y + 1, base, s);
     }
 
     #pragma unroll
@@ -2708,7 +2713,7 @@ kernel void bayerColour(device const Sample *raw [[buffer(0)]], device Stored *r
             rgb[y * s.width + colourX] = close(pixel, s.knee);
         }
         if (greenX < s.width) {
-            int i = y * s.width + greenX, g = open(green[i], s.knee), side = k + 1 - odd;
+            int i = y * s.width + greenX, g = open(green[i - base], s.knee), side = k + 1 - odd;
             bool relative = features != 0 && margin(greenX, y, s) >= 2;
             int3 pixel;
             pixel.y = g;
