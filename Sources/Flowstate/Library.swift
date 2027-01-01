@@ -2768,7 +2768,7 @@ final class Library {
 
     /// Saves one new photo next to the first of these and adds it to the project.
     /// Stop leaves neither behind.
-    private func merge(_ parts: [Photo], write: @escaping (_ taken: Set<PathKey>) async throws -> URL) {
+    private func merge(_ parts: [Photo], write: @escaping (_ taken: Set<PathKey>) async throws -> PublishedFile) {
         guard job == nil else { return }
         sheet = nil
         let work = UnfinishedWork(kind: .merging, left: 1, total: PhotoCount(files: 1, pairs: 0))
@@ -2777,8 +2777,8 @@ final class Library {
             incoming = ([], false)
             defer { if generation == jobGeneration { incoming = nil } }
             status = "Merging \(PhotoCount(files: parts.count, pairs: 0).label)…"
-            let file = try await write(Set(photos.map { PathKey($0.url.path) }))
-            defer { if model.find(PathKey(file.path)) == nil { try? FileManager.default.removeItem(at: file) } }
+            let made = try await write(Set(photos.map { PathKey($0.url.path) })), file = made.url
+            defer { if model.find(PathKey(file.path)) == nil { made.remove() } }
             try Task.checkCancellation()
             guard generation == jobGeneration else { return }
             let batch = try await ImportBatch(engine: worker, destination: nil, photographer: parts[0].photographer, library: photos)

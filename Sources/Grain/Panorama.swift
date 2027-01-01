@@ -205,7 +205,7 @@ extension Imaging {
     }
 
     /// Reads one original at a time and saves the panorama next to the first photo.
-    @concurrent package nonisolated func merge(_ panorama: Panorama, avoiding taken: Set<PathKey>) async throws -> URL {
+    @concurrent package nonisolated func merge(_ panorama: Panorama, avoiding taken: Set<PathKey>) async throws -> PublishedFile {
         let first = panorama.photos[0].url
         return try await saveMerged(panorama.photos, as: first.deletingPathExtension().lastPathComponent + "-Panorama", avoiding: taken) { index, frame, original, fd in
             try panorama.write(frame, at: index, original: original, to: fd)

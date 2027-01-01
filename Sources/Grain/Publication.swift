@@ -46,6 +46,29 @@ final class DestinationDirectory: Sendable {
     }
 }
 
+/// A file that this app has just put in place, and the only one it may take away again.
+package struct PublishedFile: Sendable {
+    package let url: URL
+    private let folder: DestinationDirectory
+    private let stamp: FileStamp
+
+    /// Keep the file open across its rename. FAT only gives it a lasting number then.
+    init(_ url: URL, in folder: DestinationDirectory, descriptor: Int32) throws {
+        (self.url, self.folder) = (url, folder)
+        stamp = try FileStamp(descriptor: descriptor)
+    }
+
+    /// Something else may have taken the place of the file or its folder since. When in
+    /// doubt the file stays. Some cards only keep every other second.
+    package func remove() {
+        var info = stat()
+        guard fstatat(folder.fileDescriptor, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG else { return }
+        let found = FileStamp(info)
+        guard found.identity == stamp.identity, found.size == stamp.size, abs(found.seconds - stamp.seconds) <= 2 else { return }
+        unlinkat(folder.fileDescriptor, url.lastPathComponent, 0)
+    }
+}
+
 extension Imaging {
     // A card copy can use names relative to its open folder. Projects may
     // instead move from a private staging folder on the same volume.

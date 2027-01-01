@@ -164,8 +164,8 @@ enum PanoramaRun: String {
     }
 
     /// Lets the first reads of photos through and holds the next one until `work` signals.
-    func holding(_ free: Int, _ work: (DispatchSemaphore, () -> Bool) throws -> Void) throws {
-        let gate = DispatchSemaphore(value: 0), asked = OSAllocatedUnfairLock(initialState: 0), names = Set(files.map(\.lastPathComponent))
+    func holding(_ free: Int, of file: String? = nil, _ work: (DispatchSemaphore, () -> Bool) throws -> Void) throws {
+        let gate = DispatchSemaphore(value: 0), asked = OSAllocatedUnfairLock(initialState: 0), names = file.map { [$0] } ?? Set(files.map(\.lastPathComponent))
         PhotoBudget.asking = { url in
             guard names.contains(url.lastPathComponent) else { return }
             let turn = asked.withLock { $0 += 1; return $0 }
@@ -428,7 +428,7 @@ enum PanoramaRun: String {
             guard merges < 48 else { throw Failure("Only \(stopped) of \(merges) merges stopped") }
             do {
                 let (file, time) = try await merge.value
-                try FileManager.default.removeItem(at: file)
+                file.remove()
                 whole = min(whole * 23 / 24, time)
             } catch is CancellationError { stopped += 1 }
             let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !raws.contains($0) }
@@ -447,6 +447,34 @@ enum PanoramaRun: String {
     center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
     try waitFor("The merge did not end") { lib.job == nil }
     guard try shoot.extra() == ["turn-0-Panorama.dng"], lib.error == nil else { throw Failure("Another app left \(try shoot.extra()): \(lib.error ?? lib.status)") }
+
+    // Stop, after somebody has put another file in the place of the finished one, or another folder in the place of its own.
+    let manager = FileManager.default, name = "turn-0-Panorama-2.dng", file = folder.appending(path: name)
+    let aside = folder.deletingLastPathComponent().appending(path: "Aside"), other = Data("somebody’s".utf8)
+    for swapped in [file, folder] {
+        try shoot.preview(raws)
+        try shoot.holding(0, of: name) { gate, held in
+            try stage.click("Merge")
+            try waitFor("Nobody read the finished panorama: \(lib.status)") { held() }
+            try manager.moveItem(at: swapped, to: aside)
+            if swapped == folder { try manager.createDirectory(at: folder, withIntermediateDirectories: false) }
+            try other.write(to: file, options: .withoutOverwriting)
+            try stage.click("Stop")
+            gate.signal()
+            try waitFor("Stop did not end the merge") { lib.job == nil }
+        }
+        guard (try? Data(contentsOf: file)) == other else { throw Failure("Stop removed a file that it did not make, with another \(swapped == file ? "file" : "folder") in place") }
+        guard !lib.photos.contains(where: { $0.name == name }) else { throw Failure("Stop added \(name)") }
+        if swapped == file {
+            try manager.removeItem(at: file)
+            try manager.removeItem(at: aside)
+        } else {
+            guard !manager.fileExists(atPath: aside.appending(path: name).path) else { throw Failure("Stop left its panorama in a folder that was moved") }
+            try manager.removeItem(at: folder)
+            try manager.moveItem(at: aside, to: folder)
+        }
+        menuStep("Another \(swapped == file ? "file" : "folder") in place stays")
+    }
 }
 
 @MainActor private func meetLimits(_ shoot: Shoot) throws {
@@ -467,7 +495,7 @@ enum PanoramaRun: String {
     let files = try shoot.finished("Two merges did not end") { [lib] in
         let one = try await lib.viewer.panorama(lib.viewer.sketch(shots)), two = try await lib.viewer.panorama(lib.viewer.sketch(shots))
         async let first = lib.viewer.merge(one, avoiding: []), second = lib.viewer.merge(two, avoiding: [])
-        return try await [first, second]
+        return try await [first.url, second.url]
     }
     guard read.withLock({ $0 }) > 0 else { throw Failure("Nobody counts what is read") }
     guard try shoot.extra() == ["turn-0-Panorama-2.dng", "turn-0-Panorama.dng"], try Data(contentsOf: files[0]) == Data(contentsOf: files[1]) else {

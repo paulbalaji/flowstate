@@ -28,7 +28,7 @@ extension Imaging {
     /// Reads one original at a time and saves the new photo next to the first one.
     /// Nothing stays behind when it fails or stops.
     nonisolated func saveMerged(_ photos: [Photo], as stem: String, avoiding taken: Set<PathKey>,
-                                write: (_ index: Int, _ frame: EngineFrame, _ original: Data, _ fd: Int32) throws -> Void) async throws -> URL {
+                                write: (_ index: Int, _ frame: EngineFrame, _ original: Data, _ fd: Int32) throws -> Void) async throws -> PublishedFile {
         let folder = photos[0].url.deletingLastPathComponent()
         let location = WriteLocation(folder)
         try await Self.findOriginals(photos)
@@ -65,8 +65,9 @@ extension Imaging {
                 do { try Self.publishExclusive(temporary, to: url.lastPathComponent, in: directory) }
                 catch let error as POSIXError where error.code == .EEXIST { continue }
                 published = true
+                let file = try PublishedFile(url, in: parent, descriptor: fd)
                 try? Self.flush(directory)
-                return url
+                return file
             }
             throw CancellationError()
         } catch is CancellationError { throw CancellationError() }

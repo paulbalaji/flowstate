@@ -198,7 +198,7 @@ extension Imaging {
 
     /// Reads one original at a time and saves the double exposure next to the
     /// photo that gives the frame.
-    @concurrent package nonisolated func merge(_ double: DoubleExposure, avoiding taken: Set<PathKey>) async throws -> URL {
+    @concurrent package nonisolated func merge(_ double: DoubleExposure, avoiding taken: Set<PathKey>) async throws -> PublishedFile {
         let exposing = Exposing(double)
         return try await saveMerged(double.photos, as: double.stem, avoiding: taken) { index, frame, original, fd in
             try exposing.add(frame, at: index, original: original, to: fd)
