@@ -2030,6 +2030,8 @@ let menuCheck = "--check-menu"
     return true
 }
 
+private let menuFailurePrefix = "Check failed: "
+
 /// Starts flowstate itself for a check that needs its menu bar.
 @MainActor func runInApp(_ arguments: [String], home: URL, output: URL, environment: [String: String] = [:]) throws {
     let app = Process()
@@ -2056,7 +2058,11 @@ let menuCheck = "--check-menu"
         try waitFor("The app did not check its menu\n\(trace())") { try log.offset() != start || !app.isRunning }
     }
     guard app.terminationStatus == 0 else {
-        throw Failure(trace())
+        let output = trace().trimmingCharacters(in: .whitespacesAndNewlines)
+        if let marker = output.range(of: "\n" + menuFailurePrefix, options: .backwards) {
+            throw Failure("\(output[marker.upperBound...])\n\n\(output[..<marker.lowerBound])")
+        }
+        throw Failure("Menu check exited with status \(app.terminationStatus)\n\(output)")
     }
 }
 
@@ -2566,7 +2572,7 @@ func menuStep(_ name: String) {
                         if let transform { try checkTransformTransfers(projects, transform) } else if let panorama { try checkPanorama(projects, panorama) } else if let double { try checkDouble(projects, double) } else { try checkExportVisits(projects) }
                         exit(0)
                     }
-                    catch { print(error.localizedDescription); exit(1) }
+                    catch { print(menuFailurePrefix + error.localizedDescription); exit(1) }
                 }
             }
         }
@@ -2650,7 +2656,7 @@ func menuStep(_ name: String) {
             }
             exit(0)
         } catch {
-            print(error.localizedDescription)
+            print(menuFailurePrefix + error.localizedDescription)
             exit(1)
         }
     }
