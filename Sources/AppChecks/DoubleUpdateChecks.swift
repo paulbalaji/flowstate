@@ -343,6 +343,60 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     }
 }
 
+/// Undo brings a virtual copy back onto a file that Update has written again with another frame.
+@MainActor func removeCopy(_ shoot: Shoot) throws {
+    let stage = shoot.stage, lib = shoot.lib, name = "Couple-Swans.dng"
+    try shoot.pick(["Swans.dng"])
+    try stage.key(30, "]", .command)
+    try waitFor("The photo did not turn") { try shoot.photo("Swans.dng").edits.turns == 1 }
+    let made = try shoot.merged(["Couple.dng", "Swans.dng"], as: name)
+    try shoot.select(made)
+    try shoot.menu("Create Virtual Copy")
+    guard let copy = lib.active, copy.virtualCopy != nil else { throw Failure("No virtual copy") }
+    guard let undo = lib.undo else { throw Failure("No Undo") }
+    func step(_ work: () throws -> Void) rethrows {
+        undo.beginUndoGrouping()
+        defer { undo.endUndoGrouping() }
+        try work()
+    }
+    undo.groupsByEvent = false
+    while undo.groupingLevel > 0 { undo.endUndoGrouping() }
+    step { lib.change([copy.id], editsOnly: true) { $0.edits.setCrop(CropShape.square.applied(to: CropFrame(photo: $0.uprightSize))) } }
+    step { lib.change([copy.id], editsOnly: true) { $0.edits.exposure = -1 } }
+    try shoot.select(copy)
+    step {
+        lib.askToRemove()
+        lib.confirmRemoval()
+    }
+    guard lib.error == nil, try shoot.family(name).count == 1 else { throw Failure("The virtual copy stays: \(lib.error ?? "")") }
+
+    try shoot.reopen(made)
+    try stage.key(7, "x")
+    try shoot.settled()
+    try shoot.confirm()
+    try shoot.ended()
+    guard lib.error == nil, try shoot.photo(name).height > made.height else { throw Failure("Update: \(lib.error ?? lib.status)") }
+
+    func back(_ step: String, exposure: Double) throws {
+        try waitFor("\(step) does not reach it: \(lib.error ?? "") \(lib.photos.map(\.name))") { lib.photos.first { $0.id == copy.id }?.edits.exposure == exposure }
+        let family = try shoot.family(name), saved = try lib.project.savedPhotos().filter { $0.name == name }
+        guard family.count == 2, saved == family, square(family[1]) else {
+            throw Failure("\(step): \(family.map(\.shownSize)) in the window, \(saved.map { "\($0.shownSize) \($0.recipe?.photos.first?.name ?? "")" }) on the drive")
+        }
+        // What the history of its edits would bring back
+        for edits in lib.history(copy.id) ?? [] where edits.framing != nil {
+            var earlier = family[1]
+            earlier.edits = edits
+            guard square(earlier) else { throw Failure("\(step): a crop in its history is \(earlier.shownSize)") }
+        }
+        menuStep(step)
+    }
+    undo.undo()
+    try back("Undo", exposure: -1)
+    undo.undo()
+    try back("Undo of an edit from before", exposure: 0)
+}
+
 // MARK: A crash in the middle
 
 /// The app ends at once right after a step, then opens the same project again. Every step starts with Couple as the frame.

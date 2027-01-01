@@ -172,6 +172,9 @@ extension Project.Saves {
         try submit(records.first?.name ?? "the import") {
             guard let pages = removed.pages else { throw Failure("The removal didn’t finish.") }
             try $0.restore(pages, as: records, reapplyingEdits: reapplyingEdits)
+            // Update may have written its file again in the meantime, and what that says goes with it.
+            let merged = records.filter { $0.recipe != nil }
+            if !merged.isEmpty { try $0.save(merged) }
         }
     }
 }

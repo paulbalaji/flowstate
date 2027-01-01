@@ -3919,8 +3919,10 @@ extension Library {
             library.model.updated.formUnion(updated)
             library.model.rawReview.formUnion(rawReview)
             library.index(moved: true, changed: slots, restoring: ids)
-            for (slot, history) in zip(slots, histories) {
-                for edits in history.reversed() { library.model.remember(edits, at: slot) }
+            for (i, slot) in slots.enumerated() {
+                for edits in histories[i].reversed() { library.model.remember(edits, at: slot) }
+                let size = removed[i].uprightSize, now = records[i].uprightSize
+                if size != now { library.model.fit(at: slot, from: size, to: now, inverses: library.inverses.allObjects) }
             }
             if library.model.find(records[0].id, visible: true) != nil { library.select(records[0]) }
             library.monitor?.request()

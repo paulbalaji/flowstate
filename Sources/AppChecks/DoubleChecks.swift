@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 @testable import Flowstate
 @testable import Grain
 
-enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", crash = "Double crash" }
+enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", removal = "Double removal", crash = "Double crash" }
 
 /// DOUBLE_PHOTOS and DOUBLE_PICTURES try real photos and keep what the window shows.
 @MainActor func checkDoubles(_ root: URL, _ run: DoubleRun) throws -> Bool {
@@ -45,6 +45,7 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     case .pictures: try usePictures(shoot)
     case .update: try updateIt(shoot)
     case .refusals: try refuseToWrite(shoot)
+    case .removal: try removeCopy(shoot)
     case .crash: try crash(shoot, environment["DOUBLE_STEP"] ?? "")
     }
 }
