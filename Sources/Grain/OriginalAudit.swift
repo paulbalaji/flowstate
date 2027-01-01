@@ -139,9 +139,16 @@ package actor OriginalAudit {
                 if photo.isRaw, key.stamp.size <= Imaging.originalLimit(url) {
                     let file = try FolderDiscovery.openLocal(url)
                     defer { try? file.close() }
-                    guard try FileStamp(descriptor: file.fileDescriptor) == key.stamp,
-                          let data = try file.read(upToCount: Int(key.stamp.size) + 1), data.count == key.stamp.size
-                    else { throw Failure.changedOriginal }
+                    guard try FileStamp(descriptor: file.fileDescriptor) == key.stamp else { throw Failure.changedOriginal }
+                    // Most files are as they were. Only the others are read whole.
+                    if photo.dngDigest != nil || photo.format != "DNG", try Imaging.digest(file) == expected,
+                       let current = try key.stamp.refreshed(url, digest: expected, file: file) {
+                        verified[CacheKey(stamp: current, volume: key.volume)] = expected
+                        continue
+                    }
+                    try file.seek(toOffset: 0)
+                    let data = try Imaging.readFile(file, limit: Int(key.stamp.size))
+                    guard data.count == key.stamp.size else { throw Failure.changedOriginal }
                     actual = PreviewKey.hex(SHA256.hash(data: data))
                     guard let current = try key.stamp.refreshed(url, digest: actual, file: file) else {
                         results[url] = .unreadable

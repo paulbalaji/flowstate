@@ -677,7 +677,10 @@ import UniformTypeIdentifiers
             let part = ProcessInfo.processInfo.environment["FLOWSTATE_PART"]
             if part != "0/2" { try await silentReadChecks() }
             // Memory counts for the whole process, so nothing else may run yet.
-            if part != "1/2" { try await gridMemoryChecks() }
+            if part != "1/2" {
+                try await gridMemoryChecks()
+                try await auditMemoryChecks()
+            }
             switch part {
             case nil:
                 async let pictures: Void = pictureChecks()

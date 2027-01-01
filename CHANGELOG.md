@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A long folder name no longer cuts off the number beside it in **Shooting Statistics** or before you replace existing files.
 - An open menu marks one choice and no longer draws lines around all of them.
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
+- **Check Originals** no longer takes up several gigabytes of memory with a folder of large RAWs.
 - The info overlay ends without an empty line on photos that have no camera settings.
 - Reopening **Import** straight after **Copy** leaves the photos just verified unticked, even while the project is still being checked.
 

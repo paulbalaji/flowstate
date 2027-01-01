@@ -4,6 +4,16 @@ import Grain
 import GrainZig
 
 extension Checks {
+    /// What this process has in use, as Activity Monitor shows it.
+    static func megabytes() throws -> Double {
+        var info = rusage_info_v4()
+        let status = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
+        }
+        guard status == 0 else { throw Failure("Cannot measure memory use") }
+        return Double(info.ri_phys_footprint) / 1e6
+    }
+
     /// Grid draws edits one after another without leaving its loop, so what one picture needed has to go before the next.
     static func gridMemoryChecks() async throws {
         guard sg_metal_warm() else { print("SKIP Grid memory without Metal"); return }
@@ -12,14 +22,6 @@ extension Checks {
         defer { try? FileManager.default.removeItem(at: folder) }
         try syntheticDNG(model: "Wide", at: source, width: 3072, height: 2048)
         let engine = Imaging(previews: folder, alone: { true }), photo = try await engine.ingest(source)
-        func megabytes() throws -> Double {
-            var info = rusage_info_v4()
-            let status = withUnsafeMutablePointer(to: &info) { pointer in
-                pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
-            }
-            guard status == 0 else { throw Failure("Cannot measure memory use") }
-            return Double(info.ri_phys_footprint) / 1e6
-        }
         var early = 0.0
         for i in 1...30 {
             var edited = photo.copyVersion()
