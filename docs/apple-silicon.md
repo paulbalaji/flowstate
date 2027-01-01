@@ -2,22 +2,22 @@
 
 How flowstate shares a photo between the processor, the graphics chip and memory, and why. The [chip table](apple-silicon-chips.md) lists every Mac chip from M1 to M6 with sources.
 
-We timed these choices on one M5 Pro. The trials and tables are in the [long version of this page from 31 December 2026](https://github.com/paulbalaji/flowstate/blob/6b1c234b9a63c154c629e147849dc6c0c5bf1239/docs/apple-silicon.md).
+[Trials and measurements from 31 December 2026](https://github.com/paulbalaji/flowstate/blob/6b1c234b9a63c154c629e147849dc6c0c5bf1239/docs/apple-silicon.md).
 
 ## Compiler target
 
-**One build for M1 serves every Mac.** Targets for M2 and M3 gave the same machine code. Those for M4 and M5 gave different code and the same pixels, without a consistent gain. flowstate asks how much memory a Mac has and whether it’s hot. It never asks for a chip by name.
+**One build for M1 serves every Mac.** flowstate sets its limits from available memory and heat.
 
 ## Processor cores
 
 - `develop.strips` splits a step in Zig into strips, about 64 rows each for RAW reconstruction. That’s more jobs than cores, so no core waits long for the slowest. Each colour phase ends before the next one starts, because its rows read their neighbours.
 - A step that reads neighbouring rows has to set up its window again for every strip. Don’t make those strips very short.
 - Use user-initiated priority while someone waits and utility for background work. macOS picks the cores.
-- The maths is in Zig. Accelerate was slower for colour matrices and Clarity’s blur, and quicker only for the last lookup into ProPhoto. Hand-written SME code lost to plain loops.
+- The maths runs in Zig.
 
 ## Shared memory
 
-- Zig and Metal use the same pages. A copy would cost the whole picture again: at 60 MP that’s 720 MB as RGB floats or 480 MB as 16-bit RGBA.
+- Zig and Metal share the picture’s pages.
 - Metal can wrap memory without a copy if it starts on a page and its length is rounded up to whole pages of 16,384 bytes. One owner releases it, once.
 - Use shared storage with the default processor cache. Finish writing before you submit a command, and wait for the command before you read or reuse what it wrote.
 - RGB floats stay packed. If a texture needs padded rows, keep to its stride all the way.
@@ -26,9 +26,9 @@ We timed these choices on one M5 Pro. The trials and tables are in the [long ver
 ## JPEG and the media engine
 
 - **Exports keep full colour resolution (4:4:4).** Zig writes JPEGs below 100%, ImageIO writes them at 100%.
-- **VideoToolbox’s hardware JPEG encoder is ruled out for exports.** It wrote 4:2:0 at every quality we tried, even from 4:4:4 planes. With the colours converted properly, it came within 0.6 dB of ImageIO on four photos at quality 0.92. Our encoder stayed 0.8 to 3.6 dB closer to the uncompressed picture and finished sooner.
-- **Lossless JPEG in DNGs stays in Zig.** The hardware decoder accepted the two streams we tried and returned no pixels.
-- ProRes is made for video frames. The Neural Engine runs trained models, and there are none between the RAW and the export except the one behind Subject, which macOS runs.
+- VideoToolbox emits 4:2:0, so exports use the software encoders.
+- Zig decodes lossless JPEG in DNGs.
+- macOS runs the trained model that finds Subject.
 
 ## After a change
 
@@ -57,7 +57,7 @@ Develop starts immediately. Grid and Try take the next places, then Add and expo
 The process budget includes caches and partial files. Below 16 GiB of RAM allow 2.5 GB, from 16 GiB allow 5 GB, from 24 GiB 8 GB and from 36 GiB 12 GB.
 Memory pressure, serious heat or Low Power Mode limit work to one photo. An idle queue admits one despite cached data.
 
-Export queues up to three consecutive deliveries by original size. Charge outputs separately, including mask planes. Count shared RAWs until the last copy finishes. RAW to JPEG reserves 24 bytes/pixel plus 85 MB with mosaic Noise or 64 MB without. Allow at least 243 MB for small RAWs. Allow at least 640 MB for a DNG, which can hold the whole sensor behind a small crop: exports from the Q3’s digital zoom took up to 585 MB above idle. Unmasked JPEG inputs reserve 44 bytes/pixel plus 128 MB, or 52 plus 224 MB for neighbouring pixels. Check 3% spare above peak physical footprint over idle per process. Release after verification, before serial replacement.
+Export queues up to three consecutive deliveries by original size. Charge outputs separately, including mask planes. Count shared RAWs until the last copy finishes. RAW to JPEG reserves 24 bytes/pixel plus 85 MB with mosaic Noise or 64 MB without. Allow at least 243 MB for small RAWs and 640 MB for a DNG, which can hold the whole sensor behind a crop. Unmasked JPEG inputs reserve 44 bytes/pixel plus 128 MB, or 52 plus 224 MB for neighbouring pixels. Check 3% spare above peak physical footprint over idle per process. Release after verification, before serial replacement.
 
 Reuse ProPhoto16 pages only after all reads, including alpha and Metal retries.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
@@ -74,13 +74,15 @@ Export uses the drive prefix to defer checks of other folders. New files claim t
 
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen, and a later pan can read the original again. At 100%, preparation for the next slider drag takes a background preview place, so it never starts together with a large export. Drawing the current view still takes priority.
 
-Develop keeps the original camera samples for changes to colour noise reduction. A single rendered export releases them and the file bytes before rendering.
+Develop keeps the original camera samples for changes to colour noise reduction. An export with Noise unpacks the sensor once. Rendered exports release the sensor samples and file bytes before rendering.
 
-Copy releases the original samples after applying Colour Noise to a private high ISO RAW. Grid keeps them, because releasing them slowed down the first draw.
+Copy releases the original samples after applying Colour Noise to a private high ISO RAW. Grid keeps them through drawing.
 
 Consecutive JPEG or TIFF exports of one RAW without brush strokes can share a filtered frame when Colour Noise, Noise Amount and Noise masks match.
 
 Copies that verify the same digest can render together as soon as the first decode finishes. Reusing the file bytes also requires an unchanged, precise file stamp.
+
+Panorama alignment admits reads by working bytes and releases each place once only the reduced frame remains. Saving either kind of merge reads one original at a time.
 
 ### Opening RAWs
 
@@ -234,4 +236,4 @@ Meter the unfiltered camera samples once with an exact histogram of complete 8 �
 
 When the Colour amount changes at Fit, restore each sample as Metal reduces the image. The rounded samples determine both the area mean and the noise covariance, so reuse neither across amounts. Accumulate centred integer moments in sensor order, then rotate and pool by brightness. Only the reduced pixels and 256 noise buckets go back to Zig.
 
-Share one Metal queue across reconstruction and passes that borrow photo buffers. With a queue for each pass, export workers compete with the canvas and slider drags get slower.
+Reconstruction and passes that borrow photo buffers share a Metal queue with the canvas.
