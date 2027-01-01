@@ -3,25 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="After every draw we kept 200 ms free for the next pointer sample. Pressing Return in Export isn’t a drag.">
+  <meta name="description" content="After each draw 0.14.0 kept 200 ms free for your next drag. Drawing the histogram counted too.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-31T12:06:00Z">
   <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
   <meta property="article:section" content="Speed">
   <meta property="article:tag" content="0.15.0">
   <meta property="og:url" content="https://flowstate.rocks/blog/a-drag-nobody-made/">
-  <meta property="og:title" content="We held the export back for a drag nobody made · flowstate">
-  <meta property="og:description" content="After every draw we kept 200 ms free for the next pointer sample. Pressing Return in Export isn’t a drag.">
+  <meta property="og:title" content="Why Export waited for a slider nobody touched · flowstate">
+  <meta property="og:description" content="After each draw 0.14.0 kept 200 ms free for your next drag. Drawing the histogram counted too.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/a-drag-nobody-made/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="We held the export back for a drag nobody made, Speed. After every draw we kept 200 ms free for the next pointer sample. Pressing Return in Export isn’t a drag. A slider that stands still, and beside it the dashed red outline of a pointer that isn’t there">
+  <meta property="og:image:alt" content="Why Export waited for a slider nobody touched, Speed. After each draw 0.14.0 kept 200 ms free for your next drag. Drawing the histogram counted too. A slider that stands still. Beside it, over 200 ms, the dashed red outline of a pointer that isn’t there">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="After every draw we kept 200 ms free for the next pointer sample. Pressing Return in Export isn’t a drag.">
+  <meta name="twitter:description" content="After each draw 0.14.0 kept 200 ms free for your next drag. Drawing the histogram counted too.">
   <meta name="theme-color" content="#0e0e0e">
-  <title>We held the export back for a drag nobody made · flowstate</title>
+  <title>Why Export waited for a slider nobody touched · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/a-drag-nobody-made/">
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
@@ -55,17 +55,41 @@
       </div>
       <article class="story">
       <div class="topic">
-        <h1>We held the export back for a drag nobody made</h1>
-        <p class="line">After every draw we kept 200&nbsp;ms free for the next pointer sample. Pressing Return in Export isn’t a drag.</p>
+        <h1>Why Export waited for a slider nobody touched</h1>
+        <p class="line">After each draw 0.14.0 kept 200&nbsp;ms free for your next drag. Drawing the histogram counted too.</p>
       </div>
       <!-- story -->
-<p>Why did we keep 200&nbsp;ms free for the next movement of a slider when you’d just pressed Return in Export? We’d drawn the histogram. As far as the queue was concerned you could still be dragging.</p>
-<p>With a Ricoh GR III RAW we got from Return to a file in the folder in 223&nbsp;ms in a build that went into 0.15.0, down from 592. That’s about 370&nbsp;ms saved in one run. We can account for 199&nbsp;ms of it with the pause. Where did the rest come from?</p>
+<p>Press Return in Export and 0.14.0 took 432&nbsp;ms to turn a Ricoh GR III RAW into a JPEG in your folder. In 0.15.0 it takes 217. One of the things we took out was a pause for the next movement of a slider. You’d just pressed Return. But closing Export draws the histogram, and after every draw we kept 200&nbsp;ms free in case you were dragging.</p>
+<figure class="bars" data-unit="ms">
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 4rem" aria-hidden="true">
+        <div>
+          <p>GR III <strong>1.9x faster</strong></p>
+          <div><span>0.14.0</span><svg class="old" width="43.200%"><rect width="100%" height="100%"/></svg><span>432 ms</span></div>
+          <div><span>0.15.0</span><svg class="new" width="21.700%"><rect width="100%" height="100%"/></svg><span>217 ms</span></div>
+          <p>Q3 <strong>1.6x faster</strong></p>
+          <div><span>0.14.0</span><svg class="old" width="61.600%"><rect width="100%" height="100%"/></svg><span>616 ms</span></div>
+          <div><span>0.15.0</span><svg class="new" width="37.500%"><rect width="100%" height="100%"/></svg><span>375 ms</span></div>
+          <p>GR III, report open <strong>1.5x faster</strong></p>
+          <div><span>0.14.0</span><svg class="old" width="39.600%"><rect width="100%" height="100%"/></svg><span>396 ms</span></div>
+          <div><span>0.15.0</span><svg class="new" width="25.600%"><rect width="100%" height="100%"/></svg><span>256 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">500</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">1,000 ms</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>0.14.0</th><th>0.15.0</th></tr></thead>
+<tbody>
+<tr><th>GR III</th><td>432</td><td>217</td></tr>
+<tr><th>Q3</th><td>616</td><td>375</td></tr>
+<tr><th>GR III, report open</th><td>396</td><td>256</td></tr>
+</tbody>
+</table>
+<figcaption>Shorter is better. One RAW without edits, from Return to the finished JPEG. Averages of two runs, and the middle of three with the report open, on an M5 Pro with 48&nbsp;GB and the limits we set on a Mac with 8&nbsp;GB. This is everything that changed between the two versions, not the pause alone. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.15.0.json">Measurements and method</a></figcaption>
+</figure>
 
 <h2 id="what-would-happen-if-we-took-the-pause-out">What would happen if we took the pause out?</h2>
 <p>The canvas, previews, import and export all ask for a share of the same budget. The screen goes first. But between two samples of a drag the canvas has finished one draw and hasn’t asked for the next. Admit a RAW decode in that gap and the next draw could have to wait for it. So we left a little time after each draw.</p>
-<figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="109-118" data-commit="28d2d594fd5904ffba52b7378f9c5aee2d2964bc">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/28d2d594fd5904ffba52b7378f9c5aee2d2964bc/Sources/Grain/PhotoBudget.swift#L109-L118">Sources/Grain/PhotoBudget.swift</a> <span>Lines 109 to 118</span></p><!-- /drawn -->
+<figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="112-121" data-commit="2626510810cf435580364a6afc51fe2b9da3cb22">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2626510810cf435580364a6afc51fe2b9da3cb22/Sources/Grain/PhotoBudget.swift#L112-L121">Sources/Grain/PhotoBudget.swift</a> <span>Lines 112 to 121</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">drew</span>(<wbr>_ viewer: <span class="t">ObjectIdentifier</span>) {
 </span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> until = <span class="t">DispatchTime</span><wbr>.now() + .milliseconds(<span class="n"><wbr>200</span>)</mark>
 </span><span class="l" style="--in:4"><span class="in">    </span>shared.withLock {
@@ -76,11 +100,12 @@
 </span><span class="l" style="--in:8"><span class="in">        </span>update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until <b>{ $0.pause = <span class="k">nil</span> }</b> }
 </span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
-<figcaption>Before. Called at the end of every canvas draw, whoever asked for it.</figcaption>
+<figcaption>0.14.0. Called at the end of every canvas draw, whoever asked for it.</figcaption>
 </figure>
 <p>Closing the Export sheet rebuilds the workspace. The histogram and Navigator both ask for the photo at Fit. They finished their draws through the same function as the slider and left the export waiting for a pointer that wasn’t moving.</p>
 
 <h2 id="where-the-time-went">Where the time went</h2>
+<p>We traced one run each of two development builds, before and after the change.</p>
 <figure class="diagram">
 <svg data-card height="212" role="img" aria-label="Two time lines from Return to the file. Before: the redraw of Grid until 246 milliseconds, an empty wait until 446, then the export until 592. After: the export runs from 53 to 223 milliseconds while Grid redraws beside it.">
 <text class="head" x="0" y="14">Before</text>
@@ -105,14 +130,14 @@
 <line class="wire" x1="100.000%" y1="180" x2="100.000%" y2="186"/>
 <text class="dim" x="100.000%" y="204" text-anchor="end">600</text>
 </svg>
-<figcaption>Ricoh GR III, from Return to the file in the folder, one run of each build. Marks from the trace: 44, 246, 446 and 592&nbsp;ms before, 53, 79, 188 and 223&nbsp;ms after. The redraw in the lower row ends where its Fit was reduced. The trace has no later mark for it.</figcaption>
+<figcaption>One development run of each build. Ricoh GR III, from Return to the file in the folder, as the main loop saw it after layout. Marks from the trace: 44, 246, 446 and 592&nbsp;ms before, 53, 79, 188 and 223&nbsp;ms after. The redraw in the lower row ends where its Fit was reduced. The trace has no later mark for it.</figcaption>
 </figure>
-<p>In the old build the last draw ended at 246.1&nbsp;ms and the export got in at 445.6&nbsp;ms. That’s a gap of 199.5&nbsp;ms. On a Leica Q3 RAW it was 199.3&nbsp;ms.</p>
+<p>The GR III went from 592&nbsp;ms to 223. In the old build the last draw ended at 246.1&nbsp;ms and the export got in at 445.6&nbsp;ms. That’s a gap of 199.5&nbsp;ms. On a Leica Q3 RAW, which went from 732&nbsp;ms to 376, it was 199.3&nbsp;ms.</p>
 <p>Now look at which job started first. We used to close the sheet and rebuild the workspace before starting the export. The histogram and Navigator got there first. When Fit needed a fresh read, decode and reduction we could spend about 200&nbsp;ms just drawing it. That’s where we think the other 170&nbsp;ms on the GR III and 157 on the Q3 came from.</p>
 
 <h2 id="which-draws-need-the-time">Which draws need the time?</h2>
-<figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="109-121" data-commit="2d6a66f9d2753b25043dc0d953f93c6fa304a3a1">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2d6a66f9d2753b25043dc0d953f93c6fa304a3a1/Sources/Grain/PhotoBudget.swift#L109-L121">Sources/Grain/PhotoBudget.swift</a> <span>Lines 109 to 121</span></p><!-- /drawn -->
+<figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="112-124" data-commit="63aee6bf95617f3a3e74a46cecbb952769b022e5">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/63aee6bf95617f3a3e74a46cecbb952769b022e5/Sources/Grain/PhotoBudget.swift#L112-L124">Sources/Grain/PhotoBudget.swift</a> <span>Lines 112 to 124</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">drew</span>(<wbr>_ viewer: <span class="t">ObjectIdentifier</span>, interactive: <span class="t">Bool</span>) {
 </span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> A passive redraw (<wbr>including Navigator and the histogram on return</i>
 </span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> from Export) needs its turn, but no gap for another pointer sample.</i>
@@ -129,54 +154,28 @@
 <figcaption>0.15.0. The main canvas passes <code>interactive: scrubbing</code>, so its draws leave the pause only while a slider is being dragged. The brush, healing and <code>nativeImage</code> use the default for <code>withCanvas</code>, <code>interactive: true</code>. That keeps the 200&nbsp;ms pause.</figcaption>
 </figure>
 <p>The main canvas still gets priority. Once it’s finished a draw for the histogram it gives that priority up. That takes care of the timer. To get ahead of the redraw itself we had to change when we started the export.</p>
-<figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="3099-3110" data-commit="2d6a66f9d2753b25043dc0d953f93c6fa304a3a1">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2d6a66f9d2753b25043dc0d953f93c6fa304a3a1/Sources/Flowstate/Library.swift#L3099-L3110">Sources/Flowstate/Library.swift</a> <span>Lines 3099 to 3110</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> dismiss = sheet == .export
+<figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="3218-3235" data-commit="63aee6bf95617f3a3e74a46cecbb952769b022e5">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/63aee6bf95617f3a3e74a46cecbb952769b022e5/Sources/Flowstate/Library.swift#L3218-L3235">Sources/Flowstate/Library.swift</a> <span>Lines 3218 to 3235</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">let</span> dismissDraft = sheet <b>==</b> .export
 </span><span class="l">…
-</span><span class="l">run(<wbr>wait: <span class="t">Self</span><wbr>.exportWait, work: <span class="t">UnfinishedWork</span>(<wbr>left: batch<wbr>.count, total: batch<wbr>.count)) { [<span class="k"><wbr>self</span>] <span class="k">in</span>
-</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Start delivery in the same turn that restores the workspace.</i>
-</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Otherwise its previews get the screen queue before the job starts.</i>
-</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> dismiss, sheet <b>==</b> .export {</mark>
-</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> viewedExport <b>==</b> <span class="k">nil</span> <b>{ exportDraft = <span class="k">nil</span> }</b>
+</span><span class="l">run(<wbr>wait: <span class="t">Self</span><wbr>.exportWait, work: <span class="t">UnfinishedWork</span>(<wbr>left: batch<wbr>.count, total: <span class="t">PhotoCount</span>(<wbr>batch<wbr>.pictures))) { [<span class="k"><wbr>self</span>] <span class="k">in</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Start delivery before the restored workspace can queue previews.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> dismissDraft, sheet <b>==</b> .export {</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span>exportDraft = <span class="k">nil</span>
 </span><span class="l" style="--in:8"><span class="in">        </span>sheet = <span class="k">nil</span>
 </span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> <span class="k">await</span> deliver(batch)
 </span><span class="l">}</span></code></pre>
-<figcaption>The second fix. The sheet used to be closed before this task was created. Now closing it and starting the delivery happen in one turn of the main actor. The same commit takes the export’s first note in the project journal on the main actor too, before Grid gets its turn.</figcaption>
+<figcaption>0.15.0. We used to close the sheet before creating this task. Now closing it and starting the delivery happen in one turn of the main actor.</figcaption>
 </figure>
-<p>What if we’d already drawn the whole photo before you opened Export? The redraw was quick but it still left the pause. The GR III went from 383&nbsp;ms to 193 and the Q3 from 530 to 346. Those savings of 190 and 184&nbsp;ms are close to the timer alone.</p>
-<p>Those runs compared the <a href="https://github.com/paulbalaji/flowstate/commit/28d2d594fd5904ffba52b7378f9c5aee2d2964bc">build with the preview and JPEG optimisations</a> against the <a href="https://github.com/paulbalaji/flowstate/commit/2d6a66f9d2753b25043dc0d953f93c6fa304a3a1">first build with both fixes above</a>. The runs below used the same baseline and a <a href="https://github.com/paulbalaji/flowstate/commit/a72da7ee9ce3f088cd8c3e8ea54590332225c13b">later build</a> that also kept the report open after Try Again.</p>
+<p>What if we’d already drawn the whole photo before you opened Export? The redraw was quick but it still left the pause. In development runs the GR III went from 383&nbsp;ms to 193 and the Q3 from 530 to 346. Those savings of 190 and 184&nbsp;ms are close to the timer alone.</p>
+<p>Those runs compared the <a href="https://github.com/paulbalaji/flowstate/commit/28d2d594fd5904ffba52b7378f9c5aee2d2964bc">build with the preview and JPEG optimisations</a> against the <a href="https://github.com/paulbalaji/flowstate/commit/2d6a66f9d2753b25043dc0d953f93c6fa304a3a1">first build with both fixes above</a>. The trace above used the same baseline and a <a href="https://github.com/paulbalaji/flowstate/commit/a72da7ee9ce3f088cd8c3e8ea54590332225c13b">later build</a> that also kept the report open after Try Again.</p>
 
 <h2 id="what-did-we-gain-and-what-did-it-cost">What did we gain, and what did it cost?</h2>
-<figure class="bars" data-unit="ms" data-change="no">
-      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 4rem" aria-hidden="true">
-        <div>
-          <p>GR III, back to Grid</p>
-          <div><span>Before</span><svg class="old" width="59.200%"><rect width="100%" height="100%"/></svg><span>592 ms</span></div>
-          <div><span>0.15.0</span><svg class="new" width="22.300%"><rect width="100%" height="100%"/></svg><span>223 ms</span></div>
-          <p>Q3, back to Grid</p>
-          <div><span>Before</span><svg class="old" width="73.200%"><rect width="100%" height="100%"/></svg><span>732 ms</span></div>
-          <div><span>0.15.0</span><svg class="new" width="37.600%"><rect width="100%" height="100%"/></svg><span>376 ms</span></div>
-          <p>GR III, results open</p>
-          <div><span>Before</span><svg class="old" width="53.000%"><rect width="100%" height="100%"/></svg><span>530 ms</span></div>
-          <div><span>0.15.0</span><svg class="new" width="30.300%"><rect width="100%" height="100%"/></svg><span>303 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">500</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">1,000 ms</text></svg>
-        </div>
-      </div><!-- /drawn -->
-<table>
-<thead><tr><td></td><th>Before</th><th>0.15.0</th></tr></thead>
-<tbody>
-<tr><th>GR III, back to Grid</th><td>592</td><td>223</td></tr>
-<tr><th>Q3, back to Grid</th><td>732</td><td>376</td></tr>
-<tr><th>GR III, results open</th><td>530</td><td>303</td></tr>
-</tbody>
-</table>
-<figcaption>Shorter is better. From Return to the file in the folder, seen by the main loop after layout. One pair of runs per row, not a median. An earlier pair gave 575 to 198&nbsp;ms and 699 to 351&nbsp;ms. We ran off screen with the app’s memory limit set to that of an 8&nbsp;GB Mac.</figcaption>
-</figure>
-<p>We saw the timer twice, at 199.5 and 199.3&nbsp;ms, and we’d rely on that. The exact saving from starting the export earlier comes from one pair of runs per case, so we’d rely on it less.</p>
-<p>Peak memory rose from 961 to 1,035&nbsp;MB on the GR III (8%) and from 1,010 to 1,161&nbsp;MB on the Q3 (15%) going back to Grid. We think the export and redraw now hold their pixels at the same time.</p>
-<p>Leave the results open and the peak on the GR III went from 961 to 1,410&nbsp;MB, up 47%. That was one run on one photo. We haven’t worked out why keeping the results open cost that much more.</p>
-<p>The GR III file is from <a href="https://discuss.pixls.us/t/51870">discuss.pixls.us</a> and the Q3 file from <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">fotopolis.pl</a>. A slow drive was simulated, not used, and we didn’t compare with Lightroom.</p>
+<p>We saw the timer twice, at 199.5 and 199.3&nbsp;ms, and we’d rely on that. What we gained by starting the export earlier comes from one pair of runs per case, so we’d rely on it less. An earlier pair gave 575 to 198&nbsp;ms and 699 to 351&nbsp;ms.</p>
+<p>In the release measurements peak memory stayed level, at 728&nbsp;MB for the GR III and 1,100&nbsp;MB for the Q3.</p>
+<p>It rose with the report open. Open Export again right after Return and the peak on the GR III went from 847&nbsp;MB in 0.14.0 to 933&nbsp;MB in 0.15.0. That’s 10% more.</p>
+<p>The Q3 files are from <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">fotopolis.pl</a>. For the release we took a GR III file from the test scene of <a href="https://www.heise.de/ct/">c’t</a>, for the development runs one from <a href="https://discuss.pixls.us/t/51870">discuss.pixls.us</a>. We didn’t compare with Lightroom.</p>
       <!-- /story -->
       </article>
     </div>

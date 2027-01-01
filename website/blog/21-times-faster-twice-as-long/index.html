@@ -3,25 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it.">
+  <meta name="description" content="0.8.0 opens a photo from a smaller copy. Going straight to 100% takes 407 ms instead of 1,151.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-28T20:35:00Z">
   <meta property="article:modified_time" content="2026-12-31T14:48:00Z">
   <meta property="article:section" content="Speed">
   <meta property="article:tag" content="0.8.0">
   <meta property="og:url" content="https://flowstate.rocks/blog/21-times-faster-twice-as-long/">
-  <meta property="og:title" content="The next photo got 21 times faster. Zooming in took twice as long · flowstate">
-  <meta property="og:description" content="We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it.">
+  <meta property="og:title" content="When do you need the full RAW? · flowstate">
+  <meta property="og:description" content="0.8.0 opens a photo from a smaller copy. Going straight to 100% takes 407 ms instead of 1,151.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/21-times-faster-twice-as-long/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The next photo got 21 times faster. Zooming in took twice as long, Speed. We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it. The next photo 21 times faster, the first zoom twice as long">
+  <meta property="og:image:alt" content="When do you need the full RAW?, Speed. 0.8.0 opens a photo from a smaller copy. Going straight to 100% takes 407 ms instead of 1,151. A magnifying glass. Only inside the lens does the photo turn into the cells of a sensor">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it.">
+  <meta name="twitter:description" content="0.8.0 opens a photo from a smaller copy. Going straight to 100% takes 407 ms instead of 1,151.">
   <meta name="theme-color" content="#0e0e0e">
-  <title>The next photo got 21 times faster. Zooming in took twice as long · flowstate</title>
+  <title>When do you need the full RAW? · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/21-times-faster-twice-as-long/">
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
@@ -46,7 +46,7 @@
         <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T20:35:00Z">28 December 2026</time>, <a href="/blog/0-8-0/">0.8.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
-            <li><a href="#where-did-the-480-ms-go">Where did the 480 ms go?</a></li>
+            <li><a href="#what-did-the-first-trial-do-to-the-zoom">What did the first trial do to the zoom?</a></li>
             <li><a href="#how-long-do-we-give-you-to-move-on">How long do we give you to move on?</a></li>
             <li><a href="#do-you-zoom-straight-away">Do you zoom straight away?</a></li>
             <li><a href="#why-are-the-release-numbers-different">Why are the release numbers different?</a></li>
@@ -55,52 +55,50 @@
       </div>
       <article class="story">
       <div class="topic">
-        <h1>The next photo got 21 times faster. Zooming in took twice as long</h1>
-        <p class="line">We opened the next photo in 24&nbsp;ms by leaving out the full RAW. The first zoom then paid for it.</p>
+        <h1>When do you need the full RAW?</h1>
+        <p class="line">0.8.0 opens a photo from a smaller copy. Going straight to 100% takes 407&nbsp;ms instead of 1,151.</p>
       </div>
       <!-- story -->
-<p>We got the next photo ready in 23.9&nbsp;ms instead of 505.8. And the first zoom to 100%? That went from 426.6&nbsp;ms to 891.4. We’d moved the work to the point where you want to check focus.</p>
-<p>Would you take that trade? We timed the two steps separately, so don’t add them up. These are medians of five alternating pairs on a 60 megapixel Leica Q3 file, drawn off screen on an M5 Pro with 48&nbsp;GB. It was a public sample at ISO 100. We can’t say which page it was downloaded from. What we shipped in 0.8.0 depends on how long you look at the photo before you zoom.</p>
+<p>Open a photo and go straight to 100%. In 0.7.0 that took 1,151&nbsp;ms. In 0.8.0 it takes 407, and for the first part of it we don’t use the full RAW at all. We draw Fit from a smaller copy. To check focus you need all 60 million sensor values. Then you’re the one waiting for them, so when do we start?</p>
+<p>These are medians of five alternating runs with a 60 megapixel Leica Q3 file on an M5 Pro with 48&nbsp;GB, each in a new process. 0.8.0 had saved its smaller copy beforehand. 0.7.0 doesn’t make one. Neither had read the full RAW. The numbers are from the <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.8.0.json">measurements for the release</a>.</p>
 <figure class="bars" data-unit="ms" data-card>
-      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
+      <!-- drawn --><div class="times" style="--version: 3.25rem; --label: 5rem" aria-hidden="true">
         <div>
-          <p>Next photo, at Fit <strong>21x faster</strong></p>
-          <div><span>Before</span><svg class="old" width="50.580%"><rect width="100%" height="100%"/></svg><span>505.8 ms</span></div>
-          <div><span>After</span><svg class="new" width="2.390%"><rect width="100%" height="100%"/></svg><span>23.9 ms</span></div>
-          <p>First zoom to 100% <strong>109% more time</strong></p>
-          <div><span>Before</span><svg class="old" width="42.660%"><rect width="100%" height="100%"/></svg><span>426.6 ms</span></div>
-          <div><span>After</span><svg class="new" width="89.140%"><rect width="100%" height="100%"/></svg><span>891.4 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">500</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">1,000 ms</text></svg>
+          <p>Open and go straight to 100% <strong>2.8x faster</strong></p>
+          <div><span>0.7.0</span><svg class="old" width="57.550%"><rect width="100%" height="100%"/></svg><span>1,151 ms</span></div>
+          <div><span>0.8.0</span><svg class="new" width="20.350%"><rect width="100%" height="100%"/></svg><span>407 ms</span></div>
+          <p>The zoom alone <strong>1.7x faster</strong></p>
+          <div><span>0.7.0</span><svg class="old" width="30.950%"><rect width="100%" height="100%"/></svg><span>619 ms</span></div>
+          <div><span>0.8.0</span><svg class="new" width="18.150%"><rect width="100%" height="100%"/></svg><span>363 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">1,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">2,000 ms</text></svg>
         </div>
       </div><!-- /drawn -->
   <table>
-    <thead><tr><td></td><th>Before</th><th>After</th></tr></thead>
+    <thead><tr><td></td><th>0.7.0</th><th>0.8.0</th></tr></thead>
     <tbody>
-      <tr><th>Next photo, at Fit</th><td>505.8</td><td>23.9</td></tr>
-      <tr><th>First zoom to 100%</th><td>426.6</td><td>891.4</td></tr>
+      <tr><th>Open and go straight to 100%</th><td>1,151</td><td>407</td></tr>
+      <tr><th>The zoom alone</th><td>619</td><td>363</td></tr>
     </tbody>
   </table>
-  <figcaption>Shorter is better. The first trial, before the change described below. The 23.9&nbsp;ms needs a reduced copy of the photo that is already saved.</figcaption>
+  <figcaption>Shorter is better. Timed off screen until the pixels were ready. The zoom starts when we ask for 100%, as soon as Fit is drawn.</figcaption>
 </figure>
-<h2 id="where-did-the-480-ms-go">Where did the 480&nbsp;ms go?</h2>
+<h2 id="what-did-the-first-trial-do-to-the-zoom">What did the first trial do to the zoom?</h2>
 <p>Why read 60 million sensor values and work out the colour at each one to draw a picture the size of the window? When you add a photo we now try to save a smaller copy you can still edit. That’s what Develop opens at Fit.</p>
-<p>Of 35 RAW files, 33 got a copy, averaging 8.13&nbsp;MB each. In a separate test on 41 files, reading one back took 16&nbsp;ms at the median over 205 reads.</p>
-<p>At 100% you need the full RAW and we hadn’t read it. Look at the processor time across all the cores.</p>
+<p>We timed that in a development build first. The next photo was ready 21 times faster. And the first zoom to 100%? It took twice as long. We’d moved the work to the point where you want to check focus.</p>
 <figure class="table">
   <table>
-    <thead><tr><td></td><th>Before</th><th>After</th></tr></thead>
+    <thead><tr><td></td><th>Before</th><th>First trial</th></tr></thead>
     <tbody>
-      <tr><th>Next photo (CPU s)</th><td>4.41</td><td>0.03</td></tr>
-      <tr><th>First zoom to 100% (CPU s)</th><td>3.34</td><td>7.48</td></tr>
-    </tbody>
+      <tr><th>Next photo, at Fit (ms)</th><td>505.8</td><td>23.9</td></tr>
+      <tr><th>First zoom to 100% (ms)</th><td>426.6</td><td>891.4</td></tr>
+          </tbody>
   </table>
-  <figcaption>Processor time over all cores for the same runs, in seconds.</figcaption>
+  <figcaption>Two development builds. Medians of five alternating pairs on a public Leica Q3 sample at ISO 100. We can’t say which page it was downloaded from. We timed the two steps separately, so don’t add them up.</figcaption>
 </figure>
-<p>We’d taken about four seconds of processor work out of opening a photo and added about four to zooming in. In that trial, if you moved on without zooming you saved the work altogether.</p>
 <h2 id="how-long-do-we-give-you-to-move-on">How long do we give you to move on?</h2>
-<p>We could start reading the RAW in the background as soon as you open the photo. But if you’re going through a shoot we’d be starting four seconds of work for every photo you go past. In 0.8.0 we give you a quarter of a second to move on first.</p>
-<figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="255-274" data-commit="c856137b6f615aa8b145b86c570665853aba36ec" data-before="9c335f2f70fd6e2a6056a6215b4897364b966011">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c856137b6f615aa8b145b86c570665853aba36ec/Sources/Flowstate/PhotoCanvas.swift#L255-L274">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 255 to 274</span></p><!-- /drawn -->
+<p>We could start reading the RAW in the background as soon as you open the photo. But if you’re going through a shoot we’d be starting about four seconds of processor work for every photo you go past. In 0.8.0 we give you a quarter of a second to move on first.</p>
+<figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="255-274" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088" data-before="9c335f2f70fd6e2a6056a6215b4897364b966011">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Flowstate/PhotoCanvas.swift#L255-L274">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 255 to 274</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Wait only at Fit. A zoom before the delay gets the usual foreground</i>
 </span><span class="l"><b><i>//</i></b><i> read. A zoom during decoding joins that read through opening.</i>
 </span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">prepareZoom</span>(<wbr>_ view: <span class="t">PhotoCanvas</span>) {
@@ -126,8 +124,8 @@
 <p>Why change the priority halfway through? In <a href="https://github.com/paulbalaji/flowstate/commit/9c335f2f70fd6e2a6056a6215b4897364b966011">the first version</a> we ran the read at utility priority to keep it out of the way of drawing. Zoom 450&nbsp;ms after opening and now you’re waiting for a job we’ve told the Mac can wait. That took 1,024 and 874&nbsp;ms in two runs against 719 and 713&nbsp;ms at medium. We left the delay at utility and moved the read to medium.</p>
 <p>It also doesn’t start in Low Power Mode or when the Mac reports serious heat. We estimated the extra energy used by the process at 16 J for a one-second visit without a zoom, 0.45 Wh for a hundred of them. Stepping through 20 photos at 45&nbsp;ms each took 1,846&nbsp;ms without the read and 1,847 with it.</p>
 <h2 id="do-you-zoom-straight-away">Do you zoom straight away?</h2>
-<p>We tried both ways with 0.7.0 and the candidate for 0.8.0. Zoom as soon as the photo appears, or give it a second first.</p>
-<p>This time each run started a new process. We’re opening the first photo of the session, which took 524&nbsp;ms against 43. That’s twelve times faster. The 21 was for the next photo.</p>
+<p>We tried both ways with 0.7.0 and a candidate for 0.8.0, still a development build. Zoom as soon as the photo appears, or give it a second first.</p>
+<p>This time each run started a new process. We’re opening the first photo of the session, which took 524&nbsp;ms against 43. That’s twelve times faster. The 21 in the first trial was for the next photo.</p>
 <figure class="own" id="order">
   <style>
   #order [hidden] { display: none !important }
@@ -201,17 +199,16 @@
     show('now')
   }
   </script>
-  <figcaption>Choose what you do with a photo. The full width is 2.2 seconds. Each coloured bar shows the median for that step. The medians won’t add up to the median for the whole run. We drew the one second of looking at 1,000&nbsp;ms.</figcaption>
+  <figcaption>0.7.0 and the candidate, not 0.8.0 as released. <span class="play">Choose what you do with a photo.</span> The full width is 2.2 seconds. Each coloured bar shows the median for that step. The medians won’t add up to the median for the whole run. We drew the one second of looking at 1,000&nbsp;ms.</figcaption>
 </figure>
-<p>Zoom straight away and the background read hasn’t even started. The wait for detail went up 46%, from 585&nbsp;ms to 857. By then the photo is already in front of you.</p>
+<p>Zoom straight away and the background read hasn’t even started. In the candidate the wait for detail went up 46%, from 585&nbsp;ms to 857.</p>
 <h2 id="why-are-the-release-numbers-different">Why are the release numbers different?</h2>
-<p>In this second trial we also timed opening and zooming straight away together. The median for the whole thing went down from 1,115&nbsp;ms to 900, even though the zoom took longer.</p>
-<p>The release notes for 0.8.0 give 1,151&nbsp;ms against 407 for opening and going straight to 100%. In that measurement 0.8.0 had already prepared the RAW. Here it hadn’t.</p>
-<p>The fast opening needs the reduced copy. A photo without one still gets the full read first. Not every file gets a copy either: of those 35 RAW files, two from the Q3 came out above our limit of 10&nbsp;MB and went without.</p>
+<p>In the candidate, opening and zooming straight away took 900&nbsp;ms together, down from 1,115. In 0.8.0 it takes 407&nbsp;ms, down from 1,151. Both had the reduced copy and neither had a head start on the full RAW.</p>
+<p>Before the release we also got faster at the full read itself. Open a Q3 RAW for the first time and 0.8.0 draws it in 215&nbsp;ms, where 0.7.0 took 545. We think that’s where the zoom got its time back. We didn’t time that change on its own.</p>
+<p>The fast opening needs the reduced copy. A photo without one still gets the full read first. Not every file gets a copy either: of 35 RAW files, two from the Q3 came out above our limit of 10&nbsp;MB and went without.</p>
 <p>And these are times until the pixels are ready, off screen, for one file on one Mac. They don’t include the display, or a Mac with 8&nbsp;GB.</p>
 <aside>
 <p><strong>Since then, 31 December, 0.15.0.</strong> We tried the same Q3 file on a new bench with 0.8.0 as released and 0.15.0. Five alternating pairs, a new process each time, only the reduced copy saved. Opening and zooming straight away took 453&nbsp;ms and 444&nbsp;ms respectively. Give it a second and the zoom alone took 230 and 234&nbsp;ms.</p>
-<p>There’s little between those two versions here. The bench is different and 0.7.0 didn’t run on it. We still can’t say whether we’ve made up the time we lost on an immediate zoom.</p>
 </aside>
       <!-- /story -->
       </article>

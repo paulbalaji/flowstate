@@ -3,25 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Two different reds in an edit both leave as 255, 0, 79. The JPEG encoder never sees the difference.">
+  <meta name="description" content="In 0.14.0 Export cuts a red that’s too bright for sRGB to the maximum. Two reds can end up as one.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-31T08:00:00Z">
   <meta property="article:modified_time" content="2026-12-31T14:48:00Z">
   <meta property="article:section" content="Colour and detail">
   <meta property="article:tag" content="0.14.0">
   <meta property="og:url" content="https://flowstate.rocks/blog/two-reds-become-one/">
-  <meta property="og:title" content="Two reds become one before the JPEG · flowstate">
-  <meta property="og:description" content="Two different reds in an edit both leave as 255, 0, 79. The JPEG encoder never sees the difference.">
+  <meta property="og:title" content="JPEG quality can’t bring this red back · flowstate">
+  <meta property="og:description" content="In 0.14.0 Export cuts a red that’s too bright for sRGB to the maximum. Two reds can end up as one.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/two-reds-become-one/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Two reds become one before the JPEG, Colour. Two different reds in an edit both leave as 255, 0, 79. The JPEG encoder never sees the difference. Two colours go in, one comes out">
+  <meta property="og:image:alt" content="JPEG quality can’t bring this red back, Colour. In 0.14.0 Export cuts a red that’s too bright for sRGB to the maximum. Two reds can end up as one. Two red bars of different heights are cut off at the same line, the limit of sRGB. Heights to scale">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="Two different reds in an edit both leave as 255, 0, 79. The JPEG encoder never sees the difference.">
+  <meta name="twitter:description" content="In 0.14.0 Export cuts a red that’s too bright for sRGB to the maximum. Two reds can end up as one.">
   <meta name="theme-color" content="#0e0e0e">
-  <title>Two reds become one before the JPEG · flowstate</title>
+  <title>JPEG quality can’t bring this red back · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/two-reds-become-one/">
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
@@ -54,16 +54,26 @@
       </div>
       <article class="story">
       <div class="topic">
-        <h1>Two reds become one before the JPEG</h1>
-        <p class="line">Two different reds in an edit both leave as 255, 0, 79. The JPEG encoder never sees the difference.</p>
+        <h1>JPEG quality can’t bring this red back</h1>
+        <p class="line">In 0.14.0 Export cuts a red that’s too bright for sRGB to the maximum. Two reds can end up as one.</p>
       </div>
       <!-- story -->
-<p>How high would you have to set JPEG quality to tell these two reds apart? In the 16-bit ProPhoto image at the end of an edit they’re 53759, 13739, 16119 and 57897, 17209, 16671. The second is brighter.</p>
-<p>By the time we hand them to the JPEG encoder they’re both 255, 0, 79. You can set the quality to whatever you like.</p>
-<p>We worked these two out from the export shader, starting with two opaque pixels. We haven’t read the pixels back from a file or counted how often this happens in a photo.</p>
+<p>Export a photo as an sRGB JPEG from 0.14.0 and any red that’s too bright for sRGB is cut down to the maximum. Two reds you could tell apart can become the same red. It happens before the JPEG encoder sees a single pixel, so you can set the quality to whatever you like.</p>
+<figure class="code" data-file="Zig/preview.metal" data-lines="1632-1638" data-commit="2626510810cf435580364a6afc51fe2b9da3cb22">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2626510810cf435580364a6afc51fe2b9da3cb22/Zig/preview.metal#L1632-L1638">Zig/preview.metal</a> <span>Lines 1632 to 1638</span></p><!-- /drawn -->
+<pre><code><span class="l" style="--in:4"><mark><span class="in">    </span><span class="t">float3</span> rgb = saturate(<wbr>displayP3</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span>? <span class="t">float3</span>(<wbr>dot(<wbr>v, <span class="t">float3</span>(<span class="n"><wbr>1.632446525f</span>, <b>-<span class="n">.379689747f</span>,</b> <b>-<span class="n">.252756778f</span>)),</b>
+</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<wbr>-<span class="n">.153690285f</span>, <span class="n">1.166705034f</span>, -<span class="n">.013014749f</span>)),
+</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<span class="n"><wbr>.010402231f</span>, <b>-<span class="n">.062835534f</span>,</b> <span class="n">1.052433303f</span>)))
+</span><span class="l" style="--in:8"><span class="in">        </span>: <span class="t">float3</span>(<wbr>dot(<wbr>v, <span class="t">float3</span>(<span class="n"><wbr>2.034108421f</span>, <b>-<span class="n">.727685457f</span>,</b> <b>-<span class="n">.306646278f</span>)),</b>
+</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<wbr>-<span class="n">.228782271f</span>, <span class="n">1.231842840f</span>, -<span class="n">.002904299f</span>)),
+</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<wbr>-<span class="n">.008538517f</span>, <b>-<span class="n">.153279664f</span>,</b> <span class="n">1.161544874f</span>))));</span></code></pre>
+<figcaption>The export shader in 0.14.0. <code>saturate</code> is the clip: it cuts each channel of the converted colour to the range from 0 to 1. The sRGB curve comes after it.</figcaption>
+</figure>
 
 <h2 id="where-did-the-difference-go">Where did the difference go?</h2>
 <p>We edit in linear ProPhoto. It can hold colours well outside sRGB. The 3 by 3 matrix that takes us from one to the other will happily give us a red above 1 or a green below 0. What do we do with those?</p>
+<p>Take two reds from the 16-bit ProPhoto image at the end of an edit, 53759, 13739, 16119 and 57897, 17209, 16671. The second is brighter.</p>
 <figure class="table">
 <table>
 <thead><tr><td></td><th>Red</th><th>Green</th><th>Blue</th></tr></thead>
@@ -74,22 +84,11 @@
 <tr><th>Both, as 8-bit sRGB</th><td>255</td><td>0</td><td>79</td></tr>
 </tbody>
 </table>
-<figcaption>The two reds after the matrix and after the clip. Double precision arithmetic on the shader’s own numbers.</figcaption>
+<figcaption>Two pixels worked out from the formula. Double precision arithmetic on the shader’s own numbers, starting with opaque pixels. We haven’t read them back from a file or counted how often this happens in a photo.</figcaption>
 </figure>
-<p>Take red. We need 1.356 for the first colour and even more for the second. We can only go up to 1. Both greens are below zero. Clip each channel to the range from 0 to 1 and we’ve lost a difference of 0.18 in red and 0.014 in green.</p>
+<p>We need a red of 1.356 for the first colour and even more for the second. We can only go up to 1. Both greens are below zero. Clip each channel to the range from 0 to 1 and we’ve lost a difference of 0.18 in red and 0.014 in green.</p>
 <p>Blue looks the same in the table because we’ve rounded it. There’s still 0.0004 between the two. In this case that’s too little to put them on different sides of an 8-bit step.</p>
-<p>There are two places we could have lost blue as well. The first is <code>saturate</code> on the marked line below. Both blues fit, so it leaves them alone. It’s only after we apply the sRGB curve and round to an integer that they both come out at 79.</p>
-<figure class="code" data-file="Zig/preview.metal" data-lines="1674-1680" data-commit="09db80d874c51f0767d226b9710737e50922a621">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/09db80d874c51f0767d226b9710737e50922a621/Zig/preview.metal#L1674-L1680">Zig/preview.metal</a> <span>Lines 1674 to 1680</span></p><!-- /drawn -->
-<pre><code><span class="l" style="--in:4"><mark><span class="in">    </span><span class="t">float3</span> rgb = saturate(<wbr>displayP3</mark>
-</span><span class="l" style="--in:8"><span class="in">        </span>? <span class="t">float3</span>(<wbr>dot(<wbr>v, <span class="t">float3</span>(<span class="n"><wbr>1.632446525f</span>, <b>-<span class="n">.379689747f</span>,</b> <b>-<span class="n">.252756778f</span>)),</b>
-</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<wbr>-<span class="n">.153690285f</span>, <span class="n">1.166705034f</span>, -<span class="n">.013014749f</span>)),
-</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<span class="n"><wbr>.010402231f</span>, <b>-<span class="n">.062835534f</span>,</b> <span class="n">1.052433303f</span>)))
-</span><span class="l" style="--in:8"><span class="in">        </span>: <span class="t">float3</span>(<wbr>dot(<wbr>v, <span class="t">float3</span>(<span class="n"><wbr>2.034108421f</span>, <b>-<span class="n">.727685457f</span>,</b> <b>-<span class="n">.306646278f</span>)),</b>
-</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<wbr>-<span class="n">.228782271f</span>, <span class="n">1.231842840f</span>, -<span class="n">.002904299f</span>)),
-</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<wbr>-<span class="n">.008538517f</span>, <b>-<span class="n">.153279664f</span>,</b> <span class="n">1.161544874f</span>))));</span></code></pre>
-<figcaption>From the export shader. <code>saturate</code> is the clip: it cuts each channel of the converted colour to the range from 0 to 1 before the sRGB curve is applied in the lines that follow.</figcaption>
-</figure>
+<p>There are two places we could have lost blue as well. The first is <code>saturate</code> on the marked line above. Both blues fit, so it leaves them alone. It’s only after we apply the sRGB curve and round to an integer that they both come out at 79.</p>
 
 <h2 id="does-the-hue-stay-the-same">Does the hue stay the same?</h2>
 <p>Say the two reds were on a petal and the difference between them was what let you see a fold. We’ve lost that bit of detail. Can we change the colour as well?</p>

@@ -3,25 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?">
+  <meta name="description" content="Hue is an angle. It leaves out how light the sky is and how strong its colour is.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-27T06:30:00Z">
   <meta property="article:modified_time" content="2026-12-31T14:48:00Z">
   <meta property="article:section" content="Colour and detail">
   <meta property="article:tag" content="0.3.0">
   <meta property="og:url" content="https://flowstate.rocks/blog/whose-blue-sky-is-right/">
-  <meta property="og:title" content="We were closer on hue. Lightroom was closer on colour · flowstate">
-  <meta property="og:description" content="On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?">
+  <meta property="og:title" content="The right hue can still be the wrong blue · flowstate">
+  <meta property="og:description" content="Hue is an angle. It leaves out how light the sky is and how strong its colour is.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/whose-blue-sky-is-right/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="We were closer on hue. Lightroom was closer on colour, Colour. On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?. Two targets, hue and colour. On hue the red dot is nearer to the middle, on colour the grey one. Distances to scale">
+  <meta property="og:image:alt" content="The right hue can still be the wrong blue, Colour. Hue is an angle. It leaves out how light the sky is and how strong its colour is. Two patches with exactly the same hue, one much darker. Hue gets a tick, blue gets a cross">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?">
+  <meta name="twitter:description" content="Hue is an angle. It leaves out how light the sky is and how strong its colour is.">
   <meta name="theme-color" content="#0e0e0e">
-  <title>We were closer on hue. Lightroom was closer on colour · flowstate</title>
+  <title>The right hue can still be the wrong blue · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/whose-blue-sky-is-right/">
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
@@ -56,19 +56,41 @@
       </div>
       <article class="story">
       <div class="topic">
-        <h1>We were closer on hue. Lightroom was closer on colour</h1>
-        <p class="line">On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?</p>
+        <h1>The right hue can still be the wrong blue</h1>
+        <p class="line">Hue is an angle. It leaves out how light the sky is and how strong its colour is.</p>
       </div>
       <!-- story -->
-<p>Should we move our blues towards cyan to match Lightroom? We tried a colour chart. Our notes on camera profiles compared the hue of the blue sky patch with its published value. In this test we were 3.60° off on hue and Lightroom was 6.61° off.</p>
-<p>How close were we on colour? Measure the distance from the same published colour in ΔE00, where the smaller number wins, and Lightroom was 9.8 away to our 10.9.</p>
-<p>That’s an average of two photos, one each from a Ricoh GR III and a Sony α7 IV at ISO 100. We haven’t confirmed which edition of the chart it was or what light it was under.</p>
+<p>Our skies can come out a little more violet than Lightroom’s. Should we turn all our blues towards cyan? In 0.3.0 we didn’t. We made a narrow correction for pale blues and left the rest alone. Get the hue exactly right and a sky can still be much too dark or almost grey.</p>
+<p>Take the published colour of the blue sky patch on a ColorChecker and get one thing wrong at a time. ΔE00 is how far that leaves us from the right colour.</p>
+<figure class="bars" data-unit="ΔE00" data-change="no">
+      <!-- drawn --><div class="times" style="--version: 0rem; --label: 5rem" aria-hidden="true">
+        <div>
+          <p>10 L* too dark</p>
+          <div><svg class="old" width="94.000%"><rect width="100%" height="100%"/></svg><span>9.4 ΔE00</span></div>
+          <p>10 too little chroma</p>
+          <div><svg class="old" width="56.000%"><rect width="100%" height="100%"/></svg><span>5.6 ΔE00</span></div>
+          <p>10° off in hue</p>
+          <div><svg class="old" width="33.000%"><rect width="100%" height="100%"/></svg><span>3.3 ΔE00</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">5</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">10 ΔE00</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>Distance</th></tr></thead>
+<tbody>
+<tr><th>10 L* too dark</th><td>9.4</td></tr>
+<tr><th>10 too little chroma</th><td>5.6</td></tr>
+<tr><th>10° off in hue</th><td>3.3</td></tr>
+</tbody>
+</table>
+<figcaption>Shorter is nearer. Worked out from the published value with the formula further down. Chroma is how far a colour is from grey. Ten of one isn’t the same step as ten of another.</figcaption>
+</figure>
 
 <h2 id="why-ask-a-chart">Why ask a chart?</h2>
-<p>Our skies can come out a little more violet than Lightroom’s. Which of us has it wrong? At least for the blue sky patch on a ColorChecker we’ve got a published value to compare both against.</p>
-<p>The chart photos are raw files from the test scene of <a href="https://www.heise.de/ct/">c’t</a> magazine. They aren’t ours to show, so there are numbers here and no picture of them. We compared the Colour profile in flowstate with a controlled Develop export from Lightroom Classic 16.1 at 800 pixels, process version 15.4, As Shot, no preset. The targets are the values X-Rite has published for charts made after November 2014, as listed in the Python library <a href="https://github.com/colour-science/colour">Colour</a>. For the sky patch that is L* 49.32, a* −3.82, b* −22.54, a hue angle of 260.38°.</p>
+<p>Which of us has the sky wrong? At least for the blue sky patch we’ve got a published value to compare both against.</p>
+<p>The chart photos are raw files from the test scene of <a href="https://www.heise.de/ct/">c’t</a> magazine. They aren’t ours to show, so there are numbers here and no picture of them. We compared the Colour profile in a test build from before 0.3.0 with a controlled Develop export from Lightroom Classic 16.1 at 800 pixels, process version 15.4, As Shot, no preset. The targets are the values X-Rite has published for charts made after November 2014, as listed in the Python library <a href="https://github.com/colour-science/colour">Colour</a>. For the sky patch that is L* 49.32, a* −3.82, b* −22.54, a hue angle of 260.38°.</p>
 
 <h2 id="does-it-depend-on-the-camera">Does it depend on the camera?</h2>
+<p>We rendered two photos, one each from a Ricoh GR III and a Sony α7 IV at ISO 100. On average we were 3.60° off on hue and Lightroom was 6.61° off. On ΔE00 Lightroom was 9.8 away to our 10.9. We haven’t confirmed which edition of the chart it was or what light it was under.</p>
 <figure class="table">
 <table>
 <thead><tr><th>Sky patch</th><th>flowstate</th><th>Lightroom</th></tr></thead>
@@ -81,14 +103,13 @@
 <tr><th>ΔE00, mean</th><td>10.92</td><td>9.79</td></tr>
 </tbody>
 </table>
-<figcaption>The blue sky patch against its published value. Smaller is nearer in every row. All four hues are on the same side of the target, towards cyan.</figcaption>
+<figcaption>Two test renders before 0.3.0. The blue sky patch against its published value. Smaller is nearer in every row. All four hues are on the same side of the target, towards cyan.</figcaption>
 </figure>
-<p>We’re closer on hue on both cameras. Take lightness and chroma into account as well and Lightroom is closer on both. That’s what the distance between the colours, ΔE00, tells us. Across all three blue patches it’s 8.36 for Lightroom and 10.72 for us.</p>
+<p>We’re closer on hue on both cameras. Take lightness and chroma into account as well and Lightroom is closer on both. Across all three blue patches it’s 8.36 for Lightroom and 10.72 for us.</p>
 <p>The chart has an older set of published values too, from before November 2014. Against those the sky hue still favours us, 1.38° against 3.67°.</p>
 
 <h2 id="how-much-did-we-gain-on-hue">How much did we gain on hue?</h2>
-<p>Take the Lab values for each patch and split them into lightness, chroma (how far from grey) and hue (the angle). Now we can try getting just one of them wrong at a time.</p>
-<p>Say we got the hue exactly right. We could still have a patch that was much too dark or almost grey. How much closer would we be if we fixed the lightness instead? You can try both on the same patch below.</p>
+<p>Split the same renders into lightness, chroma and hue. You can change one at a time below.</p>
 <figure class="table">
 <table>
 <thead><tr><td></td><th>L*</th><th>Chroma</th><th>Hue</th><th>ΔE00</th></tr></thead>
@@ -99,7 +120,7 @@
 <tr><th>Lightroom GR III</th><td>−17.53</td><td>−7.01</td><td>−10.03°</td><td>16.11</td></tr>
 </tbody>
 </table>
-<figcaption>How far each render of the sky patch is from the published value: in lightness, in chroma and in degrees of hue, and all three together as ΔE00.</figcaption>
+<figcaption>The same test renders. How far each sky patch is from the published value: in lightness, in chroma and in degrees of hue, and all three together as ΔE00.</figcaption>
 </figure>
 <figure class="own" id="apart">
 <style>
@@ -124,7 +145,7 @@
 <label hidden><span>Chroma <span data-value="apart-chroma">+3.03</span></span> <input type="range" id="apart-chroma" min="-10" max="10" step="0.01" value="3.03"></label>
 <label hidden><span>Hue <span data-value="apart-hue">−2.22°</span></span> <input type="range" id="apart-hue" min="-12" max="12" step="0.01" value="-2.22"></label>
 <p data-longest="Lightness −17.53, chroma −7.01, hue −10.03°: ΔE00 16.11. Lightness alone would be 15.54, chroma alone 3.77, hue alone 3.34." id="apart-say" role="status">flowstate on the α7 IV: ΔE00 5.14. Lightness alone would be 4.77, chroma alone 1.45, hue alone 0.77.</p>
-<figcaption>The same four renders, and the distance worked out in the page. <span class="play">Start from one of the four, then move one slider at a time and watch which one the distance follows. The swatches are computed from the numbers, not cut from a photo.</span></figcaption>
+<figcaption>The test renders from before 0.3.0, and the distance worked out in the page. <span class="play">Start from one of the four, then move one slider at a time and watch which one the distance follows. The swatches are computed from the numbers, not cut from a photo.</span></figcaption>
 <script>
 {
   const radians = Math.PI / 180, target = [49.32, -3.82, -22.54]
@@ -169,13 +190,13 @@
 </script>
 </figure>
 <p>Try our α7 IV. Leave the hue 2.22° out and get everything else right and the distance is 0.77. Get just the lightness wrong by 4.9 L* and it’s 4.77. Lightroom loses more on hue, 1.10, but it’s only 3.24 L* too dark and it’s closer on chroma as well.</p>
-<p>Now try the two angles we started with. On its own, −3.60° gives a distance of 1.24 and −6.61° gives 2.24. We’re arguing over one unit on a patch where we’re both about 10 out.</p>
-<p>Why so far out? On the GR III we’re both about 18 L* too dark. That accounts for most of the distance of 16 in each case and pulls up both averages. We suspect the photo was exposed darker. We don’t know. On the α7 IV the gap between us is clearer, 5.14 against 3.48.</p>
+<p>Now try the two average angles. On its own, −3.60° gives a distance of 1.24 and −6.61° gives 2.24. We’re arguing over one unit on a patch where we’re both about 10 out.</p>
+<p>Why so far out? On the GR III we’re both about 18 L* too dark. That accounts for most of the distance of 16 in each case and pulls up both averages. We suspect the photo was exposed darker. On the α7 IV the gap between us is clearer, 5.14 against 3.48.</p>
 
 <h2 id="would-we-still-leave-the-blues-alone">Would we still leave the blues alone?</h2>
 <p>Look at the sign of the hue errors. All four are already on the cyan side of the target. Turning our blues further that way would take this patch further from its published hue on both cameras.</p>
 <p>In 0.3.0 we didn’t turn all the blues. We made a narrow correction for pale blues. It moved the hue on the sky patch by less than 0.1°.</p>
-<p>That’s as far as we’d take it. We were closer on hue and further away on colour. And we measured a printed patch. We still haven’t answered the question about the sky.</p>
+<p>We were closer on hue and further away on colour. And we measured a printed patch. We still haven’t answered the question about the sky.</p>
 
 <h2 id="what-would-we-try-next">What would we try next?</h2>
 <p>Check the chart edition and the light, then match exposure on a grey patch before measuring the blues. The magazine has chart photos from two more cameras we support.</p>
