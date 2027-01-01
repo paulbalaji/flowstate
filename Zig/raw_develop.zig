@@ -793,6 +793,11 @@ pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize,
     if (status != 0) return status;
     if (!request.done) return 0;
     if (twin.width != src.width or twin.height != src.height or !std.meta.eql(grid.scale, src.colour.scale)) return 5;
+    return finishClean(src, twin, grid.most, out);
+}
+
+// Keep the colour calibration tables off the decoder's stack.
+noinline fn finishClean(src: *const Prepared, twin: *Prepared, most: u32, out: *?*Prepared) c_int {
     if (src.chroma_calibration) |*cal| finishColour(src, cal, twin.colour) catch |err| return cameraFailure(err, 5);
     const dst = allocator.create(Prepared) catch return 5;
     dst.* = src.*;
@@ -805,7 +810,7 @@ pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize,
     twin.colour.storage = &.{};
     if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test) {
         // Colour Noise starts from the means that come with the reading.
-        _ = @import("preview.zig").meterCamera(&dst.colour.buffer, dst.pixels(dst.colour), dst.colour.scale, dst.sensorWidth(), grid.most) catch |err| {
+        _ = @import("preview.zig").meterCamera(&dst.colour.buffer, dst.pixels(dst.colour), dst.colour.scale, dst.sensorWidth(), most) catch |err| {
             sg_raw_release(dst);
             return cameraFailure(err, 6);
         };
