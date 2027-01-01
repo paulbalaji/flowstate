@@ -15,7 +15,8 @@ const Sample = @import("sample.zig").Sample;
 const Scale = @import("sample.zig").Scale;
 const bare = @import("sample.zig").bare;
 const wrap = @import("sample.zig").wrap;
-const Grid = @import("raw_shadows.zig").Grid;
+const sensor = @import("raw_shadows.zig");
+const Grid = sensor.Grid;
 const Rotation = @import("raw_rotation.zig").Rotation;
 const Repairs = @import("mosaic.zig").Repairs;
 const Mosaic = @import("mosaic.zig").Mosaic;
@@ -1233,9 +1234,8 @@ fn cameraFrame(raw: Ifd, geometry: Geometry, red: usize, neutral: [3]f64, found:
     defer allocator.free(camera);
     var measured: ?noise.Model = null;
     {
-        const samples = try allocator.alloc(u16, g.width * g.height);
+        const samples = try sensor.unpack(found, sensor.filled, .{ allocator, g.width * g.height, unpack, .{ raw, g, bits, 1 } });
         defer allocator.free(samples);
-        try unpack(raw, g, bits, 1, samples);
         try mosaicCorrections(raw, 51008, g, red, samples);
         const active = samples[0..camera.len];
         for (0..g.h) |y| {

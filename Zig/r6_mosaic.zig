@@ -233,7 +233,7 @@ pub const Five = struct {
 
     /// Fill in the noise model of a file that has none.
     pub fn cameraFrame(self: *Five, allocator: std.mem.Allocator, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
-        const raw = try decodeTiles(allocator, self.raw, cr2.sensor_width, cr2.sensor_height);
+        const raw = try @import("raw_shadows.zig").unpack(shadows, decodeTiles, .{ allocator, self.raw, cr2.sensor_width, cr2.sensor_height });
         defer allocator.free(raw);
         try checkBlack(raw, cr2.sensor_width, cr2.top, self.black);
         for (0..cr2.active_height) |y| {

@@ -79,6 +79,21 @@ pub fn release(comptime T: type, memory: []const T) void {
     allocator.rawFree((@constCast(bytes.ptr) - offset)[0 .. bytes.len + offset], .of(T), @returnAddress());
 }
 
+/// A copy on all cores, given back with discard. Cheaper than shared pages once
+/// both copies are read, because each of those faults again.
+pub fn duplicate(comptime T: type, source: []const T) ![]T {
+    const Job = struct {
+        from: []const T,
+        to: []T,
+        fn run(self: @This(), first: usize, end: usize) void {
+            @memcpy(self.to[first..end], self.from[first..end]);
+        }
+    };
+    const result = try buffer(allocator, T, source.len);
+    @import("develop.zig").strips(Job{ .from = source, .to = result }, source.len, @min(48, 1 + source.len / 32768), Job.run);
+    return result;
+}
+
 pub export fn sg_pages_copy(source: ?[*]const u8, count: usize) ?[*]u8 {
     return (copy(u8, (source orelse return null)[0..count]) catch return null).ptr;
 }

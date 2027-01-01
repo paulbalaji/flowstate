@@ -107,14 +107,6 @@ const Codes = struct {
     }
 };
 
-pub const Copy = struct {
-    from: []const Camera,
-    to: []Camera,
-    pub fn run(self: Copy, first: usize, end: usize) void {
-        @memcpy(self.to[first..end], self.from[first..end]);
-    }
-};
-
 /// Three reduced frames, one after the other: Noise 0, the first of the
 /// voted settings, and nothing left of the untouched frame. A mean of mixes
 /// is a parabola in the share, so three points give every other one.

@@ -55,7 +55,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
     var noise: ?raw_noise.Model = null;
     defer if (!retain) allocator.free(active);
     {
-        const sensor = try render.decode(allocator, input);
+        const sensor = try @import("raw_shadows.zig").unpack(guide, render.decode, .{ allocator, input });
         defer allocator.free(sensor);
         // Keep the masked columns for optical black and the active margins
         // for reconstruction. The final crop is active-relative.
@@ -181,7 +181,7 @@ pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64
         }
         return null;
     };
-    const raw = try primary(allocator, input);
+    const raw = try @import("raw_shadows.zig").unpack(found, primary, .{ allocator, input });
     defer allocator.free(raw);
     const white: u16 = if (mosaic.bits == 12) 4095 else 16383;
     const black = input.black orelse @import("r6_mosaic.zig").estimateBlack(raw, input.stride, input.y, input.x);

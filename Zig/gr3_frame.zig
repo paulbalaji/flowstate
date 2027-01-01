@@ -56,9 +56,9 @@ fn checkBlack(raw: []const u16, stride: usize, black: u16) !void {
 }
 
 fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
-    const raw = try allocator.alloc(u16, dng.sensor_width * dng.sensor_height);
+    const sensor = @import("raw_shadows.zig");
+    const raw = try sensor.unpack(shadows, sensor.filled, .{ allocator, dng.sensor_width * dng.sensor_height, jpeg.decode, .{input.payload} });
     defer allocator.free(raw);
-    try jpeg.decode(input.payload, raw);
     try checkBlack(raw[dng.top * dng.sensor_width .. (dng.top + dng.active_height) * dng.sensor_width], dng.sensor_width, input.black);
 
     // Compact the active area in place. Release the sensor buffer before

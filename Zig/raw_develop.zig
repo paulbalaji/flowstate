@@ -27,6 +27,7 @@ const Input = extern struct {
     zoom: bool = false,
     srgb: bool = false,
     built_in: bool = false,
+    keeps_sensor: bool = false,
     shading_rows: ?[*]const shading.Row = null,
     row_count: usize = 0,
 };
@@ -108,6 +109,8 @@ pub const Prepared = struct {
     stages: ?*clean_mix.Stages = null,
     raw: []const u8 = &.{},
     mosaic: []u16 = &.{},
+    // The unpacked file, until the cleaned frame has been made.
+    sensor: []u16 = &.{},
     width: usize,
     height: usize,
     neutral: [3]f64,
@@ -657,6 +660,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     // Reference reconstructions read the mosaic their own way. They get
     // neither shadow corrections nor rebuilt highlights.
     const use_grid = input.built_in and !(input.imported or input.lens or input.srgb or input.detail or input.signed_noise);
+    grid.keep = use_grid and input.keeps_sensor;
     var status = decode(bytes.?[0..len], frame, input, if (use_grid) &grid else null);
     // Only diagnose a refused layout. Successful DNG decodes have
     // already validated their strips or tiles before reading pixels.
@@ -769,6 +773,8 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: *sign
     }
     frame.colour.area = grid.area;
     grid.area = &rebuilt.none;
+    frame.sensor = grid.sensor;
+    grid.sensor = &.{};
     const pixels = frame.pixels(frame.colour);
     const reading = if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
         @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, frame.colour.scale, frame.sensorWidth(), grid.most)
@@ -791,12 +797,13 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: *sign
 /// Decodes the file again and cleans its mosaic before the colours are
 /// interpolated. Everything a decoder finds out comes from `src`, which has
 /// to outlive the result. `out` stays null without a Bayer mosaic.
-pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize, cancelled: ?*const fn () callconv(.c) bool, out: *?*Prepared) c_int {
+pub export fn sg_raw_clean(src: *Prepared, bytes: [*]const u8, len: usize, cancelled: ?*const fn () callconv(.c) bool, out: *?*Prepared) c_int {
     if (!sg_raw_cleans(src)) return 0;
     if (src.reduced or src.source != null) return 2;
     var request = @import("clean.zig").Request{ .body = src.model, .iso = src.iso, .noise = src.noise, .cancelled = cancelled };
-    var grid = signed.Grid{ .cleaning = &request };
+    var grid = signed.Grid{ .cleaning = &request, .sensor = src.sensor };
     defer grid.deinit(allocator);
+    src.sensor = &.{};
     const twin = blank() catch return 5;
     defer sg_raw_release(twin);
     const status = decode(bytes[0..len], twin, src.input, &grid);
@@ -844,9 +851,7 @@ pub export fn sg_raw_mix(frame: *Prepared, mix: *const clean_mix.Mix) c_int {
     if (frame.reduced or clean.width != frame.width or clean.height != frame.height) return 2;
     if (!mix.valid()) return 8;
     if (frame.source) |src| if (src.colour.storage.ptr == frame.colour.storage.ptr) {
-        const own = pages.buffer(allocator, Camera, src.colour.storage.len) catch return 5;
-        stages.strips(clean_mix.Copy{ .from = src.colour.storage, .to = own }, own.len, stages.stripCount(frame.width, frame.height), clean_mix.Copy.run);
-        frame.colour.storage = own;
+        frame.colour.storage = pages.duplicate(Camera, src.colour.storage) catch return 5;
         frame.colour.buffer = null;
     };
     mix.into(allocator, frame.*, frame.pixels(frame.colour), null) catch |err| return cameraFailure(err, 5);
@@ -1104,6 +1109,7 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
         return;
     }
     f.colour.release(.{});
+    pages.discard(allocator, f.sensor);
     if (f.stages) |held| held.deinit(allocator);
     if (f.model == .canon5d4) {
         if (f.model.canon5d4.shadows.storage) |storage| allocator.free(storage);

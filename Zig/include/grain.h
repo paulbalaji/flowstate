@@ -65,6 +65,7 @@ typedef struct {
     bool zoom;
     bool srgb; // Q3 directional reference only
     bool built_in; // No alternative reference interpolation after decode
+    bool keeps_sensor; // For one sg_raw_clean soon after, which then needn't unpack the file again
     const double *shading_rows; // borrowed during prepare, five doubles per row
     size_t row_count;
 } sg_raw_input;
@@ -81,7 +82,7 @@ const char *sg_raw_problem(int32_t status);
 // Pass the bytes given to sg_raw_prepare. Keep source alive until
 // sg_raw_release(*out). *out stays NULL for a file without a Bayer mosaic. Returns
 // 9 once cancelled says so, which it is asked before the samples are cleaned.
-int32_t sg_raw_clean(const sg_raw_frame *source, const uint8_t *bytes, size_t len, bool (*cancelled)(void), sg_raw_frame **out);
+int32_t sg_raw_clean(sg_raw_frame *source, const uint8_t *bytes, size_t len, bool (*cancelled)(void), sg_raw_frame **out);
 bool sg_raw_cleans(const sg_raw_frame *frame);
 struct sg_masks;
 // Noise mixes the cleaned photo into the other one. Masks can add to amount or

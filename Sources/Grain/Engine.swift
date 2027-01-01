@@ -147,11 +147,12 @@ package final class EngineFrame: @unchecked Sendable {
         }
     }
 
-    init(_ raw: Data) throws {
+    init(_ raw: Data, cleaning: Bool = false) throws {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
         var input = sg_raw_input()
         input.built_in = true
+        input.keeps_sensor = cleaning
         let status = raw.withUnsafeBytes { bytes in
             sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &input, &frame, &w, &h)
         }
@@ -176,7 +177,7 @@ package final class EngineFrame: @unchecked Sendable {
     // Bind the strokes while this private decode still has its original samples.
     // Export can then replace those samples in place without keeping a second RAW.
     static func forExport(_ raw: Data, edits: Edits, imaging: Imaging, prepared: MaskSet? = nil) throws -> (EngineFrame, MaskSet?) {
-        let frame = try EngineFrame(raw), decoded = try frame.untouched()
+        let frame = try EngineFrame(raw, cleaning: edits.cameraNoise.mix != nil), decoded = try frame.untouched()
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
         let masks = try prepared ?? imaging.brushMasks(edits, on: frame)
         try frame.filterInPlace(edits.rawColour)
