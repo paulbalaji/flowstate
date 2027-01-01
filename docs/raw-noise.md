@@ -13,6 +13,7 @@ The photo is then decoded a second time from the cleaned mosaic, with the first 
 - **Fit needs it too.** With the filter after the profile, Fit at high ISO visibly differs from a scaled export.
 - **At Fit while dragging** three reduced frames stand for every setting. The mean of a mix is a parabola in the share. Metal makes all three band by band in one run, without a full-size frame between. A held Colour Noise slider needs new ones on every step.
 - **Without a noise model** the camera's table is scaled by gain, then the photo's own flat blocks. The slider always does something.
+- **Texture all over a photo isn't noise.** Sand, leaves or water can leave no plain patch to measure, and read up to 2.3 times too noisy. From ISO 100 to its last measurement the camera's table then holds green at 1.5 times, and red and blue by the same factor. It never goes below the quietest hundredth of the patches, so a photo that's noisier than its ISO keeps what was measured. Cameras without a table have no such limit.
 - **Deep shadows get darker at the top ISOs, and that is right.** Interpolation cuts negative noise at zero, which lifts the untouched mean. The cleaned frame has less to cut. Below ISO 10,000 the difference stays under 0.4 L*.
 - Files without a mosaic keep the filter after the profile, with its Detail and Contrast.
 
