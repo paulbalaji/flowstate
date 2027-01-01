@@ -471,7 +471,7 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
         return made
     }
     // The hint is there as a whole or not at all, also in the narrow window of an upright photo.
-    let wide = stage.window.contentLayoutRect.size, hint = { "Drag to move \($0), scroll to size it" }
+    let wide = stage.window.contentLayoutRect.size, hint = { (name: String) in "Drag to move \(name), scroll to size it" }
     let all = ["Shore.jpg", "Couple.dng", "Swans.dng", "Wall.jpg", "Night.heic", "Print.tif"]
     for size in [WorkspaceLayout.minimum, wide] {
         stage.window.setContentSize(size)
