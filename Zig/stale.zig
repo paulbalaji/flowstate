@@ -67,7 +67,7 @@ const Mask = struct {
 comptime {
     @setEvalBranchQuota(20000);
     known(raw.Settings, "exposure_ev temperature tint monochrome custom_white develop cancelled");
-    known(Preview, "metal input output tables width height edge frame linear rect source capacity " ++
+    known(Preview, "metal input output tables width height edge frame rect source capacity " ++
         "previous rgb_profile grain_key spatial_slot texture_rows lent edits fit noise");
     known(@typeInfo(@typeInfo(@TypeOf(region.sg_guides_prepare(undefined, undefined, undefined, undefined))).optional.child).pointer.child, "view original saved guides base floor live ready");
     // What the photos below are made of.
@@ -418,8 +418,7 @@ const Fit = struct {
 
     fn open(self: *Fit) !*Preview {
         var input: [*]f32 = undefined;
-        const source = preview.Source{ .frame = &self.frame };
-        const p = preview.sg_preview_prepare(w, h, 415, if (self.is_raw) &source else null, &input) orelse return error.Metal;
+        const p = preview.sg_preview_prepare(w, h, 415, if (self.is_raw) &self.frame else null, &input) orelse return error.Metal;
         if (!self.is_raw) @memcpy(input[0 .. w * h * 3], std.mem.bytesAsSlice(f32, std.mem.sliceAsBytes(self.samples)));
         return p;
     }
@@ -523,7 +522,7 @@ const Detail = struct {
 
     fn whole(self: *Detail) !*Preview {
         var input: [*]f32 = undefined;
-        return preview.sg_preview_prepare(74, 117, Original.h, &.{ .frame = self.small }, &input) orelse error.Metal;
+        return preview.sg_preview_prepare(74, 117, Original.h, self.small, &input) orelse error.Metal;
     }
 
     fn open(self: *Detail) !*Preview {
