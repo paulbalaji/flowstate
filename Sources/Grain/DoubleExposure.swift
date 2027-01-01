@@ -283,7 +283,7 @@ extension Imaging {
                 MergedFile.reach(.swapped)
                 try Self.flush(parent.fileDescriptor)
                 MergedFile.reach(.flushed)
-                try PublishedFile.trash.withLock { $0 }($0)
+                try Self.moveToTrash($0)
             }
             if case .kept(let name) = previous { return name }
             return nil
