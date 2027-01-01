@@ -154,7 +154,7 @@ Choose **New Project…** and save the project. The bar at the top switches betw
 
 Cards and USB sticks start on **Copy**. Choose a drive separate from the card. Choose **Second copy…** to check a second copy against the card. From 0.10.0, the second drive can start copying while the first reads its copy back. A warning appears if flowstate cannot confirm the drives are separate.
 
-Import shows the number and size of the selected photos, then estimates how much each folder will receive. The estimate uses file names, sizes, capture times and camera details. If they don’t settle whether a photo is already there, for example because the camera leaves out its serial number, you see **Up to**. Copy checks every selected original, even files flowstate cannot open. It skips identical copies and adds a number when names clash, keeping RAW, JPEG and XMP files together.
+Import shows the number and size of the selected photos, then estimates how much each folder will receive. The estimate uses file names, sizes, capture times, camera details and what Import found when it compared the card with the project. If that doesn’t settle whether a photo is already there, you see **Up to**, for example beside a copy outside the project from a camera that leaves out its serial number, or if the original has changed since flowstate last checked it. Without **Up to** the number is still an estimate, because only Copy reads every file to the end. Copy checks every selected original, even files flowstate cannot open. It skips identical copies and adds a number when names clash, keeping RAW, JPEG and XMP files together.
 
 If an original goes missing, use **Copy** to restore it from the card to its old folder. Your edits stay with the photo.
 

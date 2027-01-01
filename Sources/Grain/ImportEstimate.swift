@@ -30,6 +30,12 @@ package actor ImportEstimate {
             let known = [self, other].allSatisfy { $0.identified && $0.serial?.isEmpty == false }
             return known && fraction == other.fraction ? .same : .unknown
         }
+
+        /// “Different” wins, whoever says it. Otherwise the listing’s word goes before the headers’. It has none (nil) about a
+        /// file outside the project, or an original it took for unchanged and had no reason to compare.
+        static func settle(headers: Answer, listing: Answer?) -> Answer {
+            headers == .different || listing == .different ? .different : listing ?? headers
+        }
     }
 
     private enum Match { case absent, same, different, unknown }
@@ -61,15 +67,31 @@ package actor ImportEstimate {
         }
     }
 
-    private var headers = [URL: Header?](), whole = [FileStamp: String]()
+    private var headers = [URL: (stamp: FileStamp?, value: Header?)](), whole = [FileStamp: String]()
+    /// What the listing saw of the project’s originals, and what it found where it compared contents: [card, original].
+    private var originals = [String: (stamp: FileStamp, intact: Bool?)](), contents = [[String]: (card: FileStamp, same: Bool)]()
     private var mounts = 0
     private var folders = [URL](), shots = [Shot]()
 
     func header(_ url: URL) -> Header? {
-        if let value = headers[url] { return value }
+        let stamp = try? FileStamp(url)
+        if let known = headers[url], known.stamp == stamp { return known.value }
         let value = read(url)
-        headers[url] = .some(value)
+        headers[url] = (stamp, value)
         return value
+    }
+
+    func listed(_ checked: OriginalAudit.Checked) { originals = Dictionary(checked.map { ($0.path, $1) }) { first, _ in first } }
+
+    func compared(_ file: URL, _ stamp: FileStamp, with original: URL, same: Bool) { contents[[file.path, original.path]] = (stamp, same) }
+
+    /// The listing’s word about a file on the card and one in a folder. It counts only for the files the listing saw.
+    private func listing(_ source: URL, _ target: URL, _ stamp: FileStamp) -> Header.Answer? {
+        guard let original = originals[target.path] else { return nil }
+        guard original.stamp == stamp, let intact = original.intact else { return .unknown }
+        guard intact else { return .different }
+        guard let seen = contents[[source.path, target.path]], (try? FileStamp(source)) == seen.card else { return nil }
+        return seen.same ? .same : .different
     }
 
     /// Read a whole file from the card once per listing, however often the photographer looks at it.
@@ -87,15 +109,12 @@ package actor ImportEstimate {
         }
     }
 
-    /// `known` is the original that the listing found for this file.
-    private func compare(_ source: URL, size: Int64, to target: URL, known: URL?, digests: inout [FileStamp: String]) async -> Match {
+    private func compare(_ source: URL, size: Int64, to target: URL, digests: inout [FileStamp: String]) async -> Match {
         guard let stamp = try? FileStamp(target) else { return .absent }
         guard !stamp.placeholder, stamp.size == size else { return .different }
         if source.pathExtension.lowercased() == "xmp" {
             return FileManager.default.contentsEqual(atPath: source.path, andPath: target.path) ? .same : .different
         }
-        // Where the headers left something out, the listing has compared contents.
-        if known?.path == target.path { return .same }
         guard let a = header(source), !a.time.isEmpty, let b = header(target), !b.time.isEmpty else {
             // Size alone cannot distinguish undated photos. Read a matching candidate
             // once while preparing the folders, never on a change of tick.
@@ -105,7 +124,7 @@ package actor ImportEstimate {
             guard let left = digests[original], let right = digests[stamp] else { return .unknown }
             return left == right ? .same : .different
         }
-        switch a.compared(to: b) {
+        switch Header.settle(headers: a.compared(to: b), listing: listing(source, target, stamp)) {
         case .same: return .same
         case .different: return .different
         // Copy reads both files to find out. An estimate that did would take as long.
@@ -140,7 +159,9 @@ package actor ImportEstimate {
                   let stamp = try? FileStamp(url) else { continue }
             if onCard[folder] == nil { onCard[folder] = CardImport.removable(containing: folder) != nil }
             if onCard[folder] == true { continue }
-            if selectedAgain.contains(url) { headers[url] = Header(photo) }
+            if selectedAgain.contains(url), let seen = originals[url.path], seen.intact == true, seen.stamp == stamp {
+                headers[url] = (stamp, Header(photo))
+            }
             if let second {
                 let place = drives.place(folder, beside: device == stamp.identity.device, second: second)
                 guard place != .unknown else { continue }
@@ -161,7 +182,7 @@ package actor ImportEstimate {
                 var matches = [Match]()
                 for (file, size) in zip(files, sizes) {
                     let target = base.appendingPathExtension(file.pathExtension)
-                    matches.append(await compare(file, size: size, to: target, known: known[file]?.url, digests: &digests))
+                    matches.append(await compare(file, size: size, to: target, digests: &digests))
                 }
                 let copy = Copy(inside: base.deletingLastPathComponent().path == targets[backup ? 1 : 0].path, matches: matches)
                 if backup { shot.second.append(copy) } else { shot.first.append(copy) }

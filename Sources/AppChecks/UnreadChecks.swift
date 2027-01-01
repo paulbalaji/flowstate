@@ -20,6 +20,8 @@ enum UnreadCopies: String { case drive, project, quit }
     }
     func open() throws -> Library { try Library(project: Project.fixture(at: home)) }
     func finish(_ lib: Library) throws { try waitFor("The checks never end, \(lib.checkingRAW) left") { lib.checkingRAW == 0 } }
+    /// A drive that goes or returns also sends macOS’s message, and CardMonitor then does this. A folder alone can move before its watch runs.
+    func message(_ lib: Library) { lib.monitor?.watchFolders(); lib.monitor?.request() }
     func broken(_ lib: Library) -> [String] { lib.photos.filter { lib.viewer.engineFailure($0) != nil }.map(\.name) }
 
     var lib = try open()
@@ -36,6 +38,7 @@ enum UnreadCopies: String { case drive, project, quit }
     switch pause {
     case .drive:
         try manager.moveItem(at: copies, to: away)
+        message(lib)
         PhotoBudget.drag(copying, held: false)
         try waitFor("The missing drive isn’t Offline") { lib.photos.allSatisfy { lib.issue(for: $0) == .offline } }
         try finish(lib)
@@ -43,6 +46,7 @@ enum UnreadCopies: String { case drive, project, quit }
             throw Failure("A missing drive counts as \(lib.unreadableCopies.count) damaged RAWs")
         }
         try manager.moveItem(at: away, to: copies)
+        message(lib)
     case .project, .quit:
         _ = try lib.project.afterSaves()
         if pause == .quit {

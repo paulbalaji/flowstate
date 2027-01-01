@@ -83,14 +83,17 @@ package actor OriginalAudit {
         return found
     }
 
-    /// Match the current stamp against Add or the last completed audit without reading the original again.
-    package func intact(_ photos: [Photo]) -> [URL: FileStamp] {
+    package typealias Checked = [URL: (stamp: FileStamp, intact: Bool?)]
+
+    /// Match the current stamp against Add or the last completed audit without reading the original again. `intact` is nil if
+    /// nobody has read the original since the file last changed, or if its drive can’t be told from another.
+    package func checked(_ photos: [Photo]) -> Checked {
         let known = load()
-        var volumes = [dev_t: String](), found = [URL: FileStamp]()
+        var volumes = [dev_t: String](), found = Checked()
         for photo in photos {
             guard let stamp = try? FileStamp(photo.url) else { continue }
             let key = Self.key(photo.url, stamp, &volumes)
-            if !key.volume.isEmpty, previousHash(photo.url, key, known) == photo.digest { found[photo.url] = stamp }
+            found[photo.url] = (stamp, key.volume.isEmpty ? nil : previousHash(photo.url, key, known).map { $0 == photo.digest })
         }
         return found
     }
