@@ -91,6 +91,9 @@ pub const Prepared = struct {
     rotation: Rotation = .none,
     reduced: bool = false,
     source: ?*const Prepared = null,
+    /// ProPhoto codes of a finished picture instead of camera values. Only a double
+    /// exposure takes them, as light.
+    finished: bool = false,
     meter: tone.Meter = .{},
     he_iso: u16 = 0,
     reduced_raw: bool = false,

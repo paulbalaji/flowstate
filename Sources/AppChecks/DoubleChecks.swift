@@ -1,8 +1,9 @@
 import AppKit
+import UniformTypeIdentifiers
 @testable import Flowstate
 @testable import Grain
 
-enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards" }
+enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures" }
 
 /// DOUBLE_PHOTOS and DOUBLE_PICTURES try real photos and keep what the window shows.
 @MainActor func checkDoubles(_ root: URL, _ run: DoubleRun) throws -> Bool {
@@ -17,6 +18,11 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
         try turningRAW(yaw: 0.3 * Double(i), scene: UInt64(i + 1)).write(to: shoot.appending(path: name + ".dng"))
     }
     try plainPicture(768, 512, white: 0.4).write(to: shoot.appending(path: "Wall.jpg"))
+    if run == .pictures {
+        try finishedPicture(4, .jpeg, orientation: 6, date: "2026:05:09 21:14:07").write(to: shoot.appending(path: "Shore.jpg"))
+        try finishedPicture(5, .heic).write(to: shoot.appending(path: "Night.heic"))
+        try finishedPicture(6, .tiff).write(to: shoot.appending(path: "Print.tif"))
+    }
     let output = base.appending(path: "Double.txt")
     defer { if CommandLine.arguments.last == "double" { print((try? String(contentsOf: output, encoding: .utf8)) ?? "") } }
     try runInApp([run.rawValue], home: home, output: output, environment: ["DOUBLE_SHOOT": shoot.path])
@@ -33,7 +39,22 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     case .window: try useTheWindow(shoot, pictures: environment["DOUBLE_PICTURES"].map { URL(fileURLWithPath: $0) })
     case .trouble: try meetTrouble(shoot)
     case .afterwards: try editTheResult(shoot)
+    case .pictures: try usePictures(shoot)
     }
+}
+
+/// A developed photo in another format.
+private func finishedPicture(_ scene: UInt64, _ type: UTType, orientation: Int = 1, date: String? = nil) throws -> Data {
+    let image = try EngineFrame(turningRAW(yaw: 0, scene: scene)).image(.rawDefaults, edge: 0, geometryOnly: false), data = NSMutableData()
+    guard let canvas = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: Imaging.rgb,
+                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw Failure("No context") }
+    canvas.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    var tags: [CFString: Any] = [kCGImagePropertyOrientation: orientation, kCGImageDestinationLossyCompressionQuality: 1]
+    if let date { tags[kCGImagePropertyExifDictionary] = [kCGImagePropertyExifDateTimeOriginal: date, kCGImagePropertyExifISOSpeedRatings: [320]] }
+    guard let drawn = canvas.makeImage(), let file = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else { throw Failure("No \(type)") }
+    CGImageDestinationAddImage(file, drawn, tags as CFDictionary)
+    guard CGImageDestinationFinalize(file) else { throw Failure("No \(type)") }
+    return data as Data
 }
 
 private extension Shoot {
@@ -279,18 +300,21 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     }
 
     // A photo that can't be read says why. The next one works again.
+    let wall = try shoot.photo("Wall.jpg").url, bytes = try Data(contentsOf: wall)
+    try bytes.dropLast(9).write(to: wall)
     try shoot.double(["Couple.dng", "Swans.dng", "Wall.jpg"])
-    let sentence = "Wall.jpg isn’t a RAW photo. A double exposure needs RAW photos."
+    let sentence = Failure.changedOriginal.localizedDescription
     try stage.key(124, "\u{f703}")
     try waitFor("Instead of “\(sentence)” the window says \(stage.spoken.texts)") { stage.spoken.texts.contains(sentence) }
     try stage.key(36, "\r")
     try stage.click("Merge")
-    guard lib.sheet == .double, lib.job == nil else { throw Failure("Merge works for a JPEG") }
+    guard lib.sheet == .double, lib.job == nil else { throw Failure("Merge works without the photo") }
     try stage.key(123, "\u{f702}")
     try waitFor("The picture did not come back: \(stage.spoken.texts)") { stage.spoken.contains("Preview of the double exposure") }
     try stage.click("Cancel")
     try shoot.closed("Cancel")
-    try clean("A JPEG")
+    try bytes.write(to: wall)
+    try clean("A photo that another app changed")
 
     // Nobody may write there.
     try shoot.double(pair)
@@ -435,4 +459,55 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     try shoot.pick([name, pair[0]])
     try shoot.menu("Merge to Panorama…")
     try waitFor("A panorama of it says \(stage.spoken.texts)") { stage.spoken.texts.contains("\(name) is already a double exposure. Choose at least two single photos.") }
+}
+
+/// A JPEG, a HEIC and a TIFF have no camera light any more. They get it back from how they look.
+@MainActor private func usePictures(_ shoot: Shoot) throws {
+    let stage = shoot.stage, lib = shoot.lib
+    func merge(_ name: String) throws -> Photo {
+        try stage.key(36, "\r")
+        try waitFor("The merge did not end: \(lib.status)") { lib.sheet == nil && lib.job == nil }
+        guard let made = lib.active, made.name == name, lib.error == nil else { throw Failure("\(name) says \(lib.error ?? lib.status)") }
+        return made
+    }
+    // The hint is there as a whole or not at all, also in the narrow window of an upright photo.
+    let wide = stage.window.contentLayoutRect.size, hint = { "Drag to move \($0), scroll to size it" }
+    let all = ["Shore.jpg", "Couple.dng", "Swans.dng", "Wall.jpg", "Night.heic", "Print.tif"]
+    for size in [WorkspaceLayout.minimum, wide] {
+        stage.window.setContentSize(size)
+        for count in [2, 3, 6] {
+            try shoot.double(Array(all.prefix(count)))
+            let text = hint(try shoot.session.second.url.deletingPathExtension().lastPathComponent), shown = stage.spoken.contains(text) ? stage.spoken.frame(text).width : 0
+            guard shown == 0 || shown >= DoubleSheet.width(text, .systemFont(ofSize: Style.body)) - 3 else { throw Failure("With \(count) photos the hint is cut to \(shown) points") }
+            menuStep("With \(count) photos in \(size) the hint is \(shown) points wide")
+            try stage.click("Cancel")
+            try shoot.closed("Cancel")
+        }
+    }
+    // The JPEG lies on its side in the file. It gives the frame and the time.
+    try shoot.double(["Shore.jpg", "Couple.dng"])
+    let shore = try shoot.photo("Shore.jpg"), over = try merge("Shore-Couple.dng")
+    guard over.height > over.width, over.width == shore.height, over.height == shore.width, over.capture == "2026:05:09 21:14:07",
+          over.edits.turns == 0, over.cameraSettings.iso == nil else { throw Failure("\(over.width) × \(over.height), \(over.capture), \(over.cameraSettings)") }
+    try shoot.double(["Couple.dng", "Night.heic", "Print.tif"])
+    guard try shoot.session.second.name == "Night.heic" else { throw Failure("\(try shoot.session.second.name) comes first") }
+    try stage.key(124, "\u{f703}")
+    try waitFor("No light from the TIFF") { try shoot.session.exposure?.second.photo.name == "Print.tif" }
+    _ = try merge("Couple-Print.dng")
+    try shoot.double(["Night.heic", "Couple.dng"])
+    _ = try merge("Night-Couple.dng")
+
+    // Over itself it looks as it did.
+    try shoot.pick(["Shore.jpg"])
+    try shoot.menu("Create Virtual Copy")
+    guard let copy = lib.active, copy.virtualCopy != nil else { throw Failure("No virtual copy") }
+    _ = lib.select([shore.id, copy.id], current: shore.id)
+    try nextTurn("The menu follows the selection")
+    try shoot.menu("Merge to Double Exposure…")
+    try waitFor("No picture with a virtual copy: \(stage.spoken.texts)") { stage.spoken.contains("Preview of the double exposure") }
+    let twice = try merge("Shore-Shore.dng")
+    let alone = try shoot.finished("No picture of the JPEG") { [viewer = lib.viewer] in try await viewer.reducedOriginal(shore) }
+    let far = try farthest(alone, EngineFrame(Data(contentsOf: twice.url)).preview(.rawDefaults).image(.rawDefaults, edge: 0, geometryOnly: false))
+    menuStep("A JPEG over itself differs by \(far) of 255")
+    guard far <= 6 else { throw Failure("A JPEG over itself differs by \(far) of 255") }
 }

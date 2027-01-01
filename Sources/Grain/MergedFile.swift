@@ -28,6 +28,7 @@ extension Imaging {
     /// Reads one original at a time and saves the new photo next to the first one.
     /// Nothing stays behind when it fails or stops.
     nonisolated func saveMerged(_ photos: [Photo], as stem: String, avoiding taken: Set<PathKey>,
+                                open: (Photo, Data) throws -> EngineFrame = { try EngineFrame($1) },
                                 write: (_ index: Int, _ frame: EngineFrame, _ original: Data, _ fd: Int32) throws -> Void) async throws -> PublishedFile {
         let folder = photos[0].url.deletingLastPathComponent()
         let location = WriteLocation(folder)
@@ -46,9 +47,9 @@ extension Imaging {
             for (index, photo) in photos.enumerated() {
                 try Task.checkCancellation()
                 try await withPhoto(photo, .importing) {
-                    var original = try await Self.verifiedOriginal(photo)
+                    var original = try await Self.verifiedOriginal(photo, limit: photo.isRaw ? nil : Int(memory / 4))
                     try Task.checkCancellation()
-                    let frame = try EngineFrame(original)
+                    let frame = try open(photo, original)
                     // The new photo copies its time from here.
                     if index == 0, case .corrected(let copy) = photo.newTime(original) { original = copy }
                     try write(index, frame, original, fd)

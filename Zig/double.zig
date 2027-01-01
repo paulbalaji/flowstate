@@ -9,7 +9,9 @@ const seams = @import("panorama_seams.zig");
 const file = @import("merged_file.zig");
 const curves = @import("dcp_curve.zig");
 const Colour = @import("picture_light.zig").Colour;
+const PictureLight = @import("picture_light.zig").PictureLight;
 const strips = @import("develop.zig").strips;
+const pages = @import("pages.zig");
 const Prepared = develop.Prepared;
 const Status = panorama.Status;
 const Cancelled = panorama.Cancelled;
@@ -151,17 +153,40 @@ fn distance(a: [3]f64, b: [3]f64) f64 {
     return far;
 }
 
-/// Turns a photo's camera values into light on one scale for all photos: linear
-/// ProPhoto, white balanced as shot and exposed as Colour exposes that camera,
-/// before its curve. 1 is white.
-const Light = struct {
+/// Turns a photo's values into light on one scale for all photos: linear ProPhoto,
+/// white balanced and exposed as Colour shows that photo, before its curve. 1 is
+/// white.
+const Light = union(enum) {
+    camera: Sensor,
+    picture: PictureLight,
+
+    fn init(arena: std.mem.Allocator, frame: *const Prepared) !Light {
+        return if (frame.finished) .{ .picture = try .init(arena, burnt) } else .{ .camera = try .init(arena, frame) };
+    }
+
+    fn at(self: *const Light, code: RGB) RGB {
+        return switch (self.*) {
+            inline else => |*source| source.at(code),
+        };
+    }
+
+    /// No value is brighter.
+    fn peak(self: *const Light) f32 {
+        var high: f32 = burnt;
+        for (0..8) |i| high = @max(high, @reduce(.Max, self.at(.{ @floatFromInt(i & 1), @floatFromInt(i >> 1 & 1), @floatFromInt(i >> 2) })));
+        return high;
+    }
+};
+
+/// The light that a RAW's camera values stand for.
+const Sensor = struct {
     camera: Colour,
     plain: Colour,
     neutral: RGB,
     /// Colour has no step of its own for this camera after the matrix.
     exact: bool,
 
-    fn init(arena: std.mem.Allocator, frame: *const Prepared) !Light {
+    fn init(arena: std.mem.Allocator, frame: *const Prepared) !Sensor {
         const camera = try Colour.init(arena, frame);
         const job = &camera.job;
         return .{
@@ -172,7 +197,7 @@ const Light = struct {
         };
     }
 
-    fn at(self: *const Light, code: RGB) RGB {
+    fn at(self: *const Sensor, code: RGB) RGB {
         const light: Vec = self.camera.job.matrixLight(@as(Vec, panorama.recovered(code, self.neutral)), 1) catch return all(0);
         const high = @reduce(.Max, light);
         var out = light;
@@ -202,13 +227,6 @@ const Light = struct {
         const cut = @reduce(.Min, seams.cutBy(code));
         if (cut > 0) out += (@as(Vec, @splat(@max(burnt, high))) - out) * @as(Vec, @splat(cut));
         return @floatCast(out);
-    }
-
-    /// No camera value is brighter.
-    fn peak(self: *const Light) f32 {
-        var high: f32 = burnt;
-        for (0..8) |i| high = @max(high, @reduce(.Max, self.at(.{ @floatFromInt(i & 1), @floatFromInt(i >> 1 & 1), @floatFromInt(i >> 2) })));
-        return high;
     }
 };
 
@@ -817,9 +835,29 @@ fn failed(err: anyerror) c_int {
     }));
 }
 
+pub export fn sg_picture_create(w: usize, h: usize) ?*Prepared {
+    const frame = allocator.create(Prepared) catch return null;
+    frame.* = file.neutral;
+    frame.finished = true;
+    frame.width = w;
+    frame.height = h;
+    frame.colour.storage = pages.buffer(allocator, [3]u16, w * h) catch {
+        allocator.destroy(frame);
+        return null;
+    };
+    return frame;
+}
+
+pub export fn sg_picture_put(frame: *Prepared, pixels: [*]const [4]u16, first: usize, rows: usize) void {
+    for (frame.colour.storage[first * frame.width ..][0 .. rows * frame.width], pixels) |*to, from| to.* = from[0..3].*;
+}
+
+pub export fn sg_raw_processed(frame: *const Prepared) bool {
+    return frame.model == .iphone and !frame.model.iphone.bayer;
+}
+
 /// `full` is the size of the upright original without the turns.
 pub export fn sg_light_create(frame: *const Prepared, width: usize, height: usize, edge: usize, turns: c_int, out: *?*Copy) c_int {
-    if (frame.model == .iphone and !frame.model.iphone.bayer) return @backingInt(Status.processed);
     out.* = Copy.init(frame, .{ width, height }, edge, @intCast(@mod(turns, 4))) catch |err| return failed(err);
     return 0;
 }
@@ -1052,6 +1090,59 @@ test "a sandwich starts as bright as the double exposure, and grey stays grey" {
     for (@as([3]f32, Blend.init(mix).at(all(grey), all(grey), 1))) |v| try t.expectApproxEqAbs(grey, v, 1e-6);
     // Nothing there gets brighter.
     try t.expectEqual(0, try liftOf(night, night, mix));
+}
+
+/// Every colour of an 8-bit sRGB picture, coarsely, as ProPhoto codes.
+fn testColours(pixels: *[32 * 32 * 32][3]u16) void {
+    const primaries = [3]Vec{ .{ 0.529280, 0.098377, 0.016873 }, .{ 0.330095, 0.873468, 0.117679 }, .{ 0.140625, 0.028155, 0.865448 } };
+    for (pixels, 0..) |*pixel, i| {
+        var light: Vec = @splat(0);
+        for (primaries, [_]usize{ i % 32, i / 32 % 32, i / 1024 }) |primary, step| {
+            const v = number(step) / 31;
+            light += primary * @as(Vec, @splat(if (v > 0.04045) std.math.pow(f64, (v + 0.055) / 1.055, 2.4) else v / 12.92));
+        }
+        pixel.* = @import("import_scene.zig").proPhotoCodes(light);
+    }
+}
+
+test "a finished picture over itself looks the same, and its burnt parts stay white" {
+    const pixels = try t.allocator.create([32 * 32 * 32][3]u16);
+    defer t.allocator.destroy(pixels);
+    testColours(pixels);
+    var frame = file.neutral;
+    frame.finished = true;
+    frame.width = 256;
+    frame.height = 128;
+    frame.colour.storage = pixels;
+    const small = try testLight(&frame, 0);
+    defer sg_light_release(small);
+    const mixed = try preview(small, small, .{ .amount = 0.7, .x = 0, .y = 0, .size = 1 }, .{ 256, 128 }, null);
+    defer develop.sg_raw_release(mixed);
+    const shown = try t.allocator.alloc([3]f32, pixels.len);
+    defer t.allocator.free(shown);
+    try testPicture(mixed, shown);
+    const far = try t.allocator.alloc(f64, pixels.len);
+    defer t.allocator.free(far);
+    for (far, shown, pixels) |*v, is, codes| {
+        var was: [3]f64 = undefined;
+        for (&was, codes) |*c, code| c.* = sdr.tables().decode[code];
+        v.* = if (@reduce(.Min, @as(@Vector(3, u16), codes)) > 63000) 0 else distance(.{ is[0], is[1], is[2] }, was);
+    }
+    std.mem.sortUnstable(f64, far, {}, std.sort.asc(f64));
+    errdefer std.debug.print("half {d:.4} 95% {d:.4} 99.9% {d:.4} most {d:.4}\n", .{ far[far.len / 2], far[far.len * 95 / 100], far[far.len * 999 / 1000], far[far.len - 1] });
+    try t.expect(far[far.len / 2] < 0.002 and far[far.len * 95 / 100] < 0.01);
+    // White alone, over black, half each.
+    const white = sky: {
+        for (pixels) |*pixel| pixel.* = @splat(65535);
+        break :sky try testLight(&frame, 0);
+    };
+    defer sg_light_release(white);
+    const night = try testEven(0, .{ 256, 128 });
+    defer sg_light_release(night);
+    const half = try preview(white, night, .{ .amount = 0.5, .x = 0, .y = 0, .size = 1 }, .{ 256, 128 }, null);
+    defer develop.sg_raw_release(half);
+    try testPicture(half, shown);
+    for (shown) |pixel| for (pixel) |v| try t.expect(v > 0.95);
 }
 
 test "a burnt sky stays white under a black photo" {

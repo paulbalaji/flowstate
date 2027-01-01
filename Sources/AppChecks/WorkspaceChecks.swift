@@ -426,6 +426,7 @@ private let longerChecks = [
     check("Merge to Double Exposure lays one photo over another by hand and by key, and the file is what the window showed") { try checkDoubles(root, .window) }
     check("A double exposure that can’t be read, saved or finished says so and leaves nothing behind") { try checkDoubles(root, .trouble) }
     check("A double exposure takes edits, snapshots and copies like any photo") { try checkDoubles(root, .afterwards) }
+    check("JPEG, HEIC and TIFF make a double exposure, and one over itself looks the same") { try checkDoubles(root, .pictures) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
     check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }

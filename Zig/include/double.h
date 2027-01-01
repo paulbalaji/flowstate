@@ -34,6 +34,14 @@ typedef struct {
     int32_t turns; // Quarter turns clockwise
 } sg_double_photo;
 
+// A finished picture for sg_light_create and the file, in place of a RAW's frame:
+// ProPhoto RGBA16 samples, some rows at a time. Null if there's no memory for it.
+sg_raw_frame *sg_picture_create(size_t width, size_t height);
+void sg_picture_put(sg_raw_frame *frame, const uint16_t *pixels, size_t first, size_t rows);
+// True for a RAW that the camera has already brightened area by area. It comes as
+// the picture developed from it.
+bool sg_raw_processed(const sg_raw_frame *frame);
+
 // A photo's light for the sheet, at most `edge` pixels long or every pixel with 0.
 // The frame may be released afterwards. `width` and `height` describe the upright
 // original without the turns that the photographer gave it.

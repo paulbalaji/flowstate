@@ -180,6 +180,29 @@ package final class EngineFrame: @unchecked Sendable {
         (handle, self.width, self.height, asShot) = (frame, width, height, settings)
     }
 
+    /// A finished picture as a double exposure takes it, row by row, as both
+    /// together may be large. `original` is the size it stands for.
+    convenience init(picture: CIImage, original: CGSize? = nil, imaging: Imaging) throws {
+        let extent = picture.extent, width = Int(extent.width), height = Int(extent.height), rows = 512
+        try Imaging.checkMemory(width, height, memory: imaging.memory)
+        guard let frame = sg_picture_create(width, height) else { throw Failure("Could not read the image.") }
+        do {
+            let strip = UnsafeMutableBufferPointer<UInt16>.allocate(capacity: width * min(rows, height) * 4)
+            defer { strip.deallocate() }
+            guard let pixels = strip.baseAddress else { throw Failure("Could not read the image.") }
+            for y in stride(from: 0, to: height, by: rows) {
+                let count = min(rows, height - y)
+                let box = CGRect(x: extent.minX, y: extent.maxY - CGFloat(y + count), width: extent.width, height: CGFloat(count))
+                try autoreleasepool { try imaging.renderProPhoto(picture.cropped(to: box), width, pixels) }
+                sg_picture_put(frame, pixels, y, count)
+            }
+        } catch {
+            sg_raw_release(frame)
+            throw error
+        }
+        try self.init(joined: frame, width: width, height: height, original: original ?? extent.size)
+    }
+
     deinit { sg_raw_release(handle) }
 
     // Recalculate from the original on a change, never from an earlier pass.
@@ -295,6 +318,8 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     var needsFit: Bool { sg_raw_needs_fit(handle, 0) }
+    /// The camera has already brightened it area by area.
+    var isProcessed: Bool { sg_raw_processed(handle) }
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
     func image(_ edits: Edits, edge: Int, geometryOnly: Bool, prepared: MaskSet? = nil) throws -> CGImage {
@@ -1078,7 +1103,7 @@ extension Imaging {
         }
     }
 
-    fileprivate nonisolated func renderProPhoto(_ picture: CIImage, _ width: Int, _ address: UnsafeMutablePointer<UInt16>) throws {
+    nonisolated func renderProPhoto(_ picture: CIImage, _ width: Int, _ address: UnsafeMutablePointer<UInt16>) throws {
         guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
         // Core Image also allocates a conversion target. Bound it on smaller
         // Macs. Core Image counts from the bottom, the samples from the top.

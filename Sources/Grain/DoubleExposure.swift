@@ -1,6 +1,7 @@
-import CoreGraphics
+import CoreImage
 import Foundation
 import GrainZig
+import ImageIO
 
 /// Two photos on one frame. The first gives the frame, the second lies over it.
 package struct DoubleExposure: Sendable {
@@ -39,11 +40,7 @@ package struct DoubleExposure: Sendable {
         init(_ photo: Photo, _ frame: EngineFrame, edge: Int = 0) throws {
             var light: OpaquePointer?
             let full = frame.originalSize
-            let status = sg_light_create(frame.handle, Int(full.width), Int(full.height), edge, Int32(photo.edits.turns), &light)
-            if status == SG_PANORAMA_PROCESSED {
-                throw Failure("\(photo.name) is a ProRAW photo. The iPhone has already joined and brightened it area by area. Choose other RAW photos.")
-            }
-            guard status == 0, let light else { throw Failure("Could not read \(photo.name).") }
+            guard sg_light_create(frame.handle, Int(full.width), Int(full.height), edge, Int32(photo.edits.turns), &light) == 0, let light else { throw Failure("Could not read \(photo.name).") }
             var pixels = [0, 0]
             sg_light_size(light, &pixels)
             (self.photo, handle, size) = (photo, light, CGSize(width: pixels[0], height: pixels[1]))
@@ -124,8 +121,6 @@ private final class Exposing {
 
     func add(_ frame: EngineFrame, at index: Int, original: Data, to fd: Int32) throws {
         let photos = double.photos
-        // Each photo's noise is its own. The mixture couldn't tell which is where.
-        try frame.filterInPlace(photos[index].initialEdits.rawColour)
         try original.withUnsafeBytes {
             let bytes = $0.bindMemory(to: UInt8.self), name = photos[index].name
             if index == 1 {
@@ -154,16 +149,17 @@ extension Imaging {
     /// A small copy. The one that Develop keeps is enough, if there is one, though it
     /// has mixed burnt pixels with others, which shows around lamps.
     @concurrent package nonisolated func light(_ photo: Photo) async throws -> DoubleExposure.Light {
-        guard photo.isRaw else { throw Failure("\(photo.name) isn’t a RAW photo. A double exposure needs RAW photos.") }
-        // Its edits don't count, not even its own colour noise setting.
-        var plain = photo
-        plain.edits = photo.initialEdits
-        let saved = try? await withPhoto(photo, .importing, bytesPerPixel: 8) { [plain] () -> DoubleExposure.Light? in
-            guard let stamp = try await EngineQueue.stamp(photo), let frame = engine.reductions.read(plain, stamp: stamp) else { return nil }
-            return try DoubleExposure.Light(photo, frame, edge: DoubleExposure.Light.edge)
+        if photo.isRaw {
+            // Its edits don't count, not even its own colour noise setting.
+            var plain = photo
+            plain.edits = photo.initialEdits
+            let saved = try? await withPhoto(photo, .importing, bytesPerPixel: 8) { [plain] () -> DoubleExposure.Light? in
+                guard let stamp = try await EngineQueue.stamp(photo), let frame = engine.reductions.read(plain, stamp: stamp) else { return nil }
+                return try DoubleExposure.Light(photo, frame.isProcessed ? developed(frame) : frame, edge: DoubleExposure.Light.edge)
+            }
+            try Task.checkCancellation()
+            if let saved { return saved }
         }
-        try Task.checkCancellation()
-        if let saved { return saved }
         return try await original(photo) { try DoubleExposure.Light(photo, $0, edge: DoubleExposure.Light.edge) }
     }
 
@@ -171,8 +167,7 @@ extension Imaging {
         do {
             return try await withPhoto(photo, .importing) {
                 try Task.checkCancellation()
-                let frame = try EngineFrame(await Self.verifiedOriginal(photo))
-                try frame.filterInPlace(photo.initialEdits.rawColour)
+                let frame = try exposed(photo, await Self.verifiedOriginal(photo, limit: photo.isRaw ? nil : Int(memory / 4)))
                 try Task.checkCancellation()
                 return try read(frame)
             }
@@ -180,6 +175,35 @@ extension Imaging {
             try await Self.findOriginals([photo])
             throw error
         }
+    }
+
+    /// What the engine turns into light: a RAW's camera values, or the finished
+    /// picture of any other photo.
+    private nonisolated func exposed(_ photo: Photo, _ original: Data) throws -> EngineFrame {
+        guard photo.isRaw else { return try EngineFrame(picture: decodedPicture(photo.url, data: original, readOrientation: false).image, imaging: self) }
+        let frame = try EngineFrame(original)
+        // Each photo's noise is its own. The mixture couldn't tell which is where.
+        try frame.filterInPlace(photo.initialEdits.rawColour)
+        return frame.isProcessed ? try developed(frame) : frame
+    }
+
+    // An iPhone has joined and brightened a ProRAW area by area, so its camera
+    // values say little about the light. The picture made from them does.
+    private nonisolated func developed(_ frame: EngineFrame) throws -> EngineFrame {
+        try EngineFrame(picture: CIImage(cgImage: frame.image(.rawDefaults, edge: 0, geometryOnly: false)), original: frame.originalSize, imaging: self)
+    }
+
+    /// What a photo says about its shot in the form that a RAW has it: a TIFF, here
+    /// of a single pixel.
+    private nonisolated func shotData(_ photo: Photo, _ original: Data) throws -> Data {
+        guard !photo.isRaw, let source = CGImageSourceCreateWithData(original as CFData, nil),
+              let tags = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let pixel = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: Self.rgb,
+                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage() else { return original }
+        var fields = tags.filter { [kCGImagePropertyTIFFDictionary, kCGImagePropertyExifDictionary, kCGImagePropertyGPSDictionary].contains($0.key) }
+        let time = photo.deliveryTime(raw: original) ?? [:]
+        fields[kCGImagePropertyExifDictionary] = (fields[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]).merging(time) { $1 }
+        return try exportTIFF(pixel, metadata: fields)
     }
 
     /// A small picture without the photo's edits, the way up that it was given.
@@ -200,8 +224,8 @@ extension Imaging {
     /// photo that gives the frame.
     @concurrent package nonisolated func merge(_ double: DoubleExposure, avoiding taken: Set<PathKey>) async throws -> PublishedFile {
         let exposing = Exposing(double)
-        return try await saveMerged(double.photos, as: double.stem, avoiding: taken) { index, frame, original, fd in
-            try exposing.add(frame, at: index, original: original, to: fd)
+        return try await saveMerged(double.photos, as: double.stem, avoiding: taken, open: exposed) { index, frame, original, fd in
+            try exposing.add(frame, at: index, original: shotData(double.photos[index], original), to: fd)
         }
     }
 }
