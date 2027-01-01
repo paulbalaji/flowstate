@@ -79,20 +79,19 @@ package struct Delivery: Sendable {
                 switch photo.format {
                 case "DNG", "CR2", "CR3", "ARW", "NEF", "RAF":
                     // Metal bands still need the sensor, colour noise and
-                    // RGBA16 output. Follow Edges can keep full mask planes.
-                    if photo.edits.masks?.needsPlane == true {
-                        // The full rate already covers the fixed costs on
-                        // large RAWs. Keep three 60 MP brushes within 12 GB.
-                        return max(128_000_000, bytes(Imaging.bytesPerPixel, plus: 0))
-                    }
+                    // RGBA16 output. Their fixed cost took a small RAW to 232 MB
+                    // above idle. A DNG can also hold the whole sensor behind a
+                    // small crop: the Q3's digital zoom took up to 585 MB.
+                    let least: UInt64 = photo.format == "DNG" ? 640_000_000 : 243_000_000
+                    // Follow Edges can keep full mask planes. The full rate
+                    // already covers the fixed costs on large RAWs. Keep
+                    // three 60 MP brushes within 12 GB.
+                    if photo.edits.masks?.needsPlane == true { return max(least, bytes(Imaging.bytesPerPixel, plus: 0)) }
                     // The cleaned frame is released before sharpening. Allow for
                     // its fixed cost once, including when Noise is used alone.
-                    if self == .tiff { return bytes(36) }
-                    // The same small DNG peaked at 221 and 232 MB above idle. Large photos already have room.
-                    if photo.format != "RAF", photo.edits.cameraNoise.mixed {
-                        return max(243_000_000, bytes(24, plus: 80e6))
-                    }
-                    return bytes(24)
+                    if self == .tiff { return max(least, bytes(36)) }
+                    let cleaned = photo.format != "RAF" && photo.edits.cameraNoise.mixed
+                    return max(least, bytes(24, plus: cleaned ? 85e6 : 64e6))
                 case "JPG", "JPEG", "HEIC", "TIF", "TIFF", "PNG":
                     // Finished photos also hold a float RGB plane. Mask
                     // workspaces can exceed 64 bytes/pixel on small photos.
