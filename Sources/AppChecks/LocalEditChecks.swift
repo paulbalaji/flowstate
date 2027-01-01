@@ -751,15 +751,30 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard let undone = lib.active else { throw Failure("No photo after Undo") }
     try matches(undone, "after Undo")
 
+    // A drive reported missing before mouse-down prevents the edit.
+    try FileManager.default.removeItem(at: undone.url)
+    lib.monitor?.request()
+    try waitFor("The monitor didn't notice the missing RAW") { lib.originalOffline }
+    try drag(by: 20) {
+        guard lib.draft == nil else { throw Failure("Noise started a drag on a known offline RAW") }
+    }
+    guard lib.active?.edits == undone.edits, try saved(undone) == undone.edits else { throw Failure("Noise edited a known offline RAW") }
+    guard try shown() != nil else { throw Failure("A known offline RAW lost its picture") }
+
     lib.select(photos[1])
-    try waitFor("No second RAW") { lib.viewer.hasEngineFrame(photos[1]) }
-    // Without room for the original Noise has to read it again. It's gone by then.
+    try waitFor("No second RAW") { try lib.viewer.hasEngineFrame(photos[1]) && shown() != nil }
+    // With just the reduced frame left, a quick drag loses the drive after the slider moves.
     try result("Closing the original") { await lib.viewer.engine.retainOnly(nil) }
-    try FileManager.default.removeItem(at: photos[1].url)
     var held: Edits?
-    try drag(by: 20) { held = lib.draft?.edits }
+    try drag(by: 20) {
+        held = lib.draft?.edits
+        guard held?.cameraNoise.mixed == true else { throw Failure("Noise didn't move before the drive went away") }
+        try FileManager.default.removeItem(at: photos[1].url)
+        lib.monitor?.request()
+    }
     try waitFor("Nothing says that Noise is approximate") { lib.engineState?.state == .offline && lib.engineState?.cleaning == true || lib.originalOffline }
-    guard lib.active?.edits.cameraNoise.mixed == true, try shown() != nil else { throw Failure("Noise without an original lost the edit or the picture") }
+    guard lib.active?.edits.cameraNoise.mixed == true else { throw Failure("Noise lost the edit when the drive left during a drag") }
+    guard try shown() != nil else { throw Failure("Noise lost the picture when the drive left during a drag") }
     guard let held, try saved(photos[1]) == held else { throw Failure("The saved Noise isn't what the slider showed") }
 
     // Opened with Noise, and nothing without it is in memory. The slider can't change the photo, so nothing is saved.

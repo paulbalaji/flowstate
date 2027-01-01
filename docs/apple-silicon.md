@@ -78,7 +78,7 @@ Develop keeps the original camera samples for changes to colour noise reduction.
 
 Copy releases the original samples after applying Colour Noise to a private high ISO RAW. Grid keeps them, because releasing them slowed down the first draw.
 
-Consecutive JPEG or TIFF exports of the same RAW with matching Colour Noise and no brush strokes can share the filtered frame.
+Consecutive JPEG or TIFF exports of one RAW without brush strokes can share a filtered frame when Colour Noise, Noise Amount and Noise masks match.
 
 Copies that verify the same digest can render together as soon as the first decode finishes. Reusing the file bytes also requires an unchanged, precise file stamp.
 

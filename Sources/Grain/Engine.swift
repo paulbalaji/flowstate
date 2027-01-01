@@ -316,6 +316,9 @@ package final class EngineFrame: @unchecked Sendable {
 
     func holds(_ edits: Edits) -> Bool { noise == wanted(edits) }
 
+    /// A quick tile can add Noise after the profile, but cannot undo a different copy's Noise.
+    func plain(for edits: Edits) -> Bool { noise.mix == nil && colour == edits.rawColour }
+
     /// Only export and import filter the decoded frame in place, and never ask for another.
     func untouched() throws -> Decoded {
         guard root.noise == CameraNoise() else { throw Failure.unreadableOriginal }
@@ -978,9 +981,8 @@ package actor EngineQueue {
     /// What stays on show without the original that Noise needs. Everything else is as edited.
     /// The filter after the profile comes close on a frame without Noise. One that holds some can't change it any more.
     nonisolated func standIn(_ photo: Photo) throws -> (frame: EngineFrame, source: Imaging.Preview.Source)? {
-        let colour = photo.edits.rawColour
-        let plain = held(photo.digest) { $0.colour == colour && $0.noise.mix == nil }
-        guard let frame = (plain ?? held(photo.digest) { $0.colour == colour })?.frame else { return nil }
+        let plain = held(photo.digest) { $0.plain(for: photo.edits) }
+        guard let frame = (plain ?? held(photo.digest) { $0.colour == photo.edits.rawColour })?.frame else { return nil }
         return (try frame.whole.repaired(photo.edits.repairs), plain == nil ? .earlierNoise : .approximateNoise)
     }
 
@@ -1091,7 +1093,7 @@ package actor EngineQueue {
         try Task.checkCancellation()
         let quick = retain == .none && !refine
         func ready() -> EngineFrame? {
-            self.ready(photo) ?? (quick ? held(photo.digest) { $0.colour == photo.edits.rawColour }?.frame : nil)
+            self.ready(photo) ?? (quick ? held(photo.digest) { $0.plain(for: photo.edits) }?.frame : nil)
         }
         if let frame = ready() { return (.ready, nil, frame) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil, nil) }
@@ -1103,7 +1105,7 @@ package actor EngineQueue {
             if let reason = readFailure(photo) { return (.failed(reason), nil, nil) }
         }
         let lacking = decoded(photo.digest)?.needsBytes(photo.edits) == true, away = stamp == nil && lacking
-        if away, let plain = held(photo.digest, where: { $0.colour == photo.edits.rawColour && $0.noise.mix == nil }) { return (.offline, nil, plain.frame) }
+        if away, let plain = held(photo.digest, where: { $0.plain(for: photo.edits) }) { return (.offline, nil, plain.frame) }
         let moving = moving && photo.edits.cameraNoise.mix != nil
         var verified = false
         do {
