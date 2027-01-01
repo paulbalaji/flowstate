@@ -51,6 +51,7 @@ package struct PhotoBudget {
         return lock
     }()
     var waiting = [Request]()
+    private var lastWasGrid: Bool?
     private var running = [Work: Int]()
     private var reserved: UInt64 = 0
     private var pressure = false
@@ -84,7 +85,7 @@ package struct PhotoBudget {
     //
     // `lastDraw` is any picture, also for somebody who only looks through photos. A second reader waits for it,
     // because it takes memory and processor time from the next photo.
-    private var pause: (viewer: ObjectIdentifier, until: DispatchTime, lastWasGrid: Bool)?
+    private var pause: (viewer: ObjectIdentifier, until: DispatchTime)?
     private static let slowPicture = DispatchTimeInterval.milliseconds(25), slowGap = DispatchTimeInterval.milliseconds(700)
     private var slow = false, lastStart = DispatchTime(uptimeNanoseconds: 1)
     private var editing = Set<ObjectIdentifier>()
@@ -132,16 +133,18 @@ package struct PhotoBudget {
         // A passive redraw (including Navigator and the histogram on return
         // from Export) needs its turn, but no gap for another pointer sample.
         guard let until = shared.withLock({ $0.drew(viewer, interactive: interactive, since: start, at: .now()) }) else { return }
-        DispatchQueue.global().asyncAfter(deadline: until) {
-            update { if $0.pause?.until == until { $0.pause = nil } }
-        }
+        wake(at: until)
+    }
+
+    private static func wake(at deadline: DispatchTime) {
+        DispatchQueue.global().asyncAfter(deadline: deadline) { update { _ in } }
     }
 
     mutating func drew(_ viewer: ObjectIdentifier, interactive: Bool, since start: DispatchTime, at now: DispatchTime) -> DispatchTime? {
         lastDraw = now
         guard interactive else { return nil }
         let until = now + .milliseconds(200)
-        pause = (viewer, until, pause?.lastWasGrid ?? false)
+        pause = (viewer, until)
         lastEdit = now
         if start + Self.slowPicture < now { slow = true }
         return until
@@ -168,7 +171,7 @@ package struct PhotoBudget {
             let result = change(&queue)
             return (result, queue.admit(at: .now()))
         }
-        if let wake = admission.wake { DispatchQueue.global().asyncAfter(deadline: wake) { update { _ in } } }
+        if let deadline = admission.wake { wake(at: deadline) }
         for request in admission.ready { request.turn(true) }
         return result
     }
@@ -176,16 +179,20 @@ package struct PhotoBudget {
     // Every Grid source needs a place, including a saved proxy that
     // turns out to need the original for a mask or a refinement.
     private func nextRequest() -> Int? {
-        // Give a visible tile the first turn. While scrolling, alternate with the oldest other photo.
-        if let pause {
-            return waiting.firstIndex { ($0.work == .grid) != pause.lastWasGrid } ?? waiting.indices.first
-        }
         let gridFull = running[.grid, default: 0] >= EngineQueue.limit
         let eligible = waiting.indices.lazy.filter { !gridFull || self.waiting[$0].work != .grid }
+        // Thumbnails take turns with the oldest other job until the queue empties,
+        // even if the drag ends or the next draw takes more than 200 ms.
+        if let lastWasGrid {
+            return eligible.first { (waiting[$0].work == .grid) != lastWasGrid } ?? eligible.first
+        }
         return eligible.min { waiting[$0].work.priority < waiting[$1].work.priority }
     }
 
     mutating func admit(at now: DispatchTime) -> (ready: [Request], wake: DispatchTime?) {
+        defer { if waiting.isEmpty { lastWasGrid = nil } }
+        if pause != nil, lastWasGrid == nil { lastWasGrid = false }
+        if let pause, pause.until <= now { self.pause = nil }
         guard screens.isEmpty, !waiting.isEmpty, pause == nil || !slow || lastStart + Self.slowGap <= now else { return ([], nil) }
         var ready = [Request]()
         let mac = ProcessInfo.processInfo
@@ -203,6 +210,7 @@ package struct PhotoBudget {
             let extra = places[next.id].map { $0.cost - $0.charge } ?? next.bytes
             if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit { break }
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes), at: now)
+            if lastWasGrid != nil { lastWasGrid = next.work == .grid }
             count += 1
             // Sibling reads can finish together. Reacquire their one
             // photo place once, even when pressure permits only one.
@@ -220,7 +228,6 @@ package struct PhotoBudget {
             screens.insert(id)
         } else {
             running[place.work, default: 0] += 1
-            pause?.lastWasGrid = place.work == .grid
             (lastStart, slow) = (now, false)
         }
         reserved -= places[id]?.charge ?? 0

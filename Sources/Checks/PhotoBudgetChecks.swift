@@ -34,6 +34,12 @@ extension Checks {
         screen = nil
         PhotoBudget.memoryPressure(false)
         try editingChecks(viewer)
+        for gb in [8, 16, 24, 48] {
+            for gap in [50, 150, 199, 201, 250, 600] {
+                for tile in [20, 250, 400] { try turns(viewer, gb: gb, gap: gap, tile: tile) }
+            }
+        }
+        print("PASS thumbnails and exports take turns across the 200 ms draw deadline")
     }
 
     /// Drive a private queue between draws. Picture checks use the shared one at the same time.
@@ -98,6 +104,37 @@ extension Checks {
         }
         queue.release(previous, finishing: true)
         print("PASS tiles alternate with the oldest other photo for a minute of scrolling during a drag")
+    }
+
+    // One place even between drags. Ten exports are queued before the first thumbnail.
+    private static func turns(_ viewer: Imaging, gb: Int, gap: Int, tile: Int) throws {
+        var queue = PhotoBudget()
+        let limit = PhotoBudget.limit(UInt64(gb) << 30)
+        func ask(_ work: PhotoBudget.Work) {
+            let id = UUID()
+            queue.waiting.append(.init(id: id, ticket: id, work: work, bytes: limit, limit: limit, turn: { _ in }))
+        }
+        for _ in 0..<10 { ask(.export) }
+        ask(.grid)
+        var now = DispatchTime(uptimeNanoseconds: 1_000_000_000)
+        _ = queue.drew(ObjectIdentifier(viewer), interactive: true, since: now, at: now)
+        var draw = now + .milliseconds(gap)
+        for turn in 0..<20 {
+            let expected: PhotoBudget.Work = turn.isMultiple(of: 2) ? .grid : .export
+            let ready = queue.admit(at: now).ready
+            guard ready.map(\.work) == [expected] else {
+                throw Failure("FAIL \(gb) GB, draws \(gap) ms, tiles \(tile) ms, turn \(turn + 1) expected \(expected), got \(ready.map(\.work))")
+            }
+            if expected == .grid { ask(.grid) }
+            now = now + .milliseconds(expected == .grid ? tile : 250)
+            while draw <= now {
+                // The timer can fire while a photo still owns the place.
+                guard queue.admit(at: draw).ready.isEmpty else { throw Failure("FAIL extra start") }
+                _ = queue.drew(ObjectIdentifier(viewer), interactive: true, since: draw, at: draw)
+                draw = draw + .milliseconds(gap)
+            }
+            queue.release(ready[0].id, finishing: true)
+        }
     }
 
     /// Stop the file call itself. Keep every blocked thread until the healthy project has finished.
