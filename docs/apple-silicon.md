@@ -138,6 +138,8 @@ After scrolling stops on Macs with 16 to under 24 GiB, Grid can decode two RAWs 
 
 Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
 
+Grid and the filmstrip can ask for the same edited RAW at once. After admission, they share a draw only for the same photo, original revision, edits and requested quality. The second view gives back its reservation while it waits and tries again if the first view cancels. A reduction that arrives while a reader waits to unpack can supply a quick tile, but cannot replace Fit.
+
 From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
 
 On smaller Macs and under memory pressure, Grid prepares one original at a time.
