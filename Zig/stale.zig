@@ -806,10 +806,12 @@ const fit_rows = [_]Row{
     .{ .name = "Texture after grain and a stroke", .makes = .fit, .states = &.{ painted(1, .{ .exposure = 1 }, .{ .texture = 40, .grain = 90, .size = 100 }), painted(1, .{ .exposure = 1 }, .{ .texture = 40 }), painted(2, .{ .exposure = 1 }, .{ .texture = 40 }), painted(2, .{ .exposure = 1 }, .{ .texture = 90 }) } },
     .{ .name = "a stroke with Texture", .makes = .patch, .states = &strokes(.{ .texture = 60 }, .{}) },
     .{ .name = "a stroke under Texture", .makes = .patch, .states = &strokes(.{ .exposure = 1 }, .{ .texture = 40 }) },
-    .{ .name = "a stroke under Sharpening", .makes = .patch, .states = &strokes(.{ .exposure = 1 }, .{ .sharpen = 90, .radius = 3 }) },
+    .{ .name = "a stroke of Sharpening", .makes = .patch, .states = &strokes(.{ .sharpness = 50 }, .{ .sharpen = 90, .radius = 3 }) },
     .{ .name = "a stroke that removes noise", .makes = .patch, .states = &strokes(.{ .noise = 90 }, .{}) },
     .{ .name = "a stroke in a small picture", .makes = .patch, .states = &strokes(.{ .texture = 60 }, .{ .edge = 80 }) },
     // These redraw the whole picture.
+    // Exposure can change the noise measurement used by Sharpening everywhere.
+    .{ .name = "a stroke under Sharpening", .makes = .fit, .states = &strokes(.{ .exposure = 1 }, .{ .sharpen = 90, .radius = 3 }) },
     .{ .name = "a stroke on a cropped photo", .makes = .fit, .states = &strokes(.{ .texture = 60 }, .{ .crop = .{ 0.4, 0.3, 1, 1 } }) },
     .{ .name = "a stroke under Glow", .makes = .fit, .states = &strokes(.{ .exposure = 1 }, .{ .glow = some_glow }) },
     .{ .name = "a stroke with several wide controls", .makes = .fit, .states = &strokes(.{ .dehaze = 50 }, .{ .clarity = 40 }) },
@@ -837,7 +839,7 @@ const detail_rows = [_]Row{
     // Room for the neighbours that Texture reads. The grain has to be drawn again, although nothing about it changed.
     .{ .name = "Texture under grain", .makes = .section, .states = &.{ .{ .s = .{ .grain = 60 } }, .{ .s = .{ .grain = 60, .texture = 40 } } } },
     .{ .name = "Glow without its light, then without Glow", .makes = .section, .states = &.{ .{ .s = .{ .texture = 40, .straighten = 1 } }, .{ .s = .{ .texture = 40, .crop = .{ 0.45, 0.4, 1, 1 }, .glow = some_glow }, .unlit = true }, .{ .s = .{ .texture = 40, .crop = .{ 0.45, 0.4, 1, 1 } } } } },
-    .{ .name = "Fit after lending its light", .makes = .lender, .states = &.{.{ .s = .{ .texture = 40, .sharpen = 60, .glow = some_glow } }} },
+    .{ .name = "Fit after lending its light", .makes = .lender, .states = &.{.{ .s = .{ .texture = 40, .glow = some_glow } }} },
 };
 
 const whole_rows = [_]Row{
@@ -1041,6 +1043,8 @@ test "Fit shows no stale pixel after random edits" {
 }
 
 test "100% shows no stale pixel after random edits" {
+    // Borrowed light cannot describe the noise across the whole photo.
+    try std.testing.expect(!preview.sg_preview_local(&.{ .texture = 40, .sharpen = 60, .glow = some_glow }));
     try walk(Detail);
 }
 
