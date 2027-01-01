@@ -510,41 +510,43 @@ const Patches = struct {
 /// differences cancel constant colour and linear gradients. Compare the
 /// quieter patches in two brightness bands, rejecting black and clipping.
 pub fn estimate(m: Mosaic) ?Model {
-    return estimatePatches(u16, m.samples, m.width, m.black, m.white, m.scale, m.repairs);
+    return estimateCrop(m, 0, 0, m.width, m.height);
+}
+
+/// The same RGGB squares as the cropped camera frame, before its measured
+/// greens change. The rectangle starts on red and lies inside the mosaic.
+pub fn estimateCrop(m: Mosaic, x: usize, y: usize, w: usize, h: usize) ?Model {
+    return estimatePatches(u16, m.samples, m.width, .{ x, y }, w, h, m.black, m.white, m.scale, m.repairs);
 }
 
 // With no calibrated gain or noise profile, measure the camera RGB that
 // the preview will actually average. Keep the same two-pixel spacing to
 // reduce correlation between interpolated neighbours.
 pub fn estimateCamera(pixels: []const Camera, w: usize, codes: Scale) ?Model {
-    return estimateUnrepaired(pixels, w, codes, null);
+    if (w == 0) return null;
+    return estimatePatches(Camera, pixels, w, .{ 0, 0 }, w, pixels.len / w, 0, 65535, codes, null);
 }
 
-pub fn estimateUnrepaired(pixels: []const Camera, w: usize, codes: Scale, repairs: ?*const Repairs) ?Model {
-    return estimatePatches(Camera, pixels, w, 0, 65535, codes, repairs);
-}
-
-fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u16, white: u16, codes: Scale, repairs: ?*const Repairs) ?Model {
+fn estimatePatches(comptime Pixel: type, raw: []const Pixel, stride: usize, origin: [2]usize, w: usize, h: usize, black: u16, white: u16, codes: Scale, repairs: ?*const Repairs) ?Model {
     const side = 32;
-    if (w < side or raw.len / w < side or white <= black) return null;
-    const h = raw.len / w;
+    if (w < side or h < side or white <= black) return null;
     const scale = 1 / @as(f64, @floatFromInt(white - black));
     var model = Model{ .a = undefined, .b = undefined };
     for (0..3) |c| {
         var samples: [side * side]Patch = undefined;
         var n: usize = 0;
         for (0..side) |row| {
-            const top = 2 * ((2 * row + 1) * (h - side) / (4 * side)) + c / 2;
+            const top = origin[1] + 2 * ((2 * row + 1) * (h - side) / (4 * side)) + c / 2;
             next: for (0..side) |column| {
-                const left = 2 * ((2 * column + 1) * (w - side) / (4 * side)) + @min(1, c);
+                const left = origin[0] + 2 * ((2 * column + 1) * (w - side) / (4 * side)) + @min(1, c);
                 if (repairs) |r| if (r.overlaps(left, top, 31)) continue;
                 var sum: f64 = 0;
                 var ss: f64 = 0;
                 for (0..8) |j| {
                     for (0..8) |i| {
-                        const k = (top + 4 * j) * w + left + 4 * i;
+                        const k = (top + 4 * j) * stride + left + 4 * i;
                         var square: [4]u16 = undefined;
-                        for (&square, [_]usize{ k, k + 2, k + 2 * w, k + 2 * w + 2 }) |*v, at| v.* = if (Pixel == u16) raw[at] else raw[at][c].stored;
+                        for (&square, [_]usize{ k, k + 2, k + 2 * stride, k + 2 * stride + 2 }) |*v, at| v.* = if (Pixel == u16) raw[at] else raw[at][c].stored;
                         const a, const b, const d, const e = @as([4]f64, @as(@Vector(4, f64), @floatFromInt(codes.many(4, square))));
                         if (@max(a, b, d, e) >= @as(f64, @floatFromInt(white))) continue :next;
                         sum += a + b + d + e;
@@ -680,6 +682,34 @@ test "a mosaic gives back its shot and read noise across eight stops, beside tex
     }
     @memset(raw, 15000);
     try std.testing.expect(try estimateMosaic(.of(raw, w, raw.len / w, 512, 15000, @splat(1))) == null);
+}
+
+test "shot and read noise use the rebuilt mosaic beside a clipped lamp" {
+    const t = std.testing;
+    const w = 384;
+    const raw = try t.allocator.alloc(u16, w * w);
+    defer t.allocator.free(raw);
+    const frame = try t.allocator.alloc(Camera, raw.len);
+    defer t.allocator.free(frame);
+    // A noisy ISO 6400 exposure. The lamp clips just below sensor white.
+    var gen = std.Random.DefaultPrng.init(6400);
+    for (raw, 0..) |*v, i| {
+        const x = i % w;
+        const y = i / w;
+        const signal = 0.4 * std.math.exp2(-6 * @as(f64, @floatFromInt(x)) / w);
+        const noise = gen.random().floatNorm(f64) * @sqrt(0.001 * signal + 3e-6);
+        v.* = if (x < 96 and y < 96) 14950 else @intFromFloat(@round(512 + 14488 * (signal + noise)));
+    }
+    var grid = @import("raw_shadows.zig").Grid{};
+    defer grid.deinit(t.allocator);
+    const m = try Mosaic.init(t.allocator, raw, w, w, 512, 15000, .{ 0.5, 1, 0.65 }, &grid);
+    try t.expectEqual(Scale.rebuilt, m.scale);
+    try @import("bayer.zig").rggb(m, frame);
+    const rebuilt = (try estimateMosaic(m)).?;
+    try t.expect(!std.meta.eql(m.original.?.noise.?.a, rebuilt.a));
+    const actual = (try measure(m, frame)).?;
+    try t.expectEqual(rebuilt.a, actual.a);
+    try t.expectEqual(rebuilt.b, actual.b);
 }
 
 test "the cut at black is undone for counted and for blurred light" {

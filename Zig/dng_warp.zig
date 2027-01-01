@@ -501,6 +501,7 @@ pub fn exifSensitivity(exif: Ifd) !u32 {
 
 pub const Q3Calibration = struct {
     estimated: bool,
+    has_list: bool,
     noise: ?@import("raw_noise.zig").Model = null,
     profile: dcp.Profile,
     neutral: [3]f64,
@@ -549,6 +550,7 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
         if (value.* < 0.001) return error.UnsupportedDng;
     }
     if (neutral[1] != 1) return error.UnsupportedDng;
+    const defects = try @import("dng_reader.zig").q3Defects(raw, 9536, 6344, null, null);
     return .{
         .noise = @import("raw_noise.zig").fromDng(raw) catch null,
         .profile = .{
@@ -557,7 +559,8 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
             .illuminant1 = light1,
             .illuminant2 = light2,
         },
-        .estimated = try @import("dng_reader.zig").q3Defects(raw, 9536, 6344, null, null),
+        .estimated = defects.estimated,
+        .has_list = defects.has_list,
         .neutral = neutral,
     };
 }

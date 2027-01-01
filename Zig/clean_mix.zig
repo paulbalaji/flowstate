@@ -226,7 +226,8 @@ test "the first step of Noise can't be seen at ISO 102,400" {
     };
     for (0..2) |frame| {
         const area = side * side;
-        const mosaic = Mosaic.of(codes[frame * area ..][0..area], side, side, black, white, neutral);
+        var mosaic = Mosaic.of(codes[frame * area ..][0..area], side, side, black, white, neutral);
+        if (frame == 0) mosaic.original = .{ .noise = try @import("raw_noise.zig").estimateMosaic(mosaic) };
         try @import("bayer.zig").rggb(mosaic, wrap(frames[frame * area ..][0..area]));
     }
     var seen: [side * side]f64 = undefined;

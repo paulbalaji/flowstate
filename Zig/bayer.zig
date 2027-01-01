@@ -132,6 +132,7 @@ pub fn restore(m: Mosaic, output: []Camera, black: [4]u16, alternate: ?[]const C
         clipped: [4]u16,
         limit: u16,
         second: ?[]const Camera,
+        keep_green: bool,
         scale: f32,
         light: Scale,
 
@@ -178,7 +179,13 @@ pub fn restore(m: Mosaic, output: []Camera, black: [4]u16, alternate: ?[]const C
             // just below 65535. Retain the phase offset at other pedestals.
             const exact = @select(u32, clipped, @select(u32, base == pedestal, @as(Light, @splat(65535)), whole), whole);
             const own: [n]Sample = @bitCast(light.closeMany(n, exact));
-            inline for (own, 0..) |v, k| self.pixels[i + k][((x + k) & 1) + (y & 1)] = v;
+            inline for (own, 0..) |v, k| {
+                const channel = ((x + k) & 1) + (y & 1);
+                const site = &self.pixels[i + k][channel];
+                // Interpolation rounds, this step truncates. One code can
+                // differ without a pull. Always restore clipped pedestals.
+                if (!(self.keep_green and channel == 1 and !clipped[k] and apart(site.stored, v.stored) > 1)) site.* = v;
+            }
         }
     };
     const common = std.mem.min(u16, &black);
@@ -190,6 +197,7 @@ pub fn restore(m: Mosaic, output: []Camera, black: [4]u16, alternate: ?[]const C
         .clipped = black,
         .limit = m.white,
         .second = alternate,
+        .keep_green = pullsGreen(m),
         .scale = 65535.0 / @as(f32, @floatFromInt(m.white - common)),
         .light = m.scale,
     };
@@ -249,6 +257,7 @@ fn interpolate(levels: Levels, m: Mosaic, output: []Camera, settings: Settings) 
         .output = output,
         .neutral = neutral,
         .noise = settings.noise,
+        .green = .of(m),
         .directions = settings.directions,
     };
     if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
@@ -257,6 +266,54 @@ fn interpolate(levels: Levels, m: Mosaic, output: []Camera, settings: Settings) 
     runPass(.green, &frame, parallel);
     runPass(.colour, &frame, parallel);
 }
+
+pub fn pullsGreen(m: Mosaic) bool {
+    return Green.of(m).weight != 0;
+}
+
+// Only original Bayer frames have a measured noise model. At middle grey
+// fade in between one and two 8-bit steps of noise in linear light.
+const Green = extern struct {
+    shot: f32 = 0,
+    read: f32 = 0,
+    weight: f32 = 0,
+    near: i32 = 0,
+
+    fn of(m: Mosaic) Green {
+        const original = m.original orelse return .{};
+        const noise = original.noise orelse return .{};
+        const variance = 0.18 * noise.a[1] + noise.b[1];
+        const strength = std.math.clamp((variance * 255 * 255 - 1) / 3, 0, 1);
+        if (strength == 0) return .{};
+        const span: f64 = @floatFromInt(m.white - m.black);
+        return .{
+            .shot = @floatCast(@max(noise.a[1], 1e-7) * span),
+            .read = @floatCast(noise.b[1] * span * span + 1.0 / 12.0),
+            .weight = @floatCast(0.15 / 4.0 * strength * 65535 / span),
+            .near = @import("raw_rebuild.zig").nearClip(m),
+        };
+    }
+
+    // The four nearest greens are diagonal. Count the noise of both
+    // samples. A difference of four to five standard deviations fades out.
+    fn pull(self: Green, levels: Levels, c: i32, measured: u32, neighbours: [4]i32) u32 {
+        if (c >= self.near or std.mem.max(i32, &neighbours) >= self.near) return measured;
+        var sum: f32 = 0;
+        for (neighbours) |v| {
+            const d: f32 = @floatFromInt(v - c);
+            const signal: f32 = @floatFromInt(@max(0, v + c - 2 * levels.black));
+            const variance = 2 * self.read + self.shot * signal;
+            sum += d * std.math.clamp((25 - d * d / variance) / 9, 0, 1);
+        }
+        // A site below black is still signed when we add a signed difference.
+        const base: f32 = if (c < levels.black)
+            @as(f32, @floatFromInt(c - levels.black)) * 65535 / @as(f32, @floatFromInt(levels.white - levels.black))
+        else
+            @floatFromInt(measured);
+        const value = base + self.weight * sum;
+        return @intFromFloat(@round(std.math.clamp(value, 0, 65535)));
+    }
+};
 
 const Sensor = extern struct {
     width: u32,
@@ -272,6 +329,7 @@ const Sensor = extern struct {
     low: u32,
     knee: u32,
     top: i32,
+    green: Green,
 };
 
 extern fn sg_metal_bayer(raw: [*]const u16, rgb: [*]Camera, sensor: *const Sensor, mode: u32) bool;
@@ -293,6 +351,7 @@ fn reconstructMetal(frame: *const Frame) !void {
         .low = @intFromBool(frame.noise.low_iso_colour),
         .knee = levels.light.knee,
         .top = levels.top(),
+        .green = frame.green,
     };
     const mode: u32 = if (levels.relative) 1 else if (levels.profile_green) 3 else if (levels.edge_green) 2 else 0;
     if (!sg_metal_bayer(frame.raw.ptr, frame.output.ptr, &sensor, mode)) return error.Metal;
@@ -306,6 +365,7 @@ const Frame = struct {
     output: []Camera,
     neutral: [3]f64,
     noise: Q3Noise,
+    green: Green = .{},
     directions: DirectionMode = .local,
 
     fn directionRatio(self: *const Frame, y: usize) f64 {
@@ -414,7 +474,11 @@ fn greenStrip(levels: Levels, frame: *const Frame, begin: usize, end: usize, sta
                 } else greenEstimate(levels, c, n, h, v, interior);
                 pixel.* = levels.light.closeRgb(if (y & 1 == 0) .{ measured, green, 0 } else .{ 0, green, measured });
             } else {
-                pixel.* = levels.light.closeRgb(.{ 0, measured, 0 });
+                const green = if (frame.green.weight == 0 or x == 0 or y == 0 or x + 1 == width or y + 1 == height) measured else frame.green.pull(levels, c, measured, .{
+                    opened(levels, rows[1][left]),  opened(levels, rows[3][left]),
+                    opened(levels, rows[1][right]), opened(levels, rows[3][right]),
+                });
+                pixel.* = levels.light.closeRgb(.{ 0, green, 0 });
             }
         }
     }
@@ -1404,4 +1468,52 @@ fn compareMetal(width: usize, height: usize) !void {
             }
         }
     };
+}
+
+test "noisy measured green follows nearby greens at Noise zero, except beside clipped light" {
+    const t = std.testing;
+    const w = 128;
+    const allocator = std.heap.page_allocator;
+    const raw = try allocator.alloc(u16, w * w);
+    defer allocator.free(raw);
+    const rgb = try allocator.alloc(Camera, raw.len);
+    defer allocator.free(rgb);
+    const i = 64 * w + 65;
+    var random = std.Random.DefaultPrng.init(12);
+    for (raw, 0..) |*v, k| v.* = @intCast(2400 + 12 * (k % w) + random.random().uintLessThan(u16, 900));
+    const dark = 33 * w + 32;
+    raw[dark] = 400;
+    for ([_]usize{ dark - w - 1, dark - w + 1, dark + w - 1, dark + w + 1 }) |j| raw[j] = 500;
+    raw[i] = 3512;
+    for ([_]usize{ i - w - 1, i - w + 1, i + w - 1, i + w + 1 }) |j| raw[j] = 3712;
+    for ([_]bool{ false, true }) |clipped| {
+        if (clipped) raw[i + w + 1] = 16896;
+        var grid = @import("raw_shadows.zig").Grid{};
+        defer grid.deinit(t.allocator);
+        const m = try Mosaic.init(t.allocator, raw, w, w, 512, 16896, @splat(1), &grid);
+        for ([_]bool{ false, true }) |metal| {
+            if (metal) {
+                if (comptime @import("builtin").os.tag != .macos) continue;
+                try reconstructMetal(&.{
+                    .levels = .{ .black = m.black, .white = m.white, .light = m.scale },
+                    .raw = raw,
+                    .width = w,
+                    .height = w,
+                    .output = rgb,
+                    .neutral = m.neutral,
+                    .noise = .{},
+                    .green = .of(m),
+                });
+            } else try rggb(m, rgb);
+            restore(m, rgb, @splat(m.black), null);
+            try t.expectEqual(@as(u16, if (clipped) 11999 else 12120), rgb[i][1].stored);
+            try t.expectEqual(@as(u16, 0), rgb[dark][1].stored);
+        }
+        try t.expectEqual(@as(u16, 3512), raw[i]);
+        var quiet = m;
+        quiet.original.?.noise = .{ .a = @splat(1e-5), .b = @splat(1e-8) };
+        try rggb(quiet, rgb);
+        restore(quiet, rgb, @splat(m.black), null);
+        try t.expectEqual(@as(u16, 11999), rgb[i][1].stored);
+    }
 }

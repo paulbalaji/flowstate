@@ -75,7 +75,7 @@ Version 10 rebuilds clipped highlights. The list stays the same because clipping
 
 Version 11 changes Saturation on warm colours. Check the photo and its snapshots, including active masks. Skip Monochrome and matching masks whose adjustments cancel out. Zig and Metal combine the slider and mask values before adjusting colour once, after the grey mix and before grading.
 
-It also moves Noise onto the mosaic. It lists every RAW except RAF where the photo or a mask adds Noise, because a project can’t tell offline which RAWs hold a mosaic. A mask that could only take Noise away changes nothing. Leica Q3 photos above ISO 8,000 are listed without Noise, too, because [noise cut off at zero](raw-noise.md#colour-noise) no longer counts as dead pixels.
+It also moves Noise onto the mosaic. It lists every RAW except RAF where the photo or a mask adds Noise, because a project can’t tell offline which RAWs hold a mosaic. A mask that could only take Noise away changes nothing. Above ISO 400 or when the ISO is missing, it lists these RAWs even at Noise 0 because [measured greens](raw-noise.md#noise) can change. This can include linear DNGs that draw as before.
 
 ### Saved previews
 

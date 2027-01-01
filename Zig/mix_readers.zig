@@ -44,6 +44,28 @@ fn distance(photo: *const Noisy, frame: *const raw.Prepared, samples: []const sa
     return @sqrt(sum / count);
 }
 
+test "the cleaned frame keeps its noise calibration when the original greens change" {
+    const dng = @import("dng_warp.zig");
+    for ([_][2]u32{ .{ 0, w | h << 16 }, .{ 2, 96 | 80 << 16 }, .{ 1, 96 | 80 << 16 }, .{ 0, 16 | 16 << 16 } }) |crop| {
+        const photo = try Noisy.init(false);
+        defer photo.deinit();
+        const data = &photo.bytes;
+        const at = 10 + 12 * @as(usize, data[8]);
+        dng.field(data, at, .little, 50719, 3, 2, crop[0]);
+        dng.field(data, at + 12, .little, 50720, 3, 2, crop[1]);
+        data[8] += 2;
+        const frame = try prepare(&photo.bytes);
+        defer raw.sg_raw_release(frame);
+        const pair = try clean(frame, &photo.bytes);
+        defer raw.sg_raw_release(pair);
+        // Without a NoiseProfile the camera estimate samples measured sites.
+        // The reference decode keeps them all, including the noisy greens.
+        const reference = try @import("dng_reader.zig").prepare(try dng.Ifd.root(&photo.bytes), null);
+        defer std.heap.page_allocator.free(reference.colour.storage);
+        try t.expectEqual(reference.noise, pair.noise);
+    }
+}
+
 test "a second decode gives the cleaned frame, in the codes of the first" {
     for ([_]bool{ false, true }) |lamp| {
         const photo = try Noisy.init(lamp);
@@ -498,4 +520,62 @@ test "local sharpening on a cleaned mosaic follows Noise under Texture and match
         const expected = full[(rect.y + y) * settled.width + rect.x + x];
         for (expected, actual[y * rect.width + x]) |a, b| try t.expect(@max(a, b) - @min(a, b) <= 257);
     };
+}
+
+test "a listed green is filled before Noise zero and excluded from calibration" {
+    const dng = @import("dng_warp.zig");
+    const photo = try Noisy.init(false);
+    defer photo.deinit();
+    const data = &photo.bytes;
+    const at = 10 + 12 * @as(usize, data[8]);
+    dng.field(data, at, .little, 51008, 7, 40, 400);
+    data[8] += 1;
+    const words = [_]u32{ 1, 5, 0x01030000, 0, 20, 0, 1, 0, 64, 65 };
+    for (words, 0..) |word, k| std.mem.writeInt(u32, data[400 + 4 * k ..][0..4], word, .big);
+    const i = 64 * w + 65;
+    const pixels = data[data.len - 2 * w * h ..];
+    std.mem.writeInt(u16, pixels[2 * i ..][0..2], 0, .little);
+    for ([_]usize{ i - 2, i + 2 }) |k| std.mem.writeInt(u16, pixels[2 * k ..][0..2], 3512, .little);
+    const other = i + 8;
+    std.mem.writeInt(u16, pixels[2 * other ..][0..2], 3512, .little);
+    for ([_]usize{ i, other }) |j| {
+        for ([_]usize{ j - w - 1, j - w + 1, j + w - 1, j + w + 1 }) |k|
+            std.mem.writeInt(u16, pixels[2 * k ..][0..2], 3712, .little);
+    }
+
+    // Compare before the final colour pass, which also changes green.
+    const reader = @import("dng_reader.zig");
+    const root = try dng.Ifd.root(data);
+    const reference = try reader.prepare(root, null);
+    defer std.heap.page_allocator.free(reference.colour.storage);
+    var grid = @import("raw_shadows.zig").Grid{};
+    defer grid.deinit(std.heap.page_allocator);
+    const frame = try reader.prepare(root, &grid);
+    defer std.heap.page_allocator.free(frame.colour.storage);
+    // The list fills from the row. The pull then uses the four diagonals.
+    try t.expectEqual(13107, reference.colour.storage[i][1].stored);
+    try t.expect(frame.colour.storage[i][1].stored > reference.colour.storage[i][1].stored);
+    try t.expectEqual(frame.colour.storage[other][1], frame.colour.storage[i][1]);
+    try t.expectEqual(reference.noise, frame.noise);
+    const unmasked = @import("raw_noise.zig").estimateCamera(reference.colour.storage, w, .{});
+    try t.expect(!std.meta.eql(unmasked, frame.noise));
+}
+
+test "a listed green in every patch leaves no camera noise estimate" {
+    const dng = @import("dng_warp.zig");
+    const photo = try Noisy.init(false);
+    defer photo.deinit();
+    const data = &photo.bytes;
+    dng.field(data, 10 + 12 * @as(usize, data[8]), .little, 51008, 7, 112, 400);
+    data[8] += 1;
+    const words = [_]u32{ 1, 5, 0x01030000, 0, 92, 0, 0, 5 };
+    for (words, 0..) |word, k| std.mem.writeInt(u32, data[400 + 4 * k ..][0..4], word, .big);
+    for ([_]u32{ 28, 60, 92, 124, 156 }, 0..) |x, j| {
+        for ([_]u32{ 0, x, h, x + 8 }, 0..) |word, k|
+            std.mem.writeInt(u32, data[432 + 16 * j + 4 * k ..][0..4], word, .big);
+    }
+    const frame = try prepare(data);
+    defer raw.sg_raw_release(frame);
+    try t.expect(frame.noise == null);
+    try t.expect(frame.chroma_calibration == null);
 }

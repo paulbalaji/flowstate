@@ -166,6 +166,7 @@ const Geometry = struct {
     estimated: *bool,
     lens_warning: ?*bool = null,
     repairs: ?*Repairs = null,
+    has_list: ?*bool = null,
 
     fn missed(self: Geometry, id: u32) void {
         if (isLens(id)) {
@@ -927,7 +928,9 @@ const Defects = struct {
             return;
         }
         // Validate the entire record before allocating or touching the mask.
-        if (!try markListed(op.data, g, red, null) or check) return;
+        if (!try markListed(op.data, g, red, null)) return;
+        if (g.has_list) |present| present.* = true;
+        if (check) return;
         if (self.sites.len == 0) {
             self.sites = try allocator.alloc(Site, g.width * g.height);
             @memset(self.sites, .original);
@@ -1090,11 +1093,12 @@ fn mosaicCorrections(raw: Ifd, tag: u16, g: Geometry, red: usize, samples: []u16
 
 // Add and Develop parse exactly the same records. Add passes no sensor
 // buffer and does no interpolation or image-sized allocation.
-pub fn q3Defects(raw: Ifd, w: usize, h: usize, samples: ?[]u16, repairs: ?*Repairs) !bool {
+pub fn q3Defects(raw: Ifd, w: usize, h: usize, samples: ?[]u16, repairs: ?*Repairs) !struct { estimated: bool, has_list: bool } {
     var estimated = false;
-    const g = Geometry{ .width = w, .height = h, .top = 0, .left = 0, .w = w, .h = h, .x = 0, .y = 0, .cols = w, .rows = h, .estimated = &estimated, .repairs = repairs };
+    var has_list = false;
+    const g = Geometry{ .width = w, .height = h, .top = 0, .left = 0, .w = w, .h = h, .x = 0, .y = 0, .cols = w, .rows = h, .estimated = &estimated, .repairs = repairs, .has_list = &has_list };
     try correctMosaic(raw, 51008, g, 0, samples, true);
-    return estimated;
+    return .{ .estimated = estimated, .has_list = has_list };
 }
 
 fn correctMosaic(raw: Ifd, tag: u16, g: Geometry, red: usize, samples: ?[]u16, comptime q3: bool) !void {
@@ -1245,11 +1249,27 @@ fn cameraFrame(raw: Ifd, geometry: Geometry, red: usize, neutral: [3]f64, found:
         }
         try mosaicCorrections(raw, 51009, g, red, active);
         reflect(u16, active, g.w, red);
+        const bayer = @import("bayer.zig");
         const repairs = if (repaired.marked.len != 0) &repaired else null;
-        const sensor = try Mosaic.prepare(allocator, active, g.w, g.h, 0, 65535, neutral, found, repairs);
-        try @import("bayer.zig").rggb(sensor, camera);
-        // The repairs still line up before reflection, warp and crop.
-        if (repairs != null) measured = noise.estimateUnrepaired(camera, g.w, sensor.scale, repairs);
+        var mosaic = try Mosaic.prepare(allocator, active, g.w, g.h, 0, 65535, neutral, found, repairs);
+        if (repairs != null) {
+            // The repair marks line up with the full RGGB mosaic here,
+            // before pulling greens, reflecting, warping or cropping.
+            measured = noise.estimate(mosaic);
+        } else if (bayer.pullsGreen(mosaic)) {
+            // Both frames share a calibration. Match estimateCamera's sites
+            // before interpolation, or preserve its inputs if we can't.
+            if (red == 0 and (g.x | g.y) & 1 == 0 and raw.find(51022) == null)
+                measured = noise.estimateCrop(mosaic, g.x, g.y, g.cols, g.rows);
+            if (measured == null) {
+                // noiseModel can reject a profile with a positive floor
+                // in all three channels in favour of the camera estimate.
+                const recorded = noise.fromDng(raw) catch null;
+                if (recorded == null or @min(recorded.?.b[0], recorded.?.b[1], recorded.?.b[2]) > 0)
+                    mosaic.original = null;
+            }
+        }
+        try bayer.rggb(mosaic, camera);
     }
     reflect(Camera, camera, g.w, red);
     if (found) |grid| {
@@ -1259,7 +1279,7 @@ fn cameraFrame(raw: Ifd, geometry: Geometry, red: usize, neutral: [3]f64, found:
     }
     const scale: Scale = if (found) |grid| grid.scale else .{};
     const pixels = try crop(raw, g, camera, scale);
-    if (repaired.marked.len == 0) measured = noise.estimateCamera(pixels, g.cols, scale);
+    if (repaired.marked.len == 0 and measured == null) measured = noise.estimateCamera(pixels, g.cols, scale);
     return .{ pixels, measured };
 }
 
@@ -1387,6 +1407,7 @@ pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
         .colour = .{ .storage = pixels },
         .iso = dng.sensitivity(root) catch 0,
         .noise = model,
+        .noise_sampled = true,
     };
 }
 

@@ -142,7 +142,7 @@ extension Checks {
     private static func updateListChecks(_ root: URL) async throws {
         struct Example {
             let version: Int, raw: Bool, name: String, listed: Bool
-            var profile: String?, snapshot = false, q3: Double?, change: (inout Edits) -> Void = { _ in }
+            var profile: String?, snapshot = false, iso: Double?, raf: Bool, change: (inout Edits) -> Void = { _ in }
         }
         func finish(_ settings: [WritableKeyPath<FinishingEdits, Double>: Double], _ crop: CropFraming? = nil) -> (inout Edits) -> Void {
             { edits in
@@ -169,8 +169,8 @@ extension Checks {
         }
         let inset = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 0), right = CropFraming(rect: [0.5, 0.3, 0.95, 0.8], angle: 0)
         var examples = [Example]()
-        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, snapshot: Bool = false, q3: Double? = nil, _ change: @escaping (inout Edits) -> Void = { _ in }) {
-            examples += kinds.map { Example(version: version, raw: $0, name: name, listed: listed, profile: profile, snapshot: snapshot, q3: q3, change: change) }
+        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, snapshot: Bool = false, iso: Double? = 100, raf: Bool = false, _ change: @escaping (inout Edits) -> Void = { _ in }) {
+            examples += kinds.map { Example(version: version, raw: $0, name: name, listed: listed, profile: profile, snapshot: snapshot, iso: iso, raf: raf, change: change) }
         }
         let raw = [true], jpeg = [false], both = [true, false]
         // 0.1.0 drew finished pictures with Core Image.
@@ -273,8 +273,8 @@ extension Checks {
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finished)) as? [String: Any] ?? [:]
         fields["url"] = folder.appending(path: "listed.dng").absoluteString
         let camera = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
-        fields["camera"] = "LEICA Q3"
-        let leica = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        fields["url"] = folder.appending(path: "listed.raf").absoluteString
+        let fuji = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         // Saved by 0.12.0 after moving Colour Noise from 25 to zero by hand.
         let saved = #"{"centerY":0.5,"crop":"Original","lens":true,"centerX":0.5,"contrast":1,"turns":0,"exposure":0,"warmth":0,"saturation":1}"#
         var off = camera
@@ -348,9 +348,14 @@ extension Checks {
         add(10, raw, "a mask that could only take Noise away", false, mask(#""noise":-30"#))
         add(10, raw, "Colour Noise", false, finish([\.chroma: 100]))
         add(10, raw, "Exposure in a mask", false, mask(#""exposure":1"#))
-        add(10, raw, "ISO 100,000 on a Leica Q3", true, q3: 100_000)
-        add(10, raw, "ISO 12,500 on a Leica Q3", true, q3: 12_500)
-        add(10, raw, "ISO 8,000 on a Leica Q3", false, q3: 8_000)
+        add(10, raw, "Noise off at ISO 400", false, iso: 400)
+        add(10, raw, "Noise off at ISO 401", true, iso: 401)
+        add(10, raw, "Noise off without ISO", true, iso: nil)
+        add(10, raw, "RAF without ISO", false, iso: nil, raf: true)
+        add(10, jpeg, "without ISO", false, iso: nil)
+        add(10, raw, "Noise at ISO 6,400", true, iso: 6_400, finish([\.luminance: 10]))
+        add(10, raw, "RAF at ISO 6,400", false, iso: 6_400, raf: true)
+        add(10, jpeg, "ISO 6,400", false, iso: 6_400)
         add(10, jpeg, "Noise", false, finish([\.luminance: 10]))
         add(10, raw, "Noise only in a snapshot", true, snapshot: true, finish([\.luminance: 10]))
         add(10, raw, "Saturation and Noise", true) {
@@ -360,6 +365,7 @@ extension Checks {
         }
         fields["url"] = folder.appending(path: "offline.arw").absoluteString
         fields["camera"] = "ILCE-7"
+        fields["exif"] = ["iso": 100] // Test the ARW rule on its own, without the missing ISO rule.
         var sony = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         sony.rendering = Rendering(version: 10)
         var sharpened = sony.copyVersion()
@@ -380,8 +386,8 @@ extension Checks {
         for target in [8, Rendering.current] {
             let examples = examples.filter { ($0.version < 8) == (target == 8) }
             let photos = examples.enumerated().map { index, example in
-                var photo = example.q3 == nil ? example.raw ? camera : finished : leica
-                if let iso = example.q3 { photo.exif = CameraSettings(serial: nil, focalLength: nil, aperture: nil, iso: iso, shutter: nil) }
+                var photo = example.raf ? fuji : example.raw ? camera : finished
+                if let iso = example.iso { photo.exif = CameraSettings(serial: nil, focalLength: nil, aperture: nil, iso: iso, shutter: nil) }
                 photo.virtualCopy = "\(index)"
                 photo.edits = Edits()
                 example.change(&photo.edits)

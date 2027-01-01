@@ -62,12 +62,13 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 10, in 0.16.0. Clipped colours are rebuilt on every Bayer mosaic.
         // A project cannot tell offline whether anything in a photo clipped.
         { photo, _ in photo.isRaw && photo.format != "RAF" },
-        // 11, in 0.17.0. Sharpening, warm colours, mosaic Noise and the Q3 black level at high ISO.
+        // 11, in 0.17.0. Sharpening, warm colours, mosaic Noise and measured greens in noisy photos.
         { photo, _ in
             // A project cannot tell offline which Sony lens tables will change the picture.
             if photo.format == "ARW" { return true }
             let mosaic = photo.isRaw && photo.format != "RAF"
-            if mosaic && photo.displayCamera == "Leica Q3" && (photo.cameraSettings.iso ?? 0) > 8_000 { return true }
+            // ISO is a guide. Offline we can't measure noise or rule out linear DNGs.
+            if mosaic, photo.cameraSettings.iso.map({ $0 > 400 }) ?? true { return true }
             func affected(_ edits: Edits) -> Bool {
                 edits.sharpens || (mosaic && edits.cameraNoise.mixed) ||
                     (!edits.profile.isMonochrome && (edits.saturation != 1 || edits.masks?.changesSaturation == true))

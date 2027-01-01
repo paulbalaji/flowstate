@@ -67,7 +67,7 @@ extension Checks {
     }
 
     // Public Fotopolis Q3 at ISO 100,000, opcode 4 only. Hash the same
-    // 64 × 64 lamp crop as 49df2eb2, without distributing the photograph.
+    // 64 × 64 lamp crop with constant repair alone as the reference.
     private static func checkQ3Noise(_ original: Photo, engine: Imaging) async throws {
         guard original.digest == "9d446623824dc6719e349d72d67bbce572ca00bdc4a588835dc10f99e088acab" else { return }
         var options = ExportOptions()
@@ -75,8 +75,8 @@ extension Checks {
         options.space = .proPhoto
         options.longEdge = 0
         for (level, digest) in [
-            (0, "c55d7287037f546d53a97ac0f596e3358f0638bc8c43885d870375d77e13fbdc"),
-            (50, "3291876529ac2d0bf9f917e201353c23ce1f4186b9512761580e6616c798164b")
+            (0, "4a52095c5c523cdc1f54fc44ccafbe707275d7f3a4fb025cc990b2c8987b9f53"),
+            (50, "3361accf78cbcab07e97ce66a94beff80f20b2b48db4b18b6468733387d8ae02")
         ] {
             var photo = original
             photo.edits.finishing?.luminance = Double(level)

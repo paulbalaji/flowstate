@@ -216,21 +216,27 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
         defer pages.discard(allocator, raw);
         var repaired = Repairs{};
         defer repaired.deinit();
-        const measuring = model != null or (shadows != null and shadows.?.cleaning != null);
+        const measuring = model != null or shadows != null;
         _ = try reader.q3Defects(try dng.q3Raw(data), width, height, raw, if (measuring) &repaired else null);
         const repairs = if (repaired.marked.len != 0) &repaired else null;
         if (shadows) |grid| try grid.capture(allocator, raw, width, width, height, 512, 16383, false);
+        const original = if (shadows) |grid| grid.cleaning == null else false;
+        if (!original) {
+            if (model) |m| {
+                var input = @import("mosaic.zig").Mosaic.of(raw, width, height, 512, 16383, neutral);
+                input.repairs = repairs;
+                m.* = try raw_noise.estimateMosaic(input);
+            }
+        }
+        const sensor = try @import("mosaic.zig").Mosaic.prepare(allocator, raw, width, height, 512, 16383, neutral, shadows, repairs);
         var settings = noise;
         if (model) |m| {
-            var input = @import("mosaic.zig").Mosaic.of(raw, width, height, 512, 16383, neutral);
-            input.repairs = repairs;
-            m.* = try raw_noise.estimateMosaic(input);
+            if (sensor.original) |first| m.* = first.noise;
             if (noise.iso == 0 and noise.colour) {
                 settings.iso = raw_noise.q3Iso(m.*);
                 settings.low_iso_colour = settings.iso >= 100 and settings.iso <= 500;
             }
         }
-        const sensor = try @import("mosaic.zig").Mosaic.prepare(allocator, raw, width, height, 512, 16383, neutral, shadows, repairs);
         if (relative)
             try bayer.q3Relative(sensor, frame, settings)
         else
@@ -580,6 +586,17 @@ test "Q3 constant alone leaves the noise measurement unchanged" {
     try std.testing.expectEqual(0, repairs.marked.len);
 }
 
+test "Q3 constant repair and an empty list do not need a listed noise measurement" {
+    var file: [1148]u8 = undefined;
+    file[0..1092].* = dng.q3CalibrationFixture();
+    try std.testing.expect(!(try dng.q3Calibration(file[0..1092])).has_list);
+    dng.field(&file, 850, .little, 51008, 7, 56, 1092);
+    const words = [_]u32{ 2, 4, 0x01030000, 0, 8, 0, 0, 5, 0x01030000, 1, 12, 0, 0, 0 };
+    for (words, 0..) |v, i| std.mem.writeInt(u32, file[1092 + 4 * i ..][0..4], v, .big);
+    const cal = try dng.q3Calibration(&file);
+    try std.testing.expect(!cal.estimated and !cal.has_list);
+}
+
 test "Q3 accepts a listed rectangle larger than a zero cluster and skips damaged lists" {
     var file: [1164]u8 = undefined;
     file[0..1092].* = dng.q3CalibrationFixture();
@@ -592,10 +609,14 @@ test "Q3 accepts a listed rectangle larger than a zero cluster and skips damaged
         for (words, 0..) |v, i| std.mem.writeInt(u32, file[1092 + 4 * i ..][0..4], if (change != 0 and i == change) 9999 else v, .big);
         file[1092 + 9 * 4 + 3] = optional;
         const warning = change != 0 and optional == 0;
-        try std.testing.expectEqual(warning, (try dng.q3Calibration(&file)).estimated);
+        const cal = try dng.q3Calibration(&file);
+        try std.testing.expectEqual(warning, cal.estimated);
+        try std.testing.expectEqual(change == 0, cal.has_list);
         var raw: [w * w]u16 = @splat(2000);
         raw[108 * w + 108] = 16000;
-        try std.testing.expectEqual(warning, try reader.q3Defects(try dng.q3Raw(&file), w, w, &raw, null));
+        const opened = try reader.q3Defects(try dng.q3Raw(&file), w, w, &raw, null);
+        try std.testing.expectEqual(warning, opened.estimated);
+        try std.testing.expectEqual(cal.has_list, opened.has_list);
         try std.testing.expectEqual(@as(u16, if (change == 0) 2000 else 16000), raw[108 * w + 108]);
     };
 }
