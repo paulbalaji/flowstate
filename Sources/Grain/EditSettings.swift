@@ -2,24 +2,26 @@ import Foundation
 import os
 import GrainZig
 
-// A panel owns the cache only while its tiles or film sliders are visible.
-// An in-flight render retains its own table until Metal has finished.
+// Only visible tiles and sliders keep tables warm. Dropping the cache
+// also keeps a late tile render from putting its table back after a fold.
 package final class FilmCache: @unchecked Sendable {
-    private struct Current: Sendable { weak var cache: FilmCache? }
-    private static let current = OSAllocatedUnfairLock(initialState: Current())
+    private static let state = OSAllocatedUnfairLock(initialState: (users: 0, cache: FilmCache?.none))
     fileprivate let tables = NSCache<NSString, FilmTable>()
     private init() { tables.countLimit = 12 }
 
-    package static func shared() -> FilmCache {
-        current.withLock {
-            if let cache = $0.cache { return cache }
-            let cache = FilmCache()
-            $0.cache = cache
-            return cache
+    package static func showing(_ visible: Bool) {
+        state.withLock {
+            $0.users += visible ? 1 : -1
+            if $0.users == 0 {
+                $0.cache?.tables.removeAllObjects()
+                $0.cache = nil
+            } else if $0.cache == nil {
+                $0.cache = FilmCache()
+            }
         }
     }
 
-    fileprivate static var active: FilmCache? { current.withLock { $0.cache } }
+    fileprivate static var active: FilmCache? { state.withLock { $0.cache } }
 }
 
 private final class FilmTable {

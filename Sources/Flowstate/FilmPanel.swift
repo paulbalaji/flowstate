@@ -31,7 +31,6 @@ struct FilmPanel: View {
     let photo: Photo
     let width: CGFloat
     @Binding var draft: Profile
-    @ViewState private var cache: FilmCache?
     @ViewState private var showing = false
     @ViewState private var cursor = 0
     @ViewState private var pointed: Profile?
@@ -86,13 +85,11 @@ struct FilmPanel: View {
                     if film.key != .b3 { DevelopSlider("Push", value: slider(\.push, film), range: 0...2, digits: 1) }
                     DevelopSlider("Film Grain", value: slider(\.grain, film), range: 0...100, neutral: 25)
                 }.padding(.top, expanded ? 5 : 0)
+                    .onAppear { FilmCache.showing(true) }
+                    .onDisappear { FilmCache.showing(false) }
             }
         }
         .padding(.bottom, expanded || draft.film != nil ? 7 : 0)
-        .onChange(of: expanded || showing || draft.film != nil, initial: true) {
-            cache = expanded || showing || draft.film != nil ? FilmCache.shared() : nil
-        }
-        .onDisappear { cache = nil }
         .onChange(of: photo.id) { showing = false; pointed = nil; endPreview() }
     }
 
@@ -163,7 +160,8 @@ struct FilmPanel: View {
             }
         }
         .padding(.horizontal, -3)
-        .onDisappear { pointed = nil; images = [:]; endPreview() }
+        .onAppear { FilmCache.showing(true) }
+        .onDisappear { FilmCache.showing(false); pointed = nil; images = [:]; endPreview() }
         .task(id: pointed) {
             guard let pointed else { endPreview(); return }
             if !previewing {
