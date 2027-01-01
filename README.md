@@ -2,11 +2,11 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.16.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.16.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.17.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.17.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-[0.16.0](https://flowstate.rocks/blog/0-16-0/) keeps more colour around bright lights in most RAWs. Copy shows the next photo sooner and finishes before the last full preview is ready.
+[0.17.0](https://flowstate.rocks/blog/0-17-0/) cleans up night photos before it works out colour. [Join overlapping RAWs](#merge-a-panorama) from one row or several. Keep editing or scrolling through Grid during export.
 
-**Updating from 0.15.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your edits stay, but some RAW photos can look different. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
+**Updating from 0.16.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your settings stay the same. Check **After update** for photos whose rendering may have changed, including night photos and portraits. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -116,7 +116,7 @@ New photos start in **Colour**. In **Basic → Profile**, point at a tile to see
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
-- New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. The Colour slider stays visible in Detail even at zero. Reset restores these defaults. On most RAWs **Noise Reduction → Amount** works on the sensor’s own data. The first use reads the original again. Existing photos keep their settings. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
+- New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. The Colour slider stays visible in Detail even at zero. Reset restores these defaults. On most RAWs **Noise Reduction → Amount** works on the sensor’s own data. The first use reads the original again. Existing photos keep their settings. At the same Amount you’ll see less noise, even some colour noise with Colour at 0. Check very dark areas at high ISO. They can get darker because noise used to lift them. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
 - **Sharpening** measures noise across the photo, even with Noise Reduction off. It adds less contrast to grainy areas and eases off near the lightest and darkest pixels of an edge. Raise **Edge mask** to sharpen only stronger edges. Film grain comes afterwards.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
@@ -143,7 +143,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.16.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.17.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -283,7 +283,7 @@ An eye marks the current proof and each photo shows its export result. A skip sy
 
 A stalled read in Develop lets exports from other drives continue when memory allows. Export can write new files while another drive sleeps. A matching filename can still make it wait. Before replacing a file, flowstate checks every project folder to protect your originals.
 
-In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Noise Reduction matches and none has brush strokes.
+When you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Noise Reduction matches and none has brush strokes.
 
 Export can work on up to three photos at once. It checks how much memory each photo needs, so one large photo needn’t slow down the whole batch. Replacements run one at a time. You can keep scrolling through the filmstrip while a batch exports. When you return to Grid after an edit, missing thumbnails start filling in straight away.
 
@@ -310,7 +310,7 @@ Press ⌘' to make a virtual copy. It shares the original file and has its own e
 
 ### Merge a panorama
 
-This isn’t in a release yet. Select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row or several, in any order. While flowstate reads the originals, it shows a first look if the previews it has saved are enough for one. Check the finished preview, then click **Merge**. Windows or tiles that all look the same can join in the wrong place.
+Select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row or several, in any order. While flowstate reads the originals, it shows a first look if the previews it has saved are enough for one. Check the finished preview, then click **Merge**. Windows or tiles that all look the same can join in the wrong place.
 
 The panorama is one DNG next to the first photo, named after it with `-Panorama`, and joins the same project. White balance and highlights stay adjustable as in any RAW. It starts without the edits of its photos, but photos you turned by 90° say which way is up. It keeps the capture time that Library shows for the first photo, and of the camera settings only those that all its photos share. The originals don’t change. Undo never deletes the file.
 
@@ -436,7 +436,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.16.0](https://flowstate.rocks/blog/0-16-0/), latest** · 1 January 2027 · More colour in bright skies, less waiting during Copy. Back up your projects first.
+- **[0.17.0](https://flowstate.rocks/blog/0-17-0/), latest** · 1 January 2027 · Finer grain in night photos, panoramas and faster exports while editing. Back up your projects first.
+- **[0.16.0](https://flowstate.rocks/blog/0-16-0/)** · 1 January 2027 · More colour in bright skies, less waiting during Copy. Back up your projects first.
 - **[0.15.0](https://flowstate.rocks/blog/0-15-0/)** · 31 December 2026 · Faster RAW exports that use less memory.
 - **[0.14.0](https://flowstate.rocks/blog/0-14-0/)** · 31 December 2026 · Rate photos during Copy, check focus faster in Loupe and open lossless JPEGs.
 - **[0.13.0](https://flowstate.rocks/blog/0-13-0/)** · 31 December 2026 · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail. Back up your projects first.
@@ -461,8 +462,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned for 0.17.0](https://flowstate.rocks/roadmap/#next)** · Noise reduction before colour is rebuilt, sharpening that leaves noise alone, more Saturation without turning skin orange, fewer colour fringes on Sony RAWs, faster exports while editing and panoramas. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
-- **[After that](https://flowstate.rocks/roadmap/#after)** · Film and double exposures are planned for 0.18.0. Parts of a preset and better shadows are also planned.
+- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Film, double exposures and opening up Shadows in backlit photos.
+- **[After that](https://flowstate.rocks/roadmap/#after)** · Parts of a preset and quicker sliders at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

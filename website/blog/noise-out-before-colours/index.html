@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The error against clean photos fell by 22% at the same settings">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-01T07:20:00Z">
+  <meta property="article:modified_time" content="2027-01-01T15:15:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.17.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/noise-out-before-colours/">
+  <meta property="og:title" content="We now take the noise out before there are any colours · flowstate">
+  <meta property="og:description" content="The error against clean photos fell by 22% at the same settings">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/noise-out-before-colours/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="We now take the noise out before there are any colours, Colour. The error against clean photos fell by 22% at the same settings. A grey tulip full of noise, the same one clean, then the same one in colour">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="The error against clean photos fell by 22% at the same settings">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>We now take the noise out before there are any colours · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/noise-out-before-colours/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2027-01-01T07:20:00Z">1 January 2027</time>, <a href="/blog/0-17-0/">0.17.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#a-grid-on-a-plain-grey-wall">A grid on a plain grey wall</a></li>
+            <li><a href="#two-greens-that-dont-quite-agree">Two greens that don’t quite agree</a></li>
+            <li><a href="#why-not-average-the-greens">Why not average the greens?</a></li>
+            <li><a href="#the-edge-of-a-lamp">The edge of a lamp</a></li>
+            <li><a href="#and-real-lamps">And real lamps?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>We now take the noise out before there are any colours</h1>
+        <p class="line">The error against clean photos fell by 22% at the same settings</p>
+      </div>
+      <!-- story -->
+<p>0.16.0 worked out the colours of a RAW first and then took out the noise. 0.17.0 has a new filter, and it goes first. We added noise to five clean photos and compared both versions with the originals. At the same settings the error fell by 22%. With Noise at 50, the Leica Q3 RAW we tested took longer to export in 0.17.0.</p>
+<p>In these RAW files each site on the camera sensor records one colour, red, green or blue. We work out the other two from neighbouring sites. That spreads each speck of noise over several pixels, and a clump of them can look a lot like detail. Before that, each site has its own noise and we know roughly how much to expect for that much light.</p>
+<figure class="bars" data-unit="" data-change="no">
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 3rem" aria-hidden="true">
+        <div>
+          <p>Noise 25</p>
+          <div><span>0.16.0</span><svg class="old" width="91.500%"><rect width="100%" height="100%"/></svg><span>5.49</span></div>
+          <div><span>0.17.0</span><svg class="new" width="74.167%"><rect width="100%" height="100%"/></svg><span>4.45</span></div>
+          <p>Noise 50</p>
+          <div><span>0.16.0</span><svg class="old" width="88.167%"><rect width="100%" height="100%"/></svg><span>5.29</span></div>
+          <div><span>0.17.0</span><svg class="new" width="68.667%"><rect width="100%" height="100%"/></svg><span>4.12</span></div>
+          <p>Noise 75</p>
+          <div><span>0.16.0</span><svg class="old" width="92.167%"><rect width="100%" height="100%"/></svg><span>5.53</span></div>
+          <div><span>0.17.0</span><svg class="new" width="68.000%"><rect width="100%" height="100%"/></svg><span>4.08</span></div>
+          <p>All three</p>
+          <div><span>0.16.0</span><svg class="old" width="90.667%"><rect width="100%" height="100%"/></svg><span>5.44</span></div>
+          <div><span>0.17.0</span><svg class="new" width="70.333%"><rect width="100%" height="100%"/></svg><span>4.22</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">2</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">4</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">6</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>0.16.0</th><th>0.17.0</th></tr></thead>
+<tbody>
+<tr><th>Noise 25</th><td>5.49</td><td>4.45</td></tr>
+<tr><th>Noise 50</th><td>5.29</td><td>4.12</td></tr>
+<tr><th>Noise 75</th><td>5.53</td><td>4.08</td></tr>
+<tr><th>All three</th><td>5.44</td><td>4.22</td></tr>
+</tbody>
+</table>
+<figcaption>How far the result is from the clean photo, as a root mean square error in grey on a scale to 255. Less is better. Averages over five crops from each of five photos taken at ISO 100, with noise measured at ISO 6400 added. Public samples from <a href="https://www.dkamera.de/testbericht/canon-eos-5d-mark-iv/beispielaufnahmen.html">dkamera</a>, <a href="https://rawdb.dnglab.org/sets/Sony/ILCE-7M4">RawDB</a>, <a href="https://www.photographyblog.com/reviews/leica_q3_review">Photography Blog</a>, <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Lightcraft</a> and <a href="https://foto-download.heise.de/df1904/html/kameras.htm">Heise</a>.</figcaption>
+</figure>
+<p>The error fell in all five photos at all three settings. But the same number on the slider needn’t take out the same amount of noise. So we also aimed both versions at the same amount left on flat patches and got 5.67 against 4.38. We missed that target by more than 0.1% in 6 of 15 cases in the old version and 4 of 15 in the new one, so it’s close, not an exact match.</p>
+<p>How did we choose the order? In a trial build on 31 December the old filter scored 5.68, the new one 4.72 after the colours and 4.38 before them. We changed the filter again before the release.</p>
+<h2 id="a-grid-on-a-plain-grey-wall">A grid on a plain grey wall</h2>
+<p>An early trial of the new filter left something behind. Drag the slider all the way left, then slowly back to the right to see a grid appear as we take the noise out.</p>
+<figure class="own" id="wall">
+<style>
+#wall canvas, #wall img { display: block; width: 100%; height: auto; aspect-ratio: 174 / 100; margin-bottom: var(--step) }
+#wall div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--half) var(--step) }
+#wall p { font-variant-numeric: tabular-nums }
+</style>
+<img src="/blog/noise-out-before-colours/wall.png" width="696" height="400" alt="Cloudy grey with a fine, regular grid all over it, two pixels wide">
+<label for="wall-share">Share of the filtered wall</label>
+<input id="wall-share" type="range" min="0" max="100" value="100">
+<div><label><input type="checkbox"> Bring the two greens level</label><button type="button">New noise</button></div>
+<p id="wall-left" role="status" data-longest="100% of the noise is left.">9% of the noise is left.</p>
+<figcaption>Only the green sites, and the gaps between them filled with the average of their neighbours. We stretch the contrast each time. The percentage is what’s left of the original standard deviation across all the green sites. <span class="play">Move the slider back to 0, then up again slowly.</span> We rewrote the filter for this page and checked the two greens against flowstate’s code. Tick the box for what 0.17.0 does.</figcaption>
+<script>
+{
+  const box = document.getElementById('wall'), [share, levelled] = box.querySelectorAll('input'), canvas = document.createElement('canvas')
+  const wide = 90, high = 52, margin = 16, W = 124, H = 84
+  const shot = [.0024, .0022, .0022, .0026], read = [9e-6, 8e-6, 8e-6, 1e-5], wall = [.099, .18, .18, .126], four = [0, 1, 2, 3]
+  const sigma = (light, c) => Math.sqrt(shot[c] * Math.max(light, 0) + read[c])
+  const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
+  let seed = 1
+  const random = () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
+  const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random())
+  const plane = () => new Float32Array(W * H * 4), at = (x, y, c) => (y * W + x) * 4 + c
+  const mirror = (p, count) => { const q = Math.abs(p - margin); return margin + (q >= count ? 2 * count - 2 - q : q) }
+  function border(p) {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (const c of four) p[at(x, y, c)] = p[at(mirror(x, wide), mirror(y, high), c)]
+  }
+  // 1. Every block becomes the average of blocks around it that look alike.
+  function search(light) {
+    const strength = plane(), out = plane(), kernel = [.25, .5, .25]
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (const c of four) {
+      let mean = 0
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) mean += kernel[i] * kernel[j] * light[at(mirror(x, wide) + i - 1, mirror(y, high) + j - 1, c)]
+      strength[at(x, y, c)] = sigma(mean, c)
+    }
+    const around = plane(), apart = new Float32Array(16)
+    for (let y = 0; y < H - 1; y++) for (let x = 0; x < W - 1; x++) for (const c of four) around[at(x, y, c)] = ((strength[at(x, y, c)] + strength[at(x + 1, y, c)] + strength[at(x, y + 1, c)] + strength[at(x + 1, y + 1, c)]) / 4) ** 2
+    for (let y0 = margin; y0 < margin + high; y0 += 2) for (let x0 = margin; x0 < margin + wide; x0 += 2) {
+      const sum = new Float32Array(16), weights = [0, 0, 0, 0], most = [0, 0, 0, 0]
+      for (let y = y0 - 7; y <= y0 + 7; y++) for (let x = x0 - 7; x <= x0 + 7; x++) {
+        if (x === x0 && y === y0) continue
+        for (let v = 0; v < 4; v++) for (let u = 0; u < 4; u++) {
+          let d = 0
+          const here = at(x0 + u - 1, y0 + v - 1, 0), there = at(x + u - 1, y + v - 1, 0)
+          for (let c = 0; c < 4; c++) { const off = light[here + c] - light[there + c]; d += off * off / ((around[at(x0, y0, c)] + around[at(x, y, c)]) * 36) }
+          apart[v * 4 + u] = d
+        }
+        for (const t of four) {
+          const u = t % 2, v = t >> 1
+          let d = 0
+          for (let row = v; row < v + 3; row++) d += apart[row * 4 + u] + apart[row * 4 + u + 1] + apart[row * 4 + u + 2]
+          const weight = Math.exp(-4 * Math.max(d - 3, 0))
+          for (let c = 0; c < 4; c++) sum[t * 4 + c] += light[at(x + u, y + v, c)] * weight
+          weights[t] += weight
+          most[t] = Math.max(most[t], weight)
+        }
+      }
+      for (const t of four) for (const c of four) {
+        const own = Math.max(most[t], 1e-3), i = at(x0 + t % 2, y0 + (t >> 1), c)
+        out[i] = (sum[t * 4 + c] + light[i] * own) / (weights[t] + own)
+      }
+    }
+    border(out)
+    return out
+  }
+  // 2. What stands clear of the noise comes back.
+  const waves = [[.5, .5, .5, .5], [.653281482, .27059805, -.27059805, -.653281482], [.5, -.5, -.5, .5], [.27059805, -.653281482, .653281482, -.27059805]], half = Math.SQRT1_2
+  function split(g, i) {
+    const r = g[i], one = g[i + 1], two = g[i + 2], b = g[i + 3]
+    g[i] = (r + one + two + b) / 2; g[i + 1] = (r - b) * half; g[i + 2] = (one - two) * half; g[i + 3] = (one + two - r - b) / 2
+  }
+  function merge(g, i) {
+    const all = g[i] / 2, warm = g[i + 1] * half, green = g[i + 2] * half, rest = g[i + 3] / 2
+    g[i] = all + warm - rest; g[i + 1] = all + green + rest; g[i + 2] = all - green + rest; g[i + 3] = all - warm - rest
+  }
+  function turn(g, back) {
+    for (const step of [4, 16]) for (let i = 0; i < 64; i++) {
+      if ((i / step | 0) % 4) continue
+      const old = [g[i], g[i + step], g[i + 2 * step], g[i + 3 * step]]
+      for (let k = 0; k < 4; k++) {
+        let sum = 0
+        for (let x = 0; x < 4; x++) sum += old[x] * (back ? waves[x][k] : waves[k][x])
+        g[i + k * step] = sum
+      }
+    }
+  }
+  function detail(light, clean) {
+    const back = clean.slice(), limit = [6.25, 10.5625, 10.5625, 10.5625], gone = new Float64Array(64)
+    for (let y = margin - 3; y < margin + high; y++) for (let x = margin - 3; x < margin + wide; x++) {
+      const mean = [0, 0, 0, 0], place = i => at(x + (i >> 2) % 4, y + (i >> 4), i % 4)
+      for (let i = 0; i < 64; i++) { mean[i % 4] += clean[place(i)] / 16; gone[i] = light[place(i)] - clean[place(i)] }
+      const noise = mean.map(sigma)
+      for (let i = 0; i < 64; i++) gone[i] /= noise[i % 4]
+      for (let i = 0; i < 64; i += 4) split(gone, i)
+      turn(gone, false)
+      if (!gone.some((value, i) => value * value > limit[i % 4])) continue
+      for (let i = 0; i < 64; i++) gone[i] *= Math.max(0, 1 - limit[i % 4] / Math.max(gone[i] * gone[i], 1e-4))
+      turn(gone, true)
+      for (let i = 0; i < 64; i += 4) merge(gone, i)
+      for (let i = 0; i < 64; i++) back[place(i)] += gone[i] * noise[i % 4] / 16
+    }
+    border(back)
+    return back
+  }
+  // 3. So does the wide average of what was taken away.
+  function tones(light, clean) {
+    const w = W / 4, h = H / 4
+    let low = new Float32Array(w * h * 4)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (const c of four) low[((y >> 2) * w + (x >> 2)) * 4 + c] += (light[at(x, y, c)] - clean[at(x, y, c)]) / 16
+    for (const down of [0, 1]) {
+      const from = low
+      low = from.map((_, i) => {
+        const c = i % 4, x = (i >> 2) % w, y = Math.floor((i >> 2) / w)
+        let sum = 0, total = 0
+        for (let d = -5; d <= 5; d++) {
+          const weight = Math.exp(-.5 * d * d / 1.416 ** 2)
+          sum += weight * from[(clamp(y + d * down, 0, h - 1) * w + clamp(x + d * (1 - down), 0, w - 1)) * 4 + c]
+          total += weight
+        }
+        return sum / total
+      })
+    }
+    return (x, y, c) => {
+      const u = clamp((x + .5) / 4 - .5, 0, w - 1), v = clamp((y + .5) / 4 - .5, 0, h - 1), i = u | 0, j = v | 0, k = Math.min(i + 1, w - 1), l = Math.min(j + 1, h - 1)
+      const get = (X, Y) => low[(Y * w + X) * 4 + c], top = get(i, j) + (u - i) * (get(k, j) - get(i, j)), bottom = get(i, l) + (u - i) * (get(k, l) - get(i, l))
+      return top + (v - j) * (bottom - top)
+    }
+  }
+  // 4. Both greens of a block are brought level.
+  function level(clean, tone) {
+    const smooth = [.004433, .054006, .242036, .39905, .242036, .054006, .004433], across = new Float32Array(W * H)
+    const uneven = (x, y) => {
+      const get = (X, Y, c) => clean[at(X, Y, c)]
+      const blueSide = (get(x, y, 2) + get(x + 1, y, 2) + get(x, y - 1, 2) + get(x + 1, y - 1, 2)) / 4
+      const redSide = (get(x, y, 1) + get(x - 1, y, 1) + get(x, y + 1, 1) + get(x - 1, y + 1, 1)) / 4
+      return ((get(x, y, 1) - blueSide) + (redSide - get(x, y, 2))) / 4
+    }
+    for (let y = 4; y < H - 4; y++) for (let x = 4; x < W - 4; x++) smooth.forEach((weight, i) => { across[y * W + x] += weight * uneven(x + i - 3, y) })
+    return (x, y, one, two) => {
+      let c = .25 * (tone(x, y, 1) - tone(x + .5, y - .5, 2) + tone(x - .5, y + .5, 1) - tone(x, y, 2))
+      smooth.forEach((weight, j) => { c += weight * across[(y + j - 3) * W + x] })
+      const green = Math.max((one + two) / 2, 0), limit = .5 * Math.sqrt((shot[1] + shot[2]) / 2 * green + (read[1] + read[2]) / 2) + .02 * green + 1e-9
+      return c * clamp(2 - Math.abs(c) / limit, 0, 1)
+    }
+  }
+  // The greens of the wall: as counted, cleaned, and cleaned and level.
+  function greens() {
+    const light = plane()
+    for (let y = 0; y < high; y++) for (let x = 0; x < wide; x++) for (const c of four) light[at(x + margin, y + margin, c)] = wall[c] + sigma(wall[c], c) * normal()
+    border(light)
+    const clean = detail(light, search(light)), tone = tones(light, clean), correct = level(clean, tone)
+    const out = [0, 1, 2].map(() => new Float32Array(wide * high * 2))
+    for (let y = 0; y < high; y++) for (let x = 0; x < wide; x++) {
+      const X = x + margin, Y = y + margin, i = (y * wide + x) * 2, pair = [1, 2].map(c => clean[at(X, Y, c)] + tone(X, Y, c)), c = correct(X, Y, ...pair)
+      out[0].set([light[at(X, Y, 1)], light[at(X, Y, 2)]], i)
+      out[1].set(pair, i)
+      out[2].set([pair[0] - c, pair[1] + c], i)
+    }
+    return out
+  }
+  let walls
+  const spread = values => { const mean = values.reduce((a, b) => a + b) / values.length; return Math.sqrt(values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / values.length) }
+  function show() {
+    const part = share.value / 100, clean = walls[levelled.checked ? 2 : 1], now = walls[0].map((value, i) => value + (clean[i] - value) * part)
+    const room = Math.round(box.clientWidth * devicePixelRatio), size = Math.ceil(room / 2 / wide), w = Math.ceil(room / size), h = 2 * high
+    const site = (x, y) => now[((y >> 1) * wide + (x >> 1)) * 2 + y % 2]
+    const green = (x, y) => (x + y) % 2 ? site(x, y) : (site(Math.abs(x - 1), y) + site(x + 1 < 2 * wide ? x + 1 : x - 1, y) + site(x, Math.abs(y - 1)) + site(x, y + 1 < h ? y + 1 : y - 1)) / 4
+    const mean = now.reduce((a, b) => a + b) / now.length, all = Float32Array.from({ length: w * h }, (_, i) => green(i % w, Math.floor(i / w)) - mean)
+    const top = all.map(Math.abs).sort()[Math.floor(all.length * .98)]
+    canvas.width = room
+    canvas.height = Math.round(room / 1.74)
+    const image = new ImageData(canvas.width, canvas.height), pixels = new Uint32Array(image.data.buffer)
+    for (let i = 0; i < pixels.length; i++) {
+      const grey = clamp(Math.round(128 + 127 * all[Math.floor(Math.floor(i / room) / size) * w + Math.floor(i % room / size)] / top), 0, 255)
+      pixels[i] = 0xff000000 | grey * 0x010101
+    }
+    canvas.getContext('2d').putImageData(image, 0, 0)
+    box.querySelector('[role=status]').textContent = `${Math.round(spread(now) / spread(walls[0]) * 100)}% of the noise is left.`
+  }
+  function start() {
+    walls = greens()
+    box.querySelector('img')?.replaceWith(canvas)
+    show()
+  }
+  canvas.setAttribute('role', 'img')
+  canvas.setAttribute('aria-describedby', 'wall-left')
+  canvas.setAttribute('aria-label', 'The green sites of the grey wall at the chosen mix')
+  box.addEventListener('input', () => { if (!walls) start(); show() })
+  box.querySelector('button').addEventListener('click', start)
+  new IntersectionObserver((entries, seen) => { if (entries.some(entry => entry.isIntersecting)) { seen.disconnect(); if (!walls) start() } }, { rootMargin: '400px' }).observe(box)
+  let width = box.clientWidth
+  new ResizeObserver(() => { if (walls && box.clientWidth !== width) show(); width = box.clientWidth }).observe(box)
+}
+</script>
+</figure>
+<p>We made the wall by adding random noise to a single shade of grey. Where did the grid come from?</p>
+<p>We’d already measured it in our test pictures and decided it was too faint to matter. Then we looked at 600%.</p>
+<h2 id="two-greens-that-dont-quite-agree">Two greens that don’t quite agree</h2>
+<p>Each block of four sites has a red, a blue and two greens. The new filter compares it with up to 224 nearby blocks and averages the ones that look alike. It does that separately for each position in the block.</p>
+<p>On our wall both greens should average out to the same grey. They nearly do. Say the green beside red comes out a little too bright and the one beside blue a little too dark. Which blocks will the filter pick when it moves one block along? Mostly the same ones. So it makes much the same mistake.</p>
+<p>Across a whole patch, every other row is brighter. That’s the grid. It repeats every two pixels. On the first wall the spread of the difference between the greens falls to 9% of what it was. Bring them level and it falls to 2%.</p>
+<p>In real photos, over squares of 16 by 16 blocks, the greens were up to 1.41 times as far apart as noise alone could explain. We checked 60 places for a pattern repeating every two pixels. How strong was it compared with patterns of nearly the same size? A score of 1 means it doesn’t stand out. In that trial the median went from 1.44 with the old filter to 4.79 with the new one.</p>
+<h2 id="why-not-average-the-greens">Why not average the greens?</h2>
+<p>Even a smooth change in light across the wall would make one green brighter than the other. Compare each green with the average of the other kind around it and a steady slope cancels out. That still leaves real patterns, like stripes two pixels wide in a piece of cloth.</p>
+<figure class="code" data-file="Zig/clean.zig" data-lines="389-397,415-421" data-commit="4369f88fb6dc92af929dd2cf36dd7db16683cf3d">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4369f88fb6dc92af929dd2cf36dd7db16683cf3d/Zig/clean.zig#L389-L397">Zig/clean.zig</a> <span>Lines 389 to 397 and 415 to 421</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>///</i></b><i> How far each green has to move to meet the other, a quarter of their</i>
+</span><span class="l"><b><i>///</i></b><i> distance. Each is compared with the mean of the other's four around it,</i>
+</span><span class="l"><b><i>///</i></b><i> so a slope in the picture doesn't count.</i>
+</span><span class="l"><span class="k">fn</span> <span class="f">uneven</span>(<wbr>p: <span class="t">Plane</span>, x: <span class="t">usize</span>, y: <span class="t">usize</span>) <span class="t">f32</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> v = p.at(x, y).*;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> blue_side = (<wbr>v[<span class="n"><wbr>2</span>] + <b>p.at(x + <span class="n">1</span>, y)[<span class="n">2</span>]</b> + <b>p.at(x, y - <span class="n">1</span>)[<span class="n">2</span>]</b> + <b>p.at(x + <span class="n">1</span>, y - <span class="n">1</span>)[<span class="n">2</span>])</b> / <span class="n">4</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> red_side = (<wbr>v[<span class="n"><wbr>1</span>] + <b>p.at(x - <span class="n">1</span>, y)[<span class="n">1</span>]</b> + <b>p.at(x, y + <span class="n">1</span>)[<span class="n">1</span>]</b> + <b>p.at(x - <span class="n">1</span>, y + <span class="n">1</span>)[<span class="n">1</span>])</b> / <span class="n">4</span>;
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">return</span> <b>((v[<span class="n">1</span>] - blue_side)</b> + <b>(red_side - v[<span class="n">2</span>]))</b> / <span class="n">4</span>;</mark>
+</span><span class="l">}
+</span><span class="l">…
+</span><span class="l"><b><i>//</i></b><i> A real pattern can look like uneven greens. Follow small</i>
+</span><span class="l"><b><i>//</i></b><i> differences in full, larger ones less and less.</i>
+</span><span class="l">…
+</span><span class="l"><mark>c <b>*=</b> std<wbr>.math<wbr>.clamp(<span class="n"><wbr>2</span> - <b><span class="f">@abs</span>(c)</b> / limit, <span class="n">0</span>, <span class="n">1</span>);</mark>
+</span><span class="l">at[<span class="n">1</span>] -= c;
+</span><span class="l">at[<span class="n">2</span>] += c;</span></code></pre>
+<figcaption>Here <code>v[1]</code> is the green beside red and <code>v[2]</code> the one beside blue. The correction <code>c</code> is averaged over about a block first.</figcaption>
+</figure>
+<p>We apply the full correction up to half the noise plus 2% of the light. After that we ease off, and at twice the limit we leave the pattern alone.</p>
+<p>On those 60 places we got the median down from 4.79 to 0.33. In the two places from one Nikon photo it was still 2.90. That trial let the correction go twice as far. There’s a catch. flowstate mixes some of the original photo back in. To get to 0.33 we’d also levelled the greens in that copy, which would need another 60 MB for a 60 megapixel photo.</p>
+<p>Could we see what we’d bought? We ran an automated blind comparison on 40 pairs twice. Both times we got no wins, no losses and 40 undecided.</p>
+<p>We dropped the extra pass. In a separate trial on 56 places at Noise 25, 50 and 75, the median was 0.37 with the pass and 1.34 without. At Noise 0 on those same places it was 1.44. Those are trial numbers. Here’s the release on the same 60 places:</p>
+<figure class="table">
+<table>
+<thead><tr><th>Pattern every two pixels</th><th>Noise 0</th><th>Noise on</th></tr></thead>
+<tbody>
+<tr><th>All 60 places</th><td>1.324</td><td>1.325</td></tr>
+<tr><th>The 56 from the separate trial</th><td>1.345</td><td>1.351</td></tr>
+<tr><th>Nikon photo, first place</th><td>1.66</td><td>1.37</td></tr>
+<tr><th>Nikon photo, second place</th><td>5.68</td><td>5.95</td></tr>
+</tbody>
+</table>
+<figcaption>0.17.0, medians in the first two rows. A score of 1 means the pattern doesn’t stand out. Noise at 25, 50 or 75, depending on the place. Colour Noise 25, no sharpening.</figcaption>
+</figure>
+<p>So noise reduction no longer adds a grid to the median place. The Nikon photo is still the exception. In one of its two places the pattern is strong before we do anything, and it comes out a little stronger.</p>
+<h2 id="the-edge-of-a-lamp">The edge of a lamp</h2>
+<p>Once a site fills up we don’t know how much light it missed. We can <a href="/blog/the-colour-of-a-clipped-cloud/">rebuild that from the other colours</a>, provided we can still tell which sites were full. At first we counted a site as full at 98.7% of the way from black to white, or at 96% beside a site of the same colour that reached 98.7%. The filter skipped each of those sites and its eight neighbours.</p>
+<p>At ISO 100,000 noise alone can fill a site well out into the glow.</p>
+<figure class="compare pixels" style="--across: 300">
+<div><p>Counted</p><img src="/blog/noise-out-before-colours/lamp-counted.png" width="300" height="180" alt="A round glow in grey, full of noise, brightest in the middle"></div>
+<div><p>Left alone</p><img src="/blog/noise-out-before-colours/lamp-spared.png" width="300" height="180" alt="The same glow with a large red disc on it. Its edge is ragged, with loose red specks outside"></div>
+<figcaption>A made-up lamp, 300 by 180 sites, enlarged. Red marks the sites that rule would leave alone. Even out in the glow we were leaving noise alone.</figcaption>
+</figure>
+<p>In the test we drew the lamp again on a square of 300 by 300 sites. We counted green sites at or above 90% of white, fitted a circle of the same area and divided the area on the wrong side by its circumference. Without noise reduction the edge strayed by 7.37 pixels. With noise reduction, as it was in the trial, it still strayed by 6.04.</p>
+<p>It took three special cases to leave all that noise in. On the graphics chip one of them could read neighbouring sites while other threads were writing to them. The comment said the answer wouldn’t change. We never saw a wrong pixel from it.</p>
+<p>If we rebuilt the light first, would the filter even need to know which sites had been full?</p>
+<figure class="code" data-file="Zig/mosaic.zig" data-lines="76-87" data-commit="cfa91edaf8ae636bd7655d1304633ffd443a6a09">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/cfa91edaf8ae636bd7655d1304633ffd443a6a09/Zig/mosaic.zig#L76-L87">Zig/mosaic.zig</a> <span>Lines 76 to 87</span></p><!-- /drawn -->
+<pre><code><span class="l"><mark><b><i>//</i></b><i> Rebuilt light says nothing about noise any more, so ask before.</i></mark>
+</span><span class="l"><span class="k">const</span> noise = <span class="k">if</span> (<wbr>grid<wbr>.cleaning) <b>|request|</b> <span class="k">try</span> request<wbr>.measure(<wbr>mosaic) <span class="k">else</span> <span class="k">null</span>;
+</span><span class="l">…
+</span><span class="l"><b><i>//</i></b><i> A core levelled for a guessed white would take on a tint.</i>
+</span><span class="l"><span class="k">if</span> (!grid.guessed_white) {
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span>mosaic<wbr>.scale = <span class="k">try</span> <span class="f">@import</span>(<span class="s"><wbr>"raw_rebuild<wbr>.zig"</span>)<wbr>.rebuild(<wbr>allocator, mosaic, samples, area);
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l">}
+</span><span class="l"><span class="k">if</span> (<wbr>noise) <b>|model|</b> <span class="k">try</span> <b>grid.cleaning.?.run(allocator,</b> mosaic, samples, model);</span></code></pre>
+<figcaption>Measure, rebuild, clean. Measuring has to come first, because an estimate is smoother than anything a sensor counts.</figcaption>
+</figure>
+<p>A rebuilt value can be above white, but we can average it like any other value. All three special cases went, including the simultaneous read and write. The diff came to 199 lines in and 199 out, including a test. The outline now has to stray by less than a tenth as much as it does without noise reduction. It does.</p>
+<p>Measuring has its own trap. At low ISO, a photo full of straw, sand or leaves could fool us into measuring texture as noise. We now keep more of that detail.</p>
+<h2 id="and-real-lamps">And real lamps?</h2>
+<figure class="table">
+<table>
+<thead><tr><th>Roughness of the outline</th><th>0.16.0</th><th>0.17.0</th></tr></thead>
+<tbody>
+<tr><th>Leica Q3, Exposure −2 and Highlights −100</th><td>1.35 px</td><td>1.24 px</td></tr>
+<tr><th>Leica Q3</th><td>1.20 px</td><td>1.24 px</td></tr>
+<tr><th>Sony RX10 IV</th><td>1.75 px</td><td>1.66 px</td></tr>
+<tr><th>Sony RX100 VII</th><td>1.76 px</td><td>1.88 px</td></tr>
+<tr><th>Sony α6400</th><td>3.44 px</td><td>3.51 px</td></tr>
+</tbody>
+</table>
+<figcaption>How far a lamp’s outline strays from its own smoothed line, at Noise 50. One lamp from each camera, the Leica’s twice. Samples from <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> and dkamera (<a href="https://www.dkamera.de/testbericht/sony-cyber-shot-dsc-rx10-iv/beispielaufnahmen.html">RX10 IV</a>, <a href="https://www.dkamera.de/testbericht/sony-cyber-shot-dsc-rx100-vii/beispielaufnahmen.html">RX100 VII</a>, <a href="https://www.dkamera.de/testbericht/sony-alpha-6400/beispielaufnahmen.html">α6400</a>).</figcaption>
+</figure>
+<p>Two outlines came out smoother than in 0.16.0 and three rougher. The biggest increase was about 0.12 pixels.</p>
+<p>To time the export we used a 60-megapixel Leica Q3 RAW from Fotopolis, shot at ISO 100,000. We exported it as a full-size JPEG on an M5 Pro with 48 GB of memory running macOS 27.3.1. At Noise 50 the median export time went from 387 ms in 0.16.0 to 701 ms in 0.17.0. At Noise 0 it barely changed, from 370 ms to 374 ms. We ran eight pairs of tests at each setting, alternating which version went first. Each test exported the photo three times.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/the-export-stood-still/" rel="prev"><span>Previous</span> <strong>The export stood still for as long as you scrolled</strong></a>
+      <a class="next" href="/blog/right-alone-green-together/" rel="next"><span>Next</span> <strong>Each fix was right alone. Together they made the sky green</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

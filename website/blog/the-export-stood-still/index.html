@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="85 thumbnails started and 0 exports">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-01T07:10:00Z">
+  <meta property="article:modified_time" content="2027-01-01T15:15:00Z">
+  <meta property="article:section" content="Speed">
+  <meta property="article:tag" content="0.17.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/the-export-stood-still/">
+  <meta property="og:title" content="The export stood still for as long as you scrolled · flowstate">
+  <meta property="og:description" content="85 thumbnails started and 0 exports">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/the-export-stood-still/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The export stood still for as long as you scrolled, Speed. 85 thumbnails started and 0 exports. Export stands at 0 of 10 while the photos beside it scroll by">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="85 thumbnails started and 0 exports">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>The export stood still for as long as you scrolled · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/the-export-stood-still/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2027-01-01T07:10:00Z">1 January 2027</time>, <a href="/blog/0-17-0/">0.17.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-was-the-export-waiting-for">What was the export waiting for?</a></li>
+            <li><a href="#taking-turns">Taking turns</a></li>
+            <li><a href="#how-many-thumbnails-in-a-row">How many thumbnails in a row?</a></li>
+            <li><a href="#why-does-editing-change-the-limit">Why does editing change the limit?</a></li>
+            <li><a href="#what-you-give-up-if-you-keep-scrolling">What you give up if you keep scrolling</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>The export stood still for as long as you scrolled</h1>
+        <p class="line">85 thumbnails started and 0 exports</p>
+      </div>
+      <!-- story -->
+<p>Ten JPEGs were waiting to export. In three seconds flowstate 0.16.0 started drawing 85 thumbnails and didn’t start a single export. That’s the median of eight runs.</p>
+<p>We’d asked a test to scroll through Grid, the view where you browse small copies of your photos. It kept eight of those thumbnails waiting at all times. We ran it on a Mac with 48 GB, with the memory limit flowstate uses on one with 16 GB. The test stopped scrolling after three seconds. About a third of a second later the first export was finished.</p>
+<h2 id="what-was-the-export-waiting-for">What was the export waiting for?</h2>
+<p>Memory. Thumbnails, exports, imports and previews all wait in the same queue. Before a job can start it needs to reserve memory. We estimate how much from the size of the photo. For the 24 megapixel JPEGs in this test, 0.16.0 set aside 768 MB for a thumbnail and 1,536 MB for an export.</p>
+<p>When a job finishes, its memory is up for grabs. We gave thumbnails first refusal. If you’re looking at an empty tile in Grid, you want it filled now. The export can have the next gap.</p>
+<p>On a Mac with 16 GB the queue has 5 GB to work with. On one with 8 GB it has 2.5 GB. We count 400 MB as already in use. That leaves room for five thumbnails on the larger Mac and two on the smaller one. Every time a thumbnail finished, another took its place. The export needed two to finish.</p>
+<p>With 48 GB the budget is 12 GB and Grid only draws six at once. There’s room to export alongside them. All ten exports started in the same test.</p>
+<h2 id="taking-turns">Taking turns</h2>
+<p>Our first attempt alternated thumbnails and exports while you dragged a slider. The queue forgot whose turn it was 200 ms after the last preview of your edit. Send it a preview every 250 ms and it starts afresh each time. Grid got twelve turns out of twelve.</p>
+<p>Remembering whose turn it was until the queue emptied took 64 lines, mostly tests. It also gave us two different bugs.</p>
+<p>Let the 200 ms pass with the queue empty, then scroll, and we never started taking turns. Grid got twelve out of twelve again. Drag a slider once and we never stopped alternating while there was work waiting. Under the 8 GB limit, with simulated jobs, Grid went from starting 242 thumbnails in three seconds with exports waiting to just 15.</p>
+<p>We’d checked that exports made progress. We’d missed what that cost Grid.</p>
+<h2 id="how-many-thumbnails-in-a-row">How many thumbnails in a row?</h2>
+<p>Taking turns and giving thumbnails priority are the same rule with a different number in it. Count how many thumbnails we’ve started in a row, then let the oldest waiting job of another kind go next. Set the limit to one and they alternate. Remove it and we’re back where we started.</p>
+<figure class="own" id="turns">
+<style>
+#turns .turns-pick { display: flex; flex-wrap: wrap; gap: var(--half); margin-bottom: var(--step) }
+#turns .turns-map { display: block; width: 100% }
+#turns .turns-map rect { fill: var(--text); fill-opacity: .35; stroke: var(--ground); stroke-width: 2px }
+#turns .turns-map rect.turns-export { fill: var(--red); fill-opacity: 1 }
+#turns .turns-time { display: flex; justify-content: space-between; margin-bottom: var(--half); font-variant-numeric: tabular-nums }
+#turns p { font-variant-numeric: tabular-nums }
+</style>
+<p>Set aside for an export</p>
+<div class="turns-pick" role="group" aria-label="Set aside for an export"><button type="button" data-size="1536" aria-pressed="true">1,536 MB, 0.16.0</button><button type="button" data-size="1184" aria-pressed="false">1,184 MB, 0.17.0</button></div>
+<p>Memory limit for a Mac with</p>
+<div class="turns-pick" role="group" aria-label="Memory"><button type="button" data-gb="8" aria-pressed="true">8 GB</button><button type="button" data-gb="16" aria-pressed="false">16 GB</button></div>
+<p>Thumbnails in a row</p>
+<div class="turns-pick" role="group" aria-label="Thumbnails in a row"><button type="button" data-row="1" aria-pressed="false">1</button><button type="button" data-row="4" aria-pressed="false">4</button><button type="button" data-row="8" aria-pressed="false">8</button><button type="button" data-row="16" aria-pressed="false">16</button><button type="button" data-row="0" aria-pressed="true">All</button></div>
+<svg class="turns-map" height="130" role="img" aria-label="What runs during three seconds. Height is the memory set aside" aria-describedby="turns-say"><rect x="0%" width="3.2%" y="0%" height="36.57%"/><rect x="0%" width="3.2%" y="36.57%" height="36.57%"/><rect x="3.2%" width="3.2%" y="0%" height="36.57%"/><rect x="3.2%" width="3.2%" y="36.57%" height="36.57%"/><rect x="6.4%" width="3.2%" y="0%" height="36.57%"/><rect x="6.4%" width="3.2%" y="36.57%" height="36.57%"/><rect x="9.6%" width="3.2%" y="0%" height="36.57%"/><rect x="9.6%" width="3.2%" y="36.57%" height="36.57%"/><rect x="12.8%" width="3.2%" y="0%" height="36.57%"/><rect x="12.8%" width="3.2%" y="36.57%" height="36.57%"/><rect x="16%" width="3.2%" y="0%" height="36.57%"/><rect x="16%" width="3.2%" y="36.57%" height="36.57%"/><rect x="19.2%" width="3.2%" y="0%" height="36.57%"/><rect x="19.2%" width="3.2%" y="36.57%" height="36.57%"/><rect x="22.4%" width="3.2%" y="0%" height="36.57%"/><rect x="22.4%" width="3.2%" y="36.57%" height="36.57%"/><rect x="25.6%" width="3.2%" y="0%" height="36.57%"/><rect x="25.6%" width="3.2%" y="36.57%" height="36.57%"/><rect x="28.8%" width="3.2%" y="0%" height="36.57%"/><rect x="28.8%" width="3.2%" y="36.57%" height="36.57%"/><rect x="32%" width="3.2%" y="0%" height="36.57%"/><rect x="32%" width="3.2%" y="36.57%" height="36.57%"/><rect x="35.2%" width="3.2%" y="0%" height="36.57%"/><rect x="35.2%" width="3.2%" y="36.57%" height="36.57%"/><rect x="38.4%" width="3.2%" y="0%" height="36.57%"/><rect x="38.4%" width="3.2%" y="36.57%" height="36.57%"/><rect x="41.6%" width="3.2%" y="0%" height="36.57%"/><rect x="41.6%" width="3.2%" y="36.57%" height="36.57%"/><rect x="44.8%" width="3.2%" y="0%" height="36.57%"/><rect x="44.8%" width="3.2%" y="36.57%" height="36.57%"/><rect x="48%" width="3.2%" y="0%" height="36.57%"/><rect x="48%" width="3.2%" y="36.57%" height="36.57%"/><rect x="51.2%" width="3.2%" y="0%" height="36.57%"/><rect x="51.2%" width="3.2%" y="36.57%" height="36.57%"/><rect x="54.4%" width="3.2%" y="0%" height="36.57%"/><rect x="54.4%" width="3.2%" y="36.57%" height="36.57%"/><rect x="57.6%" width="3.2%" y="0%" height="36.57%"/><rect x="57.6%" width="3.2%" y="36.57%" height="36.57%"/><rect x="60.8%" width="3.2%" y="0%" height="36.57%"/><rect x="60.8%" width="3.2%" y="36.57%" height="36.57%"/><rect x="64%" width="3.2%" y="0%" height="36.57%"/><rect x="64%" width="3.2%" y="36.57%" height="36.57%"/><rect x="67.2%" width="3.2%" y="0%" height="36.57%"/><rect x="67.2%" width="3.2%" y="36.57%" height="36.57%"/><rect x="70.4%" width="3.2%" y="0%" height="36.57%"/><rect x="70.4%" width="3.2%" y="36.57%" height="36.57%"/><rect x="73.6%" width="3.2%" y="0%" height="36.57%"/><rect x="73.6%" width="3.2%" y="36.57%" height="36.57%"/><rect x="76.8%" width="3.2%" y="0%" height="36.57%"/><rect x="76.8%" width="3.2%" y="36.57%" height="36.57%"/><rect x="80%" width="3.2%" y="0%" height="36.57%"/><rect x="80%" width="3.2%" y="36.57%" height="36.57%"/><rect x="83.2%" width="3.2%" y="0%" height="36.57%"/><rect x="83.2%" width="3.2%" y="36.57%" height="36.57%"/><rect x="86.4%" width="3.2%" y="0%" height="36.57%"/><rect x="86.4%" width="3.2%" y="36.57%" height="36.57%"/><rect x="89.6%" width="3.2%" y="0%" height="36.57%"/><rect x="89.6%" width="3.2%" y="36.57%" height="36.57%"/><rect x="92.8%" width="3.2%" y="0%" height="36.57%"/><rect x="92.8%" width="3.2%" y="36.57%" height="36.57%"/><rect x="96%" width="3.2%" y="0%" height="36.57%"/><rect x="96%" width="3.2%" y="36.57%" height="36.57%"/><rect x="99.2%" width="0.8%" y="0%" height="36.57%"/><rect x="99.2%" width="0.8%" y="36.57%" height="36.57%"/></svg>
+<div class="turns-time" aria-hidden="true"><span>0 s</span><span>1 s</span><span>2 s</span><span>3 s</span></div>
+<p id="turns-say" role="status" data-longest="85 thumbnails and 10 exports started.">64 thumbnails started. No export did.</p>
+<figcaption>Grey is a thumbnail, red is an export. Height is the memory each has set aside. An export can be split over two gaps. <span class="play">Choose 16, then 1. </span>It’s a simulation with ten exports and a steady supply of thumbnails, using times from the test build we chose the limit with. At 16 GB, All starts 85 thumbnails and no export here, just as 0.16.0 did. With the 1,184 MB of 0.17.0 and 16 in a row it’s 80 and 5. We measured 80.5 and 5. We used the median time from a thumbnail starting to the next request, and from an export starting to it finishing. That’s 96 ms for a thumbnail and 102 ms for an export under the 8 GB limit, 182 and 152 ms under the 16 GB one.</figcaption>
+<script>
+{
+  const box = document.getElementById('turns')
+  const macs = { 8: { limit: 2500, tile: 96, export: 102 }, 16: { limit: 5000, tile: 182, export: 152 } }
+  let gb = 8, row = Infinity, size = 1536
+  // Memory is a list of free stretches. Thumbnails take the first one they fit, exports fill up from the end.
+  function take(free, need, grid) {
+    const whole = grid && free.find(part => part[1] - part[0] >= need)
+    const got = []
+    for (const part of whole ? [whole] : grid ? [...free] : [...free].reverse()) {
+      const use = Math.min(need, part[1] - part[0])
+      if (!use) continue
+      got.push(grid ? [part[0], part[0] += use] : [part[1] -= use, part[1] + use])
+      need -= use
+    }
+    return got
+  }
+  function give(free, parts) {
+    const all = [...free, ...parts].filter(part => part[1] > part[0]).sort((a, b) => a[0] - b[0])
+    free.length = 0
+    for (const part of all) free.length && free.at(-1)[1] === part[0] ? free.at(-1)[1] = part[1] : free.push([...part])
+  }
+  function run(gridLimit, mac, size) {
+    const room = mac.limit - 400, waiting = [], running = [], started = [], free = [[0, room]]
+    const workers = Math.min(3, Math.floor(room / size))
+    let gridStarts = 0, now = 0, committed = 400, exportsLeft = 10 - workers
+    const ask = grid => waiting.push({ grid, bytes: grid ? 768 : size })
+    for (let at = 0; at < workers; at++) ask(false)
+    for (let at = 0; at < 8; at++) ask(true)
+    while (now < 3000) {
+      while (waiting.length) {
+        const preferGrid = gridStarts < gridLimit
+        const at = Math.max(waiting.findIndex(job => job.grid === preferGrid), 0), next = waiting[at]
+        if (running.length && committed + next.bytes > mac.limit) break
+        waiting.splice(at, 1)
+        gridStarts = next.grid ? gridStarts + 1 : 0
+        committed += next.bytes
+        next.start = now
+        next.end = now + (next.grid ? mac.tile : mac.export)
+        next.parts = take(free, next.bytes, next.grid)
+        running.push(next)
+        started.push(next)
+      }
+      now = Math.min(...running.map(job => job.end))
+      for (const done of running.filter(job => job.end === now)) {
+        running.splice(running.indexOf(done), 1)
+        committed -= done.bytes
+        give(free, done.parts)
+        if (done.grid) ask(true)
+        else if (exportsLeft > 0) { exportsLeft--; ask(false) }
+      }
+    }
+    return started
+  }
+  function draw(jobs, room) {
+    const part = value => +(value * 100).toFixed(2)
+    return jobs.flatMap(job => job.parts.map(([top, end]) => `<rect${job.grid ? '' : ' class="turns-export"'} x="${part(job.start / 3000)}%" width="${part((Math.min(3000, job.end) - job.start) / 3000)}%" y="${part(top / room)}%" height="${part((end - top) / room)}%"/>`)).join('')
+  }
+  function show() {
+    const mac = macs[gb], jobs = run(row, mac, size), map = box.querySelector('.turns-map')
+    map.innerHTML = draw(jobs, mac.limit - 400)
+    const grid = jobs.filter(job => job.grid).length, exports = jobs.length - grid
+    box.querySelector('[role=status]').textContent = exports ? `${grid} thumbnails and ${exports} exports started.` : `${grid} thumbnails started. No export did.`
+    for (const button of box.querySelectorAll('button')) {
+      const { gb: mac, row: limit, size: bytes } = button.dataset
+      button.setAttribute('aria-pressed', mac ? +mac === gb : bytes ? +bytes === size : (+limit || Infinity) === row)
+    }
+  }
+  for (const button of box.querySelectorAll('button')) button.addEventListener('click', () => {
+    if (button.dataset.gb) gb = +button.dataset.gb
+    else if (button.dataset.size) size = +button.dataset.size
+    else row = +button.dataset.row || Infinity
+    show()
+  })
+}
+</script>
+</figure>
+<p>Try the 8 GB limit with 1,536 MB for an export. That doesn’t fit beside a thumbnail, so when one finishes we have to wait for the other. Choose 1. The gap above or below a grey bar is memory we can’t use while the export waits.</p>
+<p>Did it need that much? We’d set aside 64 bytes per pixel for any export. 0.17.0 looks at the kind of file and the edits. For a JPEG without masks or edits like Texture and Sharpening it’s 44 bytes per pixel plus 128 MB. That makes 1,184 MB here, and now an export fits beside a thumbnail even under the 8 GB limit.</p>
+<p>We chose the limit before that change. In a test build we tried three with real JPEGs under the 8 GB limit and 1,536 MB for each export, one run each with three export workers. At 4 in a row Grid kept 58% of its original pace, at 8 it kept 75% and at 16 it kept 87%. The simulation gives Grid 66, 78 and 91% at that size with one export worker. We chose 16.</p>
+<h2 id="why-does-editing-change-the-limit">Why does editing change the limit?</h2>
+<figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="150-154,180-184,202-211" data-commit="4369f88fb6dc92af929dd2cf36dd7db16683cf3d" data-before="1d0088b226083acdbb142b837af4f433806cafbd">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4369f88fb6dc92af929dd2cf36dd7db16683cf3d/Sources/Grain/PhotoBudget.swift#L150-L154">Sources/Grain/PhotoBudget.swift</a> <span>Lines 150 to 154 and 180 to 184 and 202 to 211</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">mutating</span> <span class="k">func</span> <b><span class="f">returnToGrid</span>(_ viewer: <span class="t">Imaging</span>)</b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <b>edit?.viewer</b> <b>==</b> <span class="t">ObjectIdentifier</span>(<wbr>viewer) <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>edit = <span class="k">nil</span>
+</span><span class="l" style="--in:4"><span class="in">    </span>gridStarts = <span class="n">0</span>
+</span><span class="l">}
+</span><span class="l">…
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b><span class="f">nextRequest</span>(gridLimit: <span class="t">Int</span>)</b> <b>-&gt;</b> <span class="t">Int</span>? {
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><del><span class="in">    </span><span class="k">return</span> eligible<wbr>.min { <b>waiting[$0].work.priority</b> &lt; <b>waiting[$1].work.priority</b> }</del>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">let</span> preferGrid = gridStarts &lt; gridLimit</ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">return</span> waiting<wbr>.firstIndex { <b>($0.work == .grid)</b> <b>==</b> preferGrid } <b>??</b> waiting<wbr>.indices<wbr>.first</ins>
+</span><span class="l">}
+</span><span class="l">…
+</span><span class="l"><span class="k">let</span> gridLimit = edit <b>==</b> <span class="k">nil</span> <b>&amp;&amp;</b> editing<wbr>.isEmpty ? <span class="n">16</span> : <span class="n">1</span>
+</span><span class="l"><span class="k">while</span> count &lt; slots, <span class="k">let</span> index = <b class="w">nextRequest(<wbr>gridLimit: gridLimit)</b> {
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span>gridStarts = next<wbr>.work <b>==</b> .grid ? gridStarts + <span class="n">1</span> : <span class="n">0</span></span></code></pre>
+<figcaption>The line with the minus is from 0.16.0. Anything that isn’t a thumbnail sets the counter back to zero.</figcaption>
+</figure>
+<p>For 200 ms after each preview during a drag, flowstate allows only one background job at a time. Once a preview has taken longer than 25 ms, starts in that window have to be at least 0.7 seconds apart. At that rate sixteen thumbnails could keep an export waiting more than eleven seconds. So the limit drops to 1.</p>
+<p>We keep it at 1 for a second after your last change in case you’re between drags. But if you let go of the slider and press <kbd>G</kbd> to go back to Grid, why wait out that second? In one run of a trial build under the 16 GB limit, sharing it with exports delayed the eighth thumbnail from 338 to 526 ms. Now <code>returnToGrid</code> ends the edit and starts a fresh count of sixteen.</p>
+<h2 id="what-you-give-up-if-you-keep-scrolling">What you give up if you keep scrolling</h2>
+<figure class="table">
+<table>
+<thead><tr><th>Three seconds of scrolling</th><th>0.16.0</th><th>0.17.0</th></tr></thead>
+<tbody>
+<tr class="on"><th>Exports started, 8 GB</th><td>0</td><td>3</td></tr>
+<tr class="on"><th>Exports started, 16 GB</th><td>0</td><td>5</td></tr>
+<tr><th>Exports started, 48 GB</th><td>10</td><td>10</td></tr>
+<tr class="on"><th>First JPEG finished, 8 GB</th><td>3,471 ms</td><td>856.5 ms</td></tr>
+<tr class="on"><th>First JPEG finished, 16 GB</th><td>3,338 ms</td><td>683 ms</td></tr>
+<tr><th>First JPEG finished, 48 GB</th><td>104 ms</td><td>106 ms</td></tr>
+<tr><th>Eighth thumbnail finished, 8 GB</th><td>421.5 ms</td><td>428.5 ms</td></tr>
+<tr><th>Eighth thumbnail finished, 16 GB</th><td>353 ms</td><td>352 ms</td></tr>
+<tr><th>Eighth thumbnail finished, 48 GB</th><td>429.5 ms</td><td>429 ms</td></tr>
+<tr><th>Thumbnails started, 8 GB</th><td>65.5</td><td>62.5</td></tr>
+<tr><th>Thumbnails started, 16 GB</th><td>85</td><td>80.5</td></tr>
+<tr><th>Thumbnails started, 48 GB</th><td>75</td><td>75.5</td></tr>
+</tbody>
+</table>
+<figcaption>Medians of eight alternating pairs. Ten made-up JPEGs of 24 megapixels to export and eight thumbnails waiting at any time, counted from the return to Grid after a drag. The eighth thumbnail is the last of those waiting at the start. M5 Pro with 48 GB, macOS 27.3.1. The 8 and 16 GB limits are set in software.</figcaption>
+</figure>
+<p>Under the 8 and 16 GB limits, 0.16.0 only finished its first JPEG once the three seconds of scrolling were over. 0.17.0 takes less than one. The first eight thumbnails arrive as quickly as they did.</p>
+<p>Keep scrolling and Grid pays for it. Under the 16 GB limit it started 80.5 thumbnails instead of 85, 6% fewer, while five exports started and four of them finished. Under the 8 GB limit it was 62.5 instead of 65.5. That’s less than 5%, which we call level. In the test build, where an export still set aside 1,536 MB, it had been 54.5 instead of 63. We think the smaller reservation is why, but we haven’t measured that by itself.</p>
+<p>With 48 GB nothing changed. All ten exports started in 0.16.0 and they still do.</p>
+<p>We haven’t run this on a Mac with 8 or 16 GB. A slower processor could change those times.</p>
+<p>You can still hold up the export. Nudge a slider, press <kbd>G</kbd>, scroll a bit and edit again. Each return to Grid while that edit is still active resets the counter. In a simulation with room for one job at a time we did that after every twelve thumbnails, ten times. We got 124 thumbnails in before the first export.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/the-colour-of-a-clipped-cloud/" rel="prev"><span>Previous</span> <strong>A clipped channel, rebuilt from the two that held</strong></a>
+      <a class="next" href="/blog/noise-out-before-colours/" rel="next"><span>Next</span> <strong>We now take the noise out before there are any colours</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

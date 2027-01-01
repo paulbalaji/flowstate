@@ -4,8 +4,40 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2027-01-01T06:27:32Z</updated>
+  <updated>2027-01-01T15:15:00Z</updated>
   <author><name>flowstate</name></author>
+  <entry>
+    <title>0.17.0 Release Notes</title>
+    <link href="https://flowstate.rocks/blog/0-17-0/"/>
+    <id>https://flowstate.rocks/blog/0-17-0/</id>
+    <published>2027-01-01T08:18:00Z</published>
+    <updated>2027-01-01T08:18:00Z</updated>
+    <summary>Faster exports while you edit. Finer grain in night photos. Panoramas from RAWs.</summary>
+  </entry>
+  <entry>
+    <title>Each fix was right alone. Together they made the sky green</title>
+    <link href="https://flowstate.rocks/blog/right-alone-green-together/"/>
+    <id>https://flowstate.rocks/blog/right-alone-green-together/</id>
+    <published>2027-01-01T07:30:00Z</published>
+    <updated>2027-01-01T15:15:00Z</updated>
+    <summary>Both put back light the sensor couldn’t hold. One of them adds to what’s already there</summary>
+  </entry>
+  <entry>
+    <title>We now take the noise out before there are any colours</title>
+    <link href="https://flowstate.rocks/blog/noise-out-before-colours/"/>
+    <id>https://flowstate.rocks/blog/noise-out-before-colours/</id>
+    <published>2027-01-01T07:20:00Z</published>
+    <updated>2027-01-01T15:15:00Z</updated>
+    <summary>The error against clean photos fell by 22% at the same settings</summary>
+  </entry>
+  <entry>
+    <title>The export stood still for as long as you scrolled</title>
+    <link href="https://flowstate.rocks/blog/the-export-stood-still/"/>
+    <id>https://flowstate.rocks/blog/the-export-stood-still/</id>
+    <published>2027-01-01T07:10:00Z</published>
+    <updated>2027-01-01T15:15:00Z</updated>
+    <summary>85 thumbnails started and 0 exports</summary>
+  </entry>
   <entry>
     <title>A clipped channel, rebuilt from the two that held</title>
     <link href="https://flowstate.rocks/blog/the-colour-of-a-clipped-cloud/"/>
