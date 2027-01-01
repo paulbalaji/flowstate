@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Export can work on several photos at once even when a batch includes a large RAW.
+- Export can work on several photos at once even when a batch includes a large RAW. It allows extra memory for JPEGs with edits such as Texture and Sharpening.
 
 ### Fixed
 

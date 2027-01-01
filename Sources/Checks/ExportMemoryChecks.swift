@@ -7,7 +7,6 @@ extension Checks {
     // Lifetime peak cannot be reset. Give each route a fresh process and
     // the admitted photo, so creating and importing the fixture don't count.
     static func exportMemoryChecks() async throws {
-        guard sg_metal_warm() else { print("SKIP Export memory without Metal"); return }
         for ext in ["ORF", "RW2", "unknown"] {
             let unmeasured = Photo(url: URL(filePath: "/example." + ext), digest: "", width: 6000, height: 4000,
                                    camera: "", lens: "", capture: "", settings: "", correctable: false)
@@ -20,43 +19,67 @@ extension Checks {
         let charge = Delivery.Kind.jpeg.reservation(for: brushed)
         try expect(charge >= 64 * 9520 * 6336 && PhotoBudget.exportWorkers([charge, charge, charge], memory: 48 << 30) == 3,
                    "three brushed 60 MP RAWs still fit together at 48 GB")
+        var jpeg = Photo(url: URL(filePath: "/example.jpg"), digest: "", width: 6000, height: 4000,
+                         camera: "", lens: "", capture: "", settings: "", correctable: false)
+        jpeg.edits.basic = BasicEdits()
+        jpeg.edits.basic?.texture = 65
+        let charges = Array(repeating: Delivery.Kind.jpeg.reservation(for: jpeg), count: 3)
+        try expect(PhotoBudget.exportWorkers(charges, memory: 16 << 30) == 3,
+                   "three 24 MP JPEGs with Texture still fit together at 16 GB")
+        guard sg_metal_warm() else { print("SKIP Export memory without Metal"); return }
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let raw = folder.appending(path: "sample.dng"), picture = folder.appending(path: "finished.jpg")
+        let large = folder.appending(path: "large.jpg")
         try syntheticDNG(model: "Test", at: raw, width: 3072, height: 2048)
-        try fixture(at: picture, stripes: true, width: 3072, height: 2048)
+        // Texture uses a whole guide at 8 × 1024 × 1024 pixels, then switches to bands.
+        try fixture(at: picture, stripes: true, width: 4096, height: 2048)
+        try fixture(at: large, stripes: true, width: 9520, height: 6336)
         let engine = Imaging(previews: folder)
-        for url in [raw, picture] {
+        for url in [raw, picture, large] {
             let photo = try await engine.ingest(url)
             let record = folder.appending(path: "photo.json")
             try JSONEncoder().encode(photo).write(to: record)
-            for (format, brush) in [(ExportFormat.jpeg, false), (.tiff, false), (.tiff, true), (.raw, false)]
-                where photo.isRaw || format != .raw {
+            var cases: [(ExportFormat, String)] = [(.jpeg, "exposure"), (.tiff, "exposure"), (.tiff, "brush")]
+            if photo.isRaw { cases.append((.raw, "exposure")) }
+            else if url == large { cases = [(.jpeg, "sharpening")] }
+            else { cases.append((.jpeg, "texture")) }
+            for (format, edit) in cases {
                 let child = Process()
                 child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
-                child.arguments = ["--export-memory", record.path, format.rawValue]
-                if brush { child.arguments?.append("--brush") }
+                child.arguments = ["--export-memory", record.path, format.rawValue, edit]
                 try child.run()
                 child.waitUntilExit()
                 try expect(child.terminationStatus == 0,
-                           "\(photo.format) to \(format.rawValue)\(brush ? " with brush" : "") fits its reservation")
+                           "\(photo.format) to \(format.rawValue) with \(edit) fits its reservation")
             }
         }
     }
 
     static func exportMemory() async throws {
+        guard CommandLine.arguments.count == 5 else { throw Failure("Missing export memory arguments") }
         let record = URL(fileURLWithPath: CommandLine.arguments[2])
         guard let format = ExportFormat(rawValue: CommandLine.arguments[3]), sg_metal_warm() else { throw Failure("Export setup") }
         let folder = record.deletingLastPathComponent()
         var photo = try JSONDecoder().decode(Photo.self, from: Data(contentsOf: record))
-        photo.edits.exposure = 0.35
-        if CommandLine.arguments.last == "--brush" { photo.edits.masks = try paintedMask(photo, follow: true) }
+        let edit = CommandLine.arguments[4]
+        switch edit {
+        case "exposure", "brush":
+            photo.edits.exposure = 0.35
+            if edit == "brush" { photo.edits.masks = try paintedMask(photo, follow: true) }
+        case "texture":
+            photo.edits.basic = BasicEdits()
+            photo.edits.basic?.texture = 65
+        case "sharpening":
+            photo.edits.finishing = FinishingEdits()
+            photo.edits.finishing?.sharpen = 40
+        default: throw Failure("Unknown export edit")
+        }
         var options = ExportOptions()
-        options.prefix = photo.format
-        if photo.edits.masks != nil { options.prefix += "-brush" }
+        options.prefix = photo.format + "-" + edit
         options.format = format
-        let engine = Imaging(previews: folder)
+        let engine = Imaging(previews: folder, memory: 16 << 30)
         let batch = try await engine.prepareExport([photo], project: [photo], folder: folder, options: options)
         let charge = OSAllocatedUnfairLock(initialState: UInt64(0))
         PhotoBudget.transferred = { _ in charge.withLock { $0 = max($0, PhotoBudget.counts.reserved) } }
@@ -65,7 +88,9 @@ extension Checks {
         let reports = try await engine.export(batch)
         let peak = try footprint().ri_lifetime_max_phys_footprint
         let bytes = charge.withLock { $0 }
-        try expect(reports.flatMap(\.written).count == 1 && PhotoBudget.counts.reserved == 0 && peak <= idle + bytes,
+        try expect(reports.flatMap(\.written).count == 1 && PhotoBudget.counts.reserved == 0,
+                   "Export wrote one file and returned its reservation")
+        try expect((peak - idle) * 103 <= bytes * 100,
                    "Export used \(peak - idle) bytes above idle, reserved \(bytes)")
     }
 

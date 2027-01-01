@@ -90,7 +90,16 @@ package struct Delivery: Sendable {
                     // Finished photos also hold a float RGB plane. Mask
                     // workspaces can exceed 64 bytes/pixel on small photos.
                     if photo.edits.masks != nil { return bytes(Imaging.bytesPerPixel, plus: 512e6) }
-                    if photo.isJPEG { return bytes(44, plus: 128e6) }
+                    if photo.isJPEG {
+                        // Neighbour filters need extra planes. Texture keeps
+                        // the whole guide through 4096 × 2048 before banding.
+                        let basic = photo.edits.basic ?? BasicEdits()
+                        let detail = photo.edits.finishing ?? FinishingEdits()
+                        let neighbours = basic.texture != 0 || basic.clarity != 0 || basic.dehaze != 0
+                            || detail.sharpen > 0 || detail.luminance > 0 || detail.chroma > 0
+                            || photo.edits.glow?.active == true || photo.edits.repairs != nil
+                        return neighbours ? bytes(52, plus: 224e6) : bytes(44, plus: 128e6)
+                    }
                     return bytes(Imaging.bytesPerPixel)
                 default:
                     return bytes(Imaging.bytesPerPixel)
@@ -1333,10 +1342,12 @@ private actor ExportOriginal {
         // verified the same digest can already use the decoded frame.
         let frame = try self.frame ?? EngineFrame.forExport(data, edits: photo.edits, imaging: imaging).0
         self.frame = frame
+        defer {
+            let bytes = UInt64(frame.width * frame.height * 6 + (saved?.data.count ?? 0))
+            PhotoBudget.detail(from: retained, to: bytes)
+            retained = bytes
+        }
         if let stamp, try await FileStamp.read(photo.url) == stamp { saved = (stamp, data) }
-        let bytes = UInt64(frame.width * frame.height * 6 + (saved?.data.count ?? 0))
-        PhotoBudget.detail(from: retained, to: bytes)
-        retained = bytes
         return (data, frame)
     }
 }
