@@ -3113,7 +3113,7 @@ kernel void cameraJoint(device const RGB *ratios [[buffer(0)]], device const RGB
     out[i] = mix(original, pooled / total, a.w);
 }
 
-inline Stored restored(float3 value, device const RGB *cells, constant cameraNoise::Filter &f, uint2 p, bool highISO, device const float4 *table) {
+inline Stored restored(device const Stored *src, device const RGB *cells, constant cameraNoise::Filter &f, uint2 p, bool highISO, device const float4 *table) {
     using namespace cameraNoise;
     uint2 grid = (uint2(f.width, f.height) + 7) / 8;
     uint2 q = (p + 4) / 8;
@@ -3123,6 +3123,8 @@ inline Stored restored(float3 value, device const RGB *cells, constant cameraNoi
     float3 left = mix(float3(top[lo.x]), float3(bottom[lo.x]), t.y);
     float3 right = mix(float3(top[hi.x]), float3(bottom[hi.x]), t.y);
     float3 ratio = mix(left, right, t.x);
+    uint i = (p.y + f.top) * f.stride + p.x + f.left;
+    float3 value = float3(open(src[i], f.knee));
     float most = brightest(f.knee);
     float y = max(0.f, luminance(value, f));
     float3 noise = f.shot * value + float3(f.read);
@@ -3163,69 +3165,10 @@ inline Stored restored(float3 value, device const RGB *cells, constant cameraNoi
     return close(int3(clamp(colour + .5f, 0.f, most)), f.knee);
 }
 
-// See clean_mix.zig. Use the cleaned samples before pooling to tell the
-// two sides of a colour edge apart. Keep the light of the mixed pixel.
-inline float3 edgeColour(device const Stored *clean, constant cameraNoise::Filter &f,
-                         uint i, float3 centre, float3 colour, float left) {
-    float3 light = f.weights;
-    float y = dot(centre, light);
-    float3 sum = centre, product = centre * y;
-    float low = y, high = y;
-    for (uint k = 0; k < 4; ++k) {
-        uint d = (k < 2 ? 1 : f.stride) * ((k & 1) ? 7 : 4);
-        float3 a = float3(open(clean[i - d], f.knee));
-        float3 b = float3(open(clean[i + d], f.knee));
-        float u = dot(a, light), v = dot(b, light);
-        low = min(low, min(u, v));
-        high = max(high, max(u, v));
-        sum += a + b;
-        product += a * u + b * v;
-    }
-    float span = high - low, level = dot(colour, light);
-    if (low <= .08f * high || span <= .28f * high || level <= 0) return colour;
-
-    float3 mean = sum / 9;
-    // Match clean_mix.edgeColour. A blue lamp can have very little Y.
-    float3 balanced = mean * float3(f.gain);
-    float red = smoothstep(0.f, .1f, 1 - max(balanced.g, balanced.b) / max(1.f, balanced.r));
-    if (red == 0) return colour;
-    float m = dot(mean, light);
-    float3 cov = product - sum * m;
-    float3 slope = cov / max(1.f, dot(cov, light));
-    float3 same = mean + (y - m) * slope;
-    float3 target = same * (level / max(1.f, dot(same, light)));
-    float edge = smoothstep(.28f, .60f, span / high);
-    float support = smoothstep(2.f, 5.f, span * rsqrt(1.f + f.read[1] + f.shot[1] * high));
-    float3 d = (mean - m * slope) * float3(f.gain) * (span / (high * low));
-    float trust = smoothstep(.08f, .23f, low / high) * smoothstep(.15f, .7f, dot(d, d));
-    // Only the all-clean end of Fit's parabola has left == 0.
-    float weight = left == 0 ? 8.f / 9 : saturate(2.1f * (1 - left));
-    float amount = weight * f.strength * edge * support * trust * red;
-
-    // Stronger colour may only grow along the existing hue.
-    float3 axis = colour - level * float3(f.neutral);
-    float gain = dot(target - colour, axis) / max(1.f, dot(axis, axis));
-    if (gain > 0) {
-        float signal = level * rsqrt(1.f + f.read[1] + f.shot[1] * level);
-        target = colour + axis * min(gain, 1.f) * (1 - smoothstep(6.f, 8.f, signal));
-    } else if (y < m || gain < -1) target = colour + axis * max(-1.f, gain);
-    if (any(target > brightest(f.knee)) || any(target < 0)) return colour;
-    return mix(colour, target, amount);
-}
-
 kernel void cameraRestore(device const Stored *src [[buffer(0)]], device const RGB *cells [[buffer(1)]],
                           device Stored *dst [[buffer(2)]], device const float4 *table [[buffer(4)]], constant cameraNoise::Filter &f [[buffer(5)]],
                           constant uint2 &origin [[buffer(7)]], uint2 p [[thread_position_in_grid]]) {
-    uint2 q = p + origin;
-    uint i = (q.y + f.top) * f.stride + q.x + f.left;
-    float3 value = float3(open(src[i], f.knee));
-    Stored result = restored(value, cells, f, q, features & 1, table);
-    // The all-clean end of Fit's interpolation, before reducing the band.
-    if ((features & 2) && all(q >= 7) && all(q + 7 < uint2(f.width, f.height))) {
-        float3 colour = edgeColour(src, f, i, value, float3(open(result, f.knee)), 0);
-        result = close(int3(clamp(colour + .5f, 0.f, brightest(f.knee))), f.knee);
-    }
-    dst[p.y*f.width + p.x] = result;
+    dst[p.y*f.width + p.x] = restored(src, cells, f, p + origin, features, table);
 }
 
 // See clean_mix.zig. A plane can lie turned, masks belong to the upright photo.
@@ -3244,7 +3187,7 @@ struct Upright {
         return shares[low] + (shares[low + 1] - shares[low]) * (place - low);
     }
 };
-struct MixCodes { cameraNoise::Filter filter; Upright upright; uint rows; };
+struct MixCodes { cameraNoise::Filter filter; Upright upright; };
 
 kernel void mixCamera(device const Stored *clean [[buffer(0)]], device Stored *out [[buffer(1)]],
                       device const RGB *cells [[buffer(2)]], device const float4 *table [[buffer(4)]],
@@ -3255,15 +3198,10 @@ kernel void mixCamera(device const Stored *clean [[buffer(0)]], device Stored *o
     if (left == 1) return;
     constant cameraNoise::Filter &f = m.filter;
     uint i = p.y * f.width + p.x;
-    uint2 q = p + uint2(f.left, f.top);
-    uint j = q.y * f.stride + q.x;
-    float3 centre = float3(open(clean[j], f.knee));
-    float3 quiet = (features & 2) ? float3(open(restored(centre, cells, f, p, features & 1, table), f.knee)) : centre;
-    float3 root = left * sqrt(float3(open(out[i], f.knee))) + (1 - left) * sqrt(quiet);
-    float3 colour = root * root;
-    if ((features & 3) == 3 && all(q >= 7) && all(q + 7 < uint2(f.stride, m.rows)))
-        colour = edgeColour(clean, f, j, centre, colour, left);
-    out[i] = close(int3(clamp(colour + .5f, 0.f, brightest(f.knee))), f.knee);
+    Stored quiet = (features & 2) ? restored(clean, cells, f, p, features & 1, table)
+                                  : clean[(p.y + f.top) * f.stride + p.x + f.left];
+    float3 root = left * sqrt(float3(open(out[i], f.knee))) + (1 - left) * sqrt(float3(open(quiet, f.knee)));
+    out[i] = close(int3(clamp(root * root + .5f, 0.f, brightest(f.knee))), f.knee);
 }
 
 struct MixStages { uint width, count; float middle; Upright upright; };

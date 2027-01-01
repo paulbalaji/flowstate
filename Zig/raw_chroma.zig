@@ -449,7 +449,6 @@ pub const Calibration = struct {
     read: RGB,
     rate: RGB,
     high: bool,
-    from_clean: bool = false,
     read_strength: f32,
     visible: f32,
     clips: [3]noise.Clip,
@@ -496,7 +495,6 @@ pub const Calibration = struct {
     pub fn cleaned(cal: Calibration, allocator: std.mem.Allocator) !Calibration {
         var own = cal;
         if (!cal.high) return own;
-        own.from_clean = true;
         inline for (&own.clips, 0..) |*clip, c| clip.* = .init(cal.shot[c], cal.read[c], 0);
         if (cal.shadows.len == 0) return own;
         own.shadows = &.{};

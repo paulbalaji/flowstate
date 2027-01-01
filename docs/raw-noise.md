@@ -8,10 +8,8 @@
 
 The photo is then decoded a second time from the cleaned mosaic, with the first frame's black, white, noise model and colour noise calibration. Only the correction for noise cut off at black stays out, because the cleaned mosaic has next to none. With it, blacks turn green and strong reds orange at very high ISO. The shadow cells stay, because blacks turn purple without them. [clean_mix.zig](../Zig/clean_mix.zig) mixes the two frames per pixel in root light. The untouched share is 100, 51, 35, 18 and 8% at Noise 0, 25, 50, 75 and 100, with straight lines between. Masks add to the amount at each pixel. At 0 every sample stays as decoded. Colour Noise runs on both frames first, Heal and Clone come last.
 
-At ISO 1600 and above, with Noise and Colour Noise both on, the mix uses the cleaned frame to keep red inside an edge. The centre and eight neighbours predict colour from light before the 8 × 8 cells can blur the boundary. The correction fades in as red overtakes both green and blue in their white-balanced mean. This keeps it away from blue lights, where predicting colour from brightness can leave a dotted grey line. The mix keeps its brightness. On the darker side a colour can fade to grey without crossing into its opposite.
-
 - **Fit needs it too.** With the filter after the profile, Fit at high ISO visibly differs from a scaled export.
-- **At Fit while dragging** three reduced frames stand for every setting. The mean of a mix is a parabola in the share before the edge correction. Fit also corrects the middle and clean frames before reducing them. The clean end gets a little less correction to limit overshoot between the two.
+- **At Fit while dragging** three reduced frames stand for every setting. The mean of a mix is a parabola in the share.
 - **Without a noise model** the camera's table is scaled by gain, then the photo's own flat blocks. The slider always does something.
 - **Deep shadows get darker at the top ISOs, and that is right.** Interpolation cuts negative noise at zero, which lifts the untouched mean. The cleaned frame has less to cut. Below ISO 10,000 the difference stays under 0.4 L*.
 - Files without a mosaic keep the filter after the profile, with its Detail and Contrast.
