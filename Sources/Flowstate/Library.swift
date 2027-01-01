@@ -939,6 +939,7 @@ final class Library {
 
     var status = "Ready" {
         didSet {
+            givenUp = nil
             showingImportReceipt = false
             exportedFolder = nil
             reportedMissing = []
@@ -2349,6 +2350,8 @@ final class Library {
     }
 
     @ObservationIgnored private var jobGeneration = 0
+    /// The job that Stop gave up on, until anything newer is said or started.
+    @ObservationIgnored private var givenUp: Int?
     @ObservationIgnored private var journal: Project.Journal?
     @ObservationIgnored var workingFile: String?
     /// Photos an export or a copy has yet to finish, for the question before quitting.
@@ -2387,7 +2390,7 @@ final class Library {
         guard job == nil, !closed, !project.saves.sealed else { return }
         burstOffer = nil
         jobWait = wait
-        leftBehind = nil
+        (leftBehind, givenUp) = (nil, nil)
         unfinished = work
         let generation = jobGeneration
         driveWait = DriveWait()
@@ -2452,6 +2455,7 @@ final class Library {
     func abandonJob() {
         guard let job else { return }
         job.cancel()
+        let generation = jobGeneration
         jobGeneration += 1
         let stoppedExport = exportProgress != nil, known = completed?()
         if stoppedExport {
@@ -2479,7 +2483,11 @@ final class Library {
         workingFile = nil
         // Add never writes the original. Its readers may still be decoding
         // bytes in memory, so a slow cancellation says nothing about the drive.
-        if adding { status = "Cancelled"; return }
+        if adding {
+            status = "Cancelled"
+            givenUp = generation
+            return
+        }
         status = "The drive isn’t responding. " + (names.isEmpty
             ? "Check the files before trying again."
             : "The state of \(names) is unknown. Check before trying again.")
@@ -2789,9 +2797,9 @@ final class Library {
             case .unknown: "\(name) may still be in the folder."
             case .gone: nil
             }
-            // Without an answer from the drive the job has already ended, with one word.
+            // Without an answer from the drive the job has already ended, with one word. Only its own word gets more.
             if generation == jobGeneration { leftBehind = words }
-            else if let words, job == nil, status == "Cancelled" { status = "Cancelled. \(words)" }
+            else if let words, givenUp == generation { status = "Cancelled. \(words)" }
         }) { [self] in
             let revision = selectionRevision
             incoming = ([], false)
