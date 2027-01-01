@@ -84,7 +84,7 @@ Copies that verify the same digest can render together as soon as the first deco
 
 ### Opening RAWs
 
-When Develop has no saved reduction, it checks the original’s digest while preparing the RAW from the same bytes. Only after verification can it keep the frame, save a reduction or report a decode error.
+When Develop has no saved reduction, it checks the original’s digest while preparing the RAW from the same bytes. Only after verification can it keep the frame, save a reduction or report a decode error. Every new 2,048 pixel reduction takes the steps of the saved file at once, so Fit draws the same bytes before and after a relaunch.
 
 Bayer reconstruction pairs neighbouring estimates of green but keeps each site’s direction and noise decisions. Check every Bayer sample’s range before writing any RGB.
 

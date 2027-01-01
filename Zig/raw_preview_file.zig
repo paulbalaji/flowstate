@@ -80,8 +80,10 @@ const Header = extern struct {
     spread: [256][6]f64,
 };
 
+const edge = 2048;
+
 fn valid(h: *const Header) bool {
-    if (h.width == 0 or h.height == 0 or @max(h.width, h.height) != 2048 or
+    if (h.width == 0 or h.height == 0 or @max(h.width, h.height) != edge or
         h.native_width <= h.width or h.native_height <= h.height or
         @max(h.native_width, h.native_height) > 65535 or h.phone >= phones.len) return false;
     if (h.knee != (Scale{}).knee and h.knee != Scale.rebuilt.knee) return false;
@@ -93,17 +95,28 @@ fn valid(h: *const Header) bool {
 const Codec = struct {
     width: usize,
     plane: []Linear,
-    bytes: []u8,
+    bytes: []u8 = &.{},
+
+    const Triple = @Vector(3, f32);
+    // Rebuilt highlights reach twice the code of sensor white.
+    fn codes(pixel: Linear) @Vector(3, i16) {
+        return @intFromFloat(@sqrt(@as(Triple, pixel) / @as(Triple, @splat(65535))) * @as(Triple, @splat(8191)) + @as(Triple, @splat(0.5)));
+    }
+    fn light(code: @Vector(3, i16)) Linear {
+        const t = @as(Triple, @floatFromInt(@min(@max(code, @as(@Vector(3, i16), @splat(0))), @as(@Vector(3, i16), @splat(2 * 8191))))) / @as(Triple, @splat(8191));
+        return t * t * @as(Triple, @splat(65535));
+    }
+    fn round(s: *const Codec, start: usize, end: usize) void {
+        for (s.plane[start * s.width .. end * s.width]) |*pixel| pixel.* = light(codes(pixel.*));
+    }
 
     // Difference red and blue against green, then predict from the left.
-    // Rebuilt highlights reach twice the code of sensor white.
     // Separating the high bytes gives the compressor long runs of zeros.
     fn encode(s: *const Codec, start: usize, end: usize) void {
         for (start..end) |y| {
             var last: [3]i16 = @splat(0);
             for (y * s.width..(y + 1) * s.width) |i| {
-                var q: [3]i16 = undefined;
-                inline for (0..3) |c| q[c] = @intFromFloat(@sqrt(s.plane[i][c] / 65535.0) * 8191 + 0.5);
+                var q: [3]i16 = codes(s.plane[i]);
                 q[0] -= q[1];
                 q[2] -= q[1];
                 inline for (0..3) |c| {
@@ -125,24 +138,31 @@ const Codec = struct {
                     const delta: i16 = @bitCast((v >> 1) ^ (0 -% (v & 1)));
                     last[c] +%= delta;
                 }
-                inline for (0..3) |c| {
-                    const code = if (c == 1) last[1] else last[c] +% last[1];
-                    const t: f32 = @as(f32, @floatFromInt(std.math.clamp(code, 0, 2 * 8191))) / 8191;
-                    s.plane[i][c] = t * t * 65535;
-                }
+                s.plane[i] = light(.{ last[0] +% last[1], last[1], last[2] +% last[1] });
             }
         }
     }
 };
 
-pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
+fn storable(f: *const raw.Prepared) bool {
     // A restored frame must carry every notice shown under Profile.
-    if (raw.sg_raw_estimated(f) or f.lens_warning or f.iso_warning != null) return 0;
+    if (raw.sg_raw_estimated(f) or f.lens_warning or f.iso_warning != null) return false;
     // It has no room for the stops a panorama is held down by either.
-    if (f.headroom != null) return 0;
+    if (f.headroom != null) return false;
     // This header cannot represent arbitrary illuminants or camera calibration.
-    if (f.model == .dng) return 0;
-    if (!f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;
+    if (f.model == .dng) return false;
+    return f.reduced and f.input.built_in and f.source == null;
+}
+
+/// Gives a new reduction the steps of its file, so that Fit looks the same after the next launch.
+pub fn round(f: *raw.Prepared) void {
+    if (!storable(f) or @max(f.width, f.height) != edge) return;
+    const job = Codec{ .width = f.width, .plane = f.colour.averages };
+    @import("develop.zig").strips(&job, f.height, @min(32, f.height), Codec.round);
+}
+
+pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
+    if (!storable(f) or native_width > 65535 or native_height > 65535) return 0;
     const map = if (f.model == .iphone) f.model.iphone.embedded else null;
     const end = @sizeOf(Header) + 6 * f.colour.averages.len;
     const len = end + if (map) |field| @sizeOf(Map) + field.grid.len * 4 else 0;
@@ -325,6 +345,24 @@ test "a stored reduction preserves alternating saturated colours and half-turn o
     for (pixels, stored.colour.averages) |before, after| {
         for (before, after) |want, got| try t.expectApproxEqAbs(want, got, 8);
     }
+}
+
+test "Fit has the same light before its file is written and after it's read" {
+    const t = std.testing;
+    var samples: [4096 * 4]@import("sample.zig").Camera = undefined;
+    for (&samples, 0..) |*p, i| p.* = @bitCast([3]u16{ @intCast(i * 4 % 65536), @intCast(i * 7 % 65536), @intCast(i % 997) });
+    const original = raw.Prepared{ .model = .zr, .input = .{ .built_in = true }, .width = 4096, .height = 4, .neutral = .{ 0.52, 1, 0.61 }, .baseline = 0, .colour = .{ .storage = &samples } };
+    var slot: ?*raw.Prepared = null;
+    try t.expectEqual(0, raw.sg_raw_reduce(&original, 2048, 2, &slot));
+    const fresh = slot.?;
+    defer raw.sg_raw_release(fresh);
+    const bytes = try t.allocator.alloc(u8, sg_raw_store(fresh, 4096, 4, null, 0));
+    defer t.allocator.free(bytes);
+    try t.expectEqual(bytes.len, sg_raw_store(fresh, 4096, 4, bytes.ptr, bytes.len));
+    var dims: [4]usize = undefined;
+    const stored = sg_raw_restore(bytes.ptr, bytes.len, &dims) orelse return error.InvalidFrame;
+    defer raw.sg_raw_release(stored);
+    try t.expectEqualSlices(Linear, fresh.colour.averages, stored.colour.averages);
 }
 
 test "stored ProRAW reductions retain the map, curve and baked quarter turn" {

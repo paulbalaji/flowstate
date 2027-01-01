@@ -1315,6 +1315,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         sg_raw_release(dst);
         return cameraFailure(err, 5);
     };
+    if (!reference) @import("raw_preview_file.zig").round(dst);
     out.?.* = dst;
     return 0;
 }
