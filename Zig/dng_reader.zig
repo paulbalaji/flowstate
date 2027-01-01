@@ -984,7 +984,7 @@ fn mosaicCorrection(op: Opcodes.Op, g: Geometry, red: usize, samples: []u16, fir
             const active = try allocator.alloc(u16, g.w * g.h);
             defer allocator.free(active);
             for (0..g.h) |y| @memcpy(active[y * g.w ..][0..g.w], samples[(y + g.top) * g.width + g.left ..][0..g.w]);
-            try @import("q3_render.zig").repairBayer(allocator, active, g.w, red);
+            try @import("q3_render.zig").repairBayer(allocator, active, g.w, red, 0);
             for (0..g.h) |y| @memcpy(samples[(y + g.top) * g.width + g.left ..][0..g.w], active[y * g.w ..][0..g.w]);
         },
         3 => {

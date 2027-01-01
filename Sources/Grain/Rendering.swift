@@ -55,7 +55,11 @@ package struct Rendering: Codable, Hashable, Sendable {
         // A project cannot tell offline whether anything in a photo clipped.
         { photo, _ in photo.isRaw && photo.format != "RAF" },
         // 11, in 0.16.0. Noise works on the mosaic, before the profile.
-        { photo, _ in photo.isRaw && photo.format != "RAF" && photo.edits.cameraNoise.mixed }
+        // The Leica Q3 cuts noise off at zero at its highest ISOs, which no longer counts as dead pixels.
+        { photo, _ in
+            guard photo.isRaw, photo.format != "RAF" else { return false }
+            return photo.edits.cameraNoise.mixed || photo.displayCamera == "Leica Q3" && (photo.cameraSettings.iso ?? 0) > 25_000
+        }
     ]
 
     /// Whether to list the photo in After update.

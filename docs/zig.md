@@ -73,7 +73,7 @@ Version 9 covers the Nikon, Canon and Fujifilm readers and Bayer colour reconstr
 
 Version 10 rebuilds the colour of clipped highlights. A project can’t tell offline whether anything in a photo clipped, so the list is the same as for version 9.
 
-Version 11 moves Noise onto the mosaic. It lists every RAW except RAF where the photo or a mask adds Noise, because a project can’t tell offline which RAWs hold a mosaic. A mask that could only take Noise away changes nothing.
+Version 11 moves Noise onto the mosaic. It lists every RAW except RAF where the photo or a mask adds Noise, because a project can’t tell offline which RAWs hold a mosaic. A mask that could only take Noise away changes nothing. Leica Q3 photos above ISO 25,000 are listed without Noise, too, because [noise cut off at zero](camera-profiles.md#raw-colour-noise-reduction) no longer counts as dead pixels.
 
 ### Saved previews
 

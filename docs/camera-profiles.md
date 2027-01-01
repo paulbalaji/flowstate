@@ -169,6 +169,8 @@ Where read noise is high, patches of similar colour can span several cells. The 
 
 When read noise lifts black, [raw_shadows.zig](../Zig/raw_shadows.zig) also averages the signed values in 16 × 16 blocks on the 5D Mark IV, R6 Mark III, α7 IV, GR III and Q3. Cutting off negative readings before averaging raises the floor. White balance can then turn black purple. The filter uses the signed colour where enough sites fell below black and even the strongest channel is close to the noise floor. The correction fades in between half and one 8-bit linear code of read noise. Each pixel keeps its brightness. Check black hair alongside dark coloured fabric at 100%.
 
+The Leica Q3 marks dead pixels with zero. At its highest ISOs it also cuts noise off there, which hits 9% of all sites in a photo at ISO 100,000. [q3_render.zig](../Zig/q3_render.zig) only repairs a zero when its neighbours are bright or hardly any site around it lies under half of black, because light can only add to black. Repairing them all lifted black, turned it violet and took a third of the colour out of yellow.
+
 A dead pixel below black must not switch off the black correction, and a channel without measurable shot noise must not pull the others along under violet light.
 
 Compare a filtered photo with the raw samples, not with the unfiltered picture. The cut at black and the tone curve shift the average colour of a noisy dark area by about 2 units of a\*b\* on their own, so even a perfect filter could fail that test.
