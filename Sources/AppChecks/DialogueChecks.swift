@@ -67,7 +67,15 @@ import SwiftUI
             sheet("New Collection", .album), sheet("New Smart Collection", .smart), sheet("New Snapshot", .snapshot), sheet("Remove Photo", .removePhoto),
             sheet("Credit and Keywords", .credit),
             sheet("Adjust Capture Time", .time),
-            sheet("Adjust Capture Time, Shared events", .time) { [stage] in for _ in 0..<2 { try stage.spoken.nudge("Change") } },
+            sheet("Adjust Capture Time, Shared events", .time) { [stage] in
+                let view = stage.spoken
+                for value in ["Offset", "Set reference", "Shared events"] {
+                    try waitFor("Change did not reach \(value)") {
+                        view.all().contains { view.label($0) == "Change" && view.read($0, "accessibilityValue") as? String == value }
+                    }
+                    if value != "Shared events" { try view.nudge("Change") }
+                }
+            },
             sheet("Copy Settings", .copySettings), sheet("Sync Settings", .syncSettings), sheet("Save Preset", .savePreset),
             sheet("Guides", .perspective, working: true),
             sheet("Lightroom import, reading", .classicImport),
