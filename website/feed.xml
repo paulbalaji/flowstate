@@ -111,12 +111,12 @@
     <summary>Under eight days from first commit to 0.15.0. What I said, what the agents found, and where each was wrong.</summary>
   </entry>
   <entry>
-    <title>We held the export back for a drag nobody made</title>
+    <title>Why Export waited for a slider nobody touched</title>
     <link href="https://flowstate.rocks/blog/a-drag-nobody-made/"/>
     <id>https://flowstate.rocks/blog/a-drag-nobody-made/</id>
     <published>2026-12-31T12:06:00Z</published>
     <updated>2026-12-31T14:13:00Z</updated>
-    <summary>After every draw we kept 200 ms free for the next pointer sample. Pressing Return in Export isn’t a drag.</summary>
+    <summary>After each draw 0.14.0 kept 200 ms free for your next drag. Drawing the histogram counted too.</summary>
   </entry>
   <entry>
     <title>Three RAW decoders, one impossible number</title>
@@ -135,12 +135,12 @@
     <summary>RAW exports finish sooner and use less memory, especially with masks and effects.</summary>
   </entry>
   <entry>
-    <title>Two reds become one before the JPEG</title>
+    <title>JPEG quality can’t bring this red back</title>
     <link href="https://flowstate.rocks/blog/two-reds-become-one/"/>
     <id>https://flowstate.rocks/blog/two-reds-become-one/</id>
     <published>2026-12-31T08:00:00Z</published>
     <updated>2026-12-31T14:48:00Z</updated>
-    <summary>Two different reds in an edit both leave as 255, 0, 79. The JPEG encoder never sees the difference.</summary>
+    <summary>In 0.14.0 Export cuts a red that’s too bright for sRGB to the maximum. Two reds can end up as one.</summary>
   </entry>
   <entry>
     <title>Three memory leaks, and what they really were</title>
@@ -447,12 +447,12 @@
     <summary>A fix for a freeze while photos load. Update if you use 0.8.0. 0.8.1 uses the same projects, so you can go from 0.8.1 back to 0.8.0.</summary>
   </entry>
   <entry>
-    <title>The next photo got 21 times faster. Zooming in took twice as long</title>
+    <title>When do you need the full RAW?</title>
     <link href="https://flowstate.rocks/blog/21-times-faster-twice-as-long/"/>
     <id>https://flowstate.rocks/blog/21-times-faster-twice-as-long/</id>
     <published>2026-12-28T20:35:00Z</published>
     <updated>2026-12-31T14:48:00Z</updated>
-    <summary>We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it.</summary>
+    <summary>0.8.0 opens a photo from a smaller copy. Going straight to 100% takes 407 ms instead of 1,151.</summary>
   </entry>
   <entry>
     <title>What we kept just outside the frame</title>
@@ -463,12 +463,12 @@
     <summary>A move at 100% developed all 60 megapixels again. Keeping a quarter helped, but a slider got slower.</summary>
   </entry>
   <entry>
-    <title>One star, 100 megabytes</title>
+    <title>One star copied every record in the project</title>
     <link href="https://flowstate.rocks/blog/one-star-100-megabytes/"/>
     <id>https://flowstate.rocks/blog/one-star-100-megabytes/</id>
     <published>2026-12-28T20:21:00Z</published>
     <updated>2026-12-31T13:34:00Z</updated>
-    <summary>A rating changed one record and copied 50,000. Sharing the records halved the time for a rating key.</summary>
+    <summary>In 0.8.0 the list on screen and the one that replaces it share every photo you didn’t rate.</summary>
   </entry>
   <entry>
     <title>0.8.0 Release Notes</title>
@@ -511,12 +511,12 @@
     <summary>What went, what came back fifteen minutes later, and the five lines that now stop a page at 4,000 words.</summary>
   </entry>
   <entry>
-    <title>Nothing got faster, only the order changed</title>
+    <title>Which two of sixteen RAWs should open first?</title>
     <link href="https://flowstate.rocks/blog/only-the-order-changed/"/>
     <id>https://flowstate.rocks/blog/only-the-order-changed/</id>
     <published>2026-12-28T09:20:00Z</published>
     <updated>2026-12-31T14:13:00Z</updated>
-    <summary>Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.</summary>
+    <summary>Since 0.7.0 Try starts with the rows you can see in full. Before, a half-hidden row could go first.</summary>
   </entry>
   <entry>
     <title>A project is a picture, not a name</title>
@@ -735,12 +735,12 @@
     <summary>The export finished before the test could cancel it. One missing original made the assertion pass.</summary>
   </entry>
   <entry>
-    <title>We were closer on hue. Lightroom was closer on colour</title>
+    <title>The right hue can still be the wrong blue</title>
     <link href="https://flowstate.rocks/blog/whose-blue-sky-is-right/"/>
     <id>https://flowstate.rocks/blog/whose-blue-sky-is-right/</id>
     <published>2026-12-27T06:30:00Z</published>
     <updated>2026-12-31T14:48:00Z</updated>
-    <summary>On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?</summary>
+    <summary>Hue is an angle. It leaves out how light the sky is and how strong its colour is.</summary>
   </entry>
   <entry>
     <title>0.3.0 Release Notes</title>
@@ -783,12 +783,12 @@
     <summary>Five compiler targets, a hand-written loop for Arm’s matrix extension, a hardware JPEG encoder and one M5 Pro.</summary>
   </entry>
   <entry>
-    <title>One grey patch, two answers at Shadows +50</title>
+    <title>Does Shadows see the background?</title>
     <link href="https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/"/>
     <id>https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/</id>
     <published>2026-12-26T22:00:00Z</published>
     <updated>2026-12-31T14:31:00Z</updated>
-    <summary>At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.</summary>
+    <summary>One grey patch on black and on white. 0.15.0 lifted it the same on both, Lightroom Classic didn’t.</summary>
   </entry>
   <entry>
     <title>2,442 edges from one shade of grey</title>

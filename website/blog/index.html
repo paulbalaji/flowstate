@@ -146,8 +146,8 @@
           <img src="/blog/a-drag-nobody-made/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-31T12:06:00Z">31 December 2026</time> <span>Speed</span></p>
-            <h2><a href="/blog/a-drag-nobody-made/">We held the export back for a drag nobody made</a></h2>
-            <p>After every draw we kept 200 ms free for the next pointer sample. Pressing Return in Export isn’t a drag.</p>
+            <h2><a href="/blog/a-drag-nobody-made/">Why Export waited for a slider nobody touched</a></h2>
+            <p>After each draw 0.14.0 kept 200 ms free for your next drag. Drawing the histogram counted too.</p>
           </div>
         </li>
         <li class="files">
@@ -162,8 +162,8 @@
           <img src="/blog/two-reds-become-one/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-31T08:00:00Z">31 December 2026</time> <span>Colour</span></p>
-            <h2><a href="/blog/two-reds-become-one/">Two reds become one before the JPEG</a></h2>
-            <p>Two different reds in an edit both leave as 255, 0, 79. The JPEG encoder never sees the difference.</p>
+            <h2><a href="/blog/two-reds-become-one/">JPEG quality can’t bring this red back</a></h2>
+            <p>In 0.14.0 Export cuts a red that’s too bright for sRGB to the maximum. Two reds can end up as one.</p>
           </div>
         </li>
         <li class="tests">
@@ -402,8 +402,8 @@
           <img src="/blog/21-times-faster-twice-as-long/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-28T20:35:00Z">28 December 2026</time> <span>Speed</span></p>
-            <h2><a href="/blog/21-times-faster-twice-as-long/">The next photo got 21 times faster. Zooming in took twice as long</a></h2>
-            <p>We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it.</p>
+            <h2><a href="/blog/21-times-faster-twice-as-long/">When do you need the full RAW?</a></h2>
+            <p>0.8.0 opens a photo from a smaller copy. Going straight to 100% takes 407 ms instead of 1,151.</p>
           </div>
         </li>
         <li class="speed">
@@ -418,8 +418,8 @@
           <img src="/blog/one-star-100-megabytes/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-28T20:21:00Z">28 December 2026</time> <span>Speed</span></p>
-            <h2><a href="/blog/one-star-100-megabytes/">One star, 100 megabytes</a></h2>
-            <p>A rating changed one record and copied 50,000. Sharing the records halved the time for a rating key.</p>
+            <h2><a href="/blog/one-star-100-megabytes/">One star copied every record in the project</a></h2>
+            <p>In 0.8.0 the list on screen and the one that replaces it share every photo you didn’t rate.</p>
           </div>
         </li>
         <li class="speed">
@@ -458,8 +458,8 @@
           <img src="/blog/only-the-order-changed/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-28T09:20:00Z">28 December 2026</time> <span>Speed</span></p>
-            <h2><a href="/blog/only-the-order-changed/">Nothing got faster, only the order changed</a></h2>
-            <p>Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.</p>
+            <h2><a href="/blog/only-the-order-changed/">Which two of sixteen RAWs should open first?</a></h2>
+            <p>Since 0.7.0 Try starts with the rows you can see in full. Before, a half-hidden row could go first.</p>
           </div>
         </li>
         <li class="interface">
@@ -626,8 +626,8 @@
           <img src="/blog/whose-blue-sky-is-right/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-27T06:30:00Z">27 December 2026</time> <span>Colour</span></p>
-            <h2><a href="/blog/whose-blue-sky-is-right/">We were closer on hue. Lightroom was closer on colour</a></h2>
-            <p>On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?</p>
+            <h2><a href="/blog/whose-blue-sky-is-right/">The right hue can still be the wrong blue</a></h2>
+            <p>Hue is an angle. It leaves out how light the sky is and how strong its colour is.</p>
           </div>
         </li>
         <li class="interface">
@@ -650,8 +650,8 @@
           <img src="/blog/shadows-slider-looks-at-the-whole-photo/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-26T22:00:00Z">26 December 2026</time> <span>Colour</span></p>
-            <h2><a href="/blog/shadows-slider-looks-at-the-whole-photo/">One grey patch, two answers at Shadows +50</a></h2>
-            <p>At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.</p>
+            <h2><a href="/blog/shadows-slider-looks-at-the-whole-photo/">Does Shadows see the background?</a></h2>
+            <p>One grey patch on black and on white. 0.15.0 lifted it the same on both, Lightroom Classic didn’t.</p>
           </div>
         </li>
         <li class="tests">
