@@ -78,6 +78,7 @@ pub const Prepared = struct {
     estimated_start: bool = false,
     estimated_white: bool = false,
     estimated_profile: bool = false,
+    primary_only: bool = false,
     input: Input = .{},
     colour: Plane = .{},
     raw: []const u8 = &.{},
@@ -244,6 +245,7 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input) c_int 
     const width, const height = camera.rotation.size(w, h);
     frame.* = .{
         .model = .bayer,
+        .primary_only = if (@hasField(@TypeOf(camera), "primary_only")) camera.primary_only else false,
         .estimated_profile = true,
         .lens_warning = true,
         .iso = camera.iso,
@@ -272,7 +274,10 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input) c_int 
     bayer.reflect(u16, active, w, red);
     const pixels = allocator.alloc(Camera, active.len) catch return 5;
     frame.colour.storage = pixels;
-    bayer.rggb(active, w, h, pixels, camera.neutral, 0, 65535) catch |err| return cameraFailure(err, 5);
+    // The interpolator uses bounded red and blue weights. Keep the
+    // original gains for As Shot, including under tungsten light.
+    const weights = [3]f64{ @min(1, camera.neutral[0]), 1, @min(1, camera.neutral[2]) };
+    bayer.rggb(active, w, h, pixels, weights, 0, 65535) catch |err| return cameraFailure(err, 5);
     frame.noise = if (camera.iso >= raw_noise.minimum_measured_iso) raw_noise.measure(active, pixels, w, 0, 65535) else raw_noise.estimate(active, w, 0, 65535);
     bayer.reflect(Camera, pixels, w, red);
     return 0;
@@ -290,6 +295,11 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
     const orf = @import("orf.zig");
     if (orf.recognises(data)) {
         const camera = orf.parse(data) catch |err| return if (err == error.DamagedFile) 17 else @import("raw_support.zig").orf_layout;
+        return prepareBayer(camera, destination, options);
+    }
+    const pef = @import("pef.zig");
+    if (pef.recognises(data)) {
+        const camera = pef.parse(data) catch |err| return if (err == error.DamagedFile) 17 else @import("raw_support.zig").pef_layout;
         return prepareBayer(camera, destination, options);
     }
     const rw2 = @import("rw2.zig");
@@ -783,6 +793,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
     h.* = frame.height;
     out.* = frame;
     return 0;
+}
+
+pub export fn sg_raw_primary_only(frame: *const Prepared) bool {
+    return frame.primary_only;
 }
 
 pub export fn sg_raw_lens_warning(frame: *const Prepared) bool {

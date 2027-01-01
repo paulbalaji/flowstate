@@ -322,9 +322,13 @@ extension Imaging {
         return data.range(of: Data([0xff, 0xd9]), in: scan.upperBound..<data.endIndex) != nil
     }
 
+    private static func usesSensorSize(_ ext: String) -> Bool {
+        ext == "rw2" || ext == "orf" || ext == "pef"
+    }
+
     // ImageIO can report just a thumbnail for an unfamiliar DNG.
     static func needsDevelopedSize(_ ext: String, _ metadata: [CFString: Any]?) -> Bool {
-        if ext == "rw2" || ext == "orf" { return true }
+        if usesSensorSize(ext) { return true }
         guard let metadata else { return true }
         // A readable RAF need not have a usable camera JPEG.
         if ext == "raf" {
@@ -343,12 +347,12 @@ extension Imaging {
         let source = CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input))
         let metadata = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
         let ext = input.pathExtension.lowercased()
-        guard metadata != nil || ext == "dng" || ext == "arw" || ext == "raf" || ext == "rw2" || ext == "orf" else {
+        guard metadata != nil || ext == "dng" || ext == "arw" || ext == "raf" || Self.usesSensorSize(ext) else {
             if Self.raw.contains(ext) { try EngineFrame.checkDamage(bytes) }
             throw Failure("Invalid or unsupported image.")
         }
         var properties = metadata ?? [:]
-        if ext == "rw2" || ext == "orf" {
+        if Self.usesSensorSize(ext) {
             var exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
             if exif[kCGImagePropertyExifDateTimeOriginal] == nil {
                 for (key, value) in Photo.rawTime(bytes) { exif[key] = value }

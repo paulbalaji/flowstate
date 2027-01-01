@@ -298,6 +298,7 @@ struct Inspector: View {
             }
             if rawPhoto, let loaded, loaded.estimatedColour || loaded.lensWarning || loaded.isoWarning != nil {
                 VStack(alignment: .leading, spacing: 2) {
+                    if loaded.primaryOnly { Text("Only the first exposure is used.") }
                     if loaded.lensWarning { Text("Some lens corrections weren't applied.") }
                     if let warning = loaded.isoWarning { Text(warning) }
                     if loaded.estimatedColour {
