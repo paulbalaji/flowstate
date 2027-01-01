@@ -53,7 +53,7 @@ final class RawPreviews: Sendable {
     func read(_ photo: Photo, stamp: FileStamp, quick: Bool = false) -> EngineFrame? {
         guard available, !stamp.placeholder, !stamp.coarseTimes, let url = file(photo) else { return nil }
         let wanted = photo.edits.cameraNoise, plain = CameraNoise(colour: wanted.colour)
-        func fits(_ frame: EngineFrame) -> Bool { frame.holds(photo.edits) || quick && frame.noise == plain }
+        func fits(_ frame: EngineFrame) -> Bool { frame.holds(photo.edits) || quick && frame.plain(for: photo.edits) }
         if let copy = state.withLock({ $0.copy }), copy.stamp == stamp, copy.key == Imaging.key(photo, "loupe"),
            fits(copy.frame), (try? FileStamp(photo.url)) == stamp { return copy.frame }
         guard let data = try? Imaging.readCameraFile(url, limit: Self.limit), data.count > 36 else { return nil }
