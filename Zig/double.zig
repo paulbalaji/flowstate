@@ -1214,6 +1214,9 @@ test "a lamp at night leaves no black specks in a sandwich" {
         const one: f32 = @floatCast(65535 * @exp2(-over.headroom.?));
         for (over.colour.averages) |pixel| for (@as([3]f32, pixel / all(one)), least) |v, l| try t.expect(v >= l * 0.999);
     };
+    // Nor does a pixel without any light in a photo that hardly counts.
+    const faint = Blend.init(.{ .amount = 0.9, .x = 0, .y = 0, .size = 1, .sandwich = true });
+    try t.expect(faint.at(all(0.3), all(0), 1)[1] > 0.3 * faint.at(all(0.3), all(night), 1)[1]);
 }
 
 test "a second photo on black shows no frame, in the window and in the file" {
