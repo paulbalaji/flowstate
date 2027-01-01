@@ -57,13 +57,8 @@ private extension Shoot {
         menuStep("Double exposure of \(names) after \(start.duration(to: .now))")
     }
 
-    /// The light of both originals is in, and the picture has it.
-    func settled() throws {
-        try waitFor("The picture never settles") {
-            guard let double = try session.exposure else { return false }
-            return double.first.whole && double.second.whole
-        }
-    }
+    /// The picture comes from every pixel of both originals.
+    func settled() throws { try waitFor("The picture never settles") { try session.finished } }
 
     func closed(_ step: String) throws { try waitFor("\(step) left the window open") { lib.sheet == nil && lib.double == nil } }
 
@@ -178,8 +173,10 @@ private extension Shoot {
     try expect(session.kind == .double && session.place == large, "Back at \(session.kind), \(session.place)")
 
     // Every pair keeps its place. X trades the two, twice is as before.
-    try stage.key(124, "\u{f703}")
-    try expect(session.second.name == names[2] && session.place.fills, "The next photo is \(session.second.name) at \(session.place)")
+    _ = try stage.sendKey(124, "\u{f703}")
+    try expect(session.second.name == names[2] && !session.ready, "Merge is on before \(names[2]) is in the picture")
+    try waitFor("Merge stays off for \(names[2])") { session.ready }
+    try expect(session.place.fills, "The next photo is \(session.second.name) at \(session.place)")
     try stage.key(124, "\u{f703}")
     try expect(session.second.name == names[2], "The row goes on after its end")
     try stage.key(123, "\u{f702}")
@@ -199,6 +196,16 @@ private extension Shoot {
     for count in 1...2 { try stage.window.click(middle, count: count) }
     try expect(session.place.fills, "A double-click leaves \(session.place)")
 
+    // Out in the middle and in again at the side it stays within reach of a drag.
+    for _ in 0..<12 { try shoot.scroll(-60, at: middle) }
+    try expect(session.place.size == 0.1, "As small as it gets is \(session.place)")
+    for _ in 0..<24 { try shoot.scroll(60, at: CGPoint(x: middle.x + 0.4 * picture.width, y: middle.y)) }
+    try expect(session.place.size == 6 && abs(session.place.x) <= 1.5, "As large as it gets is \(session.place)")
+    try shoot.settled()
+    try waitFor("The largest second photo has no picture: \(session.failure)") { session.shown.map { $0.edge.width > 5 } ?? false }
+    try stage.click("Fill Frame")
+    try waitFor("Merge stays off after Fill Frame: \(session.failure)") { session.shown.map { $0.edge.width < 2 } ?? false && session.failure.isEmpty }
+
     // Escape and a click beside the window write nothing.
     try stage.key(53, "\u{1b}")
     try shoot.closed("Escape")
@@ -217,9 +224,10 @@ private extension Shoot {
         let picture = try shoot.place(kind == .double ? "Preview of the double exposure" : "Preview of the sandwich"), middle = CGPoint(x: picture.midX, y: picture.midY)
         try shoot.drag(from: middle, [CGSize(width: 10, height: 0), CGSize(width: picture.width / 5, height: 20)])
         try shoot.scroll(-30, at: middle)
+        // As large as Develop keeps its own picture of the file.
+        now.edge = 2048
         try shoot.settled()
-        guard let double = now.exposure else { throw Failure("No light") }
-        let shown = try shoot.finished("No picture") { try await double.picture(edge: 2048) }
+        guard let shown = now.shown?.image else { throw Failure("No picture: \(now.failure)") }
         let start = ContinuousClock.now
         try stage.key(36, "\r")
         try shoot.closed("Return")
@@ -229,9 +237,9 @@ private extension Shoot {
         try expect(lib.status == "Saved \(name)" && lib.selected == [made.id] && lib.active?.id == made.id && !made.hasEdits && made.digest.count == 64
                    && made.width == first.width && made.height == first.height && made.capture == first.displayCapture,
                    "\(name): \(lib.error ?? lib.status), \(made.width) × \(made.height), “\(made.capture)” for “\(first.displayCapture)”")
-        let file = try EngineFrame(Data(contentsOf: made.url)).preview(.rawDefaults).image(.rawDefaults, edge: 0, geometryOnly: false)
+        let file = try EngineFrame(Data(contentsOf: made.url)).preview(made.edits).image(made.edits, edge: 0, geometryOnly: false)
         let far = try farthest(shown, file)
-        try expect(far <= 3, "\(name) differs from the window by \(far) of 255")
+        try expect(far <= 1, "\(name) differs from the window by \(far) of 255")
         menuStep("\(name) differs from the window by \(far) of 255")
     }
     try expect(try shoot.extra() == [stem + "-2.dng", stem + ".dng"], "The folder has \(try shoot.extra())")
@@ -354,6 +362,12 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     let made = try merge(pair)
     func exposures() -> [Double] { (pair + [name]).map { name in lib.photos.first { $0.name == name }?.edits.exposure ?? -1 } }
     guard made.name == name, !made.hasEdits, exposures() == [1, 0, 0] else { throw Failure("Merge changed edits: \(exposures())") }
+    // Both had their colour noise reduced before they met, so there it starts at 0.
+    func quiet(_ step: String) throws {
+        let noise = (pair + [name]).map { name in lib.photos.first { $0.name == name }?.edits.finishing?.chroma ?? -1 }
+        guard noise == [25, 25, 0] else { throw Failure("\(step) leaves Colour Noise at \(noise)") }
+    }
+    try quiet("Merge")
     try stage.key(6, "z", .command)
     try nextTurn("Undo")
     guard FileManager.default.fileExists(atPath: made.url.path), lib.photos.contains(where: { $0.id == made.id }) else { throw Failure("Undo removed the double exposure") }
@@ -366,6 +380,7 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     try shoot.click(name)
     try shoot.menu("Paste Settings")
     try waitFor("Paste did not reach it") { exposures() == [1, 0, 1] }
+    try quiet("Paste")
     lib.autoSync = false
     try shoot.pick([name, pair[1]])
     _ = lib.select(lib.selected, current: made.id)
@@ -375,6 +390,7 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     try stage.click("Modified")
     try stage.click("Sync")
     try waitFor("Sync sent \(exposures())") { exposures() == [1, 1, 1] }
+    try quiet("Sync")
 
     // A snapshot, a virtual copy and another profile.
     _ = lib.select([made.id])
@@ -386,6 +402,15 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     guard let saved = try shoot.photo(name).snapshots?.first else { throw Failure("No snapshot") }
     lib.applySnapshot(saved)
     try waitFor("The snapshot gives \(exposures())") { try exposures() == [1, 1, 1] && shoot.photo(name).edits.profile == .colour }
+    try quiet("A snapshot")
+    lib.change([made.id], editsOnly: true) { $0.edits.finishing?.chroma = 60 }
+    guard try shoot.photo(name).hasEdits else { throw Failure("Colour Noise is no edit") }
+    try stage.click("Reset")
+    try waitFor("Reset leaves \(exposures())") { try exposures() == [1, 1, 0] && !shoot.photo(name).hasEdits }
+    try quiet("Reset")
+    // Before, Copy and a new preset start from the same place.
+    let plain = try shoot.photo(name)
+    guard plain.edits == plain.initialEdits, plain.copyGroups.isEmpty, plain.presetGroups.isEmpty else { throw Failure("After Reset \(plain.copyGroups) and \(plain.presetGroups) count as changed") }
     try stage.click("Library")
 
     // An upright frame, a virtual copy over its own original, and a double exposure in another one.

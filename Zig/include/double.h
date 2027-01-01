@@ -34,17 +34,19 @@ typedef struct {
     int32_t turns; // Quarter turns clockwise
 } sg_double_photo;
 
-// A photo's light for the sheet, at most `edge` pixels long. The frame may be
-// released afterwards. `width` and `height` describe the upright original without
-// the turns that the photographer gave it.
+// A photo's light for the sheet, at most `edge` pixels long or every pixel with 0.
+// The frame may be released afterwards. `width` and `height` describe the upright
+// original without the turns that the photographer gave it.
 int32_t sg_light_create(const sg_raw_frame *frame, size_t width, size_t height, size_t edge,
                         int32_t turns, sg_light **light);
+int32_t sg_light_smaller(const sg_light *light, size_t edge, sg_light **result);
 void sg_light_release(sg_light *light);
 // Of the original, turned.
 void sg_light_size(const sg_light *light, size_t size[2]);
-// The result at this size for the normal profile and Develop path.
+// The result at this size for the normal profile and Develop path. From every
+// pixel of both it shows what the file will. NULL also when it was cancelled.
 sg_raw_frame *sg_double_preview(const sg_light *first, const sg_light *second, const sg_double_mix *mix,
-                                size_t width, size_t height);
+                                size_t width, size_t height, bool (*cancelled)(void));
 // The stops that make a sandwich as bright as the double exposure of the same two.
 double sg_double_lift(const sg_light *first, const sg_light *second, const sg_double_mix *mix);
 // Starts a linear DNG in an empty file that is open for reading and writing, and

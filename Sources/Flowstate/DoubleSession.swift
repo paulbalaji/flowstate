@@ -32,21 +32,25 @@ extension Library {
     /// How much the first photo counts, in percent.
     private(set) var share = start
     /// What the window shows, and where the second photo's edge is in it, in frames.
-    private(set) var shown: (image: CGImage, edge: CGRect)?
+    private(set) var shown: (image: CGImage, edge: CGRect, photos: [Photo.ID])?
+    /// It shows the finished file, drawn from every pixel of both originals.
+    private(set) var finished = false
     private(set) var failure = ""
     /// Under the pointer the second photo's edge shows for a moment.
     private(set) var outlined = false
     private(set) var held = false
     /// Every pair keeps its place until the window closes.
     private var places = [[Photo.ID]: Place]()
+    /// A small copy of every photo that was shown, and all pixels of the two in the picture.
     private var lights = [Photo.ID: DoubleExposure.Light]()
-    /// As much light as memory should hold, the last used first.
+    @ObservationIgnored private var originals = [Photo.ID: DoubleExposure.Light]()
+    /// As many copies as memory should hold, the last used first.
     @ObservationIgnored private var recent = [Photo.ID]()
     @ObservationIgnored private var before: (share: Double, place: Place)?
     @ObservationIgnored private var slider = SliderScale.Drag()
     @ObservationIgnored private var fading: Task<Void, Never>?
     @ObservationIgnored private var loading: Task<Void, Never>?
-    @ObservationIgnored private var sharpening: Task<Void, Never>?
+    @ObservationIgnored private var finishing: Task<Void, Never>?
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var stale = false
     /// The longest side of the picture in pixels.
@@ -62,6 +66,9 @@ extension Library {
         get { places[[frame.id, second.id]] ?? Place() }
         set { places[[frame.id, second.id]] = newValue }
     }
+
+    /// Merge waits for the picture of these two. The last pair's stays for a moment.
+    var ready: Bool { failure.isEmpty && shown?.photos == [frame.id, second.id] }
 
     /// Nil until both photos' light is there.
     var exposure: DoubleExposure? {
@@ -190,8 +197,9 @@ extension Library {
         loading?.cancel()
         failure = ""
         let pair = [frame, second]
+        originals = originals.filter { id, _ in pair.contains { $0.id == id } }
         recent = pair.map(\.id) + recent.filter { id in !pair.contains { $0.id == id } }
-        for (at, id) in recent.enumerated() where at >= 8 || at >= 2 && (lights[id]?.edge ?? 0) > DoubleExposure.Light.edge { lights[id] = nil }
+        for id in recent.dropFirst(8) { lights[id] = nil }
         recent = Array(recent.prefix(8))
         let missing = pair.filter { lights[$0.id] == nil }
         guard !missing.isEmpty else { return redraw() }
@@ -216,47 +224,50 @@ extension Library {
         }
     }
 
-    // Once nothing moves, the light of the originals takes over from the small
-    // copies. A photo that lies enlarged needs more pixels. Without its original
-    // the picture stays as it is.
-    private func sharpen() {
-        sharpening?.cancel()
-        typealias Light = DoubleExposure.Light
-        guard let viewer = library?.viewer else { return }
-        let frame = size(frame), scale = Double(min(edge, Light.edge)) / max(frame.width, frame.height)
-        let large = max(extent.width * frame.width, extent.height * frame.height) * scale > 1.1 * Double(Light.edge)
-        guard let next = [(self.frame, Light.edge), (second, large ? Light.sharp : Light.edge)].first(where: { photo, edge in
-            lights[photo.id].map { !$0.whole || $0.edge < edge } ?? false
-        }) else { return }
-        sharpening = Task { [weak self] in
-            guard (try? await Task.sleep(for: .milliseconds(300))) != nil,
-                  let light = try? await viewer.light(next.0, edge: next.1), !Task.isCancelled, let self else { return }
-            lights[light.photo.id] = light
-            redraw()
-        }
-    }
-
     // One picture at a time, and always the latest next.
     private func redraw() {
-        stale = true
-        sharpen()
+        (stale, finished) = (true, false)
+        finishing?.cancel()
         guard drawing == nil, exposure != nil, edge > 0 else { return }
         drawing = Task { [weak self] in
             while let self, stale, let exposure, edge > 0 {
                 stale = false
-                let place = place, extent = extent
-                do {
-                    let image = try await exposure.picture(edge: min(edge, DoubleExposure.Light.edge))
-                    shown = (image, CGRect(x: 0.5 + place.x - extent.width / 2, y: 0.5 + place.y - extent.height / 2, width: extent.width, height: extent.height))
-                }
-                catch { (shown, failure) = (nil, error.localizedDescription) }
+                await draw(exposure, from: nil)
             }
             self?.drawing = nil
+            self?.finish()
+        }
+    }
+
+    private func draw(_ exposure: DoubleExposure, from originals: [DoubleExposure.Light]?) async {
+        let place = place, extent = extent
+        do {
+            let image = try await exposure.picture(edge: min(edge, DoubleExposure.Light.edge), from: originals)
+            try Task.checkCancellation()
+            shown = (image, CGRect(x: 0.5 + place.x - extent.width / 2, y: 0.5 + place.y - extent.height / 2, width: extent.width, height: extent.height), exposure.photos.map(\.id))
+            (failure, finished) = ("", originals != nil)
+        } catch {
+            if !Task.isCancelled, originals == nil { (shown, failure) = (nil, error.localizedDescription) }
+        }
+    }
+
+    // Once nothing moves, the picture comes from the originals, as the file will. They
+    // stay until another photo takes their place. Without them it stays as it is.
+    private func finish() {
+        guard let viewer = library?.viewer, exposure != nil, edge > 0 else { return }
+        finishing = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(300))) != nil, let pair = self.map({ [$0.frame, $0.second] }) else { return }
+            for photo in pair where self?.originals[photo.id] == nil {
+                guard let light = try? await viewer.lights(photo), !Task.isCancelled, let self else { return }
+                (lights[photo.id], originals[photo.id]) = (light.small, light.whole)
+            }
+            guard let self, let exposure else { return }
+            await draw(exposure, from: pair.compactMap { originals[$0.id] })
         }
     }
 
     func close() {
-        for task in [fading, loading, sharpening] { task?.cancel() }
-        lights = [:]
+        for task in [fading, loading, finishing] { task?.cancel() }
+        (lights, originals) = ([:], [:])
     }
 }

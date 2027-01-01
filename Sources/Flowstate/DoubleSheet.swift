@@ -81,7 +81,7 @@ struct DoubleSheet: View {
             Button("Cancel", action: lib.cancelPresentation).keyboardShortcut(.cancelAction).help("Close and write nothing (Esc)")
             Button("Merge") { if let exposure = session.exposure { lib.merge(exposure) } }
                 .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction).padding(.leading, 8)
-                .disabled(session.exposure == nil || !session.failure.isEmpty || lib.job != nil)
+                .disabled(!session.ready || lib.job != nil)
                 .help(lib.projectWait ?? "Make one photo of the two (Return)")
         }.fixedSize(horizontal: false, vertical: true)
     }
@@ -120,7 +120,7 @@ private struct DoublePicture: View {
     var body: some View {
         let name = session.second.url.deletingPathExtension().lastPathComponent
         ZStack {
-            if let (image, second) = session.shown {
+            if let (image, second, _) = session.shown {
                 Image(image, scale: 1, label: Text(session.kind == .double ? "Preview of the double exposure" : "Preview of the sandwich")).resizable().frame(width: size.width, height: size.height)
                     .overlay { edge(second).opacity(session.outlined ? 1 : 0).animation(session.outlined ? nil : .linear(duration: 0.25), value: session.outlined) }
                     .clipped()

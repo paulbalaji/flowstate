@@ -25,22 +25,18 @@ package struct DoubleExposure: Sendable {
         package func scaled(_ factor: Double, around point: CGPoint) -> Place { Place(sg_double_zoom(native, factor, point.x, point.y)) }
     }
 
-    /// A photo's light, small enough to keep one for every partner. The original
-    /// can go offline until the merge reads it again.
+    /// A photo's light: a small copy, one for every partner, or every pixel of the
+    /// original. That can go offline until the merge reads it again.
     package final class Light: @unchecked Sendable {
         package let photo: Photo
         /// Of the original, with the photographer's quarter turns.
         package let size: CGSize
-        /// The longest side this copy may have.
-        package let edge: Int
-        /// Made from every pixel of the original. The small copy that Develop
-        /// keeps has mixed burnt pixels with others, which shows around lamps.
-        package let whole: Bool
         fileprivate let handle: OpaquePointer
-        // As much as Develop saves, and enough for a photo that lies enlarged
-        package static let edge = 2048, sharp = 4096
+        /// As long as the copy that Develop saves
+        package static let edge = 2048
 
-        init(_ photo: Photo, _ frame: EngineFrame, edge: Int, whole: Bool) throws {
+        /// Every pixel without an `edge`.
+        init(_ photo: Photo, _ frame: EngineFrame, edge: Int = 0) throws {
             var light: OpaquePointer?
             let full = frame.originalSize
             let status = sg_light_create(frame.handle, Int(full.width), Int(full.height), edge, Int32(photo.edits.turns), &light)
@@ -51,7 +47,14 @@ package struct DoubleExposure: Sendable {
             var pixels = [0, 0]
             sg_light_size(light, &pixels)
             (self.photo, handle, size) = (photo, light, CGSize(width: pixels[0], height: pixels[1]))
-            (self.edge, self.whole) = (edge, whole)
+        }
+
+        private init(_ photo: Photo, _ size: CGSize, _ handle: OpaquePointer) { (self.photo, self.size, self.handle) = (photo, size, handle) }
+
+        func small() throws -> Light {
+            var light: OpaquePointer?
+            guard sg_light_smaller(handle, Self.edge, &light) == 0, let light else { throw Failure("Could not read \(photo.name).") }
+            return Light(photo, size, light)
         }
 
         deinit { sg_light_release(handle) }
@@ -90,12 +93,17 @@ package struct DoubleExposure: Sendable {
         sg_double_layout(window.width, window.height, frame.width / frame.height, beside, partners)
     }
 
-    /// The result as Develop shows it, at most this long.
-    @concurrent package func picture(edge: Int) async throws -> CGImage {
+    /// The result as Develop shows it, at most this long. The small copies are enough
+    /// while something moves. From every pixel of both photos it's the finished file.
+    @concurrent package func picture(edge: Int, from originals: [Light]? = nil) async throws -> CGImage {
         let scale = min(1, Double(edge) / Double(max(first.size.width, first.size.height)))
         let width = max(1, Int((first.size.width * scale).rounded())), height = max(1, Int((first.size.height * scale).rounded()))
         var mix = mix()
-        guard let frame = sg_double_preview(first.handle, second.handle, &mix, width, height) else { throw Failure("Could not draw this double exposure.") }
+        let lights = originals ?? [first, second]
+        guard let frame = sg_double_preview(lights[0].handle, lights[1].handle, &mix, width, height, { Task.isCancelled }) else {
+            try Task.checkCancellation()
+            throw Failure("Could not draw this double exposure.")
+        }
         return try EngineFrame(joined: frame, width: width, height: height, original: first.size).image(.rawDefaults, edge: 0, geometryOnly: false)
     }
 
@@ -117,7 +125,7 @@ private final class Exposing {
     func add(_ frame: EngineFrame, at index: Int, original: Data, to fd: Int32) throws {
         let photos = double.photos
         // Each photo's noise is its own. The mixture couldn't tell which is where.
-        try frame.filterInPlace(Edits.rawDefaults.rawColour)
+        try frame.filterInPlace(photos[index].initialEdits.rawColour)
         try original.withUnsafeBytes {
             let bytes = $0.bindMemory(to: UInt8.self), name = photos[index].name
             if index == 1 {
@@ -137,25 +145,36 @@ private final class Exposing {
 }
 
 extension Imaging {
-    /// From the original for an `edge`. Without one the small copy that Develop
-    /// keeps is enough, if there is one.
-    @concurrent package nonisolated func light(_ photo: Photo, edge: Int? = nil) async throws -> DoubleExposure.Light {
+    /// Every pixel of the original, and a small copy made from them.
+    @concurrent package nonisolated func lights(_ photo: Photo) async throws -> (small: DoubleExposure.Light, whole: DoubleExposure.Light) {
+        let whole = try await original(photo) { try DoubleExposure.Light(photo, $0) }
+        return (try whole.small(), whole)
+    }
+
+    /// A small copy. The one that Develop keeps is enough, if there is one, though it
+    /// has mixed burnt pixels with others, which shows around lamps.
+    @concurrent package nonisolated func light(_ photo: Photo) async throws -> DoubleExposure.Light {
         guard photo.isRaw else { throw Failure("\(photo.name) isn’t a RAW photo. A double exposure needs RAW photos.") }
         // Its edits don't count, not even its own colour noise setting.
         var plain = photo
         plain.edits = photo.initialEdits
+        let saved = try? await withPhoto(photo, .importing, bytesPerPixel: 8) { [plain] () -> DoubleExposure.Light? in
+            guard let stamp = try await EngineQueue.stamp(photo), let frame = engine.reductions.read(plain, stamp: stamp) else { return nil }
+            return try DoubleExposure.Light(photo, frame, edge: DoubleExposure.Light.edge)
+        }
+        try Task.checkCancellation()
+        if let saved { return saved }
+        return try await original(photo) { try DoubleExposure.Light(photo, $0, edge: DoubleExposure.Light.edge) }
+    }
+
+    private nonisolated func original(_ photo: Photo, _ read: @Sendable (EngineFrame) throws -> DoubleExposure.Light) async throws -> DoubleExposure.Light {
         do {
-            let saved = edge != nil ? nil : try await withPhoto(photo, .importing, bytesPerPixel: 8) { [plain] () -> DoubleExposure.Light? in
-                guard let stamp = try await EngineQueue.stamp(photo), let frame = engine.reductions.read(plain, stamp: stamp) else { return nil }
-                return try DoubleExposure.Light(photo, frame, edge: DoubleExposure.Light.edge, whole: false)
-            }
-            if let saved { return saved }
             return try await withPhoto(photo, .importing) {
                 try Task.checkCancellation()
                 let frame = try EngineFrame(await Self.verifiedOriginal(photo))
-                try frame.filterInPlace(Edits.rawDefaults.rawColour)
+                try frame.filterInPlace(photo.initialEdits.rawColour)
                 try Task.checkCancellation()
-                return try DoubleExposure.Light(photo, frame, edge: edge ?? DoubleExposure.Light.edge, whole: true)
+                return try read(frame)
             }
         } catch {
             try await Self.findOriginals([photo])

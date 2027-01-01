@@ -33,13 +33,18 @@ pub export fn sg_double_layout(w: f64, h: f64, ratio: f64, beside: f64, partners
 
 const Place = extern struct { x: f64 = 0, y: f64 = 0, size: f64 = 1 };
 
+/// So far from the middle that it can always be found again.
+fn reach(offset: f64) f64 {
+    return std.math.clamp(offset, -1.5, 1.5);
+}
+
 /// Moves the second photo by a part of the frame. Its edges and its middle catch
 /// within five points. `extent` is its size in frames, `picture` the frame's in
 /// points.
 pub export fn sg_double_move(start: Place, dx: f64, dy: f64, extent: *const [2]f64, picture: *const [2]f64) Place {
     var place = start;
     for ([_]*f64{ &place.x, &place.y }, [_]f64{ dx, dy }, extent, picture) |at, by, length, points| {
-        const free = std.math.clamp(at.* + by, -1.5, 1.5);
+        const free = reach(at.* + by);
         at.* = for ([_]f64{ length / 2 - 0.5, 0.5 - length / 2, 0 }) |edge| {
             if (@abs(free - edge) * points < 5) break edge;
         } else free;
@@ -50,7 +55,7 @@ pub export fn sg_double_move(start: Place, dx: f64, dy: f64, extent: *const [2]f
 /// Sizes it around the pointer, which is a part of the frame from its middle.
 pub export fn sg_double_zoom(start: Place, by: f64, x: f64, y: f64) Place {
     const size = std.math.clamp(start.size * by, 0.1, 6);
-    const place = Place{ .x = x - (x - start.x) * size / start.size, .y = y - (y - start.y) * size / start.size, .size = size };
+    const place = Place{ .x = reach(x - (x - start.x) * size / start.size), .y = reach(y - (y - start.y) * size / start.size), .size = size };
     // Close to filling the frame it fills it.
     return if (@max(@abs(size - 1), @abs(place.x), @abs(place.y)) < 0.012) .{} else place;
 }
@@ -85,5 +90,6 @@ test "a moved photo catches at the frame, and a scroll keeps the place under the
     try t.expectApproxEqAbs((0.1 + 0.2) / 2.0, (0.1 - place.y) / place.size, 1e-12);
     try t.expectEqual(Place{}, sg_double_zoom(.{ .size = 1.01 }, 0.995, 0.2, 0.2));
     try t.expectEqual(0.1, sg_double_zoom(.{}, 0.0001, 0, 0).size);
+    try t.expectEqual(Place{ .x = -1.5, .y = 1.5, .size = 6 }, sg_double_zoom(.{ .size = 0.1 }, 100, 0.4, -0.4));
     try t.expectEqual([4]f64{ 50, 50, 30, 52 }, .{ sg_double_rest(49), sg_double_rest(51), sg_double_rest(31), sg_double_rest(52) });
 }
