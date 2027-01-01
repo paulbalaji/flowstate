@@ -32,7 +32,7 @@ extension Checks {
         try expect(!started && returned, "a queued export waits for the screen and leaves promptly on cancellation")
     }
 
-    @MainActor static func savedTileOrder(_ photo: Photo, quick: Imaging.Preview, in folder: URL) async throws {
+    @MainActor static func savedTileOrder(_ photo: Photo, quick: Imaging.Preview, in folder: URL, writer: Imaging) async throws {
         let app = Imaging(previews: folder, alone: { true })
         var previous = photo
         previous.edits.exposure += 0.25
@@ -67,16 +67,26 @@ extension Checks {
         let kept = try Data(contentsOf: file)
         try expect(blocked && current.settled && finished?.settled == true && kept == bytes && !FileManager.default.fileExists(atPath: old.path),
                    "an older edit finishing last cannot replace the current tile")
-        try FileManager.default.removeItem(at: file)
-        _ = try await app.thumbnail(photo)
-        await app.tilesSaved()
-        try expect(!FileManager.default.fileExists(atPath: file.path), "a cached JPEG is never encoded again after eviction")
+
+        // The session that saved the first edit now has only its decoded JPEG.
+        await writer.trimCaches(keeping: nil)
+        try expect(try await writer.thumbnail(photo).finish == .saved, "Grid reads the saved picture after a trim")
+        func show(_ edit: Photo) async throws {
+            let tile = try await writer.thumbnail(edit)
+            if !tile.settled { _ = try await writer.settledThumbnail(edit, after: tile) }
+            await writer.tilesSaved()
+        }
+        try await show(previous)
+        try expect(Imaging.exists(old), "Grid saved the replacement edit")
+        try await show(photo)
+        try expect((try? Data(contentsOf: file)) == bytes && !Imaging.exists(old),
+                   "Undo restores the finished picture without recompressing its JPEG or leaving the replaced edit")
     }
 
     @MainActor static func concurrentTiles(_ photo: Photo, in folder: URL) async throws {
         // Both views miss before either has a turn. A second Fit used to
         // open the original again even if the first finished in the queue.
-        let app = Imaging(previews: folder)
+        let app = Imaging(previews: folder, alone: { true })
         let quick = try await app.thumbnail(photo)
         func pair(_ next: Photo, cancel: Bool) async throws -> (Imaging.Preview?, Imaging.Preview) {
             let screen = await app.startPhoto(photo, .screen)
@@ -96,7 +106,7 @@ extension Checks {
         let (a,b) = try await pair(photo, cancel: false)
         try expect(a?.image === b.image, "the Grid and filmstrip receive one finished RAW picture")
         await app.tilesSaved()
-        try await savedTileOrder(photo, quick: quick, in: folder)
+        try await savedTileOrder(photo, quick: quick, in: folder, writer: app)
         var changed = photo
         changed.edits.exposure += 1
         let (_, later) = try await pair(changed, cancel: false)

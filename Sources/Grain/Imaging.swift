@@ -350,7 +350,7 @@ package actor Imaging {
             }
             defer { release() }
             try Task.checkCancellation()
-            if let cached = cachedThumbnail(photo), cached.settled { return cached }
+            if let cached = try reusableThumbnail(photo), cached.settled { return cached }
             drawing[tile] = [:]
             var result: Preview?
             defer { drawing.removeValue(forKey: tile)?.values.forEach { $0.resume(returning: result) } }
@@ -546,8 +546,16 @@ package actor Imaging {
         return settle(preview, for: photo)
     }
 
+    // Undo can find a decoded JPEG after the next edit replaced its file.
+    // Draw it again, both on the first request and after waiting for a slot.
+    private nonisolated func reusableThumbnail(_ photo: Photo) throws -> Preview? {
+        guard let preview = cachedThumbnail(photo) else { return nil }
+        if preview.finish == .saved, !Self.exists(try file(gridKey(photo))) { return nil }
+        return preview
+    }
+
     private nonisolated func gridPreview(_ photo: Photo) async throws -> Preview? {
-        if let preview = cachedThumbnail(photo) {
+        if let preview = try reusableThumbnail(photo) {
             // A virtual copy can take the picture from memory. It needs the file too.
             if saved.drew(photo.digest), let file = await availableProxy(photo), Self.exists(file) { show(file, for: photo) }
             return preview
