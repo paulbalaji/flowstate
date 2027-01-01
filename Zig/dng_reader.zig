@@ -950,14 +950,23 @@ const Defects = struct {
             .black = black,
             .sites = if (self.sites.len == 0) &.{} else self.sites[start..],
         };
+        // Only the list rules out a noise sample, even where no neighbour
+        // can fill it. A constant marker alone can be clipped sensor noise.
+        if (g.repairs) |r| if (repair.sites.len != 0) {
+            for (0..repair.rows) |y| for (0..repair.cols) |x| {
+                if (repair.sites[y * repair.stride + x] != .listed) continue;
+                if (r.marked.len == 0) r.* = try Repairs.init(repair.cols, repair.rows, repair.red);
+                r.mark(x, y);
+            };
+        };
         if (!repair.hasOriginal()) return;
-        if (self.sites.len != 0) try fillListed(repair, g.repairs);
+        if (self.sites.len != 0) fillListed(repair);
         try repair.fillMarkers(allocator);
     }
 
     const Repair = @import("q3_render.zig").Repair;
 
-    fn fillListed(repair: Repair, repairs: ?*Repairs) !void {
+    fn fillListed(repair: Repair) void {
         const samples = repair.raw;
         const sites = repair.sites;
         // Interpolate between original samples of the same phase. A whole
@@ -995,14 +1004,9 @@ const Defects = struct {
         }
         for (0..repair.rows) |y| for (0..repair.cols) |x| {
             const i = y * repair.stride + x;
-            if (sites[i] == .original) continue;
             // A missing row and column can cross. Look locally, never
             // borrow an arbitrary distant sample or a previous repair.
             if (sites[i] == .listed) samples[i] = repair.replacement(x, y) orelse continue;
-            if (repairs) |r| {
-                if (r.marked.len == 0) r.* = try Repairs.init(repair.cols, repair.rows, repair.red);
-                r.mark(x, y);
-            }
         };
     }
 };
@@ -2428,7 +2432,9 @@ test "DNG vertical interpolation never uses a horizontal replacement" {
 test "DNG crossing listed bands use measured neighbours only" {
     var estimated = false;
     const w = 16;
-    const g = Geometry{ .estimated = &estimated, .width = w, .height = w, .left = 0, .top = 0, .w = w, .h = w, .x = 0, .y = 0, .cols = w, .rows = w };
+    var repairs = Repairs{};
+    defer repairs.deinit();
+    const g = Geometry{ .repairs = &repairs, .estimated = &estimated, .width = w, .height = w, .left = 0, .top = 0, .w = w, .h = w, .x = 0, .y = 0, .cols = w, .rows = w };
     var raw: [w * w]u16 = @splat(2000);
     raw[0] = 3000;
     for (0..w) |y| @memset(raw[y * w + 2 ..][0..9], 16000);
@@ -2437,6 +2443,8 @@ test "DNG crossing listed bands use measured neighbours only" {
     for ([_]u32{ 0, 0, 2, 2, 0, 11, w, 0, 2, w, 11 }, 0..) |v, i| std.mem.writeInt(u32, list[4 * i ..][0..4], v, .big);
     try badPixels(&list, g, 0, &raw);
     try std.testing.expectEqual(16000, raw[6 * w + 6]);
+    try std.testing.expect(repairs.overlaps(6, 6, 1));
+    try std.testing.expect(!repairs.overlaps(0, 0, 1));
     try std.testing.expectEqual(3000, raw[2 * w + 2]);
     try std.testing.expectEqual(2000, raw[6 * w + 14]);
 }
