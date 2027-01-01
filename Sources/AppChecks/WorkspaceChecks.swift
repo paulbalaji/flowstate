@@ -39,6 +39,12 @@ extension Project {
     }
 }
 
+// While the folder watch runs the same item is Stop Checking Originals.
+@MainActor func pressCheckOriginals(_ lib: Library, using press: (String) throws -> Void) throws {
+    try waitFor("Still checking originals") { !lib.checkingOriginals }
+    try press("Check Originals")
+}
+
 @MainActor func result<T: Sendable>(_ name: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
     var result: Result<T, Error>?
     Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
@@ -499,6 +505,7 @@ private let longerChecks = [
     check("Mask names survive alerts and a late field never steals the keyboard") { try checkMaskFocus(root) }
     check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
     check("Exposure after stepping to a RAW appears above its saved preview") { try checkOpeningEdit(root) }
+    check("A drive disconnects while DNG metadata is being checked") { try checkDNGDisconnect(root) }
     check("Noise on a RAW follows its slider, Undo and a missing original") { try checkNoise(root) }
     check("JPEG Fit follows Exposure while the drive is silent") { try checkSilentFit(root, tiff: false) }
     check("TIFF Fit follows Exposure while the drive is silent") { try checkSilentFit(root, tiff: true) }

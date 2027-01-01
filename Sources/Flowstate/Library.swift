@@ -1115,7 +1115,7 @@ final class Library {
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) async throws -> Bool {
         guard !updates.isEmpty else { return false }
-        try await Project.Saves.verifyDNG(updates)
+        let updates = await Project.Saves.verifiedDNG(updates)
         guard !closed, !Task.isCancelled else { return false }
         let slots = photos.indices.filter { updates[photos[$0].url] != nil }
         let changes = try project.saves.dng(updates, for: slots.map { photos[$0] })
