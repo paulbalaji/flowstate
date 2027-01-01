@@ -2783,13 +2783,15 @@ final class Library {
         run(wait: "Finish merging first", work: work, finally: { [self] in
             guard let made, model.find(PathKey(made.url.path)) == nil else { return }
             let place = await made.takeBack(), name = made.url.lastPathComponent
-            guard generation == jobGeneration else { return }
-            leftBehind = switch place {
+            let words: String? = switch place {
             case .trashed: "\(name) is in the Trash."
             case .left: "\(name) was left in the folder."
             case .unknown: "\(name) may still be in the folder."
             case .gone: nil
             }
+            // Without an answer from the drive the job has already ended, with one word.
+            if generation == jobGeneration { leftBehind = words }
+            else if let words, job == nil, status == "Cancelled" { status = "Cancelled. \(words)" }
         }) { [self] in
             let revision = selectionRevision
             incoming = ([], false)

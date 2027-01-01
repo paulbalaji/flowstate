@@ -391,7 +391,7 @@ func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
             try waitFor("Stop did not end the merge") { lib.job == nil }
             gate.signal()
         }
-        guard lib.status == "Cancelled. \(name) \(swapped ? "was left in the folder." : "is in the Trash.")", lib.error == nil, (try? Data(contentsOf: file)) == (swapped ? other : nil),
+        guard lib.status == "Cancelled. \(name) \(swapped ? "may still be in the folder." : "is in the Trash.")", lib.error == nil, (try? Data(contentsOf: file)) == (swapped ? other : nil),
               try manager.contentsOfDirectory(atPath: shoot.trash.path).count == 1 else { throw Failure("Stop with \(swapped ? "another" : "the finished") file there says \(lib.error ?? lib.status)") }
     }
     try manager.removeItem(at: file)

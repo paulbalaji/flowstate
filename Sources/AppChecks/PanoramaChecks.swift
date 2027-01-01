@@ -100,8 +100,7 @@ enum PanoramaRun: String {
     let files: [URL]
     var lib: Library { stage.lib }
     var folder: URL { files[0].deletingLastPathComponent() }
-    /// Beside the photos. Nothing of a check goes into the real one.
-    var trash: URL { folder.deletingLastPathComponent().appending(path: "Trash") }
+    var trash: URL { Projects.home.appending(path: "Trash") }
 
     init(_ projects: Projects, _ files: [URL]) throws {
         (self.projects, self.files) = (projects, files)
@@ -111,8 +110,6 @@ enum PanoramaRun: String {
         window?.close()
         window?.contentView = nil
         stage = try Stage(projects: projects)
-        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-        PublishedFile.trash.withLock { [trash] in $0 = { try FileManager.default.moveItem(at: $0, to: trash.appending(path: UUID().uuidString + ".dng")) } }
         let lib = stage.lib
         if lib.photos.isEmpty {
             lib.ingest(files, destination: nil, photographer: "")
@@ -459,7 +456,7 @@ enum PanoramaRun: String {
     // Stop once it's finished: to the Trash, unless somebody has put something else in its place or nobody can look.
     let manager = FileManager.default, name = "turn-0-Panorama-2.dng", file = folder.appending(path: name)
     let whole = try Data(contentsOf: folder.appending(path: "turn-0-Panorama.dng")), other = Data("somebody’s".utf8)
-    for (what, sentence) in [("nothing", "is in the Trash."), ("another file", "was left in the folder."), ("no way in", "may still be in the folder.")] {
+    for (turn, (what, sentence)) in [("nothing", "is in the Trash."), ("nothing, after giving up on the drive,", "is in the Trash."), ("another file", "may still be in the folder."), ("no way in", "may still be in the folder.")].enumerated() {
         try shoot.preview(raws)
         try shoot.holding(0, of: name) { gate, held in
             try stage.click("Merge")
@@ -467,18 +464,19 @@ enum PanoramaRun: String {
             if what == "another file" { try other.write(to: file, options: .atomic) }
             if what == "no way in" { chmod(folder.path, 0) }
             defer { chmod(folder.path, 0o755) }
-            try stage.click("Stop")
+            if turn == 1 { lib.abandonJob() } else { try stage.click("Stop") }
             // The drive is still reading it. Nobody waits for that, and nobody hears how it ends.
             try waitFor("Stop did not end the merge") { lib.job == nil }
             gate.signal()
         }
         try shoot.finished("The read did not end") { while await PhotoBudget.outstanding(file) > 0 { try await Task.sleep(for: .milliseconds(10)) } }
-        guard lib.error == nil, lib.status == "Cancelled. \(name) \(sentence)", try !(lib.photos + lib.project.savedPhotos()).contains(where: { $0.name == name }) else { throw Failure("Stop with \(what) in place says \(lib.error ?? lib.status)") }
+        try waitFor("Stop with \(what) in place says \(lib.error ?? lib.status)") { lib.status == "Cancelled. \(name) \(sentence)" }
+        guard lib.error == nil, try !(lib.photos + lib.project.savedPhotos()).contains(where: { $0.name == name }) else { throw Failure("Stop with \(what) in place says \(lib.error ?? "nothing") and left a row") }
         let thrown = try manager.contentsOfDirectory(at: shoot.trash, includingPropertiesForKeys: nil)
-        guard try thrown.map({ try Data(contentsOf: $0) }) == [whole], (try? Data(contentsOf: file)) == (what == "nothing" ? nil : what == "another file" ? other : whole) else {
+        guard try thrown.map({ try Data(contentsOf: $0) }) == Array(repeating: whole, count: min(turn + 1, 2)), (try? Data(contentsOf: file)) == (turn < 2 ? nil : what == "another file" ? other : whole) else {
             throw Failure("Stop with \(what) in place left \(try shoot.extra()) and \(thrown.count) in the Trash")
         }
-        if what != "nothing" { try manager.removeItem(at: file) }
+        if turn > 1 { try manager.removeItem(at: file) }
         menuStep("Stop with \(what) in place")
     }
 }

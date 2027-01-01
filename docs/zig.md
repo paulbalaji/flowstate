@@ -17,7 +17,7 @@
 - Each batch writes a unique token in the same transaction. If the drive disappears during commit, **Try Again** checks the returning file and token before repeating any edits. If the whole folder returns, a later change from another writer blocks the save.
 - **Known risk of losing edits.** Moving only the project file during a save can leave its rollback journal behind. If you edit the file elsewhere and put it back beside that journal, either **Try Again** or opening the project can roll back the newer edits. Keep the file and its journal together.
 - If the drive stalls and you force quit in the first half second, you can lose unsaved edits before **Saving…** appears.
-- `FLOWSTATE_HOME` isolates the project list, previews, settings and suggested project folder for checks.
+- `FLOWSTATE_HOME` isolates the project list, previews, settings, Trash and suggested project folder for checks.
 - Before 1.0, `EarlierProject` gives SQLite a private copy of the earlier database and its journal. SQLite copies every page and checks integrity. Missing paint stays a warning on the affected photo.
 - The wall hides the earlier entry but saves it until a checked project takes its place. Only then, with a separate backup, can the old file go. A link leaves its target intact. Read-only originals stay in place.
 - Publishing a name does not put it on disk. Flush the project, backup and list before removing the earlier file, and their folders where supported. On a write error, keep the earlier file and retry on the next start.

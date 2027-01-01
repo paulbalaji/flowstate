@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import os
 
 // Import and export hold the chosen folder across confirmation and retries.
 // Dismissing a dialogue can release the last reference on the main thread.
@@ -59,10 +58,7 @@ package struct PublishedFile: Sendable {
         stamp = try? FileStamp(descriptor: descriptor)
     }
 
-    /// Checks have a folder of their own for it.
-    package static let trash = OSAllocatedUnfairLock<@Sendable (URL) throws -> Void>(initialState: { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) })
-
-    /// Where the file is afterwards. `unknown` if nobody can look, as without its drive.
+    /// Where the file is afterwards. `unknown` if nobody can look, as without its drive, or finds another file under its name.
     package enum Place { case trashed, left, gone, unknown }
 
     /// To the Trash and never deleted, as another app may have changed it since in a way
@@ -70,13 +66,27 @@ package struct PublishedFile: Sendable {
     @concurrent package nonisolated func takeBack() async -> Place {
         var info = stat()
         if lstat(url.path, &info) == 0, let stamp, case let found = FileStamp(info), found.identity == stamp.identity, found.size == stamp.size,
-           abs(found.seconds - stamp.seconds) <= 2, (try? Self.trash.withLock({ $0 })(url)) != nil { return .trashed }
-        if fstatat(folder.fileDescriptor, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0 { return .left }
+           abs(found.seconds - stamp.seconds) <= 2, (try? Imaging.moveToTrash(url)) != nil { return .trashed }
+        if fstatat(folder.fileDescriptor, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0 { return FileStamp(info).identity == stamp?.identity ? .left : .unknown }
         return errno == ENOENT ? .gone : .unknown
     }
 }
 
 extension Imaging {
+    /// The only way to the Trash. FLOWSTATE_HOME has one of its own, so no check can reach the real one.
+    package static func moveToTrash(_ url: URL) throws {
+        let manager = FileManager.default
+        guard let home = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] else { return try manager.trashItem(at: url, resultingItemURL: nil) }
+        let trash = URL(fileURLWithPath: home).appending(path: "Trash"), stem = url.deletingPathExtension().lastPathComponent
+        try manager.createDirectory(at: trash, withIntermediateDirectories: true)
+        var place = trash.appending(path: url.lastPathComponent), number = 1
+        while manager.fileExists(atPath: place.path) {
+            number += 1
+            place = trash.appending(path: try numbered(stem, number)).appendingPathExtension(url.pathExtension)
+        }
+        try manager.moveItem(at: url, to: place)
+    }
+
     // A card copy can use names relative to its open folder. Projects may
     // instead move from a private staging folder on the same volume.
     static func publishExclusive(_ staged: String, to destination: String, in directory: Int32 = AT_FDCWD) throws {
