@@ -100,7 +100,7 @@ struct Inspector: View {
                     if shortMasks { name }
                     MaskPanel(session: lib.masks, inset: layout.panelInset, compact: shortMasks).disabled(lib.originalOffline)
                 } else if lib.develop && !lib.toolOpen {
-                    DraftContent { adjustments(layout) }.disabled(lib.originalOffline)
+                    DraftContent { adjustments(width: width - 2 * layout.panelInset) }.disabled(lib.originalOffline)
                 }
                 if !lib.toolOpen { facts(layout) }
                 }
@@ -246,9 +246,9 @@ struct Inspector: View {
         }.font(.system(size: 13)).frame(height: 19)
     }
 
-    private func adjustments(_ layout: WorkspaceLayout.Inspector) -> some View {
+    private func adjustments(width: CGFloat) -> some View {
         VStack(spacing: 0) {
-            section("Basic", open: true) { basic }
+            section("Basic", open: true) { basic(width: width) }
             section("Tone Curve") {
                 CurvePanel(value: staged(\.curves, CurveEdits()), lib: lib, photo: displayed)
             }
@@ -285,17 +285,11 @@ struct Inspector: View {
 
     var grainType: Binding<GrainType> { setting(\.grainType) }
 
-    private var basic: some View {
+    private func basic(width: CGFloat) -> some View {
         let values = staged(\.basic, BasicEdits())
         let rainbow = Color.railRainbow
         return VStack(alignment: .leading, spacing: 0) {
-            let mono = values.wrappedValue.profile.isMonochrome
-            named("Profile", edited: mono) {
-                StudioPicker("Profile", selection: setting(\.profile), options: [Profile.colour, .mono], photo: photo.id, inline: .leading, edited: mono,
-                             hover: { lib.hover(.profile($0), inside: $1) }) { $0.title }
-                Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
-                    .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)").accessibilityLabel("Black and white")
-            }
+            FilmPanel(lib: lib, photo: photo, width: width, profile: setting(\.profile), draft: stage(\.profile))
             if rawPhoto, let loaded, loaded.estimatedColour || loaded.lensWarning || loaded.isoWarning != nil {
                 VStack(alignment: .leading, spacing: 2) {
                     if loaded.lensWarning { Text("Some lens corrections weren't applied.") }

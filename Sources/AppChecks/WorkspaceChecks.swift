@@ -221,6 +221,8 @@ private let longerChecks = [
         print("PASS RAW detail resets, Auto Sync, Undo and Redo")
         try checkMixers(root)
         print("PASS Colour Mixer and B&W Mix targets, profile changes and resets")
+        try checkFilmTiles(root)
+        print("PASS Film tiles, Strength reset, V, Undo and folding")
         try checkProfiles(root)
         print("PASS Profiles through V, Copy, Paste, Sync, Undo and Redo")
         try checkAutoTarget(root)
@@ -5753,6 +5755,50 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard try project.savedPhotos().map(\.edits) == [saved, second.edits] else {
         throw Failure("B&W Mix reset left a neutral record or changed another photo")
     }
+}
+
+@MainActor private func checkFilmTiles(_ root: URL) throws {
+    let file = root.appending(path: "Film.jpg")
+    let jpeg = try plainPicture(600, 400, colour: NSColor(red: 0.25, green: 0.35, blue: 0.5, alpha: 1), middle: .orange)
+    try jpeg.write(to: file)
+    let project = try Project.fixture(at: root.appending(path: "Film project"))
+    try project.save([workspacePhoto(file, bytes: jpeg, width: 600, height: 400)])
+    let stage = try Stage(Library(project: project))
+    defer { stage.close() }
+    let lib = stage.lib
+    // Stage has no application Edit menu. Route Command-Z to the same
+    // manager that records the profile change.
+    let history = UndoManager()
+    lib.undo = history
+    let menu = NSMenu()
+    let undo = menu.addItem(withTitle: "Undo", action: #selector(UndoManager.undo), keyEquivalent: "z")
+    undo.target = history
+    try stage.key(2, "d")
+    try waitFor("No profile tiles") { stage.spoken.frame("Soft").width > 0 }
+    try stage.click("Soft")
+    try waitFor("Soft did not start with its own settings") { lib.active?.edits.profile == .film(Film(.n1)) }
+    try waitFor("No Strength slider on Soft") { stage.spoken.frame("Strength").width > 0 }
+    let track = stage.window.convertFromScreen(stage.spoken.frame("Strength"))
+    let middle = CGPoint(x: track.midX, y: track.midY)
+    try stage.window.click(middle)
+    try waitFor("Strength did not move") { (lib.active?.edits.profile.film?.strength ?? 100) < 100 }
+    try stage.window.click(middle, count: 2)
+    try waitFor("Double-click did not restore full Strength") { lib.active?.edits.profile == .film(Film(.n1)) }
+    try stage.key(9, "v")
+    try waitFor("V did not switch to Monochrome") { lib.active?.edits.profile.isMonochrome == true }
+    try stage.key(9, "v")
+    try waitFor("V did not bring Soft back") { lib.active?.edits.profile == .film(Film(.n1)) }
+    try stage.click("Frost")
+    try waitFor("Frost was not selected") { lib.active?.edits.profile == .film(Film(.b4)) }
+    try waitFor("Frost made no Undo step") { history.canUndo && history.groupingLevel == 0 }
+    guard try menu.performKeyEquivalent(with: stage.keyEvent(6, "z", .command)) else { throw Failure("Undo missed Command-Z") }
+    try waitFor("One Undo did not restore Soft") { lib.active?.edits.profile == .film(Film(.n1)) }
+    try stage.click("Hide the profiles")
+    try waitFor("The film tiles did not fold") { stage.spoken.frame("Show the profiles").width > 0 }
+    try stage.click("Show the profiles")
+    try waitFor("The film tiles did not reopen") { stage.spoken.frame("Soft").width > 0 }
+    try stage.click("Colour")
+    try waitFor("Colour did not remove the film") { lib.active?.edits.profile == .colour }
 }
 
 @MainActor private func checkProfiles(_ root: URL) throws {

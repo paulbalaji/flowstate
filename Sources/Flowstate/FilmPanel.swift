@@ -29,10 +29,10 @@ private extension Profile {
 struct FilmPanel: View {
     let lib: Library
     let photo: Photo
+    let width: CGFloat
     @Binding var profile: Profile
     @Binding var draft: Profile
     @ViewState private var showing = false
-    @ViewState private var width: CGFloat = 300
     @ViewState private var cursor = 0
     @ViewState private var pointed: Profile?
     @ViewState private var previewing = false
@@ -46,11 +46,11 @@ struct FilmPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
-                Text("Profile").accessibilityHidden(true)
+                Text("Profile").accessibilityHidden(!expanded)
                     .foregroundStyle(selected == .colour ? Color.restInk : .active)
                     .frame(width: Style.axis - 7, alignment: .trailing)
                 if expanded {
-                    Text(profile.title).frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel("Profile, " + profile.title)
+                    Text(profile.title).frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Button { open() } label: {
                         HStack {
@@ -89,7 +89,6 @@ struct FilmPanel: View {
             }
         }
         .padding(.bottom, expanded || draft.film != nil ? 7 : 0)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: photo.id) { showing = false; pointed = nil; endPreview() }
     }
 
@@ -138,8 +137,19 @@ struct FilmPanel: View {
         lib.endPreview()
     }
 
+    // The tiles show the starting settings. Moving a film slider or
+    // selecting a tile leaves the inputs to all fourteen pictures unchanged.
+    private var source: Photo {
+        var copy = photo
+        copy.edits.profile = .colour
+        return copy
+    }
+
     private var tiles: some View {
-        let column = GridItem(.fixed(tileWidth + 6), spacing: 0)
+        // Spread the fractional remainder between pictures so both
+        // outside edges follow the inspector when a scroll bar appears.
+        let remainder = max(0, width - 24 - 5 * tileWidth)
+        let column = GridItem(.fixed(tileWidth + 6), spacing: remainder / 4)
         return LazyVGrid(columns: Array(repeating: column, count: 5), alignment: .leading, spacing: 1) {
             ForEach(Profile.allCases.indices, id: \.self) { index in
                 tile(Profile.allCases[index], index)
@@ -154,14 +164,14 @@ struct FilmPanel: View {
             }
             if !Task.isCancelled { preview(pointed) }
         }
-        .task(id: photo) {
+        .task(id: source) {
             images = [:]
             guard !lib.originalOffline else { return }
             for option in Profile.allCases {
                 guard !Task.isCancelled else { return }
-                var candidate = photo
+                var candidate = source
                 candidate.edits.profile = option
-                let picture = try? await lib.viewer.preview(candidate, edge: 160)
+                let picture = try? await lib.viewer.preview(candidate, edge: 512)
                 guard !Task.isCancelled else { return }
                 images[option] = picture
             }

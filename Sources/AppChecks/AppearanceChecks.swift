@@ -241,6 +241,9 @@ private extension Drawing {
             if role == "AXSlider" { found["drawn " + label, default: []] += drawing.columns(in: box).map { CGRect(x: $0.lowerBound, y: 0, width: $0.upperBound - $0.lowerBound, height: 0) } }
         }
         guard found.count > 15 else { throw Failure("Only \(found.count) things in the panel") }
+        if page == "Develop", found["drawn Grain, Roughness"]?.isEmpty != false {
+            throw Failure("The drawing does not reach the last Grain slider")
+        }
         guard current != .dark else { return dark = found }
         let edge = current.frame.edge, missing = Set(dark.keys).subtracting(found.keys)
         guard missing.count < 3 else { throw Failure("Not in the panel: \(missing.sorted())") }
@@ -297,6 +300,9 @@ private extension Drawing {
     guard hasSession else { return false }
     let seen = try Pictured(root.appending(path: "Develop appearance"))
     defer { seen.close() }
+    // Leave room for three rows of profile tiles above the sliders.
+    // The last Grain row must be visible in all four drawings.
+    seen.stage.window.setContentSize(CGSize(width: 1320, height: 1400))
     seen.lib.send(.develop)
     try waitFor("No histogram") { seen.stage.spoken.contains("RGB histogram of current preview") }
     try seen.inEach("Develop") {
