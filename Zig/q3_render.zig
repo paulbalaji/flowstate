@@ -52,16 +52,15 @@ pub fn relativeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bo
 // The closest same-colour sites lie diagonally for green and two steps
 // along each axis for red and blue. Skip missing or marked neighbours.
 pub fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void {
-    return repairBayer(allocator, raw, stride, 0);
+    return repairBayer(allocator, raw, stride, stride, raw.len / stride, 0, 0);
 }
 
-pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, red: usize) !void {
+pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, cols: usize, rows: usize, red: usize, marker: u16) !void {
     const stages = @import("develop.zig");
-    const rows = raw.len / stride;
-    const values = try pages.buffer(allocator, u16, raw.len);
+    const values = try pages.buffer(allocator, u16, cols * rows);
     defer pages.discard(allocator, values);
-    var job = Repair{ .raw = raw, .stride = stride, .rows = rows, .red = red, .values = values };
-    const n = stages.stripCount(stride, rows);
+    var job = Repair{ .raw = raw, .stride = stride, .cols = cols, .rows = rows, .red = red, .marker = marker, .values = values };
+    const n = stages.stripCount(cols, rows);
     stages.strips(&job, rows, n, Repair.collect);
     if (job.invalid.load(.monotonic)) return error.InvalidSample;
     stages.strips(&job, rows, n, Repair.apply);
@@ -70,18 +69,20 @@ pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, red:
 const Repair = struct {
     raw: []u16,
     stride: usize,
+    cols: usize,
     rows: usize,
     red: usize,
+    marker: u16,
     values: []u16,
     invalid: std.atomic.Value(bool) = .init(false),
 
     // Pack just the replacements at the start of each strip. Untouched
-    // pages cost no physical memory. Both passes visit zeros in row order.
+    // pages cost no physical memory. Both passes visit markers in row order.
     fn collect(self: *Repair, first: usize, end: usize) void {
-        var p = first * self.stride;
+        var p = first * self.cols;
         for (first..end) |y| {
-            for (self.raw[y * self.stride ..][0..self.stride], 0..) |sample, x| {
-                if (sample != 0) continue;
+            for (self.raw[y * self.stride ..][0..self.cols], 0..) |sample, x| {
+                if (sample != self.marker) continue;
                 self.values[p] = self.replacement(x, y) orelse {
                     self.invalid.store(true, .monotonic);
                     return;
@@ -92,11 +93,13 @@ const Repair = struct {
     }
 
     fn apply(self: *Repair, first: usize, end: usize) void {
-        var p = first * self.stride;
-        for (self.raw[p .. end * self.stride]) |*sample| {
-            if (sample.* != 0) continue;
-            sample.* = self.values[p];
-            p += 1;
+        var p = first * self.cols;
+        for (first..end) |y| {
+            for (self.raw[y * self.stride ..][0..self.cols]) |*sample| {
+                if (sample.* != self.marker) continue;
+                sample.* = self.values[p];
+                p += 1;
+            }
         }
     }
 
@@ -115,20 +118,20 @@ const Repair = struct {
         for (offsets) |offset| {
             const col = @as(isize, @intCast(x)) + offset[0];
             const row = @as(isize, @intCast(y)) + offset[1];
-            if (col < 0 or col >= stride or row < 0 or row >= rows) continue;
+            if (col < 0 or col >= self.cols or row < 0 or row >= rows) continue;
             const value = raw[@as(usize, @intCast(row)) * stride + @as(usize, @intCast(col))];
-            if (value == 0) continue;
+            if (value == self.marker) continue;
             sum += value;
             count += 1;
         }
         // Dense zero strips in the Q3's last eight columns (outside the
         // default crop) can leave no neighbours. Stay on this Bayer phase
         // and prefer the same row.
-        const strip = stride == width and x >= width - 8;
+        const strip = self.cols == width and x >= width - 8;
         if (count == 0 and strip) {
             for (1..5) |step| {
                 const value = raw[y * stride + x - 2 * step];
-                if (value == 0) continue;
+                if (value == self.marker) continue;
                 sum = value;
                 count = 1;
                 break;
@@ -143,10 +146,10 @@ const Repair = struct {
                 var row = @max(y, radius + y % 2) - radius;
                 while (row <= y + radius and row < rows) : (row += 2) {
                     var col = @max(x, radius + x % 2) - radius;
-                    while (col <= x + radius and col < stride) : (col += 2) {
+                    while (col <= x + radius and col < self.cols) : (col += 2) {
                         if (@max(row, y) - @min(row, y) != radius and @max(col, x) - @min(col, x) != radius) continue;
                         const value = raw[row * stride + col];
-                        if (value == 0) continue;
+                        if (value == self.marker) continue;
                         sum += value;
                         count += 1;
                     }

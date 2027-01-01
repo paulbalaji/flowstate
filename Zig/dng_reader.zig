@@ -860,7 +860,7 @@ const Opcodes = struct {
         }
     };
     fn next(self: *Opcodes, g: Geometry, tag: u16) !?Op {
-        while (self.read(g) catch {
+        while (self.read(g, tag) catch {
             // A damaged length means we cannot locate the following record.
             g.missed(if (self.bytes.len >= 4) dng.word(self.bytes, .big) else 0);
             return null;
@@ -872,7 +872,7 @@ const Opcodes = struct {
         return null;
     }
 
-    fn read(self: *Opcodes, g: Geometry) !?Op {
+    fn read(self: *Opcodes, g: Geometry, tag: u16) !?Op {
         while (self.remaining > 0) {
             const b = self.bytes;
             if (b.len < 16) return error.InvalidOpcode;
@@ -884,8 +884,8 @@ const Opcodes = struct {
             const optional = flags & 1 != 0;
             const supported = flags & ~@as(u32, 3) == 0 and dng.word(b[4..], .big) <= 0x01070100;
             // Optional means a reader may skip an unknown instruction.
-            // Known lens corrections use the same path for both flag values.
-            if (optional and !isLens(id) and id != 6) continue;
+            // Known lens corrections and stored defect markers use either flag.
+            if (optional and !isLens(id) and id != 6 and !(tag == 51008 and id == 4)) continue;
             if (!supported) {
                 g.missed(id);
                 continue;
@@ -979,6 +979,7 @@ fn rgbCorrections(raw: Ifd, tag: u16, g: Geometry, pixels: [][3]u16) !void {
     const first = tag == 51008;
     var list = Opcodes.open(raw, tag, g);
     while (try list.next(g, tag)) |op| switch (op.id) {
+        4 => if (!op.optional) g.missed(op.id), // No CFA in a linear RGB image.
         8 => if (!first) {
             polynomial(op.data, pixels, g) catch |err| try skipCorrection(g, err);
         } else {
@@ -994,16 +995,13 @@ fn mosaicCorrection(op: Opcodes.Op, g: Geometry, red: usize, samples: []u16, fir
         5 => try badPixels(op.data, g, red, samples),
         9 => try op.gain(.{}, wrap(samples.ptr), g.width, g.height, 1),
         4 => {
-            const stored = red ^ ((g.top & 1) * 2 + (g.left & 1));
-            if (op.data.len != 8 or dng.word(op.data, .big) != 0 or dng.word(op.data[4..], .big) != stored)
-                return error.UnsupportedDefectPattern;
-            // Masked columns may contain long runs of zeros unrelated to
-            // defective sites. They cannot provide interpolation neighbours.
-            const active = try allocator.alloc(u16, g.w * g.h);
-            defer allocator.free(active);
-            for (0..g.h) |y| @memcpy(active[y * g.w ..][0..g.w], samples[(y + g.top) * g.width + g.left ..][0..g.w]);
-            try @import("q3_render.zig").repairBayer(allocator, active, g.w, red);
-            for (0..g.h) |y| @memcpy(samples[(y + g.top) * g.width + g.left ..][0..g.w], active[y * g.w ..][0..g.w]);
+            if (op.data.len != 8) return error.InvalidOpcode;
+            const marker = std.math.cast(u16, dng.word(op.data, .big)) orelse return;
+            // DNG 1.7.1 pp. 22, 58, 111-112. The constant identifies bad sites.
+            // BayerPhase can disagree with the CFA. Work at the CFA's active
+            // origin so neither that hint nor the masked margins supply colour.
+            const active = samples[g.top * g.width + g.left ..];
+            try @import("q3_render.zig").repairBayer(allocator, active, g.width, g.w, g.h, red, marker);
         },
         3 => {
             if (!first or op.data.len != 56) return error.InvalidOpcode;
@@ -1430,6 +1428,62 @@ test "a DNG knows where it holds rebuilt light, whatever its pattern and crop" {
             if (@max(@abs(dx), @abs(dy)) < 4) try std.testing.expect(full > 0.98);
             if (@max(@abs(dx), @abs(dy)) > 12) try std.testing.expectEqual(0, full);
         };
+    }
+}
+
+test "DNG constant defects use the active CFA even when the optional opcode disagrees" {
+    // RGGB at (1,1) means BGGR at the stored origin. A corner cluster
+    // leaves the first red only a diagonal red. White is a valid sample.
+    var bytes = bayerFixture();
+    var expected: [64]u16 = @splat(65535);
+    for (1..7) |y| for (1..7) |x| {
+        expected[y * 8 + x] = @intCast(1000 * (1 + (x - 1) % 2 + (y - 1) % 2));
+    };
+    expected[3 * 8 + 3] = 4000;
+    expected[1 * 8 + 1] = 4000;
+    expected[1 * 8 + 3] = 2500;
+    expected[3 * 8 + 1] = 2500;
+    expected[6 * 8 + 6] = 0;
+    for (expected, 0..) |v, i| std.mem.writeInt(u16, bytes[640 + 2 * i ..][0..2], v, .little);
+    const reference = try prepare(try Ifd.root(&bytes), null);
+    defer allocator.free(reference.colour.storage);
+
+    const sites = [_]usize{ 9, 11, 25, 10, 18 };
+    for (sites) |i| std.mem.writeInt(u16, bytes[640 + 2 * i ..][0..2], 17, .little);
+    var estimated = false;
+    const g = try Geometry.read(try Ifd.root(&bytes), &estimated);
+    var raw: [64]u16 = undefined;
+    const plain = try Ifd.root(&bytes);
+    try unpack(plain, g, 16, 1, &raw);
+    const untouched = raw;
+    try mosaicCorrections(plain, 51008, g, 0, &raw);
+    try std.testing.expectEqualSlices(u16, &untouched, &raw);
+
+    appendField(&bytes, 51008, 7, 28, 480);
+    for ([_]u32{ 1, 4, 0x01030000, 1, 8, 17, 3 }, 0..) |v, i|
+        std.mem.writeInt(u32, bytes[480 + 4 * i ..][0..4], v, .big);
+    for ([_]u8{ 3, 1 }) |stored| {
+        bytes[507] = stored;
+        const file = try Ifd.root(&bytes);
+        raw = untouched;
+        try mosaicCorrections(file, 51008, g, 0, &raw);
+        try std.testing.expectEqualSlices(u16, &expected, &raw);
+        const frame = try prepare(file, null);
+        defer allocator.free(frame.colour.storage);
+        try std.testing.expect(!frame.estimated_start);
+        try std.testing.expectEqualSlices(Camera, reference.colour.storage, frame.colour.storage);
+    }
+
+    // With the wrong hint, the same instruction can name zero instead.
+    // The blue corner is then the only defect, even for a required record.
+    bytes[503] = 0;
+    for ([_]u8{ 0, 1 }) |flags| {
+        bytes[495] = flags;
+        raw = untouched;
+        try mosaicCorrections(try Ifd.root(&bytes), 51008, g, 0, &raw);
+        var blue = untouched;
+        blue[6 * 8 + 6] = 3000;
+        try std.testing.expectEqualSlices(u16, &blue, &raw);
     }
 }
 
