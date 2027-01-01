@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Check focus, sharpening, noise and grain at 100% while the whole photo stays in view. In Develop press **N** and click a spot on the photo.
 - Preview twelve films on your own photo, including iPhone ProRAW, in **Basic → Profile**. Adjust Strength, Push and Film Grain, save the film in a preset or apply a matching preset on top. With Auto Sync, V hides or restores each photo’s own film and switches the rest between Monochrome and Colour. Clicking a different tile gives every selected photo the same starting settings. A Monochrome preset without a film of its own keeps a hidden film ready for V to bring back.
 - Import, edit and export Panasonic RW2 photos with V4, 14-bit V6 or V8 compression.
 - Import, edit and export Olympus and OM System ORF photos, including high resolution shots.
@@ -19,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The close-up in the Navigator replaces the fixed preview in Detail. Click anywhere on the photo to choose what to inspect. Double-click to return to the focus area or centre. Press **Esc** while dragging to see the original slider value again at once. Restoring a replaced original brings back its focus point. **Z** zooms in on the spot shown.
 - Raising **Shadows** reveals more of the foreground in dark RAW photos and keeps more contrast in backlit subjects.
 - Projects move to rendering version 12. **After update** lists photos and virtual copies where **Shadows** can rise above zero, including inside masks. flowstate 0.17.0 and earlier can’t open the updated project.
 

@@ -616,6 +616,179 @@ private let drawingSize = CGSize(width: 480, height: 320)
     return nil
 }
 
+private extension Stage {
+    func closeUpSample(_ photo: Photo) throws -> Int {
+        let host = spoken.host, rect = window.convertFromScreen(spoken.frame("Close-up, " + photo.name))
+        guard !rect.isEmpty else { throw Failure("The close-up disappeared during the drag") }
+        let box = host.convert(CGRect(x: rect.midX, y: rect.midY, width: 2, height: 2), from: nil)
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: box) else { throw Failure("No close-up pixels") }
+        host.cacheDisplay(in: box, to: bitmap)
+        guard let image = bitmap.cgImage else { throw Failure("No close-up image") }
+        return try Int(Drawing(image).pixels[0])
+    }
+
+    enum Release { case escape, zero, change }
+
+    func checkExposureRelease(_ photo: Photo, _ release: Release) throws {
+        try waitFor("No Exposure slider") { !spoken.frame("Exposure").isEmpty }
+        let initial = try closeUpSample(photo)
+        let box = window.convertFromScreen(spoken.frame("Exposure")), row = SliderScale.row
+        let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+        let to = CGPoint(x: from.x - 32, y: from.y)
+        try window.send(.leftMouseDown, at: from)
+        try window.send(.leftMouseDragged, at: to)
+        try waitFor("The held close-up did not darken") { try lib.drafting && closeUpSample(photo) < initial - 8 }
+        let dark = try closeUpSample(photo)
+
+        // Leave the drive busy across a clean audit, including the last mouse event.
+        let started = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
+        let reading = Task {
+            try await PhotoBudget.reading(photo.url) {
+                started.signal()
+                Thread.sleep(forTimeInterval: 2)
+                defer { finished.signal() }
+                _ = try FileStamp.original(at: photo.url)
+            }
+        }
+        try waitFor("No pending original check") { started.wait(timeout: .now()) == .success }
+        lib.showOriginalIssues([:])
+        if release == .escape {
+            try key(53, "\u{1b}")
+            guard try closeUpSample(photo) == initial else { throw Failure("Escape kept the held close-up") }
+            try window.send(.leftMouseUp, at: to)
+        } else {
+            let end = release == .zero ? from : CGPoint(x: from.x - 16, y: from.y)
+            try window.send(.leftMouseDragged, at: end)
+            try window.send(.leftMouseUp, at: end)
+        }
+        try nextTurn("No release")
+        guard !lib.drafting else { throw Failure("Exposure still held") }
+        if release == .change {
+            try waitFor("No final Exposure before the drive answered") {
+                guard finished.wait(timeout: .now()) == .timedOut else { throw Failure("The last step waited for the drive") }
+                guard !spoken.frame("Close-up, " + photo.name).isEmpty else { return false }
+                return try (dark + 2 ..< initial - 2).contains(closeUpSample(photo))
+            }
+        } else {
+            guard lib.active?.edits.exposure == 0, try closeUpSample(photo) == initial else {
+                throw Failure("Releasing at zero kept the held close-up")
+            }
+            guard finished.wait(timeout: .now()) == .timedOut else { throw Failure("The patch waited for the drive") }
+        }
+        try result("Finishing the original check") { try await reading.value }
+    }
+}
+
+// A brightness limit draws Fit straight from the original, bypassing the normal picture preview.
+@MainActor func checkSavedCloseUp(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let project = try Project.fixture(at: root.appending(path: "Saved close-up"))
+    let jpeg = try plainPicture(1200, 800, colour: .darkGray, middle: .orange)
+    guard let bitmap = NSBitmapImageRep(data: jpeg) else { throw Failure("No source picture") }
+    let reader = Imaging(previews: root)
+    func picture(_ name: String, _ data: Data) throws -> Photo {
+        let file = root.appending(path: name)
+        try data.write(to: file)
+        return try result("Adding \(name)") { try await reader.ingest(file) }
+    }
+    var first = try picture("Limited.jpg", jpeg)
+    let gradient = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.5,0.1],"end":[0.5,0.8]}}}]}]}"#)
+    var light = MaskLimit()
+    light.low = 24
+    first.edits.masks = try MaskSet.apply(.limit(mask: 0, light), to: gradient).record
+    var copy = first.copyVersion()
+    copy.edits.turns = 1
+    var photos = [first, copy]
+    for (name, type) in [("Detail.tif", NSBitmapImageRep.FileType.tiff), ("Detail.png", .png)] {
+        guard let data = bitmap.representation(using: type, properties: [:]) else { throw Failure(name) }
+        photos.append(try picture(name, data))
+    }
+    let shots = try [0.0, 0.5].enumerated().map { try picture("Part-\($0.offset).dng", turningRAW(yaw: $0.element)) }
+    let panorama = try result("Merging the close-up panorama") {
+        let scene = try await reader.panorama(reader.sketch(shots))
+        return try await reader.ingest(reader.merge(scene, avoiding: []).url)
+    }
+    photos.append(panorama)
+    try project.save(photos)
+    let lib = try Library(project: project), stage = try Stage(lib)
+    defer { stage.close() }
+    try stage.key(2, "d")
+    try stage.key(45, "n")
+    for (index, photo) in photos.enumerated() {
+        if index > 0 {
+            _ = try result("Reading Fit ahead") { try await lib.viewer.load(photo, edge: 2048) }
+            try stage.key(124, "\u{f703}", [.numericPad, .function])
+        }
+        let frame = try result("Reading Fit") { try await lib.viewer.canvas(photo, revision: lib.revision(for: photo)) }
+        guard let size = frame.nativeSize, photo.isRaw || size == photo.shownSize else {
+            throw Failure("Missing or wrong Fit dimensions for \(photo.name), turns \(photo.edits.turns)")
+        }
+        func shown() -> Bool { !stage.spoken.frame("Close-up, " + photo.name).isEmpty }
+        try waitFor("No close-up of \(photo.name)") { lib.current == photo.id && shown() }
+        if index == 0 {
+            try stage.checkExposureRelease(photo, .escape)
+            try stage.checkExposureRelease(photo, .zero)
+            lib.showOriginalIssues([photo.url: .offline])
+            try waitFor("Offline kept the close-up") { !shown() && stage.spoken.texts.contains("Offline") }
+            lib.showOriginalIssues([:])
+            try waitFor("No close-up after reconnect") { shown() }
+        } else if photo.format == "TIF" {
+            try stage.checkExposureRelease(photo, .change)
+        }
+    }
+    return true
+}
+
+// Digital zoom can leave the catalogue dimensions larger than the decoded RAW.
+@MainActor func checkCloseUp(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let project = try Project.fixture(at: root.appending(path: "Close-up"))
+    let photos = try [1, 2].map { scale in
+        let file = root.appending(path: "Detail-\(scale).dng")
+        let data = try greyDNG(UInt16(3000 * scale))
+        try data.write(to: file)
+        return try workspacePhoto(file, bytes: data, width: 768 * scale, height: 512 * scale)
+    }
+    try project.save(photos)
+    let lib = try Library(project: project), stage = try Stage(lib)
+    defer { stage.close() }
+    let window = stage.window, host = stage.spoken.host
+    func frame(_ index: Int) -> CGRect {
+        window.convertFromScreen(stage.spoken.frame("Close-up, " + photos[index].name))
+    }
+    func sample() throws -> Int { try stage.closeUpSample(photos[0]) }
+
+    try stage.key(2, "d")
+    try stage.key(45, "n")
+    try waitFor("N did not show the close-up") { !frame(0).isEmpty && !stage.spoken.frame("Exposure").isEmpty }
+    let initial = try sample()
+    let box = window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+    let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+    let to = CGPoint(x: from.x + 32, y: from.y)
+    try window.send(.leftMouseDown, at: from)
+    // An original check can finish between the press and the first motion.
+    lib.showOriginalIssues([:])
+    try window.send(.leftMouseDragged, at: to)
+    try waitFor("The held Exposure never reached the close-up") { try lib.drafting && sample() > initial + 8 }
+    try window.send(.leftMouseUp, at: to)
+
+    guard let main = mainSurface(host) else { throw Failure("No Fit photo") }
+    let spot = main.convert(CGPoint(x: main.bounds.width * 0.8, y: main.bounds.midY), to: nil)
+    try window.click(spot)
+    try waitFor("Click did not pin the spot") { (lib.closeUpPoint?.x ?? 0) > 0.7 }
+    let point = lib.closeUpPoint
+    try stage.key(124, "\u{f703}", [.numericPad, .function])
+    try waitFor("The pinned spot fell outside the decoded RAW") { !frame(1).isEmpty }
+    guard lib.closeUpPoint == point, frame(0).isEmpty else { throw Failure("Wrong spot or previous photo") }
+    try window.click(spot, count: 2)
+    try waitFor("Double-click left the spot pinned") { lib.closeUpPoint == nil }
+    try stage.key(123, "\u{f702}", [.numericPad, .function])
+    try waitFor("Left did not restore the first photo") { !frame(0).isEmpty }
+    try stage.key(53, "\u{1b}")
+    try waitFor("Escape left the close-up open") { !lib.workspace.close_up && frame(0).isEmpty }
+    return true
+}
+
 // A covered window never presents a drawable. Put the captured texture in its
 // place so the sample includes anything SwiftUI draws over the edited photo.
 @MainActor func checkOpeningEdit(_ root: URL) throws -> Bool {

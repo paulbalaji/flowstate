@@ -13,12 +13,14 @@ typedef struct {
     bool develop, loupe, crop, healing, sampling, clipping, compare, before, auto_sync;
     bool sidebar, inspector, toolbar, strip, full;
     uint8_t zoom, previous_zoom;
-    bool masking;
+    bool masking, close_up;
 } sg_workspace;
 
 sg_workspace sg_workspace_init(void);
 // True means the engine consumed the action. Other commands require a host effect.
 bool sg_workspace_send(sg_workspace *workspace, sg_command command);
+bool sg_can_close_up(sg_workspace workspace);
+bool sg_show_close_up(sg_workspace workspace);
 void sg_set_zoom(sg_workspace *workspace, uint8_t scale);
 void sg_end_tools(sg_workspace *workspace);
 bool sg_mark_selection(sg_workspace workspace);

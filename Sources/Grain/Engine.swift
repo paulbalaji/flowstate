@@ -1529,7 +1529,7 @@ extension Imaging {
 extension EngineQueue {
     // Serial with decode, separate from the preview actor. New pointer
     // samples can keep moving the last drawable while a region is in flight.
-    func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?, panning: Bool) async throws -> CGImage? {
+    func region(_ photo: Photo, rect: CGRect, imaging: Imaging, panning: Bool) async throws -> CGImage? {
         try Task.checkCancellation()
         let data = photo.edits.masks?.book == nil ? try await unread(photo) : nil
         retainOnly(photo.digest)
@@ -1582,7 +1582,7 @@ extension EngineQueue {
             if finished == nil {
                 guard let stamp = try? await photo.askStamp(), !stamp.placeholder else { return nil }
                 let decoded: CIImage
-                if let picture {
+                if let picture = await imaging.activeOriginal(photo) {
                     guard try await stamp.originalDigest(photo.url) == photo.digest else { throw Failure.changedOriginal }
                     decoded = picture
                 } else { decoded = try await imaging.decodePicture(photo) }

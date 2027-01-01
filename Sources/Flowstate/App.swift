@@ -253,6 +253,10 @@ struct Flowstate: App {
                     .disabled(projects.busy || library?.canPanorama != true)
             }
             CommandGroup(after: .toolbar) {
+                Button("Close-up") { library?.send(.closeUp) }
+                    .keyboardShortcut("n", modifiers: [])
+                    .disabled(projects.busy || library?.canInspect != true || library?.presenting == true || library?.editingText == true)
+                Divider()
                 AppearancePicker(choice: $appearance)
             }
             CommandMenu("Settings") {
@@ -339,7 +343,27 @@ struct Workspace: View {
     private var state: sg_workspace { lib.workspace }
     @ViewState private var visibleRegion = CGRect.zero
     @ViewState private var centre: CGPoint?
+    private struct FocusRequest: Equatable {
+        let frame: Photo.RenderID
+        let revision: Int
+    }
     @ViewState private var cameraArea: (Photo.RenderID, CGPoint)?
+    @Environment(\.displayScale) private var scale
+
+    private func inspectedPhoto(_ photo: Photo) -> Photo {
+        var item = lib.cropPreview(photo)
+        if let trial = lib.previewEdits(for: photo) { item.edits = trial }
+        return item
+    }
+
+    private func closeUp(_ photo: Photo, height: CGFloat) -> CloseUpSpot? {
+        let side = (height * scale).rounded()
+        if let point = lib.closeUpPoint { return CloseUpSpot(point: point, side: side) }
+        guard let frame = photo.focusFrame else { return CloseUpSpot(side: side) }
+        guard let cameraArea, cameraArea.0 == frame else { return nil }
+        return CloseUpSpot(point: cameraArea.1, side: side)
+    }
+
     private var zoomCentre: Binding<CGPoint> {
         Binding(get: { centre ?? CGPoint(x: 0.5, y: 0.5) }, set: { centre = $0 })
     }
@@ -638,7 +662,7 @@ struct Workspace: View {
                                 Button("Import photos…") { lib.show(.importing) }
                                     .buttonStyle(StudioButtonStyle(primary: true)).disabled(lib.job != nil)
                             }
-                        } else { stage }
+                        } else { stage(layout.navigator) }
                     }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
@@ -701,18 +725,33 @@ struct Workspace: View {
     func leftPanel(_ layout: WorkspaceLayout) -> some View {
         VStack(spacing: 0) {
             if let photo = lib.active {
-                SidebarGroup("Navigator") {
-                    DraftContent {
-                        FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
-                                  originalRevision: lib.revision(for: photo), before: lib.before, stepping: lib.stepping && !lib.develop, scrubbing: lib.drafting,
-                                  preview: lib.previewEdits(for: photo), navigator: showRegion ? $visibleRegion : nil)
+                Group {
+                    if lib.inspecting {
+                        DraftContent {
+                            let picture = inspectedPhoto(photo)
+                            CloseUp(lib: lib, photo: picture, spot: closeUp(picture, height: layout.navigator), height: layout.navigator)
+                        }
+                    } else {
+                        SidebarGroup("Navigator") {
+                            DraftContent {
+                                FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
+                                          originalRevision: lib.revision(for: photo), before: lib.before, stepping: lib.stepping && !lib.develop, scrubbing: lib.drafting,
+                                          preview: lib.previewEdits(for: photo), navigator: showRegion ? $visibleRegion : nil)
+                            }
+                                .frame(maxWidth: .infinity).frame(height: layout.navigator)
+                                .onTapGesture { lib.send(.space) }
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Navigator preview, \(photo.name)")
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { lib.send(.space) }
+                        } actions: { _ in
+                            if lib.canInspect {
+                                Button { lib.send(.closeUp) } label: { Image(systemName: "viewfinder") }
+                                    .buttonStyle(HeadingButtonStyle(shown: true)).help("Close-up (N)").accessibilityLabel("Close-up")
+                                    .padding(.trailing, 6)
+                            }
+                        }
                     }
-                        .frame(maxWidth: .infinity).frame(height: layout.navigator)
-                        .onTapGesture { lib.send(.space) }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Navigator preview, \(photo.name)")
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { lib.send(.space) }
                 }.padding(.bottom, Style.groupGap)
             }
             Sidebar(lib: lib).padding(.top, lib.active == nil ? Style.edge : 0)
@@ -986,10 +1025,15 @@ struct Workspace: View {
         }
     }
 
-    @ViewBuilder var stage: some View {
+    @ViewBuilder func stage(_ navigatorHeight: CGFloat) -> some View {
         if let photo = lib.active {
             if single || state.full {
                 GeometryReader { area in
+                    let focusPhoto = lib.inspecting ? inspectedPhoto(photo) : photo
+                    let readFocus = lib.develop && (centre == nil || lib.inspecting) && lib.issue(for: focusPhoto) == nil
+                    let focus = readFocus ? focusPhoto.focusFrame.map {
+                        FocusRequest(frame: $0, revision: lib.revision(for: focusPhoto))
+                    } : nil
                     let layout = WorkspaceLayout.Comparison(size: area.size, width: photo.width,
                                                              height: photo.height, turns: photo.edits.turns)
                     let split = layout.stacked ? AnyLayout(VStackLayout(spacing: layout.gap))
@@ -1008,20 +1052,30 @@ struct Workspace: View {
                                               masks: lib.masking ? lib.masks : nil,
                                               heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
+                                              closeUp: lib.inspecting ? closeUp(focusPhoto, height: navigatorHeight) : nil,
                                               visibleRegion: showRegion ? $visibleRegion : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: zoomCentre,
                                               toggleZoom: { lib.send(.zoom) })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .frame(width: area.size.width, height: area.size.height)
-                    .task(id: lib.develop && centre == nil ? photo.focusFrame : nil) {
-                        cameraArea = nil
-                        guard lib.develop, centre == nil, let frame = photo.focusFrame,
-                              let area = await photo.focusArea(), !Task.isCancelled else { return }
-                        cameraArea = (frame, area)
+                    .task(id: focus) {
+                        guard let focus else {
+                            cameraArea = nil
+                            return
+                        }
+                        // Keep the same spot visible during a clean check.
+                        let area = await focusPhoto.focusArea()
+                        guard !Task.isCancelled else { return }
+                        cameraArea = (focus.frame, area ?? CGPoint(x: 0.5, y: 0.5))
                     }
-                    .onChange(of: state.zoom) { _, zoom in
-                        guard zoom > 0, centre == nil else { return }
+                    .onChange(of: state.zoom) { previous, zoom in
+                        guard zoom > 0 else { return }
+                        if previous == 0, state.close_up, state.sidebar, lib.canInspect {
+                            centre = closeUp(inspectedPhoto(photo), height: navigatorHeight)?.point
+                            return
+                        }
+                        guard centre == nil else { return }
                         if zoom == 1, lib.develop, !lib.cropTool, let (frame, area) = cameraArea, frame == photo.focusFrame {
                             centre = area
                         } else {
@@ -1480,7 +1534,7 @@ struct Workspace: View {
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
         case .heal, .hideSpots, .deleteSpot, .swapCropAspect, .finishTool, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
-             .compare, .zoom, .before, .space, .panels, .escape, .strip, .sidebar, .inspector,
+             .compare, .zoom, .closeUp, .before, .space, .panels, .escape, .strip, .sidebar, .inspector,
              .toolbar, .resize, .magnify, .ingest: return false
         }
         return true

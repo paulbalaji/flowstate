@@ -425,7 +425,7 @@ private let longerChecks = [
         check("Changing photos or leaving Develop saves the mask name") { try checkLeavingName(root) }
         check("An error preserves an unfinished letter in a mask name") { try checkMarkedName(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
-        check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
+        check("View → Close-up, File → Import…, ⌘I and ⌘Z during and after Try") { try checkAppMenu(root) }
         check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
         check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
         check("Import and Library count both files of a RAW and JPEG as one photo") { try checkImportPairs(root) }
@@ -507,6 +507,8 @@ private let longerChecks = [
     }
     check("Mask names survive alerts and a late field never steals the keyboard") { try checkMaskFocus(root) }
     check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
+    check("Close-up after reopening a limited gradient, reconnecting and reading Fit ahead") { try checkSavedCloseUp(root) }
+    check("N keeps the close-up through a held slider and a smaller decoded RAW") { try checkCloseUp(root) }
     check("Exposure after stepping to a RAW appears above its saved preview") { try checkOpeningEdit(root) }
     check("A drive disconnects while DNG metadata is being checked") { try checkDNGDisconnect(root) }
     check("Noise on a RAW follows its slider, Undo and a missing original") { try checkNoise(root) }
@@ -2567,21 +2569,30 @@ func menuStep(_ name: String) {
                 }
                 try await wait("A click on \(page.rawValue) at \(place) of \(window.frame.size) shows \(lib.page.rawValue)") { lib.page == page }
             }
-            for page in [Page.develop, .library, .export, .develop, .library] { try await click(page) }
+            var menus: [NSMenu] { NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] }
+            @MainActor func enabled(_ name: String) -> NSMenuItem? {
+                // SwiftUI fills a menu when it is about to open.
+                menus.forEach { $0.delegate?.menuNeedsUpdate?($0) }
+                return menus.flatMap(\.items).first { $0.title == name && $0.isEnabled }
+            }
+            try await click(.develop)
+            menuStep("View → Close-up")
+            try await wait("Missing Close-up: \(item("Close-up"))") { enabled("Close-up") != nil }
+            guard let close = enabled("Close-up"), let view = close.menu,
+                  close.keyEquivalent == "n", close.keyEquivalentModifierMask.isEmpty else {
+                throw Failure("Wrong shortcut for Close-up: \(item("Close-up"))")
+            }
+            view.performActionForItem(at: view.index(of: close))
+            try await wait("View → Close-up did not open the close-up") { lib.workspace.close_up }
+            for page in [Page.library, .export, .develop, .library] { try await click(page) }
             // Import starts here and not in the user's Pictures.
             let card = Projects.home.appending(path: "Card")
             try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
             for key in [false, true] {
                 menuStep(key ? "⌘I" : "File → Import")
-                var menus: [NSMenu] { NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] }
-                @MainActor func item() -> NSMenuItem? {
-                    // SwiftUI fills a menu when it is about to open.
-                    menus.forEach { $0.delegate?.menuNeedsUpdate?($0) }
-                    return menus.flatMap(\.items).first { $0.title == "Import…" && $0.isEnabled }
-                }
                 try await wait("File → Import… is missing or grey. The menus have: "
-                    + menus.flatMap(\.items).map { $0.title + ($0.isEnabled ? "" : " (grey)") }.joined(separator: ", ")) { item() != nil }
-                guard let item = item(), let menu = item.menu, lib.sheet == nil else { throw Failure("Import is already open") }
+                    + menus.flatMap(\.items).map { $0.title + ($0.isEnabled ? "" : " (grey)") }.joined(separator: ", ")) { enabled("Import…") != nil }
+                guard let item = enabled("Import…"), let menu = item.menu, lib.sheet == nil else { throw Failure("Import is already open") }
                 lib.offeredCard = card
                 if key {
                     guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,

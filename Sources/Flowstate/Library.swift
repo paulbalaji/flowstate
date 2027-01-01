@@ -120,7 +120,16 @@ final class Library {
         lastDevelopID = current
     }
 
-    private(set) var workspace = sg_workspace_init() { didSet { heldPanel = nil; endPreview() } }
+    var canInspect: Bool { current != nil && sg_can_close_up(workspace) }
+    var inspecting: Bool { sg_show_close_up(workspace) }
+    var closeUpPoint: CGPoint?
+    private(set) var workspace = sg_workspace_init() {
+        didSet {
+            if !workspace.close_up { closeUpPoint = nil }
+            heldPanel = nil
+            endPreview()
+        }
+    }
     var develop: Bool { workspace.develop }
     var loupe: Bool { workspace.loupe }
     let heal = HealTool()
@@ -1265,7 +1274,7 @@ final class Library {
 
     var scope = Scope.all {
         didSet {
-            if scope != oldValue { endTrial(); burstOffer = nil; model.appendNew(false) }
+            if scope != oldValue { closeUpPoint = nil; endTrial(); burstOffer = nil; model.appendNew(false) }
             if case .folder(let path) = scope {
                 folders.reveal(path)
                 folderRows = folders.rows(recursive: includeSubfolders)
@@ -2239,6 +2248,12 @@ final class Library {
         if native || stepping { delayBuild(after: job) }
         await job?.value
         return viewer.loupePreview(photo, native: native)
+    }
+
+    var nextCloseUp: Photo? {
+        guard job == nil, !conserveMemory, let next = neighbor(direction), next.id != current,
+              !next.needsDetails, issue(for: next) == nil else { return nil }
+        return next
     }
 
     func neighbor(_ amount: Int) -> Photo? {

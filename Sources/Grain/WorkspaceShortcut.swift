@@ -2,7 +2,7 @@ import AppKit
 import GrainZig
 
 package enum WorkspaceShortcut: Equatable {
-    case grid, loupe, develop, gridStyle, info, full, lights(Int), clipping, crop, balance, mono, compare, zoom, before
+    case grid, loupe, develop, gridStyle, info, full, lights(Int), clipping, crop, balance, mono, compare, zoom, closeUp, before
     case stack
     case unstack
     case toggleStack
@@ -33,7 +33,7 @@ package enum WorkspaceShortcut: Equatable {
         case .rotate, .mono, .reset, .auto, .paste, .matchTotalExposures:
             .selection
         case .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .compare,
-             .zoom, .before, .stack, .unstack, .toggleStack, .promote, .addTarget, .comparePhotos,
+             .zoom, .closeUp, .before, .stack, .unstack, .toggleStack, .promote, .addTarget, .comparePhotos,
              .maskOverlay, .hideSpots, .navigate, .space, .panels, .escape, .strip, .sidebar,
              .inspector, .toolbar, .rate, .flag, .star, .selectAll, .copy, .ingest, .export,
              .reveal, .resize, .magnify, .autoSync:
@@ -97,6 +97,7 @@ package enum WorkspaceShortcut: Equatable {
         case SG_ACTION_BALANCE: self = .balance
         case SG_ACTION_MONO: self = .mono
         case SG_ACTION_COMPARE: self = .compare
+        case SG_ACTION_CLOSE_UP: self = .closeUp
         case SG_ACTION_ZOOM: self = .zoom
         case SG_ACTION_BEFORE: self = .before
         case SG_ACTION_NAVIGATE: self = .navigate(value, extend: command.shift)
@@ -175,6 +176,7 @@ package enum WorkspaceShortcut: Equatable {
         case .balance: return make(SG_ACTION_BALANCE)
         case .mono: return make(SG_ACTION_MONO)
         case .compare: return make(SG_ACTION_COMPARE)
+        case .closeUp: return make(SG_ACTION_CLOSE_UP)
         case .zoom: return make(SG_ACTION_ZOOM)
         case .before: return make(SG_ACTION_BEFORE)
         case let .navigate(value, extend): return make(SG_ACTION_NAVIGATE, value, shift: extend)

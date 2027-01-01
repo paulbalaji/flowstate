@@ -24,6 +24,7 @@ pub const Workspace = extern struct {
     zoom: u8 = 0,
     previous_zoom: u8 = 1,
     masking: bool = false,
+    close_up: bool = false,
 
     fn magnify(self: *Workspace, value: u8) void {
         if (value != self.zoom) {
@@ -42,6 +43,7 @@ pub const Workspace = extern struct {
             if (!self.develop) self.before = false;
             self.develop = true;
         } else {
+            self.close_up = false;
             self.develop = false;
             self.auto_sync = false;
             self.loupe = module == .loupe;
@@ -54,6 +56,14 @@ pub const Workspace = extern struct {
 
 export fn sg_workspace_init() Workspace {
     return .{};
+}
+
+export fn sg_can_close_up(s: Workspace) bool {
+    return s.develop and !s.compare and !s.crop and !s.healing and !s.masking and !s.sampling and !s.before and !s.full;
+}
+
+export fn sg_show_close_up(s: Workspace) bool {
+    return s.close_up and s.sidebar and s.zoom == 0 and sg_can_close_up(s);
 }
 
 export fn sg_set_zoom(s: *Workspace, value: u8) void {
@@ -118,6 +128,14 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             s.sampling = false;
             s.compare = false;
         },
+        .close_up => {
+            if (!sg_can_close_up(s.*)) return false;
+            s.close_up = !sg_show_close_up(s.*);
+            if (s.close_up) {
+                s.sidebar = true;
+                s.magnify(0);
+            }
+        },
         .space, .zoom => {
             if (s.single()) {
                 s.magnify(s.previous_zoom);
@@ -140,6 +158,10 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             // First only the tool, so the zoom you work at stays.
             if (s.crop or s.healing or s.masking) {
                 sg_end_tools(s);
+                return true;
+            }
+            if (sg_show_close_up(s.*)) {
+                s.close_up = false;
                 return true;
             }
             if (!s.full and s.zoom == 0 and !s.develop and !s.compare) s.loupe = false;

@@ -107,8 +107,6 @@ package struct WorkspaceLayout {
         package var panelInset: CGFloat { metrics.panel_inset }
         package var wheel: CGFloat { metrics.wheel }
         package var singleWheel: CGFloat { metrics.single_wheel }
-        package var detailInset: CGFloat { metrics.detail_inset }
-        package var detailMagnified: CGFloat { metrics.detail_magnified }
 
         package init(size: CGSize, panelWidth: CGFloat = 0) {
             metrics = sg_inspector_layout(size.width, size.height, panelWidth)

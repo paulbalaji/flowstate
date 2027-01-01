@@ -71,7 +71,8 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_UNSTACK = 59,
     SG_ACTION_TOGGLE_STACK = 60,
     SG_ACTION_PROMOTE = 61,
-    SG_ACTION_ADD_TARGET = 62
+    SG_ACTION_ADD_TARGET = 62,
+    SG_ACTION_CLOSE_UP = 63
 } sg_action;
 
 typedef struct {
