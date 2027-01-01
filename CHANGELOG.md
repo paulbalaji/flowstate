@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Blown lamps, skies and windows no longer turn pink in photos from many Canon EOS cameras at certain ISOs, such as ISO 2,500 on the 5D Mark IV or ISO 100 on the 760D.
+- On a RAW photo with a repair, each click with the eyedropper no longer leaves 34 MB of memory in use until you quit.
 
 ## [0.15.0] - 2026-12-31
 

@@ -32,7 +32,7 @@ fn share(m: Mosaic, part: f32) u16 {
 }
 
 /// What the untouched samples say.
-pub const Plan = struct {
+const Plan = struct {
     mosaic: Mosaic,
     /// Samples from here on are clipped.
     cut: u16,

@@ -32,7 +32,7 @@ const Input = extern struct {
 };
 const Pixel = [4]u16;
 const Linear = sdr.Linear;
-const allocator = std.heap.page_allocator;
+const allocator = @import("pages.zig").heap;
 
 const wb = @import("dcp_neutral.zig");
 const bayer = @import("bayer.zig");
@@ -3610,6 +3610,69 @@ test "a repair fixes the same upright spot on every camera rotation, in the orig
         try std.testing.expectEqual(0, sg_raw_reduce(fixed.?, w / 4, h / 4, &after));
         defer sg_raw_release(after);
         for (small.?.colour.averages, after.?.colour.averages) |a, b| for (a, b) |u, v| try std.testing.expectApproxEqAbs(v, u, 90);
+    }
+}
+
+test "repairs, reductions, colour and readings give back all memory in every order" {
+    const t = std.testing;
+    const record = @import("spot_record.zig");
+    const w = 128;
+    const h = 96;
+    const json =
+        \\{"version":1,"orientation":1,"original":[128,96],"spots":[
+        \\{"id":"a","mode":"clone","target":[0.3,0.4],"source":[0.7,0.6],"size":0.06}]}
+    ;
+    const Walk = struct {
+        set: *const record.Set,
+
+        fn run(self: @This(), frame: *const Prepared, steps: usize) anyerror!void {
+            if (steps == 0) return;
+            for ([_]enum { repair, reduce, colour, meter }{ .repair, .reduce, .colour, .meter }) |step| {
+                errdefer std.debug.print("{t} with {d} steps to go\n", .{ step, steps - 1 });
+                const before = pages.used.load(.monotonic);
+                var next: ?*Prepared = null;
+                var size: [2]usize = undefined;
+                const status = switch (step) {
+                    .repair => sg_raw_repair(frame, self.set, null, &next),
+                    .reduce => sg_raw_reduce(frame, frame.width / 2, frame.height / 2, &next),
+                    .colour => sg_raw_colour(frame, 60, 50, 50, &next),
+                    .meter => @import("raw_meter.zig").sg_raw_meter_area(frame, &.{}, &.{ 0.25, 0.25, 0.75, 0.75 }, &next, &size),
+                };
+                const allowed = switch (step) {
+                    .repair, .reduce => true,
+                    .colour => !frame.reduced and frame.source == null,
+                    .meter => frame.reduced,
+                };
+                try t.expectEqual(@as(c_int, if (allowed) 0 else 2), status);
+                const source = if (next) |f| f.source else null;
+                if (next) |f| try self.run(f, steps - 1);
+                sg_raw_release(next);
+                try t.expectEqual(before, pages.used.load(.monotonic));
+                // The app lets go of the larger picture first.
+                try t.expectEqual(@as(?*const Prepared, if (allowed and (step == .repair or step == .colour)) frame else null), source);
+            }
+        }
+    };
+    var set: ?*record.Set = null;
+    try t.expectEqual(0, record.sg_spots_read(json, json.len, null, 0, &set));
+    defer record.sg_spots_release(set);
+    const codes = try t.allocator.alloc([3]u16, w * h);
+    defer t.allocator.free(codes);
+    for (codes, 0..) |*p, i| p.* = .{ @intCast(9000 + i % 97), @intCast(18000 + i % 89), @intCast(11000 + i % 83) };
+    var area = rebuilt.Area{};
+    area.cells[0] = 255;
+    const site = [_][3]u16{@splat(1)};
+    const identity = [9]f64{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    for ([_]Model{ .gr3, .{ .iphone = .{ .model = wb.iphone_models[0], .analog = @splat(1), .first = identity, .second = identity, .sites = &site, .embedded = null } } }) |model| {
+        var src = testFrame(model, codes, w);
+        src.camera_profile = measured.eos5d4;
+        src.neutral = .{ 0.5, 1, 0.625 };
+        src.iso = 3200;
+        src.noise = .{ .a = @splat(0.001), .b = @splat(1e-6) };
+        src.input.built_in = true;
+        src.chroma_calibration = try colourCalibration(&src);
+        src.colour.area = &area;
+        try (Walk{ .set = set.? }).run(&src, 4);
     }
 }
 

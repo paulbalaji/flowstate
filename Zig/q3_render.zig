@@ -173,7 +173,7 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
         }
         var settings = noise;
         if (model) |m| {
-            m.* = raw_noise.estimateMosaic(.of(raw, width, height, 512, 16383, neutral));
+            m.* = try raw_noise.estimateMosaic(.of(raw, width, height, 512, 16383, neutral));
             if (noise.iso == 0 and noise.colour) {
                 settings.iso = raw_noise.q3Iso(m.*);
                 settings.low_iso_colour = settings.iso >= 100 and settings.iso <= 500;
@@ -184,14 +184,14 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
             try bayer.q3Relative(sensor, frame, settings)
         else
             try bayer.demosaic(sensor, frame);
-        if (model) |m| if (m.*) |*sample| raw_noise.measureLift(sample, sensor, frame);
+        if (model) |m| if (m.*) |*sample| try raw_noise.measureLift(sample, sensor, frame);
     }
     if (!rotated) return frame;
 
     // Orientation 8. Rotate after interpolation to retain the Bayer phase.
+    if (shadows) |grid| grid.setArea(allocator, try grid.area.turned(allocator, .left));
     const upright = try pages.buffer(allocator, Camera, frame.len);
     @import("raw_blocks.zig").rotateLeft(frame, upright, width, width, height);
-    if (shadows) |grid| grid.setArea(allocator, try grid.area.turned(allocator, .left));
     pages.discard(allocator, frame);
     return upright;
 }

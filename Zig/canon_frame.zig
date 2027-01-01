@@ -80,7 +80,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
             Mosaic.of(samples, cr2.active_width, cr2.active_height, pedestal, cr2.white, input.neutral)
         else
             try frame.interpolate(allocator, samples, cr2.active_width, cr2.active_height, active, input.neutral, black, false, guide);
-        if (input.iso >= raw_noise.minimum_measured_iso) noise = raw_noise.measure(primary_mosaic, active);
+        if (input.iso >= raw_noise.minimum_measured_iso) noise = try raw_noise.measure(primary_mosaic, active);
         if (mode == .color_detail and !high_pedestal) return error.ExpectedHighPedestal;
         if (shadows) |pair| {
             // The second frame below reads the samples as the decoder left them.
@@ -109,11 +109,11 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
             return .{ .pixels = upright, .high_pedestal = high_pedestal, .noise = noise };
         }
     }
-    const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
-    crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
     if (guide) |grid| if (input.grid() == 8) {
         grid.setArea(allocator, try grid.area.turned(allocator, .left));
     };
+    const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
+    crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
     return .{ .pixels = upright, .high_pedestal = high_pedestal, .noise = noise };
 }
 
@@ -204,7 +204,7 @@ pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64
     if (rgb.ptr != pixels.ptr) {
         for (0..input.h) |y| @memcpy(pixels[y * input.w ..][0..input.w], rgb[(dy + y) * w + dx ..][0..input.w]);
     }
-    return if (input.iso >= raw_noise.minimum_measured_iso) raw_noise.measure(sensor, rgb) else null;
+    return if (input.iso >= raw_noise.minimum_measured_iso) try raw_noise.measure(sensor, rgb) else null;
 }
 
 // Interpolate with the profile's daylight neutral until the whole image
