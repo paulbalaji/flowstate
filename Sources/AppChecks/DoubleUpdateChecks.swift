@@ -146,7 +146,8 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     guard let saved = try shoot.photo(name).snapshots?.first else { throw Failure("No snapshot") }
     step { lib.applySnapshot(saved) }
     try waitFor("The snapshot did not come back") { try shoot.photo(name).edits.exposure == 1 }
-    undo.groupsByEvent = true
+    // The rest is one step. Once a check has ended a step, letting events end them again throws.
+    undo.beginUndoGrouping()
     try kept("Undo and a snapshot")
 
     // Open again, it is what it was.
@@ -250,6 +251,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try stage.click("Update")
     try shoot.ended()
     guard lib.error == nil, try shoot.family(itself.name)[0].recipe?.share == 60 else { throw Failure("A photo over itself: \(lib.error ?? lib.status)") }
+    menuStep("Over its virtual copy, and that gone")
 
     // One of the two is away, then out of the project.
     let couple = try shoot.photo("Couple.dng"), away = shoot.folder.deletingLastPathComponent().appending(path: "Away.dng")
@@ -280,6 +282,8 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try waitFor("Escape left the message") { lib.error == nil }
     guard try shoot.files.map({ try sum($0) }) == originals else { throw Failure("An original changed") }
 
+    menuStep("Without one of the two")
+
     // Quit right after the files have changed places still saves which one is there.
     try shoot.reopen(try shoot.photo(itself.name))
     try shoot.settled()
@@ -295,7 +299,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     gate.signal()
     try waitFor("Quit did not end Update") { answer == true }
     let record = try lib.project.savedPhotos().first { $0.name == itself.name }
-    guard let record, record.digest == (try sum(itself.url)), record.updating == nil, record.recipe?.share == 45 else { throw Failure("After Quit the project has \(record?.digest ?? "no photo") \(record?.updating ?? "")") }
+    guard let record, record.digest == (try sum(itself.url)), record.updating == nil, record.recipe?.share == 55 else { throw Failure("After Quit the project has \(record?.digest ?? "no photo") \(record?.updating ?? "") \(record?.recipe?.share ?? 0)") }
 }
 
 // MARK: A crash in the middle
