@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
+[See what changed in 0.16.0](https://flowstate.rocks/blog/0-16-0/)
+
 ### Changed
 
 - Lamps, sunsets and bright skies keep their colour in RAW photos where one or two of the sensor’s three colours were clipped. Before, those areas turned grey or pink, most visibly with a lower **Exposure** or **Highlights**. Where all three are clipped, the photo stays white at **As Shot**. Another white balance tints it like the area around it.
@@ -750,7 +754,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.15.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/paulbalaji/flowstate/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/paulbalaji/flowstate/compare/v0.12.0...v0.13.0

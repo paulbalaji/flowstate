@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Bright skies keep more colour in RAW photos. The next shot from a card appears sooner.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-01T00:40:00Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-16-0/">
+  <meta property="og:title" content="0.16.0 Release Notes · flowstate">
+  <meta property="og:description" content="Bright skies keep more colour in RAW photos. The next shot from a card appears sooner.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/0-16-0/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="flowstate 0.16.0. Bright skies keep more colour in RAW photos. The next shot from a card appears sooner. Four blue and four green readings surround a clipped red. We correct the estimate using the error near clipped reds and keep at least the red the sensor recorded.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Bright skies keep more colour in RAW photos. The next shot from a card appears sooner.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>0.16.0 Release Notes · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-16-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="release">
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/" aria-current="true">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">1 January 2027</p>
+        <h1 id="title">0.16.0 Release Notes</h1>
+        <p class="line">Bright skies keep more colour in RAW photos. The next shot from a card appears sooner.</p>
+      </div>
+      <div>
+        <p>Lowering Exposure on the photo below used to bring out a pink ring around the sun. You could see it in the clouds too. We now estimate the missing colour from the light the camera could still measure.</p>
+        <p>When you copy a card, you can get through the first few shots sooner. There’s a longer wait for the last full preview.</p>
+        <p><strong>Back up your projects first.</strong> Once 0.16.0 updates a project, older versions can’t open it. <a href="#update">How to go back</a></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.16.0/flowstate-0.16.0.zip">Download 0.16.0</a> <span>Free and open source. <a href="#update">Should you update?</a> See <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.16.0">every change in 0.16.0</a></span></p>
+      </div>
+    </section>
+
+    <figure class="compare">
+      <div><p>0.15.0</p><img src="/blog/0-16-0/sun-before.jpg" width="898" height="798" fetchpriority="high" alt="A pink ring around the sun between a roof and bare branches, with pink along the edge of a cloud"></div>
+      <div><p>0.16.0</p><img src="/blog/0-16-0/sun-after.jpg" width="898" height="798" alt="Pale sunlight around the cloud and above the branches, with a thin yellow-green edge"></div>
+      <figcaption>Exposure −2 in both. A thin yellow-green edge remains around the white centre. <cite>Photo by nonophuran on <a href="https://discuss.pixls.us/t/55262">Play Raw</a>. Both 898 by 798 pixel crops rendered by flowstate under the original <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> licence.</cite></figcaption>
+    </figure>
+
+    <section class="prose" id="update" aria-labelledby="update-title">
+      <h2 id="update-title">Before you update</h2>
+      <div>
+        <p>Choose <strong>File → Back Up Project…</strong> and keep a separate copy of your originals. Export any edits you want to keep exactly as they look today.</p>
+        <p><span class="backup">Before 0.16.0 updates a project, it saves a dated backup beside it, with <strong>before v10</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
+        <p>Your slider values stay the same. 0.16.0 moves projects to rendering version 10. Click <strong>Show photos</strong> in the notice to check your edits. They’re in <strong>After update</strong> in Library until you close the project. Coming from 0.15.0, you’ll see every RAW except RAF there. The project can’t tell which skies were too bright without opening the originals.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="highlights" aria-labelledby="highlights-title">
+      <h2 id="highlights-title">What’s left in the sky</h2>
+      <div>
+        <p>On a Bayer sensor, each spot measures just red, green or blue. When a spot fills up, more light gives the same reading. We call that clipping. If red clips first, green and blue can still tell us how the light changes across a cloud.</p>
+        <p>0.16.0 uses a method from darktable called <em>inpaint opposed</em>. We estimate the missing red from the green and blue readings in a square three spots across. Near the clipped areas we try the same estimate where we still know the red. We use the average error there to correct the estimate when we have enough readings.</p>
+        <figure class="drag-map">
+          <img src="/blog/0-16-0/channel.svg" data-card="50% 50%" style="max-width: 28rem" width="392" height="249" loading="lazy" alt="Four blue and four green readings surround a clipped red. We correct the estimate using the error near clipped reds and keep at least the red the sensor recorded.">
+          <figcaption>One clipped colour. We do this before we work out all three colours at every spot in the photo.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="sunset-title">
+      <h2 id="sunset-title">Where all three clip</h2>
+      <div>
+        <p>There’s no detail left to recover in the middle of the sun. We let the three colours meet at white with the camera’s white balance. Choose a warmer white balance and that white warms up too.</p>
+        <p>Pull down <strong>Highlights</strong> or <strong>Exposure</strong> to see the difference at the edges. On some Canon files we were looking for clipping at a level the camera never reached. We now check where the readings actually stop.</p>
+      </div>
+    </section>
+
+    <figure class="compare pixels" style="--across: 228">
+      <div><p>0.15.0</p><img src="/blog/0-16-0/sunset-before.png" width="684" height="390" loading="lazy" alt="The yellow sky in a sunset fades into pink"></div>
+      <div><p>0.16.0</p><img src="/blog/0-16-0/sunset-after.png" width="684" height="390" loading="lazy" alt="The same yellow sky fades into white"></div>
+      <figcaption>Canon EOS 700D, Exposure −2. The pink band across the sunset is gone. <cite>Photo by dqpcoxeas on <a href="https://discuss.pixls.us/t/60662">Play Raw</a>. Both 228 by 130 pixel crops rendered by flowstate and enlarged under the original <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> licence.</cite></figcaption>
+    </figure>
+
+    <section class="prose" id="card" aria-labelledby="card-title">
+      <h2 id="card-title">What Copy checks</h2>
+      <div>
+        <p><strong>Copy</strong> finishes when every file is on your drive and flowstate has read it back. If you choose a second copy, it checks both. You can edit while flowstate reads the RAWs from the copies.</p>
+        <p>In 0.15.0, Copy waited for a full preview of each RAW. Grid can now show the camera’s preview first. When the status line says <strong>Reading RAW photos</strong>, flowstate is making the full previews.</p>
+        <figure class="drag-map">
+          <img src="/blog/0-16-0/card.svg" style="max-width: 28rem" width="392" height="323" loading="lazy" alt="Copy checks the files in both versions. In 0.15.0 it waits for full RAW previews. In 0.16.0 it can finish with camera previews and read the RAW pixels afterwards.">
+          <figcaption>If you quit before the last preview is ready, the remaining RAWs wait for you to open the project again. If one won’t open, the report names it and Grid marks the photo. Your rating stays.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="again-title">
+      <h2 id="again-title">Yesterday’s photos</h2>
+      <div>
+        <p>Copy a card again with yesterday’s drive disconnected and <a href="/features/import/#already">Import</a> can now recognise photos you already have. It marks them <strong>Offline</strong> and leaves them unticked.</p>
+        <p>Check the ticks if you keep edits in XMP files beside the photos. With the drive away, a photo with an XMP file on the card stays ticked and you can end up with a second copy in the project.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="offline-title">
+      <h2 id="offline-title">When a drive is away</h2>
+      <div>
+        <p>In Develop, editing shortcuts leave all selected photos unchanged when the photo on screen is offline.</p>
+        <p>Grid retries a failed JPEG preview on the next check and again if the file changes.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="fixes-title">
+      <h2 id="fixes-title">Two fixes in Develop</h2>
+      <table class="fixes">
+        <tbody>
+          <tr><th scope="row">Locate Original</th><td>flowstate saves a crop, slider adjustment or stroke that affects the photo you reconnect or a virtual copy. A number you’re typing on another photo stays open if both stay selected.</td></tr>
+          <tr><th scope="row">Eyedropper</th><td>On a RAW with a repair, each click used to keep 34&nbsp;MB in memory. After 20 clicks, memory went from 294 to 982&nbsp;MB in 0.15.0 and from 294 to 295&nbsp;MB in 0.16.0.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="measured" id="second" aria-labelledby="second-title">
+      <div>
+        <h2 id="second-title">The next photo</h2>
+        <p>We copied 100 RAWs to one folder on a 48&nbsp;GB Mac with an Apple M5 Pro and rated the first photo. We used the internal drive for both the card and the copies. A slow card can take longer.</p>
+        <p>All three times start when we press Copy. The second thumbnail appears sooner, but the last full preview takes longer.</p>
+      </div>
+      <div>
+        <!-- times: copy -->
+        <figure class="times bars">
+          <div role="img" aria-label="Second photo, 1.25 s before and 0.53 s now. Copy finished, 12.1 s before and 5.63 s now. Last full preview, 12.1 s before and 22.0 s now.">
+            <p>Second photo <strong>2.3x faster</strong></p>
+            <div><span>0.15.0</span><svg class="old" width="4.989%"><rect width="100%" height="100%"/></svg><span>1.25 s</span></div>
+            <div><span>0.16.0</span><svg class="new" width="2.130%"><rect width="100%" height="100%"/></svg><span>0.53 s</span></div>
+            <p>Copy finished <strong>2.1x faster</strong></p>
+            <div><span>0.15.0</span><svg class="old" width="48.359%"><rect width="100%" height="100%"/></svg><span>12.1 s</span></div>
+            <div><span>0.16.0</span><svg class="new" width="22.501%"><rect width="100%" height="100%"/></svg><span>5.63 s</span></div>
+            <p>Last full preview <strong>82% more time</strong></p>
+            <div><span>0.15.0</span><svg class="old" width="48.359%"><rect width="100%" height="100%"/></svg><span>12.1 s</span></div>
+            <div><span>0.16.0</span><svg class="new" width="88.159%"><rect width="100%" height="100%"/></svg><span>22.0 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="20.000%" x2="20.000%" y2="100%"/><text class="between" x="20.000%" y="100%" dy="1.4em">5</text><line x1="40.000%" x2="40.000%" y2="100%"/><text class="between" x="40.000%" y="100%" dy="1.4em">10</text><line x1="60.000%" x2="60.000%" y2="100%"/><text class="between" x="60.000%" y="100%" dy="1.4em">15</text><line x1="80.000%" x2="80.000%" y2="100%"/><text class="between" x="80.000%" y="100%" dy="1.4em">20</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">25 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Median time from starting Copy to each point, in seconds.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+    </section>
+
+    <section class="measured timings" aria-labelledby="times-title">
+      <div>
+        <h2 id="times-title">Measurements</h2>
+        <p>We alternated versions. Each column shows the median with the lowest and highest readings below it. For 16&nbsp;GB we set flowstate’s memory limit on the same Mac.</p>
+        <p>Processor time adds up the work across cores. We measured that and peak memory until the last full preview appeared.</p>
+        <p>We call differences under 5% level. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.16.0.json">Measurements and method</a></p>
+      </div>
+      <div>
+        <!-- times: table -->
+        <table>
+          <thead><tr><td></td><th scope="col">0.15.0</th><th scope="col">0.16.0</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">100 RAWs, 48&nbsp;GB</th></tr>
+            <tr><th scope="row">Second photo</th><td>1,247 ms<small>1,241 ms<br>1,253 ms</small></td><td>532 ms<small>491 ms<br>574 ms</small></td><td>2.3x faster</td></tr>
+            <tr><th scope="row">Copy finished</th><td>12.1 s<small>11.5 s<br>12.6 s</small></td><td>5.63 s<small>5.29 s<br>5.96 s</small></td><td>2.1x faster</td></tr>
+            <tr><th scope="row">Last full preview</th><td>12.1 s<small>11.5 s<br>12.6 s</small></td><td>22.0 s<small>21.8 s<br>22.3 s</small></td><td>82% more time</td></tr>
+            <tr><th scope="row">First rating</th><td>547 ms<small>534 ms<br>559 ms</small></td><td>385 ms<small>363 ms<br>407 ms</small></td><td>1.4x faster</td></tr>
+            <tr><th scope="row">Processor time</th><td>78.7 s<small>77.3 s<br>80.2 s</small></td><td>87.4 s<small>85.9 s<br>89.0 s</small></td><td>12% more</td></tr>
+            <tr><th scope="row">Peak memory</th><td>2,300 MB<small>2,263 MB<br>2,337 MB</small></td><td>1,874 MB<small>1,840 MB<br>1,908 MB</small></td><td>18% less</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">100 RAWs, 16&nbsp;GB limit</th></tr>
+            <tr><th scope="row">Second photo</th><td>1,499 ms<small>1,297 ms<br>1,701 ms</small></td><td>518 ms<small>498 ms<br>537 ms</small></td><td>2.8x faster</td></tr>
+            <tr><th scope="row">Copy finished</th><td>18.2 s<small>17.9 s<br>18.6 s</small></td><td>7.27 s<small>7.02 s<br>7.52 s</small></td><td>2.5x faster</td></tr>
+            <tr><th scope="row">Last full preview</th><td>18.2 s<small>17.9 s<br>18.6 s</small></td><td>32.3 s<small>31.1 s<br>33.5 s</small></td><td>78% more time</td></tr>
+            <tr><th scope="row">First rating</th><td>635 ms<small>547 ms<br>724 ms</small></td><td>361 ms<small>357 ms<br>364 ms</small></td><td>1.7x faster</td></tr>
+            <tr><th scope="row">Processor time</th><td>77.8 s<small>77.3 s<br>78.4 s</small></td><td>84.3 s<small>82.1 s<br>86.5 s</small></td><td>9% more</td></tr>
+            <tr><th scope="row">Peak memory</th><td>1,700 MB<small>1,620 MB<br>1,780 MB</small></td><td>1,531 MB<small>1,525 MB<br>1,537 MB</small></td><td>9% less</td></tr>
+          </tbody>
+        </table>
+        <!-- /times -->
+      </div>
+    </section>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

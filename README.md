@@ -2,11 +2,11 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.15.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.15.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.16.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.16.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-[0.15.0](https://flowstate.rocks/blog/0-15-0/) exports full-size RAWs sooner and with less memory. The biggest difference is on photos with masks and effects. Your photos look the same.
+[0.16.0](https://flowstate.rocks/blog/0-16-0/) keeps more colour around bright lights in RAWs. Copy shows the next photo sooner and finishes before the last full preview is ready.
 
-**Updating from 0.12.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your edits stay, but some RAW photos can look different. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
+**Updating from 0.15.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your edits stay, but some RAW photos can look different. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -131,7 +131,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.15.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.16.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -412,7 +412,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.15.0](https://flowstate.rocks/blog/0-15-0/), latest** · 31 December 2026 · Faster RAW exports that use less memory.
+- **[0.16.0](https://flowstate.rocks/blog/0-16-0/), latest** · 1 January 2027 · More colour in bright skies, less waiting during Copy. Back up your projects first.
+- **[0.15.0](https://flowstate.rocks/blog/0-15-0/)** · 31 December 2026 · Faster RAW exports that use less memory.
 - **[0.14.0](https://flowstate.rocks/blog/0-14-0/)** · 31 December 2026 · Rate photos during Copy, check focus faster in Loupe and open lossless JPEGs.
 - **[0.13.0](https://flowstate.rocks/blog/0-13-0/)** · 31 December 2026 · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail. Back up your projects first.
 - **[0.12.0](https://flowstate.rocks/blog/0-12-0/)** · 30 December 2026 · Masks sit above the sliders. Import groups a RAW with its JPEG. Export counts existing files and lets you reopen a failure report.
@@ -436,7 +437,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned for 0.16.0](https://flowstate.rocks/roadmap/#next)** · Highlights that keep their colour, better noise reduction and less waiting while a card copies. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[Planned for 0.17.0](https://flowstate.rocks/roadmap/#next)** · Panoramas, faster exports with 16 GB, Saturation that protects skin tones, sharpening that leaves smooth areas alone and fewer colour fringes on Sony RAWs. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[After that](https://flowstate.rocks/roadmap/#after)** · Panoramas, parts of a preset, film, double exposures and better shadows.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 

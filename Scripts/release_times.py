@@ -9,8 +9,9 @@ one of its measures in "work" as id.measure. "settings" lists numbers in the pos
 
 Before you name a row, open the script that measured it. Write what else is inside the number into "includes", such as a
 pause, another job or something prepared in advance, as a sentence for the reader. It is printed beside the row. Leave it
-empty if there is nothing. The table has the rows that no chart shows, except those with a reason under "hidden".
-The tables for cpuMs and peakMB show the cost of every job that has them, including the ones in charts.
+empty if there is nothing. Rows with samples show the range beneath each median, even for jobs in charts.
+For a single table, give processor time and peak memory their own rows with cpuMs and peakMB respectively.
+Other rows with cpuMs or peakMB still appear in separate tables for those measures.
 
 When every number is final, set "preliminary" to false. Until then the check fails as soon as Scripts/host.sh has the
 version of the post."""
@@ -21,6 +22,7 @@ from fractions import Fraction
 from html import escape
 from math import ceil, floor
 from pathlib import Path
+from statistics import median
 
 ROOT = Path(__file__).resolve().parent.parent
 PART = re.compile(r"(<!-- times: (\w+) -->\n).*?([ ]*<!-- /times -->)", re.S)
@@ -187,19 +189,33 @@ def table_times(row, measure="ms"):
 
 
 def table(data, groups, _, measure="ms"):
-    def line(row):
-        label = escape(row["name"]) + (note(row) if measure == "ms" else "")
-        cells = "".join(f"<td>{value}</td>" for value in table_times(row, measure))
-        return f'            <tr><th scope="row">{label}</th>{cells}<td>{change(*row[measure], table_unit(row, measure), measure != "ms")}</td></tr>'
+    def line(row, metric):
+        label = escape(row["name"]) + (note(row) if metric == "ms" else "")
+        unit = table_unit(row, metric)
+        values = table_times(row, metric)
+        if "samples" in row:
+            values = [f'{value}<small>{show(min(runs), unit)}<br>{show(max(runs), unit)}</small>'
+                      for value, runs in zip(values, row["samples"])]
+        cells = "".join(f"<td>{value}</td>" for value in values)
+        amount = metric != "ms"
+        return f'            <tr><th scope="row">{label}</th>{cells}<td>{change(*row[metric], unit, amount)}</td></tr>'
 
     head = "".join(f'<th scope="col">{version}</th>' for version in data["versions"])
     bodies = []
     charted = {row for chart in data["charts"].values() for row in chart["rows"]}
     for group in groups:
-        shown = [row for row in group["rows"] if measure in row and (measure != "ms" or row["id"] not in charted) and "hidden" not in row]
-        if not shown:
+        lines = []
+        for row in group["rows"]:
+            if "hidden" in row:
+                continue
+            if "samples" in row:
+                if measure == "ms":
+                    lines.append(line(row, row["metric"]))
+            elif measure in row and (measure != "ms" or row["id"] not in charted):
+                lines.append(line(row, measure))
+        if not lines:
             continue
-        rows = "\n".join(line(row) for row in shown)
+        rows = "\n".join(lines)
         bodies.append(f'          <tbody>\n            <tr><th scope="rowgroup" colspan="4">{escape(group["name"])}</th></tr>\n{rows}\n          </tbody>')
     if not bodies:
         return ""
@@ -209,14 +225,21 @@ def table(data, groups, _, measure="ms"):
 
 def load(version):
     file = ROOT / "docs" / "release-times" / f"{version}.json"
-    return json.loads(file.read_text()) if file.is_file() else None
+    if not file.is_file():
+        return None
+    data = json.loads(file.read_text())
+    for group in data["table"]:
+        for row in group["rows"]:
+            if "samples" in row:
+                row[row["metric"]] = [median(arm) for arm in row["samples"]]
+    return data
 
 
 def parts(data):
     rows = {row["id"]: row for group in data["table"] for row in group["rows"]}
     found = {part.__name__: part(data, data[part.__name__], rows) for part in (boasts, frames, table) if part.__name__ in data}
     for measure in ("cpuMs", "peakMB"):
-        if any(measure in row for row in rows.values()):
+        if any(measure in row and "samples" not in row for row in rows.values()):
             found[measure] = table(data, data["table"], rows, measure)
     for name, row in rows.items():
         if "sentence" in row:

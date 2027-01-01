@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 392 249" width="392" height="249" font-family="system-ui, sans-serif" font-size="16" fill="#e8e8e8">
+  <title>Estimating a clipped red sample from the eight sites around it</title>
+  <defs>
+    <g id="blue"><rect width="38" height="38" rx="5" fill="#294a78"/><text x="19" y="25" text-anchor="middle">B</text></g>
+    <g id="green"><rect width="38" height="38" rx="5" fill="#205445"/><text x="19" y="25" text-anchor="middle">G</text></g>
+    <path id="arrow" d="M0 0v21m-5-5 5 5 5-5" fill="none" stroke="#aaa" stroke-width="2"/>
+  </defs>
+  <text y="16" font-weight="600">Sensor</text>
+  <g transform="translate(0 29)">
+    <use href="#blue"/><use href="#green" x="42"/><use href="#blue" x="84"/>
+    <use href="#green" y="42"/><use href="#green" y="42" x="84"/>
+    <use href="#blue" y="84"/><use href="#green" y="84" x="42"/><use href="#blue" y="84" x="84"/>
+    <rect x="43" y="43" width="36" height="36" rx="5" stroke="#ff6655" stroke-width="2" stroke-dasharray="4 2" fill="none"/>
+    <text x="61" y="67" text-anchor="middle" fill="#ff9486">R?</text>
+  </g>
+  <text x="61" y="175" text-anchor="middle" fill="#ff9486">Red clipped</text>
+  <path d="M128 90h12V54h12m-5-5 5 5-5 5" fill="none" stroke="#aaa" stroke-width="2"/>
+  <g text-anchor="middle">
+    <rect x="158" y="29" width="234" height="50" rx="6" fill="#292929"/>
+    <text x="275" y="50">Combine nearby</text><text x="275" y="70">green and blue</text>
+    <use href="#arrow" x="275" y="83"/>
+    <rect x="158" y="108" width="234" height="56" rx="6" fill="#292929"/>
+    <text x="275" y="130">Correct for the error</text><text x="275" y="151">where red still reads</text>
+    <use href="#arrow" x="275" y="168"/>
+    <rect x="158" y="193" width="234" height="50" rx="6" fill="#632e27"/>
+    <text x="275" y="214">Keep the brighter red</text><text x="275" y="234">of estimate and reading</text>
+  </g>
+</svg>

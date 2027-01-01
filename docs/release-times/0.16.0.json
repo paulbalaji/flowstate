@@ -1,0 +1,236 @@
+{
+  "versions": [
+    "0.15.0",
+    "0.16.0"
+  ],
+  "preliminary": true,
+  "settings": [
+    "5%"
+  ],
+  "sources": {
+    "commits": [
+      "63aee6bf95617f3a3e74a46cecbb952769b022e5",
+      "22297cf172fa07ae6fa2edfb0fa5eea26c8e1b64"
+    ],
+    "method": "Apple M5 Pro, 48 GB. Both folders on the internal drive. Start Copy, rate the first photo and draw it at Fit. 2 alternating pairs per memory limit. Elapsed milliseconds from starting Copy, total processor milliseconds and peak physical footprint in decimal MB through the last full preview. The 16 GB limit is set in software. Each sample array is in time order for one build."
+  },
+  "charts": {
+    "copy": {
+      "rows": [
+        "second48",
+        "done48",
+        "full48"
+      ],
+      "unit": "s",
+      "step": 5000,
+      "how": "Median time from starting Copy to each point, in seconds."
+    }
+  },
+  "work": {
+    "rows": []
+  },
+  "table": [
+    {
+      "name": "100 RAWs, 48 GB",
+      "rows": [
+        {
+          "id": "second48",
+          "name": "Second photo",
+          "includes": "",
+          "samples": [
+            [
+              1253.0076,
+              1241.3901
+            ],
+            [
+              491.1667,
+              573.7988
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "done48",
+          "name": "Copy finished",
+          "includes": "",
+          "samples": [
+            [
+              12636.2755,
+              11543.1158
+            ],
+            [
+              5292.9168,
+              5957.8077
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "full48",
+          "name": "Last full preview",
+          "includes": "",
+          "samples": [
+            [
+              12636.3102,
+              11543.1412
+            ],
+            [
+              21781.293,
+              22298.2502
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "rated48",
+          "name": "First rating",
+          "includes": "",
+          "samples": [
+            [
+              534.3453,
+              559.3466
+            ],
+            [
+              363.2973,
+              407.4228
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "cpu48",
+          "name": "Processor time",
+          "includes": "",
+          "samples": [
+            [
+              80157.255,
+              77324.671
+            ],
+            [
+              85866.943,
+              88977.211
+            ]
+          ],
+          "metric": "cpuMs"
+        },
+        {
+          "id": "memory48",
+          "name": "Peak memory",
+          "includes": "",
+          "samples": [
+            [
+              2336.6078,
+              2263.0435
+            ],
+            [
+              1839.7464,
+              1907.9026
+            ]
+          ],
+          "metric": "peakMB"
+        }
+      ]
+    },
+    {
+      "name": "100 RAWs, 16 GB limit",
+      "rows": [
+        {
+          "id": "second16",
+          "name": "Second photo",
+          "includes": "",
+          "samples": [
+            [
+              1700.5615,
+              1297.001
+            ],
+            [
+              537.3597,
+              498.349
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "done16",
+          "name": "Copy finished",
+          "includes": "",
+          "samples": [
+            [
+              18588.9863,
+              17852.0796
+            ],
+            [
+              7515.1932,
+              7023.7812
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "full16",
+          "name": "Last full preview",
+          "includes": "",
+          "samples": [
+            [
+              18589.0135,
+              17852.1114
+            ],
+            [
+              33534.128,
+              31145.881
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "rated16",
+          "name": "First rating",
+          "includes": "",
+          "samples": [
+            [
+              724.0327,
+              546.6272
+            ],
+            [
+              363.848,
+              357.4712
+            ]
+          ],
+          "metric": "ms"
+        },
+        {
+          "id": "cpu16",
+          "name": "Processor time",
+          "includes": "",
+          "samples": [
+            [
+              78378.482,
+              77254.228
+            ],
+            [
+              86533.281,
+              82053.559
+            ]
+          ],
+          "metric": "cpuMs"
+        },
+        {
+          "id": "memory16",
+          "name": "Peak memory",
+          "includes": "",
+          "samples": [
+            [
+              1780.1579,
+              1620.2334
+            ],
+            [
+              1525.1231,
+              1536.8049
+            ]
+          ],
+          "metric": "peakMB"
+        }
+      ]
+    }
+  ]
+}

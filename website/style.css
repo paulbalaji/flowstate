@@ -347,6 +347,9 @@ td:last-child { color: var(--bright) }
 .measured p + p, .measured h2 + p { margin-top: var(--step) }
 .measured th span { display: block; font-size: .875rem }
 .measured td { white-space: nowrap }
+.measured td small { display: block; color: var(--text); font-size: .8125rem }
+.prose .fixes td { text-align: left; color: var(--text) }
+.prose .fixes th { width: 25%; color: var(--bright) }
 .measured td:last-child { width: 8.5rem }
 .measured .fine { font-size: .875rem }
 p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) }

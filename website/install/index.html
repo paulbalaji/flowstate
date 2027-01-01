@@ -41,14 +41,14 @@
       <h1 id="install-title">Install flowstate</h1>
       <div>
         <ol>
-          <li>You’ll need a Mac with Apple silicon and macOS 14 or later. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download flowstate-0.15.0.zip</a> and open it. Move flowstate to Applications.</li>
+          <li>You’ll need a Mac with Apple silicon and macOS 14 or later. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.16.0/flowstate-0.16.0.zip">Download flowstate-0.16.0.zip</a> and open it. Move flowstate to Applications.</li>
           <li>Open flowstate. macOS blocks the first launch because Apple hasn’t notarised the app yet.</li>
           <li>In System Settings, go to Privacy &amp; Security, scroll down to Security and click <strong>Open Anyway</strong>. You do this once per download. <a href="https://support.apple.com/en-gb/102445">Apple’s guide</a></li>
         </ol>
       </div>
       <div>
         <p>To build from <a href="https://github.com/paulbalaji/flowstate">source</a>, you’ll need Swift 6.2 or later, the macOS SDK, Git and Python 3. <span class="mac">These commands install Zig 0.17.1 in the project folder.</span></p>
-        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.15.0 \
+        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.16.0 \
   https://github.com/<wbr>paulbalaji/<wbr>flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
@@ -61,8 +61,8 @@ open .build/flowstate.app</code></pre>
     <section id="limits" class="facts" aria-labelledby="limits-title">
       <h2 id="limits-title">Before you rely on it</h2>
       <ul>
-        <li id="update"><strong><a href="/blog/0-13-0/#update">Updating from 0.12.0 or earlier? Back up each project first.</a></strong> Keep a separate copy of your originals. To back up the project, choose File → Back Up Project…, or File → Back Up Catalogue… in 0.8.1 and earlier. Versions before 0.13.0 can’t open an updated project. <span class="backup">Before 0.15.0 updates a project, it saves a dated backup beside it, with <strong>before v9</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span> Coming from 0.8.1 or earlier, <a href="/blog/0-9-0/#before">check where your earlier photos go</a>.</li>
-        <li><strong>Some photos can look different.</strong> 0.13.0 changes fine detail in Bayer RAWs and blue skies in Nikon photos. <a href="/blog/0-11-0/#different">0.11.0 changes</a> darkened JPEGs, RAWs at very high ISO, Sony α7 IV RAWs and iPhone ProRAW photos you edited before 0.10.0. Choose <strong>After update</strong> to review them. If you’re updating from 0.6.0 or earlier and a mask raises or lowers Exposure, <a href="/blog/0-7-0/#before">export any versions you want to keep</a> before you update. From 0.4.0 or earlier, photos with Distortion or Transform can also look different.</li>
+        <li id="update"><strong><a href="/blog/0-16-0/#update">Updating from 0.15.0 or earlier? Back up each project first.</a></strong> Keep a separate copy of your originals. To back up the project, choose File → Back Up Project…, or File → Back Up Catalogue… in 0.8.1 and earlier. Versions before 0.16.0 can’t open an updated project. <span class="backup">Before 0.16.0 updates a project, it saves a dated backup beside it, with <strong>before v10</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span> Coming from 0.8.1 or earlier, <a href="/blog/0-9-0/#before">check where your earlier photos go</a>.</li>
+        <li><strong>Some photos can look different.</strong> 0.16.0 changes clipped highlights on Bayer RAWs. 0.13.0 changes fine detail in Bayer RAWs and blue skies in Nikon photos. <a href="/blog/0-11-0/#different">0.11.0 changes</a> darkened JPEGs, RAWs at very high ISO, Sony α7 IV RAWs and iPhone ProRAW photos you edited before 0.10.0. Choose <strong>After update</strong> to review them. If you’re updating from 0.6.0 or earlier and a mask raises or lowers Exposure, <a href="/blog/0-7-0/#before">export any versions you want to keep</a> before you update. From 0.4.0 or earlier, photos with Distortion or Transform can also look different.</li>
         <li><strong>Check your camera and file type.</strong> We’ve checked <a href="/features/raw/">specific file types from eight cameras</a>. More DNG, Sony, Nikon, Canon and Fujifilm files can open with estimated colour. Nikon ZR High Efficiency files and multiple exposures from the Canon EOS 5D Mark IV won’t open.</li>
         <li><strong>Check high ISO photos.</strong> Shadow detail and colour can differ from Lightroom. <a href="/features/raw/">See which files we checked</a>.</li>
         <li><strong>Previews can differ from exports.</strong> Both use the same profile. Exports start from the original, so colour and highlights can change.</li>
