@@ -933,6 +933,15 @@ const Tables = extern struct {
     film_mono: u32,
     paper: @import("film.zig").Tint,
     map: GainMap,
+
+    fn setFilm(t: *Tables, profile: @import("film_profile.zig").Profile) void {
+        t.film_strength = profile.strength;
+        t.film_mono = @intFromBool(profile.paper != null);
+        if (profile.paper) |paper| {
+            t.paper = paper.*;
+            if (profile.table) |table| t.grey = table.wheel orelse std.mem.zeroes(mixer.Wheel);
+        }
+    }
 };
 
 const Colour = extern struct {
@@ -987,8 +996,7 @@ pub const Preview = struct {
         if (!options.valid()) return error.InvalidSettings;
         var response: raw.ProfileTables = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{}, &t.camera_matrix);
-        t.film_strength = job.film.strength;
-        t.film_mono = @intFromBool(job.film.paper != null);
+        t.setFilm(job.film);
         t.map.rows = 0;
         if (job.start) |start| {
             const field = start.field;
@@ -1050,9 +1058,7 @@ pub const Preview = struct {
     fn colour(self: *Preview, plan: *Plan, options: raw.Settings, s: d.Settings, dst: u32, encode: bool) !void {
         const t = self.tables;
         plan.film = s.film.table;
-        t.film_strength = s.film.strength;
-        t.film_mono = @intFromBool(s.film.paper != null);
-        if (s.film.paper) |paper| t.paper = paper.*;
+        t.setFilm(s.film);
         var flags: u32 = if (encode) 1 else 0;
         const grey = !std.mem.allEqual(f32, &s.grey_mix, 0);
         if (encode and self.linear) flags |= 1 << 27;
@@ -3495,7 +3501,8 @@ test "film finished pictures match in a Metal preview and a CPU export" {
             s.masks = &mask;
             s.grading[0] = .{ .hue = 40, .saturation = 40, .luminance = 0 };
         }
-        if (name) |key| try std.testing.expect(profiles.sg_film_build(key, 0, &@splat(0), true, &s.film));
+        if (name) |key| try std.testing.expect(profiles.sg_film_build(key, 0, &@splat(if (j == 1) 60 else 0), true, &s.film));
+        if (j == 1) s.film.strength = 0.01;
         defer if (s.film.table) |t| profiles.sg_film_release(t);
         try std.testing.expectEqual(0, rgb_source.sg_rgb_look(&src, w, h, w, &.{ .develop = &s }, &export_pixels, w, h));
         var seconds: f64 = 0;

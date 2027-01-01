@@ -56,6 +56,7 @@ pub fn paperTint(key: Key, push: f64) Tint {
 pub const Table = struct {
     points: [edge * edge * edge]Pixel,
     paper: Tint = undefined,
+    wheel: ?@import("mixer.zig").Wheel = null,
 
     pub fn build(self: *Table, key: Key, push: f64) void {
         self.generate(key, push, edge);
@@ -94,6 +95,13 @@ pub const Table = struct {
         };
     }
 
+    fn plain(x: f64, finished: bool) f64 {
+        const v = std.math.clamp(x, 0, 1);
+        if (finished) return v;
+        const y = power(v, 1.75);
+        return 1.074 * y / (0.074 + y);
+    }
+
     /// The four corners on a path through the cell in descending order of
     /// fractional distance. Equal channels cross their faces together.
     pub fn read(self: *const Table, light: Pixel) Pixel {
@@ -125,14 +133,20 @@ pub const Table = struct {
         const b = self.points[index + stride[0]];
         const d = self.points[index + edge * edge + edge + 1];
         const c = self.points[index + edge * edge + edge + 1 - stride[2]];
+        // The negative already includes the mix. The other end of
+        // Strength must include it too, using the original colour as guide.
+        const grey_plain: f64 = if (mono and strength < 1) blk: {
+            const x = 0.28803705 * @max(light[0], 0) + 0.71187732 * @max(light[1], 0) + 0.00008563 * @max(light[2], 0);
+            const value = plain(x, finished);
+            if (self.wheel) |*wheel| break :blk value * @import("grey_mix.zig").factor(wheel, light, @floatCast(value));
+            break :blk value;
+        } else 0;
         inline for (0..3) |i| {
             const v = a[i] * (1 - f[0]) + b[i] * (f[0] - f[1]) + c[i] * (f[1] - f[2]) + d[i] * f[2];
             var encoded = v;
             if (strength < 1) {
-                const x = if (mono) 0.28803705 * @max(light[0], 0) + 0.71187732 * @max(light[1], 0) + 0.00008563 * @max(light[2], 0) else light[i];
-                const y = power(std.math.clamp(x, 0, 1), 1.75);
-                const plain = if (finished) std.math.clamp(x, 0, 1) else 1.074 * y / (0.074 + y);
-                encoded = @floatCast(mix(power(plain, 1.0 / 2.2), @max(0, v), strength));
+                const base = if (mono) grey_plain else plain(light[i], finished);
+                encoded = @floatCast(mix(power(base, 1.0 / 2.2), @max(0, v), strength));
             }
             out[i] = @floatCast(power(encoded, 2.2));
         }

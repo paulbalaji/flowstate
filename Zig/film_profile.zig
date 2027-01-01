@@ -87,6 +87,7 @@ pub export fn sg_film_build(name: [*:0]const u8, push: f64, amounts: *const [8]f
     if (finished or adjustment.wheel != null) {
         table.adjusted(key, push, film.edge, &adjustment);
     } else table.build(key, push);
+    table.wheel = adjustment.wheel;
     if (mono) table.paper = film.paperTint(key, push);
     out.* = .{ .table = table, .serial = serial.fetchAdd(1, .monotonic) + 1, .strength = 1, .paper = if (mono) &table.paper else null };
     return true;
@@ -207,4 +208,34 @@ test "film Shadows grade warms Monochrome, Classic and Silver by the same amount
         try std.testing.expect(warmth > 1);
         try std.testing.expectApproxEqRel(reference, warmth, 0.15);
     }
+}
+
+test "film Strength moves smoothly from the plain picture with either B&W Mix" {
+    const rgb = @import("rgb_develop.zig");
+    const Pixel = [4]u16;
+    const input = [_]Pixel{ .{ 43000, 17000, 12000, 65535 }, .{ 6000, 32000, 62000, 65535 }, .{ 7000, 42000, 14000, 65535 } };
+    var largest: u16 = 0;
+    for (std.enums.values(film.Key)) |key| {
+        for ([_]f32{ -60, 60 }) |amount| {
+            var p = Profile{};
+            try std.testing.expect(sg_film_build(@tagName(key), 0, &@splat(amount), true, &p));
+            defer sg_film_release(p.table.?);
+            var previous: [input.len]Pixel = undefined;
+            for (0..101) |step| {
+                p.strength = @as(f32, @floatFromInt(step)) / 100;
+                const settings: @import("develop.zig").Settings = if (step > 0) .{ .film = p } else if (p.paper != null)
+                    .{ .black_and_white = true, .grey_mix = @splat(amount) }
+                else
+                    .{};
+                var out: [input.len]Pixel = undefined;
+                try std.testing.expectEqual(0, rgb.sg_rgb_look(&input, input.len, 1, input.len, &.{ .develop = &settings }, &out, input.len, 1));
+                if (step != 0) for (previous, out) |a, b| {
+                    for (a, b) |x, y| largest = @max(largest, @max(x, y) - @min(x, y));
+                };
+                previous = out;
+            }
+        }
+    }
+    // Less than one percent of the 16-bit range in a single step.
+    try std.testing.expect(largest < 656);
 }

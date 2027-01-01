@@ -427,6 +427,7 @@ float3 filmPrint(float3 light, device const Tables &t, device const RGB *film, b
         float3 x = t.filmMono ? float3(grey(max(light, 0.f))) : light;
         float3 y = pow(saturate(x), 1.75f);
         float3 plain = finished ? saturate(x) : 1.074f * y / (.074f + y);
+        if (t.filmMono) plain = monochrome(plain, light, t.grey);
         v = mix(pow(plain, 1.f / 2.2f), max(v, 0.f), t.filmStrength);
     }
     return sign(v) * pow(abs(v), 2.2f);

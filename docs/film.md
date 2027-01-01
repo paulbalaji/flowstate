@@ -14,7 +14,7 @@ A film profile saves its stable key, data version, Strength, Push and Film Grain
 
 The print replaces the camera tone curve. The processor and Metal read the same page-aligned table. They estimate missing channels before the camera matrix and recover the exposure gain from the response, including any shadow lift. On ProRAW the film takes the sensor light before the embedded profile. Colour and Monochrome still use the embedded profile.
 
-B&W Mix changes the light at the table points before the negative, preserving the paper tint. At the Monochrome step the print takes its tint from the paper at the edited lightness. This keeps channel curves, saturation and local white balance from recolouring the paper. Colour Grading can then tone the print. Strength blends the print with a plain response in signed 1/2.2 powers. At zero the app can skip the table and use its regular Colour or Monochrome profile.
+B&W Mix changes the light at the table points before the negative, preserving the paper tint. At the Monochrome step the print takes its tint from the paper at the edited lightness. This keeps channel curves, saturation and local white balance from recolouring the paper. Colour Grading can then tone the print. Strength blends the print with a plain response in signed 1/2.2 powers. The plain grey response uses the same B&W Mix, so the first step keeps the mix. At zero the app can skip the table and use its regular Colour or Monochrome profile.
 
 ## Grain
 
