@@ -88,7 +88,11 @@ package struct Delivery: Sendable {
                     // The cleaned frame is released before sharpening. Allow for
                     // its fixed cost once, including when Noise is used alone.
                     if self == .tiff { return bytes(36) }
-                    return bytes(24, plus: photo.format != "RAF" && photo.edits.cameraNoise.mixed ? 80e6 : 64e6)
+                    // The same small DNG peaked at 221 and 232 MB above idle. Large photos already have room.
+                    if photo.format != "RAF", photo.edits.cameraNoise.mixed {
+                        return max(243_000_000, bytes(24, plus: 80e6))
+                    }
+                    return bytes(24)
                 case "JPG", "JPEG", "HEIC", "TIF", "TIFF", "PNG":
                     // Finished photos also hold a float RGB plane. Mask
                     // workspaces can exceed 64 bytes/pixel on small photos.
