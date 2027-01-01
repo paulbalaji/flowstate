@@ -265,7 +265,7 @@ private struct WorkspacePicture: View {
     }
 }
 
-/// Without a project the whole window takes photos, a folder or a card.
+/// Without a project the whole window takes photos, a folder, a card or a project.
 struct FirstDrop: ViewModifier {
     let projects: Projects
 
@@ -273,7 +273,10 @@ struct FirstDrop: ViewModifier {
         if projects.library == nil && projects.list.records.isEmpty {
             content.dropDestination(for: URL.self) { urls, _ in
                 guard !projects.busy, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-                projects.choose(create: true, importing: urls)
+                if urls.count == 1, urls[0].pathExtension.lowercased() == "flowstate" {
+                    if projects.firstOpen { ChosenAppearance.settle() }
+                    projects.open(urls[0])
+                } else { projects.choose(create: true, importing: urls) }
                 return true
             } isTargeted: { projects.dropping = $0 }
         } else { content }

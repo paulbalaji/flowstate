@@ -245,16 +245,19 @@ private final class Dragged: NSObject, NSDraggingInfo {
     let folder = root.appending(path: "Lake", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let glow = place(view.frame(of: radios()[3]))
-    for (i, point) in [CGPoint(x: 30, y: size.height - 120), CGPoint(x: size.width - 60, y: size.height - 120), CGPoint(x: glow.midX, y: glow.midY),
-                       CGPoint(x: size.width / 2, y: size.height - 12)].enumerated() {
-        let drag = Dragged([folder], over: window)
+    func drop(_ urls: [URL], at point: CGPoint) throws {
+        let drag = Dragged(urls, over: window)
         defer { drag.pasteboard.releaseGlobally() }
         drag.place = point
         func under(_ view: NSView) -> [NSView] { view.subviews.flatMap(under) + (view.registeredDraggedTypes.isEmpty || !view.convert(view.bounds, to: nil).contains(point) ? [] : [view]) }
-        guard let taker = under(view.host).first, taker.draggingEntered(drag) != [], taker.prepareForDragOperation(drag) else { throw Failure("Nothing takes a folder at \(point)") }
-        try waitFor("The photo doesn’t say that it takes a folder") { projects.dropping }
-        guard taker.performDragOperation(drag) else { throw Failure("A folder is refused at \(point)") }
+        guard let taker = under(view.host).first, taker.draggingEntered(drag) != [], taker.prepareForDragOperation(drag) else { throw Failure("Nothing takes \(urls[0].lastPathComponent) at \(point)") }
+        try waitFor("The photo doesn’t say that it takes \(urls[0].lastPathComponent)") { projects.dropping }
+        guard taker.performDragOperation(drag) else { throw Failure("\(urls[0].lastPathComponent) is refused at \(point)") }
         taker.concludeDragOperation(drag)
+    }
+    for (i, point) in [CGPoint(x: 30, y: size.height - 120), CGPoint(x: size.width - 60, y: size.height - 120), CGPoint(x: glow.midX, y: glow.midY),
+                       CGPoint(x: size.width / 2, y: size.height - 12)].enumerated() {
+        try drop([folder], at: point)
         try waitFor("A folder at \(point) doesn’t start a project") { PanelsAsked.names.count == 7 + i }
         guard PanelsAsked.names[6 + i].hasPrefix("New Project Lake") else { throw Failure("A folder asks for \(PanelsAsked.names[6 + i])") }
     }
@@ -269,5 +272,13 @@ private final class Dragged: NSObject, NSDraggingInfo {
     try waitFor("An emptied list shows \(emptied.labels)") {
         emptied.contains("New Project…") && emptied.contains("Undo") && !emptied.all().contains { emptied.read($0, "accessibilityRole") as? String == "AXRadioButton" }
     }
+
+    // A project from Finder opens as it does from Open Project….
+    let given = root.appending(path: "Given.flowstate"), asked = PanelsAsked.names.count
+    _ = try Project.open(given, cache: home, create: true)
+    defaults.removeObject(forKey: ChosenAppearance.setting)
+    try drop([given], at: CGPoint(x: size.width - 60, y: size.height - 120))
+    try waitFor("A dropped project doesn’t open: \(PanelsAsked.names.dropFirst(asked)), \(projects.message ?? "no message")") { !projects.opening && projects.title == "Given" }
+    guard PanelsAsked.names.count == asked, saved() == "Dark" else { throw Failure("A dropped project asks for \(PanelsAsked.names.dropFirst(asked)) and leaves \(saved() ?? "nothing")") }
     return true
 }
