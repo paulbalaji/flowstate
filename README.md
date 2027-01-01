@@ -317,8 +317,6 @@ Choose between two kinds. **Double Exposure** adds the light of both photos, so 
 
 The two photos may come from different cameras, and each can be a RAW, JPEG, HEIC or TIFF. Only a RAW still has the light as the camera saw it. Any other photo, and an iPhone’s ProRAW, gives back the light it was developed from as closely as its picture allows, and burnt-out parts count half as much again as white, so that they stay bright. The result is one DNG next to the photo that gives the frame, named after both, such as `Couple-Cove.dng`, and joins the same project. It has the size and capture time of the frame photo and starts without edits. Edits of the two photos don’t count, but photos you turned by 90° stay turned. Colour noise is reduced in each photo by the usual amount before they mix, so **Colour Noise** starts at 0 in the result. The originals don’t change.
 
-JPEGs, HEICs, TIFFs and ProRAW photos can’t be used yet.
-
 ### Find the edit behind an export
 
 Open the project you exported from. Drop a JPEG or TIFF on the window or choose **File → Find Exported Edit…**. A single exact match opens in Develop and shows the export date, even after a rename. If several edits match, flowstate selects the one with the same filename first.
