@@ -13,7 +13,9 @@ extension Checks {
         let photo = Photo(url: url, digest: digest, width: 6000, height: 4000, camera: "", lens: "", capture: "", settings: "", correctable: false)
         var refusal = ""
         do {
-            _ = try await Imaging(previews: root.appending(path: "Merged previews")).saveMerged([photo], as: "One-Panorama", avoiding: []) { _, _, _, fd in
+            _ = try await Imaging(previews: root.appending(path: "Merged previews")).saveMerged(
+                [photo], as: "One-Panorama", avoiding: [], open: { _, original in try EngineFrame(original) }
+            ) { _, _, _, fd in
                 try FileHandle(fileDescriptor: fd, closeOnDealloc: false).write(contentsOf: Data("no photo".utf8))
             }
         } catch { refusal = error.localizedDescription }
