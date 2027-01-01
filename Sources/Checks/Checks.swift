@@ -669,7 +669,10 @@ import UniformTypeIdentifiers
             }
             // Neither half reads what the other made. FLOWSTATE_PART=0/2 runs the pictures and the rendering versions, 1/2 the files.
             let part = ProcessInfo.processInfo.environment["FLOWSTATE_PART"]
-            if part != "0/2" { try await silentReadChecks() }
+            if part != "0/2" {
+                try await photoBudgetWakeCheck()
+                try await silentReadChecks()
+            }
             // Memory counts for the whole process, so nothing else may run yet.
             if part != "1/2" { try await gridMemoryChecks() }
             switch part {

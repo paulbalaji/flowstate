@@ -3,6 +3,23 @@ import Foundation
 import os
 
 extension Checks {
+    // Run alone. Another photo arriving or leaving would also wake the queue.
+    @MainActor static func photoBudgetWakeCheck() async throws {
+        let finish = await PhotoBudget.start(.export, bytes: 1, memory: 8 << 30)
+        PhotoBudget.drew(ObjectIdentifier(Self.self), interactive: true, since: .now() - .milliseconds(26))
+        finish()
+        var started = false
+        let next = Task {
+            let release = await PhotoBudget.start(.export, bytes: 1, memory: 8 << 30)
+            started = !Task.isCancelled
+            release()
+        }
+        for _ in 0..<400 where !started { try await Task.sleep(for: .milliseconds(5)) }
+        next.cancel()
+        await next.value
+        try expect(started, "the end of the draw pause wakes an export without another queue change")
+    }
+
     @MainActor static func photoBudgetChecks(_ viewer: Imaging, photo: Photo) async throws {
         // Pressure leaves exactly one slot. Hold it until the visible
         // request has started, then hold the visible request alone.
