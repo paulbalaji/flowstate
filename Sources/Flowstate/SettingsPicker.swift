@@ -51,13 +51,23 @@ struct SettingsPicker: View {
                     }
                     .padding(.horizontal, Style.margin).frame(height: 28)
                 }
+                if syncing, let source = lib.sheetSource {
+                    let pending = lib.sheetPendingBalance
+                    let skipped = lib.sheetSelection.filter {
+                        $0.id != source.id && (source.pendingBalance || pending.contains($0.id) || $0.isRaw != source.isRaw)
+                    }
+                    if !skipped.isEmpty {
+                        // Keeps its line without the tick, or Check all and Check none would move away from the pointer.
+                        Text("White Balance will skip \(PhotoCount(skipped).label).").foregroundStyle(appearance.caption)
+                            .padding(.horizontal, Style.margin).frame(height: 28).opacity(groups.contains(.whiteBalance) ? 1 : 0)
+                    }
+                }
                 Hairline()
             }
             footer
         }
-        .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
-        .toggleStyle(StudioToggleStyle()).frame(width: renaming ? 540 : 676)
-        .dialogueSurface()
+        .buttonStyle(StudioButtonStyle()).toggleStyle(StudioToggleStyle())
+        .dialogue(renaming ? .form : .table, inset: 0)
         // Ticks nobody has changed yet follow an edit that lands behind the dialogue.
         .onChange(of: lib.startingGroups) { old, new in if groups == old { groups = new } }
     }
@@ -85,16 +95,6 @@ struct SettingsPicker: View {
                 if !saving { subsetMenu.disabled(lib.subsetAction != nil) }
             }
             .lineLimit(1).padding(.horizontal, Style.margin).padding(.vertical, 9)
-            if syncing, groups.contains(.whiteBalance), let source = lib.sheetSource {
-                let pending = lib.sheetPendingBalance
-                let skipped = lib.sheetSelection.filter {
-                    $0.id != source.id && (source.pendingBalance || pending.contains($0.id) || $0.isRaw != source.isRaw)
-                }
-                if !skipped.isEmpty {
-                    Text("White Balance will skip \(PhotoCount(skipped).label).")
-                        .foregroundStyle(appearance.caption).padding(.bottom, 8)
-                }
-            }
         }
     }
 
@@ -143,7 +143,7 @@ struct SettingsPicker: View {
                 if groups.contains(.masks) || groups.contains(.heal) { Text("Adds to existing masks and repairs").foregroundStyle(.secondary) }
             }
         }
-        .padding(.vertical, saving ? 5 : 14)
+        .padding(.vertical, 5)
     }
 
     private var footer: some View {
@@ -251,7 +251,7 @@ struct SettingsPicker: View {
     }
 
     private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: saving ? 5 : 7, content: content)
+        VStack(alignment: .leading, spacing: 5, content: content)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.margin)
     }
 
@@ -262,7 +262,7 @@ struct SettingsPicker: View {
                 if on { groups.formUnion(fields) } else { groups.subtract(fields) }
             })) {
                 Text(title).fontWeight(.medium)
-                    .frame(maxWidth: .infinity, minHeight: 17, idealHeight: 20, maxHeight: 20, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
             }
             .toggleStyle(StudioToggleStyle(mixed: !all && !groups.isDisjoint(with: fields)))
             ForEach(fields, id: \.self) { group in
@@ -276,7 +276,7 @@ struct SettingsPicker: View {
             if on { groups.insert(group) } else { groups.remove(group) }
         })) {
             Text(group.title).lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 17, idealHeight: 20, maxHeight: 20, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18)
         }
     }
 }

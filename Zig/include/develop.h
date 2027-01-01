@@ -30,6 +30,9 @@ int32_t sg_masks_read(const uint8_t *bytes, size_t len, struct sg_masks **out);
 const uint8_t *sg_masks_json(struct sg_masks *set, size_t *len); // borrowed
 void sg_masks_release(struct sg_masks *set);
 
+// Zero if no mask moves the Noise of a pixel away from the photo's own amount.
+// Otherwise it changes with anything that does, and only with that.
+uint64_t sg_masks_noise(const struct sg_masks *set, float amount);
 // Optional warm-up. width and height are the uncropped upright input, in pixels.
 int32_t sg_masks_prepare(struct sg_masks *set, size_t width, size_t height);
 
@@ -86,6 +89,7 @@ typedef struct {
         float hue[3], saturation[3]; // red, green, blue primaries
     } calibration;
     struct sg_masks *masks; // one handle per photo and concurrent render
+    bool noise_done; // Noise is in the camera frame, see sg_raw_mix. Pass zero luminance
 } sg_develop_settings;
 
 // Orientation is the EXIF value recorded with the mask, 1 if upright.
@@ -188,14 +192,6 @@ int32_t sg_spots_pick(const struct sg_spots *, const sg_spot_view *, sg_spot_poi
 enum { SG_REPAIR_ADD, SG_REPAIR_UPDATE, SG_REPAIR_DELETE, SG_REPAIR_FIT };
 int32_t sg_spots_edit(struct sg_spots *, const sg_spot_view *, uint32_t action,
                       size_t index, sg_repair, const sg_spot_point *path, size_t count);
-
-// Row-major linear ProPhoto to output RGB, with white mapped to (1,1,1).
-// For display, supply the screen's own matrix in the same convention.
-// Map in place after Develop, before the output transfer function.
-// count is width * height * 3 floats. Result is linear destination RGB.
-// 0 success, 1 null argument, 2 invalid layout or matrix, 7 processing error.
-int32_t sg_deliver(float *pixels, size_t count, size_t width, size_t height,
-                   const double matrix[9]);
 
 #ifdef __cplusplus
 }

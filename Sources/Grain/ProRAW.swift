@@ -1,5 +1,4 @@
 import CoreGraphics
-import CryptoKit
 import Darwin
 import Foundation
 import GrainZig
@@ -28,24 +27,11 @@ extension Imaging {
         return result.map { String(format: "%02x", $0) }.joined()
     }
 
-    static func verifiedOriginal(_ photo: Photo, limit: Int? = nil) async throws -> Data {
-        let raw = try await originalBytes(photo, limit: limit ?? originalLimit(photo.url))
-        try verifyOriginal(photo, raw)
-        return raw
-    }
-
     static func originalBytes(_ photo: Photo, limit: Int) async throws -> Data {
         try await PhotoBudget.reading(photo.url, .bytes(limit)) {
             // Linked JPEGs still refer to the original protected by Export.
             try readCameraFile(photo.isRaw ? photo.url : photo.url.resolvingSymlinksInPath(), limit: limit)
         }
-    }
-
-    static func verifyOriginal(_ photo: Photo, _ raw: Data) throws {
-        let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-        guard photo.matchesAcceptedBytes(raw, hash: digest) else { throw Failure.changedOriginal }
-        try Task.checkCancellation()
-        if photo.isRaw { recordBaseline(photo, raw) }
     }
 
     static func recordBaseline(_ photo: Photo, _ raw: Data) {

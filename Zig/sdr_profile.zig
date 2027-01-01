@@ -1,6 +1,7 @@
 // As-shot SDR exports, using a caller-supplied standalone DCP.
 const std = @import("std");
 const pages = @import("pages.zig");
+const rebuilt = @import("rebuilt_area.zig");
 const dng = @import("dng_warp.zig");
 const cr2 = @import("cr2_ifd.zig");
 const canon_shadow = @import("canon_shadow.zig");
@@ -246,7 +247,8 @@ pub const Render = struct {
     pixels: []Linear = &.{},
     camera: []Stored,
     codes: Scale,
-    area: ?*const @import("rebuilt_area.zig").Area = null,
+    area: ?*const rebuilt.Area = null,
+    part: ?rebuilt.Part = null,
     averages: []const Linear = &.{},
     rgba: [][4]u16,
     width: usize,
@@ -319,7 +321,8 @@ pub const Render = struct {
     fn rebuiltNear(self: *const Render, i: usize) f64 {
         if (self.codes.headroom() == 1) return 0;
         const area = self.area orelse return 1;
-        return area.at(i, self.width, @max(self.camera.len, self.averages.len) / self.width);
+        const part = self.part orelse return area.at(i, self.width, @max(self.camera.len, self.averages.len) / self.width);
+        return area.at(part.index(i), part.width, part.height);
     }
 
     // Two saturated sites no longer determine a hue. When even the weakest
@@ -1553,7 +1556,7 @@ const Encoding = struct {
 };
 
 pub fn deliveryCodes(pixel: Linear, built_in: bool) [4]u16 {
-    const rgb = if (built_in and !interior(pixel)) gamut.deliver(gamut.prophoto, pixel) else pixel;
+    const rgb = if (built_in and !interior(pixel)) gamut.deliver(pixel) else pixel;
     const transfer = &tables().encoding;
     return .{ transfer.encode(rgb[0]), transfer.encode(rgb[1]), transfer.encode(rgb[2]), 65535 };
 }
@@ -1566,7 +1569,7 @@ test "native delivery agrees with the profile at every half code and inside the 
     }
     for (0..16) |i| for (0..16) |j| for (0..16) |k| {
         const pixel = Linear{ @as(f32, @floatFromInt(i)) / 25, @as(f32, @floatFromInt(j)) / 25, @as(f32, @floatFromInt(k)) / 25 };
-        const rgb = gamut.deliver(gamut.prophoto, pixel);
+        const rgb = gamut.deliver(pixel);
         const codes = deliveryCodes(pixel, true);
         for (rgb, codes[0..3]) |x, v| try std.testing.expectEqual(proPhoto(x), v);
     };

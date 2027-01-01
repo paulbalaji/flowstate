@@ -72,6 +72,27 @@ pub export fn sg_masks_json(ptr: ?*m.Set, len: ?*usize) ?[*]const u8 {
     return set.snapshot.json(len);
 }
 
+/// A frame with Noise belongs to these masks and to no others.
+pub export fn sg_masks_noise(ptr: ?*const m.Set, amount: f32) u64 {
+    const set = ptr orelse return 0;
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    var hash = std.hash.Wyhash.init(set.orientation);
+    var any = false;
+    for (set.masks) |mask| {
+        if (!mask.active() or mask.edits.noise == 0) continue;
+        // A mask can take away only what the photo or another mask adds.
+        any = any or amount > 0 or mask.edits.noise > 0;
+        var only = mask;
+        only.id = "";
+        only.name = "";
+        only.edits = .{ .noise = mask.edits.noise };
+        // Out of memory only means one mix more.
+        hash.update(std.json.Stringify.valueAlloc(arena.allocator(), only, .{}) catch return Snapshot.revision() | 1);
+    }
+    return if (any) hash.final() | 1 else 0;
+}
+
 pub export fn sg_masks_prepare(ptr: ?*m.Set, w: usize, h: usize) c_int {
     const set = ptr orelse return 1;
     set.prepare(w, h) catch |err| return switch (err) {

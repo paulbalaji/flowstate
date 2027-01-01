@@ -97,13 +97,15 @@ struct FindOriginal: View {
 
     var body: some View {
         GeometryReader { area in
-            let width = min(1000, area.size.width - 24)
+            // One photo doesn't need the width of two.
+            let kind = current == nil ? DialogueWidth.form : .wide, width = min(kind.rawValue, area.size.width - 16)
             let columns = min(results.count, max(1, Int(width / 124)))
             let twoRows = results.count > columns && area.size.height >= 640
             let strip: CGFloat = results.count < 2 ? 0 : (twoRows ? 200 : 96)
-            let height = max(1, min(width * 0.34, area.size.height - 182 - strip))
+            let height = max(1, min(width * (current == nil ? 0.6 : 0.34), area.size.height - (current == nil ? 214 : 182) - strip))
             VStack(alignment: .leading, spacing: 16) {
                 Text(title).font(.system(size: Style.title, weight: .medium))
+                if current == nil { Text("Try an uncropped version or open the project you exported it from.").captionInk() }
                 HStack(spacing: Style.margin) {
                     VStack(alignment: .leading, spacing: Style.groupGap) {
                         if let image = search.image {
@@ -119,18 +121,12 @@ struct FindOriginal: View {
                                     hit.photo.name + (hit.photo.virtualCopy == nil ? "" : " · Virtual copy"))
                                 .help(hit.photo.url.path)
                         }.frame(minWidth: 0, maxWidth: .infinity)
-                    } else {
-                        Text("Try an uncropped version or open the project you exported it from.")
-                            .captionInk().padding(Style.margin).frame(maxWidth: .infinity)
                     }
                 }
                 if results.count > 1 { candidates(columns).frame(height: strip) }
                 actions
             }
-            .font(.system(size: Style.body)).foregroundStyle(Color.ink)
-            .buttonStyle(StudioButtonStyle()).padding(Style.margin).frame(width: width)
-            .dialogueSurface()
-            .position(x: area.size.width / 2, y: area.size.height / 2)
+            .buttonStyle(StudioButtonStyle()).dialogue(kind)
         }
     }
 

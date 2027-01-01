@@ -15,6 +15,19 @@ package struct MaskRecord: Codable, Hashable, Sendable {
         return withExtendedLifetime(set) { sg_masks_active(set.handle) }
     }
 
+    var changesSaturation: Bool {
+        guard let set = try? MaskSet(self) else { return false }
+        return withExtendedLifetime(set) { sg_masks_change_saturation(set.handle) }
+    }
+
+    /// Zero if the masks leave the photo's own Noise as it is. Two records with the same value need the same camera frame.
+    func noise(over amount: Double) -> UInt64 {
+        guard brushFailure == nil, let set = try? MaskSet(self), !set.newer else { return 0 }
+        let key = withExtendedLifetime(set) { sg_masks_noise(set.handle, Float(amount)) }
+        // Paint that is found again changes no word of the record.
+        return key != 0 && incomplete ? ~key : key
+    }
+
     func changesExposure(lowerOnly: Bool = false) -> Bool {
         guard let set = try? MaskSet(self) else { return false }
         return withExtendedLifetime(set) { sg_masks_change_exposure(set.handle, lowerOnly) }

@@ -8,22 +8,12 @@ import os
 package struct PhotoBudget {
     package enum Work {
         case screen, grid, importing, export, preview
-
-        var priority: Int {
-            switch self {
-            case .screen: 0
-            case .grid: 1
-            case .importing, .export: 2
-            case .preview: 3
-            }
-        }
     }
 
     private static let headroom: UInt64 = 400_000_000
 
-    static func exportWorkers(_ largest: Double, memory: UInt64) -> Int {
-        let bytes = max(64e6, largest * Imaging.bytesPerPixel)
-        return min(3, max(1, Int(Double(limit(memory) - headroom) / bytes)))
+    static func exportWorkers(_ charges: [UInt64], memory: UInt64) -> Int {
+        sg_export_workers(charges, charges.count, limit(memory) - headroom)
     }
 
     package static func limit(_ memory: UInt64) -> UInt64 {
@@ -35,12 +25,12 @@ package struct PhotoBudget {
         }
     }
 
-    private struct Request {
+    struct Request {
         let id: UUID
         let ticket: UUID
         let work: Work
         let bytes, memory: UInt64
-        let turn: CheckedContinuation<Bool, Never>
+        let turn: @Sendable (Bool) -> Void
     }
     private static let shared: OSAllocatedUnfairLock<PhotoBudget> = {
         let lock = OSAllocatedUnfairLock(initialState: PhotoBudget())
@@ -80,14 +70,15 @@ package struct PhotoBudget {
         }
     }
 
-    private var waiting = [Request]()
+    var waiting = [Request]()
+    private var gridStarts = 0
     private var running = [Work: Int]()
     private var reserved: UInt64 = 0
     private var pressure = false
     private var screens = Set<UUID>()
     private var places = [UUID: Place]()
 
-    private struct Place {
+    struct Place {
         let work: Work
         let memory: UInt64
         var cost: UInt64
@@ -102,28 +93,38 @@ package struct PhotoBudget {
         shared.withLock { ($0.screens.count, $0.running.values.reduce(0, +), $0.waiting.count, $0.reserved) }
     }
 
-    // The gap between draws holds no pixels. Only the last draw can
-    // extend the pause, and returning to Grid ends it for that viewer.
-    private var pause: (viewer: ObjectIdentifier, until: DispatchTime)?
-
-    private var nextStart: DispatchTime?
-
-    // A held slider or brush can go quiet between draws. Its last picture and its release are edits.
-    // Copied RAWs wait for those alone, because each one that’s read redraws the window. A second
-    // reader waits for every picture.
+    // What background work waits for while somebody uses the window, all in one place:
+    //
+    // After a picture of an edit, Export, Copy, Grid and previews run one photo at a time until `pauseUntil`,
+    // because two delay the next picture. Returning to Grid ends both the pause and the edit’s turn taking.
+    // If a picture took longer than `slowPicture`, the drag needs the Mac itself, as with a brush on 60 megapixels.
+    // The next photo then starts `slowGap` after the last one, or right away if that one took longer.
+    //
+    // `lastEdit` is that picture, the release after it, or now while the button is down. A slider can be held without
+    // a new picture. New rows and copied RAWs wait for it, because each one redraws the window.
+    //
+    // `lastDraw` is any picture, also for somebody who only looks through photos. A second reader waits for it,
+    // because it takes memory and processor time from the next photo.
+    private var edit: (viewer: ObjectIdentifier, pauseUntil: DispatchTime)?
+    private static let slowPicture = DispatchTimeInterval.milliseconds(25), slowGap = DispatchTimeInterval.milliseconds(700)
+    private var slow = false, lastStart = DispatchTime(uptimeNanoseconds: 1)
     private var editing = Set<ObjectIdentifier>()
     private var lastEdit = DispatchTime(uptimeNanoseconds: 1), lastDraw = DispatchTime(uptimeNanoseconds: 1)
 
     package static func drag(_ viewer: Imaging, held: Bool) {
         shared.withLock {
             let id = ObjectIdentifier(viewer)
-            if held { $0.editing.insert(id) }
-            else if $0.editing.remove(id) != nil { $0.lastEdit = .now() }
+            if held {
+                $0.editing.insert(id)
+                if $0.edit == nil { $0.edit = (id, .now()) }
+            } else if $0.editing.remove(id) != nil { $0.lastEdit = .now() }
         }
     }
 
     /// Nobody has edited for that long.
-    private func quiet(for pause: DispatchTimeInterval) -> Bool { editing.isEmpty && lastEdit + pause <= .now() }
+    private func quiet(for pause: DispatchTimeInterval, at now: DispatchTime = .now()) -> Bool {
+        editing.isEmpty && lastEdit + pause <= now
+    }
 
     /// Give way to somebody who edits, until `pause` after the last change. After `limit` it’s this work’s turn anyway,
     /// also if the end of a drag got lost.
@@ -136,7 +137,7 @@ package struct PhotoBudget {
     /// only one gets through each second.
     package static func rowDuringEdit() async { await giveWay(for: .milliseconds(200), atMost: .seconds(1)) }
 
-    /// Reading a copied RAW, which nobody waits for. Even one start a second can be felt in a drag.
+    /// Reading a copied RAW, which nobody waits for. The window redraws after each one, and a drag stutters.
     package static func afterEdits() async { await giveWay(for: .seconds(1), atMost: .seconds(10)) }
 
     /// Nobody edits or waits for a photo.
@@ -152,29 +153,33 @@ package struct PhotoBudget {
         if spare && !idle { throw CancellationError() }
     }
 
-    private mutating func waitForNextStart() {
-        // Leave room within the second for timer coalescing and the next gap between draws.
-        let deadline = DispatchTime.now() + .milliseconds(950)
-        nextStart = deadline
-        DispatchQueue.global().asyncAfter(deadline: deadline) { Self.update { _ in } }
-    }
-
-    static func drew(_ viewer: ObjectIdentifier, interactive: Bool) {
+    static func drew(_ viewer: ObjectIdentifier, interactive: Bool, since start: DispatchTime = .now()) {
         // A passive redraw (including Navigator and the histogram on return
         // from Export) needs its turn, but no gap for another pointer sample.
-        let until = interactive ? DispatchTime.now() + .milliseconds(200) : nil
-        shared.withLock {
-            $0.lastDraw = .now()
-            if let until { ($0.pause, $0.lastEdit) = ((viewer, until), $0.lastDraw) }
-        }
-        guard let until else { return }
-        DispatchQueue.global().asyncAfter(deadline: until) {
-            update { if $0.pause?.until == until { $0.pause = nil } }
-        }
+        guard let until = shared.withLock({ $0.drew(viewer, interactive: interactive, since: start, at: .now()) }) else { return }
+        wake(at: until)
     }
 
-    static func returnToGrid(_ viewer: Imaging) {
-        update { if $0.pause?.viewer == ObjectIdentifier(viewer) { $0.pause = nil } }
+    private static func wake(at deadline: DispatchTime) {
+        DispatchQueue.global().asyncAfter(deadline: deadline) { update { _ in } }
+    }
+
+    mutating func drew(_ viewer: ObjectIdentifier, interactive: Bool, since start: DispatchTime, at now: DispatchTime) -> DispatchTime? {
+        lastDraw = now
+        guard interactive else { return nil }
+        let until = now + .milliseconds(200)
+        edit = (viewer, until)
+        lastEdit = now
+        if start + Self.slowPicture < now { slow = true }
+        return until
+    }
+
+    static func returnToGrid(_ viewer: Imaging) { update { $0.returnToGrid(viewer) } }
+
+    mutating func returnToGrid(_ viewer: Imaging) {
+        guard edit?.viewer == ObjectIdentifier(viewer) else { return }
+        edit = nil
+        gridStarts = 0
     }
 
     // Pan frames and cached mask limits can outlive the draw that made them.
@@ -190,52 +195,49 @@ package struct PhotoBudget {
     // Cancellation takes the Swift task lock before ours. Resuming a task
     // can take its lock, so always release ours before waking any waiter.
     private static func update<T: Sendable>(_ change: @Sendable (inout PhotoBudget) -> T) -> T {
-        let (result, ready) = shared.withLock { queue in
+        let (result, admission) = shared.withLock { queue in
             let result = change(&queue)
-            return (result, queue.admit())
+            return (result, queue.admit(at: .now()))
         }
-        for request in ready { request.turn.resume(returning: true) }
+        if let deadline = admission.wake { wake(at: deadline) }
+        for request in admission.ready { request.turn(true) }
         return result
     }
 
     // Every Grid source needs a place, including a saved proxy that
     // turns out to need the original for a mask or a refinement.
-    private func nextRequest() -> Int? {
-        if pause != nil {
-            // Let an idle kind of work make progress without adding another
-            // worker to a batch that's already competing with the canvas.
-            return waiting.firstIndex { running[$0.work, default: 0] == 0 }
-        }
-        let gridFull = running[.grid, default: 0] >= EngineQueue.limit
-        let eligible = waiting.indices.lazy.filter { !gridFull || self.waiting[$0].work != .grid }
-        return eligible.min { waiting[$0].work.priority < waiting[$1].work.priority }
+    private func nextRequest(gridLimit: Int) -> Int? {
+        if running[.grid, default: 0] >= EngineQueue.limit { return waiting.firstIndex { $0.work != .grid } }
+        let preferGrid = gridStarts < gridLimit
+        return waiting.firstIndex { ($0.work == .grid) == preferGrid } ?? waiting.indices.first
     }
 
-    private mutating func admit() -> [Request] {
-        // Between draws give the oldest eligible job a turn each second.
-        // Never interrupt a job or bypass the memory and worker limits.
-        if pause == nil { nextStart = nil }
-        guard screens.isEmpty, !waiting.isEmpty else { return [] }
-        if pause != nil {
-            if nextStart == nil { waitForNextStart() }
-            guard let nextStart, nextStart <= .now() else { return [] }
-        }
+    mutating func admit(at now: DispatchTime) -> (ready: [Request], wake: DispatchTime?) {
+        if quiet(for: .seconds(1), at: now) { edit = nil }
+        let paused = edit.map { now < $0.pauseUntil } ?? false
+        guard screens.isEmpty, !waiting.isEmpty, !paused || !slow || lastStart + Self.slowGap <= now else { return ([], nil) }
         var ready = [Request]()
         let mac = ProcessInfo.processInfo
-        let serial = pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        let serial = paused || pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         let slots = serial ? 1 : max(1, mac.activeProcessorCount / 2)
         var usage = rusage_info_v4()
         _ = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
+        // None of the requests woken together are in this footprint yet.
+        var committed = max(reserved + Self.headroom, usage.ri_phys_footprint)
         var count = running.values.reduce(0, +)
-        while count < slots, let index = nextRequest() {
+        // Keep taking turns across gaps between draws, until Grid or a second without edits.
+        let gridLimit = edit == nil && editing.isEmpty ? 16 : 1
+        while count < slots, let index = nextRequest(gridLimit: gridLimit) {
             let next = waiting[index]
             // A cache or silent drive can hold bytes indefinitely. Let
             // one photo run alone even when its reservation won't fit.
             let extra = places[next.id].map { $0.cost - $0.charge } ?? next.bytes
-            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > Self.limit(next.memory) { break }
-            take(next.id, Place(work: next.work, memory: next.memory, cost: next.bytes))
+            if count > 0 && committed + extra > Self.limit(next.memory) { break }
+            committed += extra
+            take(next.id, Place(work: next.work, memory: next.memory, cost: next.bytes), at: now)
+            gridStarts = next.work == .grid ? gridStarts + 1 : 0
             count += 1
             // Sibling reads can finish together. Reacquire their one
             // photo place once, even when pressure permits only one.
@@ -244,18 +246,17 @@ package struct PhotoBudget {
                 ready.append(request)
                 return true
             }
-            if pause != nil {
-                waitForNextStart()
-                break
-            }
         }
-        return ready
+        return (ready, paused && !ready.isEmpty ? lastStart + Self.slowGap : nil)
     }
 
-    private mutating func take(_ id: UUID, _ place: Place) {
+    mutating func take(_ id: UUID, _ place: Place, at now: DispatchTime) {
         if place.work == .screen {
             screens.insert(id)
-        } else { running[place.work, default: 0] += 1 }
+        } else {
+            running[place.work, default: 0] += 1
+            (lastStart, slow) = (now, false)
+        }
         reserved -= places[id]?.charge ?? 0
         var active = places[id] ?? place
         // A silent sibling can lend this place again immediately. Charge
@@ -264,6 +265,23 @@ package struct PhotoBudget {
         active.paused = false
         places[id] = active
         reserved += active.cost
+    }
+
+    mutating func release(_ id: UUID, finishing: Bool) {
+        guard var place = places[id], finishing || !place.paused else { return }
+        if place.work == .screen {
+            screens.remove(id)
+        } else if !place.paused {
+            running[place.work, default: 0] -= 1
+        }
+        reserved -= place.charge
+        if finishing {
+            places[id] = nil
+        } else {
+            place.paused = true
+            places[id] = place
+            reserved += place.charge
+        }
     }
 
     /// A photo's place in the queue. Whoever gets one defers its release immediately, including on cancellation.
@@ -275,22 +293,7 @@ package struct PhotoBudget {
 
         fileprivate func pause(finishing: Bool = false) {
             guard let id else { return }
-            update {
-                guard var place = $0.places[id], finishing || !place.paused else { return }
-                if place.work == .screen {
-                    $0.screens.remove(id)
-                } else if !place.paused {
-                    $0.running[place.work, default: 0] -= 1
-                }
-                $0.reserved -= place.charge
-                if finishing {
-                    $0.places[id] = nil
-                } else {
-                    place.paused = true
-                    $0.places[id] = place
-                    $0.reserved += place.charge
-                }
-            }
+            update { $0.release(id, finishing: finishing) }
         }
 
         package func hold<T>(isolation: isolated (any Actor)? = #isolation, _ draw: () async throws -> T) async rethrows -> T {
@@ -398,7 +401,7 @@ package struct PhotoBudget {
         let id = original ?? ticket
         if work == .screen {
             shared.withLock {
-                $0.take(id, Place(work: work, memory: memory, cost: cost))
+                $0.take(id, Place(work: work, memory: memory, cost: cost), at: .now())
             }
         } else {
             let admitted = await withTaskCancellationHandler {
@@ -406,7 +409,7 @@ package struct PhotoBudget {
                     let immediate = update { queue -> Bool? in
                         guard !Task.isCancelled else { return false }
                         if queue.places[id]?.paused == false { return true }
-                        queue.waiting.append(Request(id: id, ticket: ticket, work: work, bytes: cost, memory: memory, turn: turn))
+                        queue.waiting.append(Request(id: id, ticket: ticket, work: work, bytes: cost, memory: memory, turn: { turn.resume(returning: $0) }))
                         return nil
                     }
                     if let immediate { turn.resume(returning: immediate) }
@@ -416,7 +419,7 @@ package struct PhotoBudget {
                     guard let i = queue.waiting.firstIndex(where: { $0.ticket == ticket }) else { return nil }
                     return queue.waiting.remove(at: i)
                 }
-                cancelled?.turn.resume(returning: false)
+                cancelled?.turn(false)
             }
             if !admitted { return Turn(id: nil) }
         }
@@ -429,8 +432,8 @@ extension Imaging {
     // All background work must pass admit, even a late Grid refinement.
     package func withCanvas<T>(_ photo: Photo, interactive: Bool = true, bytesPerPixel: Int = 32,
                                isolation: isolated (any Actor)? = #isolation, _ draw: () async throws -> T) async rethrows -> T {
-        let release = await startPhoto(photo, .screen, bytesPerPixel: bytesPerPixel)
-        defer { PhotoBudget.drew(ObjectIdentifier(self), interactive: interactive); release() }
+        let release = await startPhoto(photo, .screen, bytesPerPixel: bytesPerPixel), start = DispatchTime.now()
+        defer { PhotoBudget.drew(ObjectIdentifier(self), interactive: interactive, since: start); release() }
         return try await release.hold(isolation: isolation, draw)
     }
 

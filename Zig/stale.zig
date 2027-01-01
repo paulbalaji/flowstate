@@ -67,13 +67,13 @@ const Mask = struct {
 comptime {
     @setEvalBranchQuota(20000);
     known(raw.Settings, "exposure_ev temperature tint monochrome custom_white develop cancelled");
-    known(Preview, "metal input output tables width height edge frame linear rect source capacity " ++
+    known(Preview, "metal input output tables width height edge frame rect source capacity " ++
         "previous rgb_profile grain_key spatial_slot texture_rows lent edits fit noise");
-    known(@typeInfo(@typeInfo(@TypeOf(region.sg_guides_prepare(undefined, undefined, undefined, undefined))).optional.child).pointer.child, "view original saved guides base floor live ready");
+    known(@typeInfo(@typeInfo(@TypeOf(region.sg_guides_prepare(undefined, undefined, undefined, undefined))).optional.child).pointer.child, "view original saved guides base floor live ready mixed");
     // What the photos below are made of.
-    known(Plane, "storage scale area buffer averages floor pooled");
+    known(Plane, "storage scale area part buffer averages floor pooled");
     // The app tries colour noise of a section's own (StaleChecks.swift, "colour noise"). Anything more needs a step here.
-    if (@FieldType(Preview, "noise") != ?[3]f32) @compileError("A section now draws other noise. Give State a field for it, and a step whose section uses it.");
+    if (@FieldType(Preview, "noise") != ?@import("clean_mix.zig").Mix) @compileError("A section now draws other noise. Give State a field for it, and a step whose section uses it.");
 }
 
 fn known(comptime T: type, comptime names: []const u8) void {
@@ -418,8 +418,7 @@ const Fit = struct {
 
     fn open(self: *Fit) !*Preview {
         var input: [*]f32 = undefined;
-        const source = preview.Source{ .frame = &self.frame };
-        const p = preview.sg_preview_prepare(w, h, 415, if (self.is_raw) &source else null, &input) orelse return error.Metal;
+        const p = preview.sg_preview_prepare(w, h, 415, if (self.is_raw) &self.frame else null, &input) orelse return error.Metal;
         if (!self.is_raw) @memcpy(input[0 .. w * h * 3], std.mem.bytesAsSlice(f32, std.mem.sliceAsBytes(self.samples)));
         return p;
     }
@@ -523,7 +522,7 @@ const Detail = struct {
 
     fn whole(self: *Detail) !*Preview {
         var input: [*]f32 = undefined;
-        return preview.sg_preview_prepare(74, 117, Original.h, &.{ .frame = self.small }, &input) orelse error.Metal;
+        return preview.sg_preview_prepare(74, 117, Original.h, self.small, &input) orelse error.Metal;
     }
 
     fn open(self: *Detail) !*Preview {
@@ -636,7 +635,7 @@ const Whole = struct {
         var expected: [Original.view[0] * Original.view[1]]Pixel = undefined;
         var actual = expected;
         const drawn = region.sg_guides_render(guides, &options, &actual);
-        const picture = if (s.glow.on()) null else guides.drawLive(options, null, null) catch null;
+        const picture = if (s.glow.on()) null else guides.drawLive(options, null, null, null) catch null;
         if (!drawn and picture == null) {
             tally.getPtr(.declined).times += 1;
             return null;

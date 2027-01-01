@@ -179,8 +179,12 @@ jobs:
   install-15:
     needs: [site, package]
     if: contains(fromJSON(needs.site.outputs.jobs), 'install-15')
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [0/2, 1/2]
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
@@ -190,10 +194,14 @@ jobs:
           name: app
           path: .build
       - name: Install the app, which checks its workspace on macOS 15, and install it again over itself
+        env:
+          FLOWSTATE_BACKGROUND: 1
+          FLOWSTATE_PART: ${{ matrix.half }}
         run: |
           tar -C .build -xf .build/app.tar
           FLOWSTATE_INSTALL_DIR="$(mktemp -d)"
-          export FLOWSTATE_INSTALL_DIR
+          FLOWSTATE_HOME="$(mktemp -d)"
+          export FLOWSTATE_INSTALL_DIR FLOWSTATE_HOME
           Scripts/install.sh .build/flowstate.app
           Scripts/install.sh .build/flowstate.app
           codesign --verify --strict "$FLOWSTATE_INSTALL_DIR/flowstate.app"
@@ -205,15 +213,14 @@ jobs:
             test -s "$FLOWSTATE_INSTALL_DIR/App.iconset/icon_${size}x${size}@2x.png"
           done
       - name: Render an XMP adjustment and capture the demo workspace
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.half == '0/2' }}
         run: |
           python3 -m venv .build/toolchain
           .build/toolchain/bin/python -m pip install --no-compile --disable-pip-version-check 'numpy>=2,<3' 'Pillow>=11.1,<13' 'tifffile>=2024.1'
           RENDER_PAIRS="$PWD/.build/RenderPairs" SCREENSHOTS="$PWD/.build/Screenshots" .build/toolchain/bin/python -W error Scripts/run_tests.py test_app_tools test_reference_render test_iphone_import test_app_score
 
   # Each Mac runs two or three of the seven pieces of AppChecks side by side, so that all three take about as long.
-  # GitHub gives us about five Macs at once: these, install-15 and the second native half. The first half
-  # is short, so that its Mac is free when these start.
+  # These and the two install-15 jobs can use all five Macs.
   checks-26:
     needs: [site, package]
     if: contains(fromJSON(needs.site.outputs.jobs), 'checks-26')

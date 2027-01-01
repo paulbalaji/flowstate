@@ -150,8 +150,11 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
     const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
     defer if (g.corrected) allocator.free(rgb);
-    if (shadows) |grid| grid.stop = try clip.level(allocator, .{ .raw = active, .stride = w, .width = w, .height = h }, levels.black, levels.white);
-    const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, file.cal.neutral, if (file.cal.estimated_white) null else shadows);
+    if (shadows) |grid| {
+        grid.stop = try clip.level(allocator, .{ .raw = active, .stride = w, .width = w, .height = h }, levels.black, levels.white);
+        grid.guessed_white = file.cal.estimated_white;
+    }
+    const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, file.cal.neutral, shadows);
     try @import("bayer.zig").rggb(sensor, rgb);
     const noise = @import("raw_noise.zig");
     if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = try noise.measure(sensor, rgb);

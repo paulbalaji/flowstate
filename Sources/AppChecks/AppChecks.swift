@@ -26,7 +26,9 @@ import Grain
         case "piece" where arguments.count == 3 && arguments[1] == "workspace":
             endWithParent()
             exit(checkMacHost(controls: false, packaged: URL(fileURLWithPath: arguments[2])))
-        case "workspace" where arguments.count == 2: exit(sideBySide([workspace(arguments[1])]))
+        case "workspace" where arguments.count == 2:
+            let parts = workspace(arguments[1])
+            exit(sideBySide([[parts[0]], [parts[1], parts[2]]]))
         case "controls" where arguments.count == 1: exit(sideBySide([controls]))
         case "everything" where arguments.count == 2:
             // In twos and threes that take as long as each other on GitHub. Two of the longest and a third slow each other down.

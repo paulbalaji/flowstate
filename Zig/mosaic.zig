@@ -21,19 +21,22 @@ pub const Mosaic = struct {
 
     /// What every decoder calls on the way to its frame. Rebuilds clipped
     /// colours in place and tells the rest of the app through `found`.
-    /// Reference renders pass none, and so do photos without As Shot. A
-    /// core levelled for a guessed white would take on a tint.
+    /// Reference renders pass none.
     pub fn init(allocator: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, neutral: [3]f64, found: ?*Grid) !Mosaic {
         var mosaic = of(samples, width, height, black, white, neutral);
         const grid = found orelse return mosaic;
-        if (grid.stop) |code| {
-            mosaic.stop = code;
-            grid.most = (@as(u32, code - black) * 65535 + (white - black) / 2) / (white - black);
+        if (grid.stop) |code| mosaic.stop = code;
+        // Rebuilt light says nothing about noise any more, so ask before.
+        const noise = if (grid.cleaning) |request| try request.measure(mosaic) else null;
+        // A core levelled for a guessed white would take on a tint.
+        if (!grid.guessed_white) {
+            grid.most = (@as(u32, mosaic.stop - black) * 65535 + (white - black) / 2) / (white - black);
+            const area = try allocator.create(@import("rebuilt_area.zig").Area);
+            errdefer allocator.destroy(area);
+            mosaic.scale = try @import("raw_rebuild.zig").rebuild(allocator, mosaic, samples, area);
+            if (mosaic.scale.headroom() == 1) allocator.destroy(area) else grid.setArea(allocator, area);
         }
-        const area = try allocator.create(@import("rebuilt_area.zig").Area);
-        errdefer allocator.destroy(area);
-        mosaic.scale = try @import("raw_rebuild.zig").rebuild(allocator, mosaic, samples, area);
-        if (mosaic.scale.headroom() == 1) allocator.destroy(area) else grid.setArea(allocator, area);
+        if (noise) |model| try grid.cleaning.?.run(allocator, mosaic, samples, model);
         grid.scale = mosaic.scale;
         return mosaic;
     }
@@ -42,3 +45,63 @@ pub const Mosaic = struct {
         return .{ .samples = samples, .width = width, .height = height, .black = black, .white = white, .stop = white, .neutral = neutral };
     }
 };
+
+test "the rim of a lamp gets as smooth as the light around it, and as bright as without Noise" {
+    const t = std.testing;
+    const w = 300;
+    const h = 300;
+    const black = 512;
+    const white = 16383;
+    const neutral = [3]f64{ 0.5, 1, 0.65 };
+    // The Q3 at ISO 100,000. Far out in the glow single sites still reach white.
+    const noise = @import("raw_noise.zig").Model{ .a = @splat(0.0265), .b = @splat(1e-3) };
+    var samples: [2][]u16 = undefined;
+    for (&samples) |*s| s.* = try t.allocator.alloc(u16, w * h);
+    defer for (samples) |s| t.allocator.free(s);
+    var random = std.Random.DefaultPrng.init(3);
+    for (samples[0], 0..) |*v, i| {
+        const c = i % w % 2 + i / w % 2;
+        const light = neutral[c] * 0.05 + neutral[c] * 4 / (1 + std.math.pow(f64, radius(i, w, h) / 40, 2));
+        const code = light + @sqrt(noise.a[c] * light + noise.b[c]) * random.random().floatNorm(f64);
+        v.* = black + @as(u16, @intFromFloat(@round((white - black) * std.math.clamp(code, 0, 1))));
+    }
+    @memcpy(samples[1], samples[0]);
+    var request = @import("clean.zig").Request{ .body = .dng, .iso = 0, .noise = noise };
+    var grids = [2]Grid{ .{}, .{ .cleaning = &request } };
+    defer for (&grids) |*grid| grid.deinit(t.allocator);
+    var far: [2]f64 = undefined;
+    var bright: [2]f64 = undefined;
+    for (samples, &grids, &far, &bright) |s, *grid, *off, *mean| {
+        const scale = (try Mosaic.init(t.allocator, s, w, h, black, white, neutral, grid)).scale;
+        try t.expectEqual(Scale.rebuilt, scale);
+        // How many greens are brighter than 90% of white, and how many of
+        // them lie on the wrong side of a circle with room for just as many?
+        const line = black + 9 * (white - black) / 10;
+        var inside: f64 = 0;
+        for (s, 0..) |v, i| inside += @floatFromInt(@intFromBool((i % w + i / w) % 2 == 1 and scale.open(.{ .stored = v }) >= line));
+        const round = @sqrt(2 * inside / std.math.pi);
+        var wrong: f64 = 0;
+        var sum: f64 = 0;
+        var sites: f64 = 0;
+        for (s, 0..) |v, i| {
+            if ((i % w + i / w) % 2 == 0) continue;
+            const light: f64 = @floatFromInt(scale.open(.{ .stored = v }));
+            const r = radius(i, w, h);
+            wrong += @floatFromInt(@intFromBool((light >= line) != (r < round)));
+            if (@abs(r - 72) > 16) continue;
+            sum += (light - black) / (white - black);
+            sites += 1;
+        }
+        off.* = 2 * wrong / (2 * std.math.pi * round);
+        mean.* = sum / sites;
+    }
+    try t.expect(request.done);
+    try t.expectEqualSlices(u8, &grids[0].area.cells, &grids[1].area.cells);
+    errdefer std.debug.print("{d:.2} px from the circle, {d:.2} without Noise. Light {d:.3} and {d:.3}\n", .{ far[1], far[0], bright[1], bright[0] });
+    try t.expect(far[1] < 0.1 * far[0]);
+    try t.expectApproxEqRel(bright[0], bright[1], 0.01);
+}
+
+fn radius(i: usize, w: usize, h: usize) f64 {
+    return std.math.hypot(@as(f64, @floatFromInt(i % w)) - @as(f64, @floatFromInt(w / 2)), @as(f64, @floatFromInt(i / w)) - @as(f64, @floatFromInt(h / 2)));
+}

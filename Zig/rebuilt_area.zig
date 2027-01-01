@@ -19,6 +19,26 @@ const shift = 0.06;
 /// What all photos without rebuilt light share. `free` leaves it alone.
 pub const none: Area = .{};
 
+/// Where the pixels of a section lie in the whole frame, in the order of the
+/// stored pixels. A section reads the cells by its place in the photo.
+pub const Part = struct {
+    left: usize = 0,
+    top: usize = 0,
+    cols: usize,
+    rows: usize,
+    width: usize,
+    height: usize,
+
+    pub fn whole(width: usize, height: usize) Part {
+        return .{ .cols = width, .rows = height, .width = width, .height = height };
+    }
+
+    /// The same pixel in the whole frame.
+    pub fn index(self: Part, i: usize) usize {
+        return (self.top + i / self.cols) * self.width + self.left + i % self.cols;
+    }
+};
+
 /// 16 KB, so it lives on the heap and travels by pointer. Photos are read on
 /// worker threads with a stack of 512 KB.
 pub const Area = struct {

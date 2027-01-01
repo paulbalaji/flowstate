@@ -500,6 +500,7 @@ test "a panorama develops like the photos of every camera it was made from" {
         defer develop.sg_raw_release(joined);
         try t.expectEqual([2]usize{ edge, edge }, .{ w, h });
         try t.expectEqual(body, std.meta.activeTag(joined.?.model));
+        try t.expect(!develop.sg_raw_cleans(joined.?));
         try t.expectEqual(frame.estimated_profile, joined.?.estimated_profile);
         for (joined.?.noise.?.a, [3]f64{ 0.0005, 0.001, 0.0015 }) |a, half| try t.expectApproxEqAbs(half, a, 1e-9);
         // Black is measured in the picture. It has its own checks.

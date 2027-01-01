@@ -400,7 +400,7 @@ struct Workspace: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if state.full || lib.comparison != nil || lib.onTransferPage || lib.presetTrial != nil, let notice = lib.project.saves.notice {
+            if state.full || lib.comparison != nil || lib.onTransferPage || lib.presetTrial != nil, let notice = lib.saveNotice {
                 Text(notice).font(.system(size: Style.small)).padding(6)
                     .modifier(PanelSurface(kind: .floating)).padding(choice.panelGap).allowsHitTesting(false)
             }
@@ -492,7 +492,7 @@ struct Workspace: View {
                         }
                     }.buttonStyle(StudioButtonStyle())
                 }
-                .padding(Style.margin).frame(width: 420).dialogueSurface()
+                .dialogue(.message)
             }
         }
         .studioOverlay(presented: lib.dialogue != nil, cancel: lib.cancelPresentation) {
@@ -530,7 +530,10 @@ struct Workspace: View {
                                 Text("Both files have edits. Export each separately to keep both.")
                             }
                             if !names.isEmpty {
-                                Text("\(names.count.formatted()) in \(batch.folder.path)").lineLimit(1).truncationMode(.middle)
+                                HStack(spacing: 4) {
+                                    Text("\(names.count.formatted()) in").fixedSize()
+                                    Text(batch.folder.path).lineLimit(1).truncationMode(.middle).help(batch.folder.path)
+                                }
                                 ForEach(names.prefix(5), id: \.self) { name in
                                     Text(name).lineLimit(1).truncationMode(.middle)
                                 }
@@ -551,7 +554,7 @@ struct Workspace: View {
                             Button("Replace", role: .destructive) { lib.confirmReplacement() }
                         }
                     }.buttonStyle(StudioButtonStyle())
-                }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
+                }.dialogue(.message)
             }
         }
         .studioOverlay(presented: lib.error != nil, keepsEditor: true, cancel: lib.cancelPresentation) {
@@ -572,7 +575,7 @@ struct Workspace: View {
                             .focusRing(lib.errorButton == .confirm)
                     }
                 }
-                .padding(Style.margin).frame(width: 420).dialogueSurface()
+                .dialogue(.message)
             }
         }
         .environment(lib)
@@ -839,11 +842,13 @@ struct Workspace: View {
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
-            if let notice = lib.project.saves.notice {
+            if let notice = lib.saveNotice {
                 Text(notice).fixedSize()
             } else if lib.exportProgress == nil, lib.waitingForDrive == nil {
                 let message = message
-                if message != "Ready" { Text(message).lineLimit(1).help(message).layoutPriority(1) }
+                if message != "Ready" {
+                    Figures(message, heavy: lib.progressMessage == lib.status ? lib.heavyNumbers : []).lineLimit(1).help(message).layoutPriority(1)
+                }
             }
             if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
                 Text(warning).help(warning)
@@ -1048,20 +1053,23 @@ struct Workspace: View {
                     .padding(.top, appearance.frame.edge - appearance.frame.side)
                     .padding(.bottom, state.toolbar ? appearance.frame.gap : 0)
             }
+        } else if lib.searchPending {
+            EmptyMessage(title: "Searching…") {}
         } else if let folder = lib.selectedFolder {
-            let filtered = lib.filter != SavedFilter(name: "")
-            EmptyMessage(title: (filtered ? "No matching photos in " : "No photos in ") + FolderRow.label(folder)) {
+            let filtered = lib.filter != SavedFilter(name: ""), nothing = FilterPanel(lib: lib).nothing
+            EmptyMessage(title: filtered ? nothing.title : "No photos in " + FolderRow.label(folder), detail: filtered ? nothing.detail : "", counted: filtered) {
                 if !lib.includeSubfolders && lib.hasNestedPhotos {
                     Button("Show photos in subfolders") { lib.includeSubfolders = true }
                 }
                 if filtered {
                     Button("Clear filters") { lib.clearFilters() }
                 }
-                Button("Show all photos") { lib.scope = .all }
+                Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
         } else {
-            let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0
-            EmptyMessage(title: !checked ? "No matching photos" : lib.checkingOriginals ? "Checking originals…" : "Every original is available") {
+            let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0, nothing = FilterPanel(lib: lib).nothing
+            EmptyMessage(title: !checked ? nothing.title : lib.checkingOriginals ? "Checking originals…" : "Every original is available",
+                         detail: checked ? "" : nothing.detail, counted: !checked) {
                 Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
         }
@@ -1346,7 +1354,11 @@ struct Workspace: View {
                 focusPhoto()
                 undoCancels = true
             } else if !event.isARepeat { undoCancels = false }
-            if undoCancels || lib.project.saves.paused { return true }
+            if undoCancels { return true }
+            if lib.project.saves.paused {
+                if !event.isARepeat { lib.skippedUndo(redo: event.modifierFlags.contains(.shift)) }
+                return true
+            }
             // The menu gets its Undo back a moment after Try closes. A key in between would be lost.
             if lib.appliedTrial != nil, !lib.presenting, !event.modifierFlags.contains(.shift),
                let undo = lib.undo, undo.canUndo, lib.projectWait == nil {

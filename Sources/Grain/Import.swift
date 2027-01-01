@@ -664,6 +664,14 @@ package actor ImportBatch {
         return try CardImport.checkDrives(destination, second?.destination, cards: cards, sources: sources)
     }
 
+    // Only project originals that passed the last check can stand in for a new audit.
+    package func recheck(added: Set<URL>) -> (changed: [URL], receipts: OriginalAudit.Receipts) {
+        let changed = recheck()
+        var checked = OriginalAudit.Receipts()
+        for url in added.subtracting(changed) { checked[url] = receipts[url] ?? held[url] }
+        return (changed, checked)
+    }
+
     package func recheck() -> [URL] {
         let device = try? destination.map(checkFolder)
         var failures = [URL]()
