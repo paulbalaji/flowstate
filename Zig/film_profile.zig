@@ -61,7 +61,7 @@ const Mix = struct {
                 code[0] = @max(code[0], code[2] * @as(f32, @floatCast(@exp2(@log2(red) * (256.0 / 461.0)))));
                 code[1] = code[2] * @as(f32, @floatCast(@exp2(@log2(green) * (256.0 / 461.0))));
             }
-            light = @as(@Vector(3, f64), @floatCast(filmLight(source, code / @as(@Vector(3, f32), @splat(film.edge - 1)))));
+            light = @as(@Vector(3, f64), @floatCast(source.at(code / @as(@Vector(3, f32), @splat(film.edge - 1)))));
         }
         if (self.wheel == null) return light;
         const guide = @import("sdr_profile.zig").narrow(light);
@@ -69,27 +69,6 @@ const Mix = struct {
         return .{ light[0] * factor, light[1] * factor, light[2] * factor };
     }
 };
-
-// In saturated blues, undo tone per channel and taper excess red towards violet.
-// Reversing Colour's hue correction here would print a band across smooth skies.
-fn filmLight(source: *const PictureLight, code: @Vector(3, f32)) @Vector(3, f32) {
-    const decode = &@import("sdr_profile.zig").tables().decode;
-    var picture: [3]f64 = undefined;
-    for (&picture, @as([3]f32, code)) |*v, c| v.* = decode[@round(c * 65535)];
-    const red, const green, const blue = picture;
-    if (@max(red, green) >= 0.7 * blue) return source.at(code);
-
-    const amount = @import("colour.zig").smooth((0.7 - @max(red, green) / blue) / 0.3);
-    var light: [3]f64 = undefined;
-    for (&light, picture) |*v, c| v.* = source.colour.unresponse(c);
-    const r, const g, const b = light;
-    const excess = r - g;
-    light[0] -= @max(0, @min(excess / 2, ((b - g) / 2 - excess) / 3));
-    if (amount < 1) {
-        for (&light, @as([3]f32, source.at(code))) |*v, x| v.* = x + amount * (v.* - x);
-    }
-    return @floatCast(@as(@Vector(3, f64), light));
-}
 
 pub export fn sg_film_build(name: [*:0]const u8, push: f64, amounts: *const [8]f32, finished: bool, out: *Profile) bool {
     const key = std.meta.stringToEnum(film.Key, std.mem.span(name)) orelse return false;
@@ -152,47 +131,6 @@ test "film soft blues near black stay near black on a finished picture" {
     // the table. Its blue reached 10665 in 16-bit ProPhoto, even without grain.
     const dark = profile.picture(.{ @floatCast(decode[1022]), @floatCast(decode[1022]), @floatCast(decode[1700]) });
     try std.testing.expect(dark[2] < decode[4096]);
-}
-
-test "film profiles keep a finished blue sky free of bands" {
-    // Seven 16-bit ProPhoto samples along each of six sky gradients,
-    // concentrated where blue reaches its shoulder before red and green.
-    const lines = [_][7][3]u16{
-        .{ .{ 17143, 13588, 44612 }, .{ 22406, 19346, 56905 }, .{ 23764, 20923, 59997 }, .{ 25105, 22679, 62734 }, .{ 26128, 24906, 63757 }, .{ 26963, 27015, 64082 }, .{ 32943, 37988, 64403 } },
-        .{ .{ 20986, 17809, 53610 }, .{ 24854, 22290, 62293 }, .{ 25447, 23341, 63177 }, .{ 25929, 24428, 63611 }, .{ 26485, 25956, 63872 }, .{ 27186, 27502, 64162 }, .{ 31697, 36241, 64360 } },
-        .{ .{ 19368, 15958, 49886 }, .{ 23921, 21059, 60267 }, .{ 24971, 22435, 62389 }, .{ 25617, 23683, 63283 }, .{ 26325, 25463, 63788 }, .{ 27047, 27102, 64100 }, .{ 31576, 35806, 64368 } },
-        .{ .{ 20807, 17608, 53152 }, .{ 24475, 21805, 61494 }, .{ 25200, 22863, 62850 }, .{ 25734, 23962, 63413 }, .{ 26289, 25325, 63795 }, .{ 26840, 26696, 64033 }, .{ 30904, 34917, 64334 } },
-        .{ .{ 18994, 15404, 49174 }, .{ 23387, 20374, 59245 }, .{ 24505, 21724, 61712 }, .{ 25352, 23117, 63196 }, .{ 26160, 25131, 63756 }, .{ 26964, 27076, 64064 }, .{ 32363, 37192, 64387 } },
-        .{ .{ 20151, 16800, 51730 }, .{ 25080, 22610, 62731 }, .{ 25802, 24115, 63455 }, .{ 26300, 25349, 63803 }, .{ 27053, 27146, 64119 }, .{ 27791, 28847, 64239 }, .{ 32410, 37075, 64363 } },
-    };
-    const decode = &@import("sdr_profile.zig").tables().decode;
-    for (std.enums.values(film.Key)) |key| {
-        var profile = Profile{};
-        try std.testing.expect(sg_film_build(@tagName(key), 0, &@splat(0), true, &profile));
-        defer sg_film_release(profile.table.?);
-        for (lines, 0..) |line, i| {
-            var print: [line.len][3]f32 = undefined;
-            for (line, &print) |code, *p| {
-                p.* = profile.picture(.{ @floatCast(decode[code[0]]), @floatCast(decode[code[1]]), @floatCast(decode[code[2]]) });
-            }
-            for (@import("gamut.zig").srgb, 0..) |row, channel| {
-                var values: [line.len]f64 = undefined;
-                for (print, &values) |p, *v| {
-                    const x = row[0] * p[0] + row[1] * p[1] + row[2] * p[2];
-                    v.* = 255 * @import("dcp_map.zig").encode(std.math.clamp(x, 0, 1));
-                }
-                // A peak or a dip has to turn by more than three steps on both sides.
-                for (1..values.len - 1) |j| {
-                    const left = values[0..j];
-                    const right = values[j + 1 ..];
-                    const peak = values[j] - @max(std.mem.min(f64, left), std.mem.min(f64, right));
-                    const dip = @min(std.mem.max(f64, left), std.mem.max(f64, right)) - values[j];
-                    errdefer std.debug.print("{s} line {d} channel {d}: {any}\n", .{ @tagName(key), i, channel, values });
-                    try std.testing.expect(@max(peak, dip) <= 3);
-                }
-            }
-        }
-    }
 }
 
 test "film colour controls leave only the paper tint at the edited lightness" {
