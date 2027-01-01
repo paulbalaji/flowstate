@@ -164,7 +164,8 @@ const Plan = struct {
         const pyramid = s.highlights != 0 or s.shadows != 0 or a.highlights != 0 or a.shadows != 0;
         const clarity = s.clarity != 0 or a.clarity != 0;
         const haze = s.dehaze != 0 or a.dehaze != 0;
-        const noise = s.luminance != 0 or a.noise != 0 or s.chroma != 0 or s.sharpen != 0 or a.sharpness != 0;
+        const noise = s.luminance != 0 or a.noise != 0 or s.chroma != 0;
+        const floor = noise or s.sharpen != 0 or a.sharpness != 0;
         // These all reuse slots 7 and 8. Two signs of Clarity do too.
         if (@as(u32, @intFromBool(pyramid)) + @intFromBool(clarity) + @intFromBool(haze) + @intFromBool(noise) > 1) return;
         const stage = @backingInt(first);
@@ -177,7 +178,8 @@ const Plan = struct {
                 ((s.clarity < 0 or signs & 1 != 0) and (s.clarity > 0 or signs & 2 != 0))) return;
         }
         if (haze and stage < @backingInt(restart.Stage.dehaze)) return;
-        if (noise and (s.chroma != 0 or s.texture != 0 or stage < @backingInt(restart.Stage.luminance))) return;
+        if (floor and (s.chroma != 0 or s.texture != 0)) return;
+        if (noise and stage < @backingInt(restart.Stage.luminance)) return;
         self.dirty = r;
     }
 
@@ -620,7 +622,10 @@ const Plan = struct {
         }
         src = self.surrounds(src, w, h, s, stages, null, .output);
         if (self.native) return src;
-        if (stages.needsFloor()) try self.noiseFloor(src, w, h, scale, s);
+        // A patch must use the same sharpening threshold as its neighbours.
+        // The full draw before the stroke left it in slot 7. A full draw
+        // after the stroke measures again, as does export.
+        if (stages.noise() or (stages.has(.sharpen) and self.dirty == null)) try self.noiseFloor(src, w, h, scale, s);
         if (stages.has(.chroma)) {
             self.window(src, w, h, 1, 0, 0, 0, 0);
             src = next(src);

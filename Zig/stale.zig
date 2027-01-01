@@ -388,6 +388,7 @@ const Fit = struct {
     is_raw: bool,
     kept: *Preview,
     shown: bool = false,
+    start: State = .{},
 
     fn init(self: *Fit, seed: u64) !void {
         var prng = std.Random.DefaultPrng.init(seed);
@@ -435,7 +436,20 @@ const Fit = struct {
         const drawn = self.kept.render(options, &seconds, null, if (stroke) &patch else null);
         const fresh = try self.open();
         defer preview.sg_preview_release(fresh);
-        fresh.render(options, &seconds, null, null) catch return if (drawn) |_| .{ .what = "only a fresh preview refuses these edits" } else |_| error.Refused;
+        if (patch.right > patch.x and self.edits.s.sharpen != 0) {
+            // Give the independent preview the same light before the stroke,
+            // then repaint every pixel instead of just the dirty rectangle.
+            var replayed = Edits{ .width = w, .height = h };
+            defer replayed.deinit();
+            try fresh.render(try replayed.apply(self.start), &seconds, null, null);
+            const current = try replayed.apply(state);
+            replayed.dirty = .{ .right = w, .bottom = h };
+            var all: brush.Region = .{};
+            try fresh.render(current, &seconds, null, &all);
+        } else {
+            self.start = state;
+            fresh.render(options, &seconds, null, null) catch return if (drawn) |_| .{ .what = "only a fresh preview refuses these edits" } else |_| error.Refused;
+        }
         drawn catch return .{ .what = "only the open preview refuses these edits" };
         self.shown = true;
         // A stroke that redrew only the part around it.
@@ -809,9 +823,8 @@ const fit_rows = [_]Row{
     .{ .name = "a stroke of Sharpening", .makes = .patch, .states = &strokes(.{ .sharpness = 50 }, .{ .sharpen = 90, .radius = 3 }) },
     .{ .name = "a stroke that removes noise", .makes = .patch, .states = &strokes(.{ .noise = 90 }, .{}) },
     .{ .name = "a stroke in a small picture", .makes = .patch, .states = &strokes(.{ .texture = 60 }, .{ .edge = 80 }) },
+    .{ .name = "a stroke under Sharpening", .makes = .patch, .states = &strokes(.{ .exposure = 1 }, .{ .sharpen = 90, .radius = 3 }) },
     // These redraw the whole picture.
-    // Exposure can change the noise measurement used by Sharpening everywhere.
-    .{ .name = "a stroke under Sharpening", .makes = .fit, .states = &strokes(.{ .exposure = 1 }, .{ .sharpen = 90, .radius = 3 }) },
     .{ .name = "a stroke on a cropped photo", .makes = .fit, .states = &strokes(.{ .texture = 60 }, .{ .crop = .{ 0.4, 0.3, 1, 1 } }) },
     .{ .name = "a stroke under Glow", .makes = .fit, .states = &strokes(.{ .exposure = 1 }, .{ .glow = some_glow }) },
     .{ .name = "a stroke with several wide controls", .makes = .fit, .states = &strokes(.{ .dehaze = 50 }, .{ .clarity = 40 }) },
