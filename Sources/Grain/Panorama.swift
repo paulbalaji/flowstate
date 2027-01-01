@@ -161,6 +161,11 @@ package final class Panorama: @unchecked Sendable {
 }
 
 extension Imaging {
+    private enum AlignmentStep: Sendable {
+        case reduced(index: Int, frame: EngineFrame, focal: Double)
+        case matched
+    }
+
     /// A first look, before any original is read. Throws a sentence for the
     /// photographer when these photos can't make a panorama on this Mac.
     @concurrent package nonisolated func sketch(_ chosen: [Photo]) async throws -> Panorama.Sketch {
@@ -198,15 +203,39 @@ extension Imaging {
     /// Finds how the photos fit together. Throws a sentence for the photographer when they don't.
     @concurrent package nonisolated func panorama(_ sketch: Panorama.Sketch) async throws -> Panorama {
         let panorama = try Panorama(sketch.photos)
+        // Allow for the original and the decoder's scratch alongside camera RGB.
+        // PhotoBudget separately accounts for the other work on this Mac.
+        let pixels = sketch.photos.map { min(320e6, Double(max(0, $0.width)) * Double(max(0, $0.height))) }
+        let charges = pixels.map { UInt64(max(210e6, $0 * 6 + 32e6)) }
+        let largest = pixels.max() ?? 0
+        let large = min(1, max(0, (largest - 33e6) / 27e6))
+        let room = UInt64(1e9 + large * 1.3e9)
         do {
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                // Four photos overlap reads and feature detection while the full-size
-                // frames take turns on one graphics queue. PhotoBudget can allow fewer.
-                for index in sketch.photos.indices {
-                    if index >= 4 { try await group.next() }
-                    group.addTask { [self] in try await add(index, to: panorama) }
+            try await withThrowingTaskGroup(of: AlignmentStep.self) { group in
+                var reserved: UInt64 = 0
+                var next = 0
+                while true {
+                    while next < charges.count, reserved == 0 || reserved + charges[next] <= room {
+                        let index = next
+                        reserved += charges[index]
+                        next += 1
+                        group.addTask { [self] in
+                            let (frame, focal) = try await alignmentFrame(sketch.photos[index])
+                            return .reduced(index: index, frame: frame, focal: focal)
+                        }
+                    }
+                    guard let step = try await group.next() else { break }
+                    if case let .reduced(index, frame, focal) = step {
+                        // Only the small frame is left. Feature finding can use
+                        // the CPU while the next original is being decoded.
+                        reserved -= charges[index]
+                        group.addTask {
+                            try Task.checkCancellation()
+                            try panorama.add(frame, at: index, focal: focal)
+                            return .matched
+                        }
+                    }
                 }
-                try await group.waitForAll()
             }
         } catch {
             try await Self.findOriginals(sketch.photos)
@@ -296,25 +325,22 @@ extension Imaging {
         return await availableProxy(photo).flatMap { Self.read($0, edge: 512) }
     }
 
-    // From the reduction that Develop saved, or the original. The photo keeps its
-    // place in the queue until only its small copy is left.
-    private nonisolated func add(_ index: Int, to panorama: Panorama) async throws {
-        let photo = panorama.photos[index]
+    // From the reduction that Develop saved, or the original. Give up the
+    // photo's place in the queue as soon as only its small copy is left.
+    private nonisolated func alignmentFrame(_ photo: Photo) async throws -> (EngineFrame, Double) {
         let focal = try await PhotoBudget.reading(photo.url) {
             let exif = Photo.properties(at: photo.url)?[kCGImagePropertyExifDictionary] as? [CFString: Any]
             return exif?[kCGImagePropertyExifFocalLenIn35mmFilm] as? Double ?? 0
         }
-        let saved = try await withPhoto(photo, .importing, bytesPerPixel: 8) {
-            guard let stamp = try await EngineQueue.stamp(photo), let frame = engine.reductions.read(photo, stamp: stamp) else { return false }
-            try panorama.add(frame, at: index, focal: focal)
-            return true
+        let saved = try await withPhoto(photo, .importing, bytesPerPixel: 8) { () -> EngineFrame? in
+            guard let stamp = try await EngineQueue.stamp(photo) else { return nil }
+            return engine.reductions.read(photo, stamp: stamp)
         }
-        if saved { return }
-        try await withPhoto(photo, .importing) {
+        if let saved { return (saved, focal) }
+        let frame = try await withPhoto(photo, .importing) {
             try Task.checkCancellation()
-            let frame = try EngineFrame(await engine.read(photo)).reduced(edge: 1024)
-            try Task.checkCancellation()
-            try panorama.add(frame, at: index, focal: focal)
+            return try EngineFrame(await engine.read(photo)).reduced(edge: 1024)
         }
+        return (frame, focal)
     }
 }

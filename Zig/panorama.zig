@@ -210,7 +210,7 @@ pub const Panorama = struct {
         const h: usize = @round(number(frame.height) * scale);
         var reduced: ?*Prepared = null;
         if (develop.sg_raw_reduce(frame, w, h, &reduced) != 0) return error.OutOfMemory;
-        defer if (self.donor != reduced) develop.sg_raw_release(reduced);
+        defer if (index != 0 or self.donor != reduced) develop.sg_raw_release(reduced);
         const small = reduced.?;
         var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer scratch.deinit();
