@@ -383,6 +383,16 @@ const Silver = struct {
     }
 };
 
+test "film Strength keeps out-of-gamut print values through the last step" {
+    const table = try std.testing.allocator.create(Table);
+    defer std.testing.allocator.destroy(table);
+    @memset(&table.points, .{ -0.2, 0.3, 0.5 });
+    const light: Pixel = @splat(0.1);
+    const near = table.blend(light, light, 0.99, false, false);
+    const full = table.read(light);
+    try std.testing.expect(near[0] < 0 and @abs(full[0] - near[0]) < 0.003);
+}
+
 test "film v1 matches the trial on shadows, midtones, colours and highlights at each stop" {
     const table = try std.testing.allocator.create(Table);
     defer std.testing.allocator.destroy(table);

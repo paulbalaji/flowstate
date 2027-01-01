@@ -3774,6 +3774,12 @@ test "film Strength blends from the embedded ProRAW curve on the sensor and on a
     try t.expect(!std.meta.eql(original, pixels[0]));
     try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
     const print = pixels[0];
+    // Even if the table stays attached, the low endpoint is Colour.
+    var colour: [64]Pixel = undefined;
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &colour, 8, 8, &.{ .develop = &.{} }));
+    dev.film.strength = 0;
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
+    try t.expectEqualSlices(Pixel, &colour, &rgba);
     dev.film.strength = 0.5;
     try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &options));
     try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
