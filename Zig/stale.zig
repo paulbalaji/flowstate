@@ -900,12 +900,24 @@ test "brush pairs keep the corner identical to a fresh draw" {
         live.previous = null;
         try live.render(options, &seconds, null, null);
         @memcpy(whole, live.output[0 .. w * h]);
+        if (second == .print) {
+            try edits.canvas.?.paint(1, .{ .radius = 0.12, .flow = 1, .feather = 0.2 }, &.{.{ .x = 0.19, .y = 0.19, .pressure = 1 }}, true);
+            try edits.canvas.?.submit();
+        }
         edits.dirty = .{ .right = side, .bottom = side };
         edits.set.?.invalidate();
         var patch: brush.Region = .{};
         try live.render(options, &seconds, null, &patch);
-        // A full redraw would hide an overwritten guide.
-        const partial = second == .sharpening or sharp_mask or film_pair;
+        // The print and its plain side share the tone pyramid.
+        // Change a stroke and check that its full redraw is fresh.
+        if (second == .print) {
+            try std.testing.expect(furthest(whole, live.output[0 .. w * h]) != 0);
+            @memcpy(whole, live.output[0 .. w * h]);
+            live.previous = null;
+            try live.render(options, &seconds, null, null);
+        }
+        // For Soft and Sharpening, a full redraw would hide an overwritten guide.
+        const partial = second == .sharpening or sharp_mask or second == .film;
         const worst = furthest(whole, live.output[0 .. w * h]);
         if (worst != 0 or (partial and (patch.right == 0 or patch.right >= w))) {
             std.debug.print("brush {s} + {s} patch {any} max16 {d}\n", .{ @tagName(first), @tagName(second), patch, worst });
