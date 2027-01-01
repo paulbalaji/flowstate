@@ -85,7 +85,7 @@ package struct PhotoBudget {
     // `lastDraw` is any picture, also for somebody who only looks through photos. A second reader waits for it,
     // because it takes memory and processor time from the next photo.
     private var pause: (viewer: ObjectIdentifier, until: DispatchTime)?
-    private static let slowPicture = DispatchTimeInterval.milliseconds(33), slowGap = DispatchTimeInterval.milliseconds(600)
+    private static let slowPicture = DispatchTimeInterval.milliseconds(25), slowGap = DispatchTimeInterval.milliseconds(700)
     private var slow = false, lastStart = DispatchTime(uptimeNanoseconds: 1)
     private var editing = Set<ObjectIdentifier>()
     private var lastEdit = DispatchTime(uptimeNanoseconds: 1), lastDraw = DispatchTime(uptimeNanoseconds: 1)

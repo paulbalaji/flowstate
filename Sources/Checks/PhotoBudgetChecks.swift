@@ -78,7 +78,7 @@ extension Checks {
             release()
         }
         let gaps = zip(starts, starts.dropFirst()).map { $1 - $0 }
-        guard gaps.allSatisfy({ $0 > .milliseconds(550) }) else { throw Failure("FAIL photos follow a slow brush stroke after \(gaps)") }
+        guard gaps.allSatisfy({ $0 > .milliseconds(650) }) else { throw Failure("FAIL photos follow a slow brush stroke after \(gaps)") }
         print("PASS a photo leaves a gap after slow pictures of a drag")
     }
 
