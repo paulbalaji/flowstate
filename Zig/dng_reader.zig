@@ -2,6 +2,7 @@
 //! Pass the result to the same Colour, reduction and delivery stages as
 //! checked cameras. Required corrections precede orientation and crop.
 const std = @import("std");
+const pages = @import("pages.zig");
 const dng = @import("dng_warp.zig");
 const Ifd = dng.Ifd;
 const develop = @import("raw_develop.zig");
@@ -1229,16 +1230,19 @@ fn cameraFrame(raw: Ifd, geometry: Geometry, red: usize, neutral: [3]f64, found:
     };
     const black = try Black(1).levelsFor(raw, g, if (table == null) max else 65535, max);
     defer black.deinit();
-    const camera = try allocator.alloc(Camera, g.w * g.h);
-    defer allocator.free(camera);
+    const camera = try pages.buffer(allocator, Camera, g.w * g.h);
+    errdefer pages.discard(allocator, camera);
     var measured: ?noise.Model = null;
     {
-        const samples = try allocator.alloc(u16, g.width * g.height);
-        defer allocator.free(samples);
+        const samples = try pages.buffer(allocator, u16, g.width * g.height);
+        defer pages.discard(allocator, samples);
         try unpack(raw, g, bits, 1, samples);
         try mosaicCorrections(raw, 51008, g, red, samples);
         const active = samples[0..camera.len];
-        for (0..g.h) |y| {
+        // A full-range mosaic already fills the active plane. Both opcode lists still apply.
+        const identity = bits == 16 and table == null and g.width == g.w and g.height == g.h and
+            raw.find(50714) == null and raw.find(50715) == null and raw.find(50716) == null and black.span[0] == 65535;
+        if (!identity) for (0..g.h) |y| {
             const row = samples[(g.top + y) * g.width + g.left ..][0..g.w];
             for (row, 0..) |sample, x| {
                 // A vignette correction in List 1 can raise a valid highlight
@@ -1246,7 +1250,7 @@ fn cameraFrame(raw: Ifd, geometry: Geometry, red: usize, neutral: [3]f64, found:
                 const v = linearCode(table, raw.order, sample);
                 active[y * g.w + x] = black.linear(x, y, 0, v);
             }
-        }
+        };
         try mosaicCorrections(raw, 51009, g, red, active);
         reflect(u16, active, g.w, red);
         const bayer = @import("bayer.zig");
@@ -1278,7 +1282,12 @@ fn cameraFrame(raw: Ifd, geometry: Geometry, red: usize, neutral: [3]f64, found:
         grid.setArea(allocator, try turned.part(allocator, .{ g.w, g.h }, .{ g.x, g.y }, .{ g.cols, g.rows }));
     }
     const scale: Scale = if (found) |grid| grid.scale else .{};
-    const pixels = try crop(raw, g, camera, scale);
+    // With no crop or third opcode list, the interpolated plane is the result.
+    const pixels = if (g.w == g.cols and g.h == g.rows and raw.find(51022) == null) camera else blk: {
+        const cropped = try crop(raw, g, camera, scale);
+        pages.discard(allocator, camera);
+        break :blk cropped;
+    };
     if (repaired.marked.len == 0 and measured == null) measured = noise.estimateCamera(pixels, g.cols, scale);
     return .{ pixels, measured };
 }
