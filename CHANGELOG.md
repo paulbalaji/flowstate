@@ -51,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Black and white films no longer jump in brightness when you move **Strength** up from zero after adjusting B&W Mix and tone.
 - **Profile** says when only the first exposure in a multi-shot DNG is used.
 - Import no longer reports unsupported 16-bit Fujifilm RAF files as damaged.
+- Typing a filename prefix as soon as Export opens no longer loses the cursor after the first letter.
 - VoiceOver no longer repeats “folder” in **Find Originals**.
 - **Undo** and **Redo** put the white balance eyedropper away before your next click.
 - With Auto Sync off, you can finish typing a number if another selected photo moves out of the folder during **Locate Original**.

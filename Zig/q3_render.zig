@@ -87,44 +87,47 @@ pub const Repair = struct {
         var job = self;
         job.values = try pages.buffer(allocator, u16, self.cols * self.rows);
         defer pages.discard(allocator, job.values);
-        const n = stages.stripCount(self.cols, self.rows);
-        stages.strips(&job, self.rows, n, Repair.collect);
-        stages.strips(&job, self.rows, n, Repair.apply);
+        const bands = (self.rows + side - 1) / side;
+        stages.strips(&job, bands, bands, Repair.collect);
+        stages.strips(&job, bands, bands, Repair.apply);
     }
 
-    // Pack just the replacements at the start of each strip. Untouched
-    // pages cost no physical memory. Both passes visit markers in row order.
-    fn collect(self: *Repair, first: usize, end: usize) void {
-        var p = first * self.cols;
-        var cell: usize = std.math.maxInt(usize);
-        var noise = false;
-        for (first..end) |y| {
-            for (self.raw[y * self.stride ..][0..self.cols], 0..) |sample, x| {
-                if (sample != self.marker or self.listed(y * self.stride + x)) continue;
-                defer p += 1;
-                const value = self.replacement(x, y) orelse {
-                    // Keep this marker in sequence so later repairs still line up.
-                    self.values[p] = sample;
-                    continue;
-                };
-                const here = y / side * self.stride + x / side;
-                if (self.black != 0 and here != cell) {
-                    cell = here;
-                    noise = self.cutOff(x / side * side, y / side * side);
+    fn collect(self: *Repair, band: usize, _: usize) void {
+        self.visit(band, false);
+    }
+
+    fn apply(self: *Repair, band: usize, _: usize) void {
+        self.visit(band, true);
+    }
+
+    // Each strip spans one row of cells. Pack only replacements at its start.
+    // Both passes visit markers in cell order so one noise count covers all 16 rows.
+    fn visit(self: *Repair, band: usize, comptime writing: bool) void {
+        const marker = self.marker.?;
+        const top = band * side;
+        const bottom = @min(top + side, self.rows);
+        var p = top * self.cols;
+        var left: usize = 0;
+        while (left < self.cols) : (left += side) {
+            const right = @min(left + side, self.cols);
+            var noise: ?bool = null;
+            for (top..bottom) |y| {
+                const row = self.raw[y * self.stride ..][left..right];
+                for (row, left..) |*sample, x| {
+                    if (sample.* != marker or self.listed(y * self.stride + x)) continue;
+                    defer p += 1;
+                    if (writing) {
+                        sample.* = self.values[p];
+                        continue;
+                    }
+                    const value = self.replacement(x, y) orelse {
+                        // Keep unrepairable markers in sequence for the second pass.
+                        self.values[p] = sample.*;
+                        continue;
+                    };
+                    if (noise == null) noise = self.black != 0 and self.cutOff(left, top);
+                    self.values[p] = if (noise.? and value < 3 * @as(u32, self.black)) 1 else value;
                 }
-                const dark = noise and value < 3 * @as(u32, self.black);
-                self.values[p] = if (dark) 1 else value;
-            }
-        }
-    }
-
-    fn apply(self: *Repair, first: usize, end: usize) void {
-        var p = first * self.cols;
-        for (first..end) |y| {
-            for (self.raw[y * self.stride ..][0..self.cols], 0..) |*sample, x| {
-                if (sample.* != self.marker or self.listed(y * self.stride + x)) continue;
-                sample.* = self.values[p];
-                p += 1;
             }
         }
     }
@@ -139,18 +142,21 @@ pub const Repair = struct {
     }
 
     const side = 16;
+    var cell_visits = std.atomic.Value(usize).init(0);
 
     /// Light only adds to black, so codes under half of it are noise. With one in 32
     /// of them around, zero is within its reach as well.
     fn cutOff(self: *const Repair, left: usize, top: usize) bool {
+        if (@import("builtin").is_test) _ = cell_visits.fetchAdd(1, .monotonic);
         const end = @min(self.rows, top + side);
         const cols = @min(self.cols - left, side);
         var count: usize = 0;
         for (top..end) |y| for (left..left + cols) |x| {
             const v = self.original(y * self.stride + x) orelse continue;
             count += @intFromBool(v < self.black / 2);
+            if (32 * count >= (end - top) * cols) return true;
         };
-        return 32 * count >= (end - top) * cols;
+        return false;
     }
 
     pub fn replacement(self: *const Repair, x: usize, y: usize) ?u16 {
@@ -386,6 +392,36 @@ test "Q3 keeps noise that is cut off at zero dark, and still repairs dead sites 
         } else for (raw, mended, 0..) |a, b, i| {
             if (i % w < 32) try std.testing.expectEqual(@max(1, a), b);
         }
+    }
+}
+
+test "Q3 counts clipped noise once per cell even with zeros in every row" {
+    const w = 35;
+    const h = 21;
+    var raw: [w * h]u16 = @splat(0);
+    // Leave one original of each phase per 4 x 4 so the zeros can be repaired.
+    for (&raw, 0..) |*v, i| {
+        if (i % w % 4 < 2 and i / w % 4 < 2) v.* = 512;
+    }
+    const job = Repair{ .raw = &raw, .stride = w, .cols = w, .rows = h, .red = 0, .black = 512 };
+    Repair.cell_visits.store(0, .monotonic);
+    try job.fillMarkers(std.testing.allocator);
+    try std.testing.expectEqual(6, Repair.cell_visits.load(.monotonic));
+    try std.testing.expect(std.mem.allEqual(u16, &raw, 512));
+}
+
+test "Q3 clips noise at eight originals under half black, excluding listed sites" {
+    const w = 16;
+    for ([_]usize{ 7, 8 }) |count| {
+        var raw: [w * w]u16 = @splat(512);
+        var sites: [w * w]reader.Site = @splat(.original);
+        @memset(raw[0..9], 255);
+        sites[0] = .filled;
+        raw[8] = if (count == 8) 255 else 256;
+        raw[8 * w + 8] = 0;
+        const job = Repair{ .raw = &raw, .stride = w, .cols = w, .rows = w, .red = 0, .black = 512, .sites = &sites };
+        try job.fillMarkers(std.testing.allocator);
+        try std.testing.expectEqual(@as(u16, if (count == 8) 1 else 512), raw[8 * w + 8]);
     }
 }
 
