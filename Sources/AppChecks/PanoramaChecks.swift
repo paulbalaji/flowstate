@@ -430,6 +430,7 @@ enum PanoramaRun: String {
             guard merges < 48 else { throw Failure("Only \(stopped) of \(merges) merges stopped") }
             do {
                 let (file, time) = try await merge.value
+                guard let stamp = try FileStamp(file.url), stamp.nanos == 0, stamp.seconds % 2 == 0 else { throw Failure("The panorama has a time that a card can’t keep") }
                 guard file.remove() == .removed else { throw Failure("A panorama that nobody touched stays") }
                 whole = min(whole * 23 / 24, time)
             } catch is CancellationError { stopped += 1 }

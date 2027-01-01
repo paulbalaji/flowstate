@@ -2385,6 +2385,7 @@ final class Library {
         guard job == nil, !closed, !project.saves.sealed else { return }
         burstOffer = nil
         jobWait = wait
+        leftBehind = nil
         unfinished = work
         let generation = jobGeneration
         driveWait = DriveWait()
@@ -2401,8 +2402,8 @@ final class Library {
                     if wasExporting, sheet == .export, exportSummary == nil {
                         if exportNotice != nil { sheet = .export } else { sheet = nil }
                     }
+                    if let leftBehind { status = "\(Task.isCancelled ? "Cancelled" : "Stopped"). \(leftBehind)" }
                 }
-                if let left = leftBehind { (status, leftBehind) = ("\(Task.isCancelled ? "Cancelled" : "Stopped"). \(left)", nil) }
             }
             do {
                 try Task.checkCancellation()
@@ -2783,10 +2784,13 @@ final class Library {
             let made = try await write(Set(photos.map { PathKey($0.url.path) })), file = made.url
             defer {
                 if model.find(PathKey(file.path)) == nil {
-                    switch made.remove() {
-                    case .removed: break
-                    case .left: leftBehind = "\(file.lastPathComponent) was left in the folder."
-                    case .unknown: leftBehind = "\(file.lastPathComponent) may still be in the folder."
+                    let removal = made.remove()
+                    if generation == jobGeneration {
+                        leftBehind = switch removal {
+                        case .removed: nil
+                        case .left: "\(file.lastPathComponent) was left in the folder."
+                        case .unknown: "\(file.lastPathComponent) may still be in the folder."
+                        }
                     }
                 }
             }
