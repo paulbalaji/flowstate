@@ -532,6 +532,16 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     }
 }
 
+/// Update changes the photos right after its save, before anything happens to the earlier file.
+@MainActor private func crashWhenSaved(_ lib: Library, _ name: String) {
+    withObservationTracking { _ = lib.photos } onChange: {
+        MainActor.assumeIsolated {
+            if !lib.project.saves.running, (try? lib.project.load())?.contains(where: { $0.name == name }) == true { _exit(0) }
+            crashWhenSaved(lib, name)
+        }
+    }
+}
+
 @MainActor func crash(_ shoot: Shoot, _ run: String) throws {
     let stage = shoot.stage, lib = shoot.lib
     func quit() throws { try shoot.finished("The project was not saved") { try await lib.project.saves.drain() } }
@@ -555,8 +565,8 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         try stage.key(7, "x")
         try shoot.settled()
         try waitFor("The originals are still being checked") { !lib.checkingOriginals }
-        // The next app only has what this one leaves on the drive. The new file is read first, the earlier one after the save.
-        PhotoBudget.asking = { if $0.lastPathComponent == (late ? name : next) { _exit(0) } }
+        // The next app only has what this one leaves on the drive. The new file is read before the save.
+        if late { crashWhenSaved(lib, next) } else { PhotoBudget.asking = { if $0.lastPathComponent == next { _exit(0) } } }
         try shoot.confirm()
         try shoot.ended()
         throw Failure("Update never got there: \(lib.error ?? lib.status)")
