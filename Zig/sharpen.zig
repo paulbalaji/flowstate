@@ -1,21 +1,25 @@
 //! Two bands in square-root luminance. Detail boosts the finer band,
-//! while Masking attenuates both below the local contrast threshold.
+//! while Edge mask attenuates both below the user's contrast threshold.
+//! Even at zero masking, reduce the lift where local standard deviation
+//! falls below three times the noise measured across the whole photo.
 const std = @import("std");
 const develop = @import("develop.zig");
 const local = @import("neighbourhood.zig");
 const Picture = develop.Picture;
-const Field = @Vector(3, f32);
+// The fourth lane fits in the original vector's padding. Keep the source
+// brightness immutable while the vertical pass updates RGB in place.
+const Field = @Vector(4, f32);
 
 fn combine(a: Field, b: Field, c: Field, d: Field, e: Field) Field {
     const near = b + d;
     const far = a + e;
     const wide = far + near * @as(Field, @splat(4)) + c * @as(Field, @splat(6));
-    return .{ (near[0] + 2 * c[0]) / 4, wide[1] / 16, wide[2] / 16 };
+    return .{ (near[0] + 2 * c[0]) / 4, wide[1] / 16, wide[2] / 16, c[3] };
 }
 
 fn sample(rgb: local.RGB) Field {
     const y = local.light(rgb);
-    return .{ y, y, y * y };
+    return .{ y, y, y * y, y };
 }
 
 fn spacingFor(radius: f32) f32 {
@@ -32,7 +36,7 @@ pub const Parameters = extern struct {
     fine: f32,
     broad: f32,
     boost: f32,
-    balance: f32,
+    amount: f32,
     suppress: f32,
     mask: f32,
 
@@ -49,7 +53,7 @@ pub const Parameters = extern struct {
             .fine = strength * (0.65 + 0.75 * @min(1, t) + 0.55 * @max(0, t - 1)) / @max(1, r),
             .broad = strength * (1.15 - 0.37 * t - 2.9 * @max(0, 1 - s.radius)),
             .boost = 0.98 * std.math.pow(f32, strength, 2.79) * std.math.pow(f32, t, 0.61) / @max(1, r),
-            .balance = 0.067 + 0.32 * a,
+            .amount = a,
             .suppress = 41 * a * a,
             .mask = threshold * threshold,
         };
@@ -59,6 +63,7 @@ pub const Parameters = extern struct {
 const Filter = struct {
     buffer: []Field,
     p: Parameters,
+    threshold: f32,
     saved: ?[]Field = null,
     prepare_only: bool = false,
     variable: ?*const develop.Settings = null,
@@ -104,13 +109,13 @@ const Filter = struct {
         for (first..end) |y| {
             for (pic.rows(y, y + 1), 0..) |*rgb, x| {
                 const root = local.light(rgb.*);
-                if (root <= 0.038 or root >= 1) continue;
                 const index = y * pic.width + x;
                 const mean = if (self.buffer.len == 0) self.saved.?[index] else self.blur(self.buffer[x..], y, pic.width);
                 if (self.saved) |saved| if (self.buffer.len != 0) {
                     saved[index] = mean;
                     if (self.prepare_only) continue;
                 };
+                if (root <= 0.038 or root >= 1) continue;
                 var p = self.p;
                 if (self.variable) |settings| {
                     const value = std.math.clamp(settings.sharpen + pic.local.delta("sharpness", y * pic.width + x), 0, 150);
@@ -127,14 +132,36 @@ const Filter = struct {
                 const contrast = 1 + 0.65 * variance * (variance - 0.004) / (square + 0.000009);
                 const small = root - mean[0];
                 const large = mean[0] - mean[1];
-                const extra = p.boost * (small - p.balance * large);
+                const extra = p.boost * (small - (0.067 + 0.32 * p.amount) * large);
                 // Limit high-frequency gain on strong edges and taper
                 // the result near black and white before restoring colour.
                 const change = contrast * (p.fine * small + p.broad * large +
                     extra / @sqrt(1 + p.suppress * variance + 300 * extra * extra));
                 const fade = std.math.clamp(@min((root - 0.038) / 0.267, (1 - root) / 0.234), 0, 1);
                 const lift = fade * fade * (3 - 2 * fade) * edge * change / @sqrt(1 + 41 * change * change);
-                const gain = @max(0, 1 + lift / root);
+                const signal = if (self.threshold > 0) square / (square + self.threshold) else 1;
+                // A slider revisits these same three rows. Clamp once on
+                // each side and reduce the two extrema without a tap loop.
+                const fields = if (self.buffer.len == 0) self.saved.? else self.buffer;
+                const left = x -| 1;
+                const right = @min(pic.width - 1, x + 1);
+                var lo = root;
+                var hi = root;
+                inline for (.{ y -| 1, y, @min(y + 1, pic.height - 1) }) |row| {
+                    const line = fields[row * pic.width ..][0..pic.width];
+                    lo = @min(lo, line[left][3], line[x][3], line[right][3]);
+                    hi = @max(hi, line[left][3], line[x][3], line[right][3]);
+                }
+                const room = if (lift < 0) root - lo else hi - root;
+                // Ease into the limit. Cutting off the lift at a local extreme
+                // flattens the trough of a fine line and steps along a diagonal.
+                // Interpolate the full gains (1.017, 1.046, 1.087, 1.106)
+                // at Amount 25, 50, 100 and 150. At extrema retain 80%.
+                const amount = p.amount;
+                const boost = 0.217 + 0.058 * std.math.clamp(amount - 0.5, 0, 0.5) +
+                    0.041 * std.math.clamp(amount - 1, 0, 1) + 0.019 * @max(0, amount - 2);
+                const soft = 0.8 + boost * room / (room + 0.25 * @abs(lift) + 1e-20);
+                const gain = @max(0, 1 + lift * signal * soft / root);
                 for (rgb) |*c| c.* *= gain * gain;
             }
         }
@@ -146,7 +173,15 @@ pub fn apply(pic: *Picture, s: develop.Settings, scratch: std.mem.Allocator) !vo
     if (!variable and s.sharpen == 0 and !local.Guides.preparing(pic)) return;
     var settings = s;
     if (settings.sharpen == 0) settings.sharpen = 1;
-    var filter = Filter{ .buffer = &.{}, .p = try Parameters.init(settings, pic.scale()), .variable = if (variable) &s else null, .prepare_only = !variable and s.sharpen == 0 };
+    const noise = 3 * @import("noise.zig").detailFloor(pic);
+    const power = noise * noise;
+    var filter = Filter{
+        .threshold = if (power > 0) @max(1e-12, power * power) else 0,
+        .buffer = &.{},
+        .p = try Parameters.init(settings, pic.scale()),
+        .variable = if (variable) &s else null,
+        .prepare_only = !variable and s.sharpen == 0,
+    };
     if (pic.guides) |g| {
         if (g.phase == .section) {
             g.sharpen = try g.storage.allocator().alloc(Field, pic.width * pic.height);
@@ -173,4 +208,34 @@ test "masking rejects weak ripples but sharpens a strong edge" {
         try std.testing.expect(data[18] < 0.24 and data[21] > 0.61);
         try std.testing.expectEqual(data[21], data[23]);
     }
+}
+
+fn quietRipple(supplied: ?f32) !void {
+    const side = 64;
+    var cache = @import("develop_cache.zig").Cache{};
+    defer cache.deinit();
+    const data = try cache.pixels(side * side * 3);
+    var pic = develop.Picture{ .pixels = data, .width = side, .height = side, .full_long_edge = side, .noise_floor = supplied };
+    for (0..side) |y| for (pic.rows(y, y + 1), 0..) |*pixel, x| {
+        const light: f32 = if (supplied != null and y >= 5) 0.5 else if ((x + y) % 2 == 0) 0.497 else 0.503;
+        pixel.* = @splat(light * light);
+    };
+    if (supplied != null) {
+        // A drag starts again from the saved, already denoised input.
+        try cache.save(&pic, .sharpen);
+        pic.noise_floor = null;
+        cache.restore(&pic);
+    }
+    const index = 2 * side * 3;
+    const before = data[index];
+    try apply(&pic, .{ .sharpen = 50 }, std.testing.allocator);
+    try std.testing.expectApproxEqAbs(before, data[index], 0.0001);
+}
+
+test "sharpening measures noise even when Noise is off" {
+    try quietRipple(null);
+}
+
+test "sharpening uses the whole picture level after camera noise reduction" {
+    try quietRipple(0.00888);
 }

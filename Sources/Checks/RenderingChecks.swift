@@ -337,6 +337,12 @@ extension Checks {
         add(10, both, "disabled mask", false, mask(#""saturation":-30"#, options: #""enabled":false,"#))
         add(10, both, "Saturation in a snapshot", true, snapshot: true) { $0.saturation = 1.2 }
         add(10, both, "mask Saturation in a snapshot", true, snapshot: true, mask(#""saturation":40"#))
+        add(10, both, "Edge mask alone", false, finish([\.masking: 50]))
+        add(10, both, "positive sharpening", true, finish([\.sharpen: 1]))
+        add(10, raw, "Noise and sharpening", true, finish([\.luminance: 30, \.sharpen: 50]))
+        add(10, both, "local sharpening", true, mask(#""sharpness":25"#))
+        add(10, both, "disabled sharpening", false, mask(#""sharpness":25"#, options: #""enabled":false,"#))
+        add(10, both, "sharpening only in a snapshot", true, snapshot: true, finish([\.sharpen: 25]))
         add(10, raw, "Noise", true, finish([\.luminance: 10]))
         add(10, raw, "Noise in a mask", true, mask(#""noise":30"#))
         add(10, raw, "a mask that could only take Noise away", false, mask(#""noise":-30"#))

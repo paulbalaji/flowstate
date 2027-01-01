@@ -19,7 +19,7 @@ pub const Guides = struct {
     texture: []@Vector(6, f32) = &.{},
     colour: []@Vector(7, f32) = &.{},
     light: []@Vector(2, f32) = &.{},
-    sharpen: []@Vector(3, f32) = &.{},
+    sharpen: []@Vector(4, f32) = &.{},
     pub fn preparing(pic: *@import("develop.zig").Picture) bool {
         return if (pic.guides) |g| g.phase == .section else false;
     }

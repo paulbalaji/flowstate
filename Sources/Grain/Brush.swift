@@ -217,7 +217,7 @@ package final class BrushSession {
         return MaskSet(next, newer: false)
     }
 
-    package func down(_ tip: BrushTip, erase: Bool = false) throws {
+    package func down(_ tip: BrushTip, erase: Bool = false, previewEdge: Int? = nil) throws {
         guard active == nil, tip.flow > 0, !erase || parent != nil,
               sg_brush_down(drag, sg_brush_settings(radius: tip.radius, feather: tip.feather,
                             flow: erase ? -tip.flow : tip.flow, follow: tip.followEdges ? 1 : 0)) else {
@@ -225,11 +225,19 @@ package final class BrushSession {
         }
         // The live component keeps the same plane across lifts. Bind
         // the other brushes just once for this selection.
-        if let prepared { active = prepared; return }
-        let set = try changed(nil)
-        if !recording { try guide.bind(set.handle, book: photo.edits.masks?.book, live: drag) }
-        prepared = set
-        active = set
+        if prepared == nil {
+            let set = try changed(nil)
+            if !recording { try guide.bind(set.handle, book: photo.edits.masks?.book, live: drag) }
+            prepared = set
+        }
+        active = prepared
+        // Prime the patch and its sharpening threshold before the first dab.
+        // A second stroke can start before the canvas has settled.
+        if let previewEdge, let active, !photo.isRaw, photo.edits.sharpens,
+           (photo.edits.finishing?.luminance ?? 0) == 0, (photo.edits.finishing?.chroma ?? 0) == 0 {
+            sg_brush_changed(active.handle)
+            _ = try preview(edge: previewEdge)
+        }
     }
 
     package func input(_ point: CGPoint?, in size: CGSize, pressure: Float = 1) throws {
@@ -368,9 +376,9 @@ extension Imaging {
             session = try BrushSession(photo, guide: guide, target: target)
             let picture = try PicturePreview(source, samples: pixels, nativeEdge: max(w, h), repairs: photo.edits.repairs)
             if picture.opaque {
-                var last: (edge: Int, frame: CanvasFrame)?
+                var last: (edge: Int, frame: CanvasFrame, book: BrushBook?)?
                 session.draw = { edits, set, edge in
-                    let previous = last?.edge == edge ? last?.frame : nil
+                    let previous = last?.edge == edge && last?.book === edits.masks?.book ? last?.frame : nil
                     last = nil
                     var region = sg_brush_region()
                     let image = try withUnsafeMutablePointer(to: &region) { bounds in
@@ -379,7 +387,7 @@ extension Imaging {
                     }
                     let frame = try CanvasFrame(renderer: renderer, context: display, image: image,
                                                 previous: previous, region: region)
-                    last = (edge, frame)
+                    last = (edge, frame, edits.masks?.book)
                     return frame
                 }
             } else {
