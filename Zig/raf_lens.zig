@@ -147,8 +147,8 @@ pub fn refine(frame: xtrans.Frame, lens: *xtrans.Lateral) void {
     const h = frame.height;
     const span: f32 = @floatFromInt(frame.white - frame.black);
     const gains = RGB{ 8 * frame.neutral[0] * span, 20 * span, 8 * frame.neutral[2] * span };
-    // At most 100 million pixels, one independent vote per 144px square.
-    var votes: [2][100_000_000 / (144 * 144)]f32 = undefined;
+    // One independent vote per 144px square.
+    var votes: [2][@import("raw_support.zig").maximum_sites / (144 * 144)]f32 = undefined;
     var directions: [2][9]Direction = @splat(@splat(.{}));
     var count = [2]usize{ 0, 0 };
     var y = offset[1];

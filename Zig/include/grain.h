@@ -325,6 +325,8 @@ int32_t sg_rgb_reduce(const void *context,
                       bool (*read)(const void *context, size_t first, size_t rows, uint16_t *pixels),
                       size_t width, size_t height, uint16_t *out, size_t out_width, size_t out_height);
 
+// Sensor sites before crop, or zero if the header is incomplete or unknown.
+size_t sg_raw_sites(const uint8_t *bytes, size_t len);
 // Check the camera layout behind an embedded preview without decoding pixels.
 int32_t sg_raw_check(const uint8_t *bytes, size_t len);
 // A recognised RAW with invalid storage or an incomplete picture.

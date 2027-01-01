@@ -239,7 +239,6 @@ test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
 
 fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input) c_int {
     if (!options.built_in or options.imported or options.detail) return 8;
-    if (camera.width * camera.height > 100_000_000) return @import("raw_support.zig").too_large;
     const frame = destination orelse return 0;
     const left, const top, const w, const h = camera.crop;
     const width, const height = camera.rotation.size(w, h);

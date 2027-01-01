@@ -76,7 +76,7 @@ fn read(data: []const u8) !Input {
     const w: usize = try scalar(root, 2);
     const h: usize = try scalar(root, 3);
     if (w == 0 or h == 0) return error.InvalidDimensions;
-    if (w * h > 250_000_000) return error.UnsupportedRw2;
+    if (w * h > @import("raw_support.zig").maximum_sites) return error.UnsupportedRw2;
     const active = try bounds(root, 4, w, h);
     const crop = if (root.find(47) != null) try bounds(root, 47, w, h) else active;
     if (crop[0] < active[0] or crop[1] < active[1] or crop[0] + crop[2] > active[0] + active[2] or crop[1] + crop[3] > active[1] + active[3]) return error.InvalidCrop;

@@ -3,6 +3,47 @@ const r6 = @import("r6_render.zig");
 const gr3 = @import("gr3_dng.zig");
 const iphone = @import("iphone_dng.zig");
 
+// Structural bound for even the largest supported panorama. The app
+// budgets the original sensor area before allocating the working planes.
+pub const maximum_sites: usize = 320_000_000;
+
+fn sites(data: []const u8) !usize {
+    const std = @import("std");
+    const tiff = @import("dng_warp.zig");
+    if (data.len < 8) return 0;
+    if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
+        const file = try @import("raf.zig").Container.read(data);
+        return file.width * file.height;
+    }
+    const rw2 = @import("rw2.zig").recognises(data);
+    const root = if (rw2 or std.mem.startsWith(u8, data, "IIRO") or std.mem.startsWith(u8, data, "IIRS"))
+        try tiff.Ifd.init(data, .little, tiff.word(data[4..], .little))
+    else
+        try tiff.Ifd.root(data);
+    const raw = if (root.find(50706) != null) try @import("dng_reader.zig").rawDirectory(root) else root;
+    const w: usize = try raw.scalar(if (rw2) 2 else 256);
+    const h: usize = try raw.scalar(if (rw2) 3 else 257);
+    if (w > 65535 or h > 65535) return 0;
+    return w * h;
+}
+
+// Zero means no dimensions in this buffer. Leave damage and unsupported
+// layout reporting to the reader, just as for an incomplete header.
+pub export fn sg_raw_sites(bytes: ?[*]const u8, len: usize) usize {
+    return sites((bytes orelse return 0)[0..len]) catch 0;
+}
+
+test "RW2 budgets the whole mosaic before the sensor bytes arrive" {
+    const tiff = @import("dng_warp.zig");
+    var header: [54]u8 = @splat(0);
+    @memcpy(header[0..8], "IIU\x00\x18\x00\x00\x00");
+    header[24] = 2;
+    tiff.field(&header, 26, .little, 2, 3, 1, 16296);
+    tiff.field(&header, 38, .little, 3, 3, 1, 10856);
+    try @import("std").testing.expectEqual(176_909_376, sg_raw_sites(&header, header.len));
+    try @import("std").testing.expectEqual(0, sg_raw_sites(&header, 37));
+}
+
 /// A recognised container can fail before its reader even reaches the
 /// camera calibration. Diagnose broken storage separately from support.
 pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
@@ -129,13 +170,11 @@ pub fn dngStatus(reason: anyerror) c_int {
 pub const orf_layout = 102;
 pub const pef_layout = 103;
 pub const rw2_layout = 100;
-pub const too_large = 101;
 
 pub export fn sg_raw_problem(status: c_int) ?[*:0]const u8 {
     if (status == orf_layout) return "flowstate can’t read this type of ORF file yet.";
     if (status == pef_layout) return "flowstate can’t read this type of PEF file yet.";
     if (status == rw2_layout) return "flowstate can’t read this type of RW2 compression yet.";
-    if (status == too_large) return "This RAW exceeds 100 megapixels. Choose a smaller capture or export a smaller TIFF first.";
     if (status == dng_start + dng_problems.len) return "flowstate can’t read the image data in this DNG.";
     if (status < dng_start or status >= dng_start + dng_problems.len) return null;
     return dng_problems[@intCast(status - dng_start)].message.ptr;

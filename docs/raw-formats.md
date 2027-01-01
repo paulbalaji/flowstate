@@ -1,6 +1,6 @@
 # RAW facts by format
 
-[Issue #127](https://github.com/paulbalaji/flowstate/issues/127). These are the layouts checked at 27a4724e. A tag on one body says nothing about another body or compression. “File” includes private records. “Table” includes constants and allowed layouts. “Measured” distinguishes fitted data and estimates from the current picture.
+[Issue #127](https://github.com/paulbalaji/flowstate/issues/127). These are the checked layouts. A tag on one body says nothing about another body or compression. “File” includes private records. “Table” includes constants and allowed layouts. “Measured” distinguishes fitted data and estimates from the current picture.
 
 | Format and checked body | Black and white | As Shot and camera matrix | Colour filter array | Crop and orientation | Noise | Lens |
 |---|---|---|---|---|---|---|
@@ -16,6 +16,8 @@
 | NEF, ZR | File black checked at 1008, table white scaling | File balance, measured Z f donor table | File RGGB | Nikon crop record checked against four grids, TIFF rotation | Measured patches | Nikon lens and vignette records plus fitted mapping |
 | ARW, original α7 | SR2 levels | File gains, measured α7 III donor with red correction | File Bayer | EXIF dimensions, TIFF rotation | Estimated from the image | File correction packets where present |
 | ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against sensor bounds, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
+
+The DNG, RAF, RW2, ORF and PEF readers share a structural ceiling of 320 million sites. Import checks the mosaic against the photo budget before decoding. Allow 24 bytes per site plus 400 MB for the app.
 
 For other Canon stills, [canon_illumination.zig](../Zig/canon_illumination.zig) reads [PeripheralLighting](https://exiftool.org/TagNames/Canon.html#VignettingCorr) and the radial light samples in MakerNote 0x4015. It scales the radii by recorded pixel pitch and frame size and lifts all three channels together before colour rendering. An off switch, unknown layout or incomplete radial coverage disables the light correction. The measured R6 Mark III and 5D Mark IV paths keep their own calibration.
 
@@ -95,7 +97,7 @@ For a Q3 without a reliable ISO, invert the measured shot-noise curve before int
 
 The existing checked readers take precedence. If none recognises a layout, `sg_raw_prepare` can use `Zig/dng_reader.zig` for a DNG with one full-size image. The seven earlier camera models cannot retry through this reader. The original α7 calibration applies only to ARW, so a DNG naming the ILCE-7 uses the general reader. The saved preview header lacks the full calibration, so generic DNGs bypass that cache. The returned handle owns its samples and calibration. Develop and export share the built-in profile stages. No external camera profile, sensitivity-based exposure correction or substitute preview is used.
 
-- Above 100 MP, accept up to 320 MP only for uncompressed tiled linear RGB16 with at least six file bytes per pixel. A full-frame image with no level, table or opcode corrections reuses its unpacked plane. The DNG read limit is one sixth of the photo memory budget, also for metadata rewrite checks.
+- A full-frame image with no level, table or opcode corrections reuses its unpacked plane. The DNG read limit is one sixth of the photo memory budget, also for metadata rewrite checks.
 - Read unsigned, scene-referred samples in row order. Refuse extra channels, non-unit row or column interleaving, sub-tile blocks and output-referred colour. See [DNG 1.7.1](https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf), pp. 20–23, 47, 56 and 97. Check new pixel layout tags together before decoding.
 - Try the full calibration, then a single valid matrix. Keep the recorded white where possible. Otherwise use daylight. With no usable matrix, use the measured sensor mean for Bayer or linear sRGB primaries for RGB. An estimated start never changes the file or the Exposure slider.
 - Missing WhiteLevel means 2 raised to BitsPerSample minus one, per plane. Black, black deltas and exposure offsets default to zero. The default CFA planes are red, green and blue. Analog balance defaults to one and camera calibration to identity. None of these defaults needs an estimate.
@@ -107,7 +109,7 @@ The existing checked readers take precedence. If none recognises a layout, `sg_r
 - Add the profile offset to the file exposure (DNG 1.7.1 pp. 36–37 and 63). For a positive sum, roll off the brightest channel before the tone curve. Apply the resulting gain to all three channels so bright colours keep their proportions. Fade in that gain and white recovery together over the first third of a stop so a small positive offset cannot switch the colour of a sky. Above white, use relative channel spread as well as the absolute difference so exposure does not turn small casts into coloured flecks. Zero and negative sums keep the usual Colour response.
 - Compare the file’s read noise with the measured image. If the read variance alone exceeds the estimated total variance at white on every channel, use the estimate to avoid filtering away real colour.
 - Use the declared strip offset. For ambiguous uncompressed data, compare same-colour neighbours with more distant samples of that colour. Require a clear winner across the possible readings. Never extend a short strip.
-- Limits include 100 million pixels, unsigned samples, Bayer or interleaved linear RGB and supported compression. Monochrome and X-Trans need their own reconstruction. A camera name is never evidence of colour accuracy.
+- Limits include unsigned samples, Bayer or interleaved linear RGB and supported compression. Monochrome and X-Trans need their own reconstruction. A camera name is never evidence of colour accuracy.
 
 ### Sample checks
 

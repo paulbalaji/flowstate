@@ -4,6 +4,11 @@ import os
 
 extension Checks {
     @MainActor static func photoBudgetChecks(_ viewer: Imaging, photo: Photo) async throws {
+        let large = 16_296 * 10_856
+        try PhotoBudget.checkSensor(large, allowance: PhotoBudget.limit(48 << 30))
+        try PhotoBudget.checkSensor(large, allowance: PhotoBudget.limit(16 << 30))
+        let accepted: Void? = try? PhotoBudget.checkSensor(large, allowance: PhotoBudget.limit(8 << 30))
+        try expect(accepted == nil, "reject a large mosaic before allocating the sensor planes")
         // Pressure leaves exactly one slot. Hold it until the visible
         // request has started, then hold the visible request alone.
         PhotoBudget.memoryPressure(true)

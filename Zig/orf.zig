@@ -108,7 +108,7 @@ fn read(data: []const u8) !Input {
     var root = try Ifd.init(data, .little, tiff.word(data[4..], .little));
     const w: usize = try root.scalar(256);
     const h: usize = try root.scalar(257);
-    if (w == 0 or h == 0 or w % 2 != 0 or w > 250_000_000 / h) return error.InvalidDimensions;
+    if (w == 0 or h == 0 or w > 65535 or h > 65535 or w % 2 != 0 or w > @import("raw_support.zig").maximum_sites / h) return error.InvalidDimensions;
     const fields = std.mem.startsWith(u8, data, "IIRS");
     if (try root.scalar(258) != @as(u32, if (fields) 12 else 16) or try root.scalar(259) != 1 or try root.scalar(277) != 1) return error.UnsupportedOrf;
     const offsets = try root.values(273, 4);

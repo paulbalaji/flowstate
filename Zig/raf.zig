@@ -46,7 +46,7 @@ pub const Container = struct {
         const w: usize = try raw.long(0xf001);
         const h: usize = try raw.long(0xf002);
         const bits = try raw.long(0xf003);
-        if (w < 6 or h < 6 or w > 20000 or h > 20000 or w * h > 100_000_000) return invalid;
+        if (w < 6 or h < 6 or w > 20000 or h > 20000 or w * h > @import("raw_support.zig").maximum_sites) return invalid;
         const mode: Mode = switch (tiff.word(data[108..], .big)) {
             0 => if (bits == 14 and bytes.len >= w * h * 2) .words else if (bits == 12 and w % 2 == 0 and bytes.len >= w * h / 2 * 3) .packed12 else return invalid,
             2 => if (bits == 14) .lossless else return invalid,

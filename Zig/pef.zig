@@ -141,7 +141,7 @@ fn read(data: []const u8) !Input {
     const white: u16 = if (plain) 4095 else 16383;
     const w: usize = try root.scalar(256);
     const h: usize = try root.scalar(257);
-    if (w == 0 or h == 0 or w % 2 != 0 or w > 250_000_000 / h) return error.InvalidDimensions;
+    if (w == 0 or h == 0 or w > 65535 or h > 65535 or w % 2 != 0 or w > @import("raw_support.zig").maximum_sites / h) return error.InvalidDimensions;
     const start = try root.scalar(273);
     const len: usize = try root.scalar(279);
     if (start < root.offset + 6 + 12 * root.rows.len or len < w * h / 8 or len > 4 * w * h) return error.InvalidStrip;

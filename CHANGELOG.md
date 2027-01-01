@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import, edit and export Olympus and OM System ORF photos, including high resolution shots.
 - Import, edit and export uncompressed 12-bit and compressed 14-bit Pentax PEF photos.
 - Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
-- Open larger uncompressed, tiled linear DNGs when memory allows.
+- Open RAW files over 100 megapixels when memory allows. Import explains when a photo is too large to edit on this Mac.
 
 ### Fixed
 

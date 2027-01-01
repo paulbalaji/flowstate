@@ -166,14 +166,7 @@ const Geometry = struct {
     fn read(raw: Ifd, estimated: *bool) !Geometry {
         const width = try value(raw, 256, null);
         const height = try value(raw, 257, null);
-        if (width < 2 or height < 2 or width > 65535 or height > 65535 or width * height > 320_000_000) return error.InvalidDimensions;
-        // Permit larger linear tiles only if the file itself accounts for
-        // every RGB16 sample. Never raise the expansion limit on compressed data.
-        if (width * height > 100_000_000 and
-            (raw.data.len / 6 < width * height or raw.find(324) == null or
-                try value(raw, 259, 1) != 1 or try value(raw, 262, null) != 34892 or
-                try value(raw, 277, 1) != 3 or !try raw.matches(258, &.{ 16, 16, 16 })))
-            return error.InvalidDimensions;
+        if (width < 2 or height < 2 or width > 65535 or height > 65535 or width * height > @import("raw_support.zig").maximum_sites) return error.InvalidDimensions;
         var area = [4]usize{ 0, 0, height, width };
         if (raw.find(50829) != null) {
             const rect = integers(raw, 50829, 4) catch [4]usize{ 0, 0, 0, 0 };
@@ -509,7 +502,7 @@ fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !
     if (tiled and (raw.find(273) != null or raw.find(279) != null)) return error.ConflictingStorage;
     const w = if (tiled) try value(raw, 322, null) else g.width;
     const h = if (tiled) try value(raw, 323, null) else @min(g.height, try value(raw, 278, g.height));
-    if (w == 0 or h == 0 or w > 65535 or h > 65535 or w * h > 100_000_000) return error.InvalidBlockSize;
+    if (w == 0 or h == 0 or w > 65535 or h > 65535 or w * h > @import("raw_support.zig").maximum_sites) return error.InvalidBlockSize;
     const cols = (g.width + w - 1) / w;
     const count: u32 = @intCast(cols * ((g.height + h - 1) / h));
     if (count > 1_000_000) return error.TooManyBlocks;

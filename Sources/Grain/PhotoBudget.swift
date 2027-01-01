@@ -1,4 +1,5 @@
 import Foundation
+import GrainZig
 import ImageIO
 import os
 
@@ -50,6 +51,28 @@ package struct PhotoBudget {
         }
         return lock
     }()
+
+    // A single RAW must fit even when the queue grants it the whole budget.
+    // Allow three RGBA16 planes plus headroom. The queue still reserves
+    // additional scratch space when scheduling simultaneous jobs.
+    private static let sensorBytes: UInt64 = 3 * 8
+
+    static func sensorSites(_ bytes: Data) -> Int {
+        bytes.withUnsafeBytes { sg_raw_sites($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+    }
+
+    static func checkRaw(_ bytes: Data, memory: UInt64) throws {
+        let sites = sensorSites(bytes)
+        let allowance = Turn.current.flatMap { id in shared.withLock { $0.places[id]?.limit } } ?? limit(memory)
+        try checkSensor(sites, allowance: allowance)
+    }
+
+    static func checkSensor(_ sites: Int, allowance: UInt64) throws {
+        guard allowance > headroom, sites >= 0, UInt64(sites) <= (allowance - headroom) / sensorBytes else {
+            throw Failure("This RAW is too large to edit on this Mac. Open a smaller TIFF or use a Mac with more memory.")
+        }
+    }
+
     private var waiting = [Request]()
     private var running = [Work: Int]()
     private var reserved: UInt64 = 0
@@ -384,8 +407,25 @@ extension Imaging {
         return try await release.hold(isolation: isolation, draw)
     }
 
+    static func checksSensor(_ ext: String) -> Bool {
+        usesSensorSize(ext) || ext == "raf" || ext == "dng"
+    }
+
+    nonisolated func checkImportSize(_ url: URL) async throws {
+        guard Self.checksSensor(url.pathExtension.lowercased()), let pixels = await Self.headerPixels(url) else { return }
+        try PhotoBudget.checkSensor(Int(exactly: pixels) ?? Int.max, allowance: PhotoBudget.limit(memory))
+    }
+
     static func headerPixels(_ url: URL) async -> Double? {
         try? await PhotoBudget.reading(url, .header) { () -> Double? in
+            if checksSensor(url.pathExtension.lowercased()) {
+                let file = try FolderDiscovery.openLocal(url)
+                defer { try? file.close() }
+                if let prefix = try file.read(upToCount: 65536) {
+                    let sites = PhotoBudget.sensorSites(prefix)
+                    if sites > 0 { return Double(sites) }
+                }
+            }
             let header = Photo.properties(at: url)
             let ext = url.pathExtension.lowercased(), raw = Self.raw.contains(ext)
             if raw, !Self.needsDevelopedSize(ext, header) { return nil }
@@ -399,10 +439,9 @@ extension Imaging {
 
     @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,
                                         bytesPerPixel: Int = 32) async -> PhotoBudget.Turn {
-        // Pending RAWs normally use an embedded preview. DNG, ARW and RAF
-        // can need a full decode before Add knows the picture size.
+        // Reserve a full decode if the embedded preview can give the wrong dimensions.
         var pixels = Double(photo.width) * Double(photo.height)
-        if photo.needsDetails, !Task.isCancelled, !photo.isRaw || photo.format == "DNG" || photo.format == "ARW" || photo.format == "RAF",
+        if photo.needsDetails, !Task.isCancelled, !photo.isRaw || photo.format == "ARW" || Self.checksSensor(photo.format.lowercased()),
            let size = await Self.headerPixels(photo.url) { pixels = size }
         let bytes = max(64e6, pixels * Double(bytesPerPixel)) + Double(photo.pendingStamp?.size ?? 0)
         let cost = UInt64(min(12e9, max(0, bytes)))

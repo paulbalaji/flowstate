@@ -388,7 +388,7 @@ pub const Panorama = struct {
         if (self.owners.len == 0) return .invalid;
         const first = &self.sources[self.position(0)];
         if (!std.meta.eql(first.full, .{ frame.width, frame.height })) return .invalid;
-        if (@max(self.size[0], self.size[1]) > 65535 or self.size[0] * self.size[1] > 320_000_000) return .size;
+        if (@max(self.size[0], self.size[1]) > 65535 or self.size[0] * self.size[1] > @import("raw_support.zig").maximum_sites) return .size;
         const header = try file.Header.init(self.arena.allocator(), original, frame, self.size, self.headroom, first.gain * @exp2(-self.headroom));
         const across, const down = file.tiles(self.size);
         try reserve(fd, header.size + across * down * file.tile_bytes);
