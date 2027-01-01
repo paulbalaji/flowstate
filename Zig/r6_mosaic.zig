@@ -254,7 +254,7 @@ pub const Five = struct {
         const out = try allocator.alloc(Camera, cr2.width * cr2.height);
         @import("canon_frame.zig").crop(rgb, cr2.active_width, out, cr2.width, cr2.height, if (self.rotation.sideways()) 8 else 1);
         if (shadows) |grid| if (self.rotation.sideways()) {
-            grid.area = grid.area.turned(.left);
+            grid.setArea(allocator, try grid.area.turned(allocator, .left));
         };
         return out;
     }

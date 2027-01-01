@@ -59,6 +59,11 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
         allocator.destroy(dst);
         return 5;
     };
+    dst.colour.area = src.colour.area.turned(allocator, .none) catch {
+        dst.colour.area = &@import("rebuilt_area.zig").none;
+        raw.sg_raw_release(dst);
+        return 5;
+    };
     if (dst.model == .iphone) {
         const p = &dst.model.iphone.placement;
         p.width = src.width;

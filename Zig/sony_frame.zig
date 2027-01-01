@@ -90,7 +90,7 @@ fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: rend
     try warp.cameraCrop(allocator, frame, camera, w, projection);
     if (shadows) |grid| {
         grid.map = projection;
-        grid.area = grid.area.part(.{ projection.width, projection.height }, .{ area[0], area[1] }, .{ area[2], area[3] });
+        grid.setArea(allocator, try grid.area.part(allocator, .{ projection.width, projection.height }, .{ area[0], area[1] }, .{ area[2], area[3] }));
     }
     warning.* = requested.missingFrom(.{
         .vignetting = !std.meta.isError(light),

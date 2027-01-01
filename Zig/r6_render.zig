@@ -150,7 +150,7 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
     const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
     defer if (g.corrected) allocator.free(rgb);
-    if (shadows) |grid| grid.stop = clip.level(.{ .raw = active, .stride = w, .width = w, .height = h }, levels.black, levels.white);
+    if (shadows) |grid| grid.stop = try clip.level(allocator, .{ .raw = active, .stride = w, .width = w, .height = h }, levels.black, levels.white);
     const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, file.cal.neutral, if (file.cal.estimated_white) null else shadows);
     try @import("bayer.zig").rggb(sensor, rgb);
     const noise = @import("raw_noise.zig");
@@ -194,7 +194,7 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
     // measurements when the surrounding image has to be resampled.
     for (24..40) |y| @memset(raw[y * 80 + 40 ..][0..16], 500);
     var grid = @import("raw_shadows.zig").Grid{};
-    defer std.testing.allocator.free(grid.cells);
+    defer grid.deinit(std.testing.allocator);
     var pixels: [32 * 32][3]u16 = undefined;
     try prepareGeneral(std.testing.allocator, &source, .{
         .sensor_width = 80,
@@ -225,7 +225,7 @@ test "a CR3 that stops below the last code is white there and the same everywher
     const area: @import("r6_container.zig").Layout = .{ .masked = 0, .sensor_width = 64, .sensor_height = 64, .left = 0, .top = 0, .width = 64, .height = 64 };
     try prepareGeneral(std.testing.allocator, &source, area, &copy, &plain, null);
     var grid = @import("raw_shadows.zig").Grid{};
-    defer std.testing.allocator.free(grid.cells);
+    defer grid.deinit(std.testing.allocator);
     try prepareGeneral(std.testing.allocator, &source, area, &raw, &pixels, &grid);
     const light: [3]u32 = grid.scale.openRgb(pixels[10 * 64 + 10]);
     for (light, source.cal.neutral) |v, n| try std.testing.expect(@as(f64, @floatFromInt(v)) >= 65535 * n);
@@ -253,7 +253,7 @@ test "paper with only green blown stays neutral when it is darkened" {
     defer allocator.free(pixels);
     const area: @import("r6_container.zig").Layout = .{ .masked = 0, .sensor_width = side, .sensor_height = side, .left = 0, .top = 0, .width = side, .height = side };
     var grid = @import("raw_shadows.zig").Grid{};
-    defer allocator.free(grid.cells);
+    defer grid.deinit(allocator);
     try prepareGeneral(allocator, &source, area, &raw, pixels, &grid);
     try std.testing.expectEqual(4, grid.scale.headroom());
     const app = @import("raw_develop.zig");

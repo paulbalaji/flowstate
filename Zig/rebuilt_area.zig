@@ -16,16 +16,21 @@ pub const Sites = [side * side]bool;
 /// the centre. The sites are found before it.
 const shift = 0.06;
 
+/// What all photos without rebuilt light share. `free` leaves it alone.
+pub const none: Area = .{};
+
+/// 16 KB, so it lives on the heap and travels by pointer. Photos are read on
+/// worker threads with a stack of 512 KB.
 pub const Area = struct {
     /// 255 where light was rebuilt, 0 where nothing was.
     cells: [side * side]u8 = @splat(0),
 
     /// Full in every cell with such a site and the next one, and in as many
     /// more as the lens can move it. Gone three cells further.
-    pub fn around(sites: *const Sites) Area {
+    pub fn around(self: *Area, sites: *const Sites) void {
         // How many cells away the nearest one is, in two passes.
-        var away: [side * side]u8 = undefined;
-        for (&away, sites) |*n, hit| n.* = if (hit) 0 else side;
+        const away = &self.cells;
+        for (away, sites) |*n, hit| n.* = if (hit) 0 else side;
         for (0..side * side) |i| {
             const x = i % side;
             if (x > 0) away[i] = @min(away[i], away[i - 1] + 1);
@@ -42,19 +47,22 @@ pub const Area = struct {
                 away[i] = @min(away[i], n + 1);
             };
         }
-        var out: Area = undefined;
-        for (&out.cells, away, 0..) |*v, n, k| {
+        for (away, 0..) |*v, k| {
             const x = @as(f32, @floatFromInt(k % side)) + 0.5 - side / 2;
             const y = @as(f32, @floatFromInt(k / side)) + 0.5 - side / 2;
             const reach = 1 + shift * @sqrt(x * x + y * y);
-            v.* = @intFromFloat(@round(255 * std.math.clamp(1 - (@as(f32, @floatFromInt(n)) - reach) / 3, 0, 1)));
+            v.* = @intFromFloat(@round(255 * std.math.clamp(1 - (@as(f32, @floatFromInt(v.*)) - reach) / 3, 0, 1)));
         }
-        return out;
+    }
+
+    pub fn free(self: *const Area, allocator: std.mem.Allocator) void {
+        if (self != &none) allocator.destroy(self);
     }
 
     /// The same cells for a frame that has been turned.
-    pub fn turned(self: *const Area, rotation: Rotation) Area {
-        var out: Area = undefined;
+    pub fn turned(self: *const Area, allocator: std.mem.Allocator, rotation: Rotation) !*const Area {
+        if (self == &none) return self;
+        const out = try allocator.create(Area);
         for (0..side) |y| for (0..side) |x| {
             out.cells[y * side + x] = self.cells[rotation.inverse().index(x, y, side, side)];
         };
@@ -62,9 +70,9 @@ pub const Area = struct {
     }
 
     /// The cells of a part of the frame, which starts at `from`.
-    pub fn part(self: *const Area, frame: [2]usize, from: [2]usize, size: [2]usize) Area {
-        if (std.meta.eql(frame, size)) return self.*;
-        var out: Area = undefined;
+    pub fn part(self: *const Area, allocator: std.mem.Allocator, frame: [2]usize, from: [2]usize, size: [2]usize) !*const Area {
+        if (self == &none or std.meta.eql(frame, size)) return self.turned(allocator, .none);
+        const out = try allocator.create(Area);
         for (&out.cells, 0..) |*v, i| {
             const x = from[0] + (2 * (i % side) + 1) * size[0] / (2 * side);
             const y = from[1] + (2 * (i / side) + 1) * size[1] / (2 * side);
@@ -101,9 +109,11 @@ test "the area is full around rebuilt light, ends softly and leaves the rest alo
     const w = 512;
     const h = 384;
     var sites: Sites = @splat(false);
-    try std.testing.expectEqual(Area{}, Area.around(&sites));
+    var area: Area = undefined;
+    area.around(&sites);
+    try std.testing.expectEqual(none, area);
     sites[63 * side + 75] = true;
-    const area = Area.around(&sites);
+    area.around(&sites);
     var last: f64 = 1;
     for (300..w) |x| {
         const full = area.at(190 * w + x, w, h);
@@ -120,12 +130,17 @@ test "the area is full around rebuilt light, ends softly and leaves the rest alo
         if (far <= 3) try std.testing.expect(area.cells[y * side + x] > 0);
     };
     // Turned upright, the same pixel keeps its cell.
-    const upright = area.turned(.right);
+    const allocator = std.testing.allocator;
+    const upright = try area.turned(allocator, .right);
+    defer upright.free(allocator);
     const x = h - 1 - 190;
     try std.testing.expectEqual(area.at(190 * w + 300, w, h), upright.at(300 * h + x, h, w));
     // So it does in a crop.
-    const crop = area.part(.{ w, h }, .{ 200, 100 }, .{ 256, 192 });
+    const crop = try area.part(allocator, .{ w, h }, .{ 200, 100 }, .{ 256, 192 });
+    defer crop.free(allocator);
     try std.testing.expectApproxEqAbs(area.at(190 * w + 318, w, h), crop.at(90 * 256 + 118, 256, 192), 0.05);
     try std.testing.expectEqual(1, crop.at(90 * 256 + 100, 256, 192));
-    try std.testing.expectEqual(area, area.part(.{ w, h }, .{ 0, 0 }, .{ w, h }));
+    const whole = try area.part(allocator, .{ w, h }, .{ 0, 0 }, .{ w, h });
+    defer whole.free(allocator);
+    try std.testing.expectEqual(area, whole.*);
 }

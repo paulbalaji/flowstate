@@ -126,7 +126,7 @@ pub fn compact(raw: []u16, stride: usize, left: usize) ![4]u16 {
 /// A second reconstruction can reuse those samples without decoding again.
 pub fn interpolate(allocator: std.mem.Allocator, active: []u16, width: usize, height: usize, rgb: []Camera, neutral: [3]f64, black: [4]u16, relative: bool, found: ?*Grid) !Mosaic {
     const common = try noise.commonBlack(black);
-    if (found) |grid| grid.stop = clip.level(.{ .raw = active, .stride = width, .width = width, .height = height }, common, white);
+    if (found) |grid| grid.stop = try clip.level(allocator, .{ .raw = active, .stride = width, .width = width, .height = height }, common, white);
     const mosaic = try Mosaic.init(allocator, active, width, height, common, white, neutral, found);
     try bayer.canon5d4(mosaic, rgb, relative);
     bayer.restore(mosaic, rgb, .{ black[0], black[1], black[3], black[2] }, null);
@@ -357,6 +357,7 @@ test "a blown area below the last code reaches white and leaves the rest as it w
     _ = try compact(&raw, stride, left);
     var rgb: [width * width]Camera = undefined;
     var grid = Grid{};
+    defer grid.deinit(std.testing.allocator);
     const mosaic = try interpolate(std.testing.allocator, raw[0 .. width * width], width, width, &rgb, neutral, black, false, &grid);
     try std.testing.expectEqual(13422, grid.stop);
     for (rgb, plain, 0..) |now, before, i| {

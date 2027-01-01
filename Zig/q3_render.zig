@@ -191,7 +191,7 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
     // Orientation 8. Rotate after interpolation to retain the Bayer phase.
     const upright = try pages.buffer(allocator, Camera, frame.len);
     @import("raw_blocks.zig").rotateLeft(frame, upright, width, width, height);
-    if (shadows) |grid| grid.area = grid.area.turned(.left);
+    if (shadows) |grid| grid.setArea(allocator, try grid.area.turned(allocator, .left));
     pages.discard(allocator, frame);
     return upright;
 }

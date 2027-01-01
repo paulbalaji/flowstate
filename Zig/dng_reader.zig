@@ -1145,8 +1145,9 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64, found: ?*Grid
     }
     reflect(Camera, camera, g.w, red);
     if (found) |grid| {
-        const turned = grid.area.turned(([_]Rotation{ .none, .mirror, .flip, .half })[red]);
-        grid.area = turned.part(.{ g.w, g.h }, .{ g.x, g.y }, .{ g.cols, g.rows });
+        const turned = try grid.area.turned(allocator, ([_]Rotation{ .none, .mirror, .flip, .half })[red]);
+        defer turned.free(allocator);
+        grid.setArea(allocator, try turned.part(allocator, .{ g.w, g.h }, .{ g.x, g.y }, .{ g.cols, g.rows }));
     }
     return crop(raw, g, camera, if (found) |grid| grid.scale else .{});
 }
@@ -1376,6 +1377,7 @@ test "a DNG rebuilds highlights only with the white balance it records" {
     for ([_]u16{ 50728, 65000 }) |tag| {
         std.mem.writeInt(u16, bytes[10 + 17 * 12 ..][0..2], tag, .little);
         var grid = Grid{};
+        defer grid.deinit(allocator);
         const frame = try prepare(try Ifd.root(&bytes), &grid);
         defer allocator.free(frame.colour.storage);
         try std.testing.expectApproxEqAbs(0.5, frame.neutral[0], 0.05);
@@ -1402,6 +1404,7 @@ test "a DNG knows where it holds rebuilt light, whatever its pattern and crop" {
             std.mem.writeInt(u16, bytes[640 + 2 * i ..][0..2], if (!lamp) 1000 else if (pattern[y % 2 * 2 + x % 2] == 1) 4095 else 3700, .little);
         }
         var grid = Grid{};
+        defer grid.deinit(allocator);
         const frame = try prepare(try Ifd.root(&bytes), &grid);
         defer allocator.free(frame.colour.storage);
         try std.testing.expectEqual(48 * 40, frame.colour.storage.len);

@@ -30,7 +30,10 @@ pub const Mosaic = struct {
             mosaic.stop = code;
             grid.most = (@as(u32, code - black) * 65535 + (white - black) / 2) / (white - black);
         }
-        mosaic.scale = try @import("raw_rebuild.zig").rebuild(allocator, mosaic, samples, &grid.area);
+        const area = try allocator.create(@import("rebuilt_area.zig").Area);
+        errdefer allocator.destroy(area);
+        mosaic.scale = try @import("raw_rebuild.zig").rebuild(allocator, mosaic, samples, area);
+        if (mosaic.scale.headroom() == 1) allocator.destroy(area) else grid.setArea(allocator, area);
         grid.scale = mosaic.scale;
         return mosaic;
     }

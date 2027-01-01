@@ -870,7 +870,7 @@ test "a black surface stays neutral next to dark red cloth after white balance" 
     defer std.testing.allocator.free(original);
     var grid = shadow.Grid{};
     try grid.capture(std.testing.allocator, &raw, w, w, h, black, white, false);
-    defer std.testing.allocator.free(grid.cells);
+    defer grid.deinit(std.testing.allocator);
     // A lens can move red and blue across the cloth boundary by different amounts.
     grid.map = .{
         .scale = .{},
@@ -926,7 +926,7 @@ test "signed colour follows read noise and keeps faint blue across adjacent ISO 
         var cal = Calibration.init(model, .{ 0.42, 0.84, -0.08 }, neutral, iso).?;
         var grid = shadow.Grid{};
         try grid.capture(allocator, &raw, w, w, w, black, white, false);
-        defer allocator.free(grid.cells);
+        defer grid.deinit(allocator);
         try shadow.finish(allocator, grid, &cal, w, w);
         defer allocator.free(cal.shadows);
         const pixels = (try apply(allocator, wrap(&samples), .{}, w, &cal, &.{ .chroma = 25 }, null)).?;

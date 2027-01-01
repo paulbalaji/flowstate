@@ -46,7 +46,7 @@ const Plane = struct {
     storage: []Camera = &.{},
     scale: Scale = .{},
     // Where the storage holds rebuilt light.
-    area: Area = .{},
+    area: *const rebuilt.Area = &rebuilt.none,
     // Owned with storage. Derived frames sharing the pages borrow both.
     buffer: ?*@import("preview.zig").CameraBuffer = null,
     averages: []Linear = &.{},
@@ -58,7 +58,7 @@ const signed = @import("raw_shadows.zig");
 const chroma = @import("raw_chroma.zig");
 const raw_noise = @import("raw_noise.zig");
 const pages = @import("pages.zig");
-const Area = @import("rebuilt_area.zig").Area;
+const rebuilt = @import("rebuilt_area.zig");
 const measured = @import("camera_profiles.zig");
 const Model = union(measured.Body) {
     r6: struct { cal: @import("r6_mosaic.zig").Calibration, geometry: @import("r6_geometry.zig").Geometry },
@@ -593,7 +593,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     }
     frame.chroma_calibration = null;
     var grid = signed.Grid{};
-    defer allocator.free(grid.cells);
+    defer grid.deinit(allocator);
     // Reference reconstructions read the mosaic their own way. They get
     // neither shadow corrections nor rebuilt highlights.
     const use_grid = input.built_in and !(input.imported or input.lens or input.srgb or input.detail or input.signed_noise);
@@ -660,7 +660,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
             return 6;
         };
     }
-    return publish(frame, out.?, w.?, h.?, grid);
+    return publish(frame, out.?, w.?, h.?, &grid);
 }
 
 pub fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
@@ -676,7 +676,7 @@ pub fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
     return cal;
 }
 
-fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signed.Grid) c_int {
+fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: *signed.Grid) c_int {
     if (frame.input.built_in and !frame.input.imported) {
         frame.chroma_calibration = colourCalibration(frame) catch {
             sg_raw_release(frame);
@@ -708,13 +708,14 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
                     return cameraFailure(err, 5);
                 };
             }
-            signed.finish(allocator, grid, cal, width, height) catch {
+            signed.finish(allocator, grid.*, cal, width, height) catch {
                 sg_raw_release(frame);
                 return 5;
             };
         }
     }
     frame.colour.area = grid.area;
+    grid.area = &rebuilt.none;
     const pixels = frame.pixels(frame.colour);
     const reading = if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
         @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, frame.colour.scale, frame.sensorWidth(), grid.most)
@@ -931,6 +932,7 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
         allocator.destroy(cache);
     }
     if (f.chroma_calibration) |cal| allocator.free(cal.shadows);
+    f.colour.area.free(allocator);
     allocator.free(f.raw);
     allocator.free(f.mosaic);
     pages.discard(allocator, f.colour.averages);
@@ -1055,10 +1057,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     dst.chroma_calibration = null;
     dst.reduced = true;
     dst.source = null;
-    if (src.rotation != .half) {
-        dst.rotation = .none;
-        if (src.colour.scale.headroom() != 1) dst.colour.area = src.colour.area.turned(src.rotation);
-    }
+    if (src.rotation != .half) dst.rotation = .none;
     dst.spread = null;
     dst.noise_curve = null;
     dst.full_long_edge = @max(src.full_long_edge, src.width, src.height);
@@ -1068,6 +1067,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     if (dst.model == .canon5d4) dst.model.canon5d4.shadows.storage = null;
     dst.colour.storage = &.{};
     dst.colour.buffer = null;
+    dst.colour.area = &rebuilt.none;
     dst.colour.averages = pages.buffer(allocator, Linear, w * h) catch {
         allocator.destroy(dst);
         return 5;
@@ -1088,6 +1088,10 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         dst.cache = allocator.create(PreviewCache) catch null;
         if (dst.cache) |cache| cache.* = .{};
     }
+    dst.colour.area = src.colour.area.turned(allocator, if (src.rotation == .half) .none else src.rotation) catch {
+        sg_raw_release(dst);
+        return 5;
+    };
     if (src.colour.averages.len != 0) {
         dst.noise_curve = src.copyNoiseCurve() catch {
             sg_raw_release(dst);
@@ -1263,7 +1267,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     var job = sdr.Render{
         .camera = frame.colour.storage,
         .codes = frame.colour.scale,
-        .area = &frame.colour.area,
+        .area = frame.colour.area,
         .averages = frame.colour.averages,
         .rgba = &.{},
         .pixels = output,
@@ -1890,7 +1894,8 @@ pub export fn sg_raw_prepare_zr_he(raw: [*]const u16, count: usize, neutral: *co
         sg_raw_release(frame);
         return 6;
     });
-    return publish(frame, out, w, h, .{});
+    var grid = signed.Grid{};
+    return publish(frame, out, w, h, &grid);
 }
 
 test "ZR HE star refuses a partial plane and unsupported sensitivity before reading pixels" {
@@ -2420,6 +2425,29 @@ test "Sony missing gains are reported as estimated white balance" {
     try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &frame, &w, &h));
     defer sg_raw_release(frame);
     try std.testing.expect(sg_raw_estimated_white(frame.?));
+}
+
+test "photos open on a worker thread with half the stack macOS gives it" {
+    const fixtures = @import("raw_fixtures.zig");
+    const Open = struct {
+        fn run(data: []const u8, status: *c_int) void {
+            var frame: ?*Prepared = null;
+            var w: usize = 0;
+            var h: usize = 0;
+            status.* = sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &frame, &w, &h);
+            sg_raw_release(frame);
+        }
+    };
+    const files = [_][]u8{ try fixtures.mosaicDng(false), try fixtures.mosaicDng(true), try fixtures.arw(), try fixtures.nef(), try fixtures.linearDng() };
+    defer for (files) |data| std.testing.allocator.free(data);
+    for (files) |data| {
+        var status: c_int = -1;
+        const thread = try std.Thread.spawn(.{ .stack_size = 256 * 1024 }, Open.run, .{ data, &status });
+        thread.join();
+        // The made-up GR III file has no colour matrices. Nobody asks for
+        // them before its pixels are ready.
+        try std.testing.expect(status == 0 or status == 4);
+    }
 }
 
 test "GR III reports damage when the JPEG scan breaks inside a complete strip" {

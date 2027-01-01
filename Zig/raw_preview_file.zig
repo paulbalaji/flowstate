@@ -7,7 +7,7 @@ const measured = @import("camera_profiles.zig");
 const Curve = @import("raw_preview.zig").Curve;
 const Linear = @import("sdr_profile.zig").Linear;
 const Scale = @import("sample.zig").Scale;
-const side = @import("rebuilt_area.zig").side;
+const rebuilt = @import("rebuilt_area.zig");
 const phones = @import("dcp_neutral.zig").iphone_models;
 const allocator = std.heap.page_allocator;
 
@@ -65,7 +65,7 @@ const Header = extern struct {
     phone: u8,
     mosaic: u8,
     knee: u64,
-    area: [side * side]u8,
+    area: [rebuilt.side * rebuilt.side]u8,
     neutral: [3]f64,
     baseline: f64,
     pivot: f64,
@@ -244,7 +244,7 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
         .reduced = true,
         .meter = .{ .pivot_ev = h.pivot, .bright = h.bright, .dark = h.dark },
         .full_long_edge = @max(h.native_width, h.native_height),
-        .colour = .{ .scale = .{ .knee = @intCast(h.knee) }, .area = .{ .cells = h.area } },
+        .colour = .{ .scale = .{ .knee = @intCast(h.knee) } },
     };
     if (len > end) {
         if (body != .iphone or h.mosaic != 0) {
@@ -255,6 +255,14 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
             allocator.destroy(f);
             return null;
         };
+    }
+    if (f.colour.scale.headroom() != 1) {
+        const area = allocator.create(rebuilt.Area) catch {
+            raw.sg_raw_release(f);
+            return null;
+        };
+        area.cells = h.area;
+        f.colour.area = area;
     }
     if (!std.mem.allEqual(f64, &h.counts, 0)) {
         const curve = allocator.create(Curve) catch {

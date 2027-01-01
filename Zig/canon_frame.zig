@@ -112,7 +112,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
     const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
     crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
     if (guide) |grid| if (input.grid() == 8) {
-        grid.area = grid.area.turned(.left);
+        grid.setArea(allocator, try grid.area.turned(allocator, .left));
     };
     return .{ .pixels = upright, .high_pedestal = high_pedestal, .noise = noise };
 }
@@ -198,7 +198,7 @@ pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64
     }
     const rgb = if (pixels.len == active.len) pixels else try allocator.alloc(Camera, active.len);
     defer if (rgb.ptr != pixels.ptr) allocator.free(rgb);
-    if (found) |grid| grid.stop = clip.level(.{ .raw = active, .stride = w, .width = w, .height = h }, black, white);
+    if (found) |grid| grid.stop = try clip.level(allocator, .{ .raw = active, .stride = w, .width = w, .height = h }, black, white);
     const sensor = try Mosaic.init(allocator, active, w, h, black, white, neutral, if (input.neutral == null) null else found);
     try @import("bayer.zig").rggb(sensor, rgb);
     if (rgb.ptr != pixels.ptr) {

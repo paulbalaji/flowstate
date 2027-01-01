@@ -140,12 +140,14 @@ pub const Plan = struct {
 pub fn rebuild(allocator: std.mem.Allocator, m: Mosaic, samples: []u16, area: *rebuilt.Area) !Scale {
     const plan = try Plan.find(allocator, m) orelse return .{};
     defer plan.deinit(allocator);
-    var sites: rebuilt.Sites = @splat(false);
-    const light = try plan.estimate(allocator, &sites);
+    const sites = try allocator.create(rebuilt.Sites);
+    defer allocator.destroy(sites);
+    @memset(sites, false);
+    const light = try plan.estimate(allocator, sites);
     defer allocator.free(light);
     if (std.mem.max(u16, bare(light)) <= scale.close(m.stop).stored) return .{};
     plan.store(light, samples);
-    area.* = .around(&sites);
+    area.around(sites);
     return scale;
 }
 

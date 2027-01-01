@@ -474,6 +474,8 @@ test "rebuilt highlights keep their colour where cut off ones fade to grey" {
     const warm = @Vector(3, u32){ 65535, 69000, 40960 };
     var sites: rebuilt.Sites = undefined;
     for (&sites, 0..) |*site, i| site.* = i % rebuilt.side < rebuilt.side / 2;
+    var area: rebuilt.Area = undefined;
+    area.around(&sites);
     var faded: [2][3]f32 = undefined;
     for ([_]Scale{ .{}, .rebuilt }) |scale| {
         const samples = try allocator.alloc(Camera, w * h);
@@ -482,7 +484,7 @@ test "rebuilt highlights keep their colour where cut off ones fade to grey" {
         const frame = raw.Prepared{
             .model = .{ .a7iv = .compressed },
             .camera_profile = measured.a7iv,
-            .colour = .{ .storage = samples, .scale = scale, .area = .around(&sites) },
+            .colour = .{ .storage = samples, .scale = scale, .area = &area },
             .width = w,
             .height = h,
             .neutral = neutral,
