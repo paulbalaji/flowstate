@@ -18,6 +18,8 @@ pub const Mosaic = struct {
     neutral: [3]f64,
     /// The codes of these samples and of the frame made from them.
     scale: Scale = .{},
+    /// Measured on the original only, before rebuilding or interpolation.
+    noise: ?@import("raw_noise.zig").Model = null,
 
     /// What every decoder calls on the way to its frame. Rebuilds clipped
     /// colours in place and tells the rest of the app through `found`.
@@ -28,6 +30,7 @@ pub const Mosaic = struct {
         if (grid.stop) |code| mosaic.stop = code;
         // Rebuilt light says nothing about noise any more, so ask before.
         const noise = if (grid.cleaning) |request| try request.measure(mosaic) else null;
+        if (grid.cleaning == null) mosaic.noise = try @import("raw_noise.zig").estimateMosaic(mosaic);
         // A core levelled for a guessed white would take on a tint.
         if (!grid.guessed_white) {
             grid.most = (@as(u32, mosaic.stop - black) * 65535 + (white - black) / 2) / (white - black);

@@ -2451,6 +2451,8 @@ struct Sensor {
     float red, blue, iso, strength, chroma;
     uint shared, low, knee;
     int top;
+    float shot, readNoise, weight;
+    int nearClip;
 };
 
 inline int sample(device const Sample *raw, int i, constant Sensor &s) { return open(raw[i], s.knee); }
@@ -2518,6 +2520,21 @@ inline float4 direction(device const Sample *raw, int i, int y, constant Sensor 
 
 inline int voteIndex(int x, int y, constant Sensor &s) { return y * ((s.width + 1) / 2) + x / 2; }
 inline int margin(int x, int y, constant Sensor &s) { return min(min(x, y), min(s.width-1-x, s.height-1-y)); }
+
+// See Green.pull in bayer.zig. Two of the four diagonal greens are
+// already in the vertical pair of the red or blue site beside this one.
+inline int measuredGreen(device const Sample *raw, int x, int y, int2 vertical, constant Sensor &s) {
+    int i = y * s.width + x;
+    int c = sample(raw, i, s), g = scaled(16 * c, s);
+    if (s.weight == 0 || c >= s.nearClip || margin(x, y, s) < 1) return g;
+    int other = i + (x & 1 ? 1 : -1);
+    int4 v(vertical, sample(raw, other - s.width, s), sample(raw, other + s.width, s));
+    if (any(v >= s.nearClip)) return g;
+    float4 d = float4(v - c);
+    float4 variance = 2 * s.readNoise + s.shot * float4(max(int4(0), v + c - 2 * s.black));
+    float4 weights = saturate((25 - d * d / variance) / 9);
+    return quant(g + s.weight * dot(d, weights), 65535);
+}
 }
 
 kernel void bayerVotes(device const Sample *raw [[buffer(0)]], device float *votes [[buffer(3)]],
@@ -2535,8 +2552,10 @@ kernel void bayerGreen(device const Sample *raw [[buffer(0)]], device Sample *gr
     // Each thread fills a measured green and its red or blue neighbour.
     int y = pos.y, x = 2 * pos.x + (y & 1);
     int i = y * s.width + x, adjacent = y * s.width + (x ^ 1);
-    if ((x ^ 1) < s.width) green[adjacent] = close(scaled(16 * sample(raw, adjacent, s), s), s.knee);
-    if (x >= s.width) return;
+    if (x >= s.width) {
+        green[adjacent] = close(scaled(16 * sample(raw, adjacent, s), s), s.knee);
+        return;
+    }
     int c = sample(raw, i, s), measured = scaled(16 * c, s), most = brightest(s.knee);
     int4 h, v;
     for (int j = 0; j < 4; ++j) {
@@ -2544,6 +2563,7 @@ kernel void bayerGreen(device const Sample *raw [[buffer(0)]], device Sample *gr
         h[j] = sample(raw, y * s.width + mirror(x + offset, s.width), s);
         v[j] = sample(raw, mirror(y + offset, s.height) * s.width + x, s);
     }
+    if ((x ^ 1) < s.width) green[adjacent] = close(measuredGreen(raw, x ^ 1, y, v.xy, s), s.knee);
     if (h.x + h.y + v.x + v.y == 4 * s.top) { green[i] = close(most, s.knee); return; }
     int edge = margin(x, y, s);
     float n = y & 1 ? s.blue : s.red;

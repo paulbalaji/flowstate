@@ -325,7 +325,7 @@ const Patch = struct {
 /// interpolation passes on. The mosaic still holds the samples below black
 /// that the frame has lost, so the two means tell.
 pub fn measure(m: Mosaic, frame: []const Camera) !?Model {
-    var model = try estimateMosaic(m) orelse return null;
+    var model = m.noise orelse try estimateMosaic(m) orelse return null;
     try measureLift(&model, m, frame);
     return model;
 }

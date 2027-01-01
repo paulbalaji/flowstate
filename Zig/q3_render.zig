@@ -198,15 +198,19 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
             try repairBayer(allocator, raw, width, 0, 512);
         }
         if (shadows) |grid| try grid.capture(allocator, raw, width, width, height, 512, 16383, false);
+        const original = if (shadows) |grid| grid.cleaning == null else false;
+        if (!original) {
+            if (model) |m| m.* = try raw_noise.estimateMosaic(.of(raw, width, height, 512, 16383, neutral));
+        }
+        const sensor = try @import("mosaic.zig").Mosaic.init(allocator, raw, width, height, 512, 16383, neutral, shadows);
         var settings = noise;
         if (model) |m| {
-            m.* = try raw_noise.estimateMosaic(.of(raw, width, height, 512, 16383, neutral));
+            if (original) m.* = sensor.noise;
             if (noise.iso == 0 and noise.colour) {
                 settings.iso = raw_noise.q3Iso(m.*);
                 settings.low_iso_colour = settings.iso >= 100 and settings.iso <= 500;
             }
         }
-        const sensor = try @import("mosaic.zig").Mosaic.init(allocator, raw, width, height, 512, 16383, neutral, shadows);
         if (relative)
             try bayer.q3Relative(sensor, frame, settings)
         else

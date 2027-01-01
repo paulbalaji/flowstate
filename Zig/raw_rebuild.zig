@@ -31,6 +31,10 @@ fn share(m: Mosaic, part: f32) u16 {
     return m.black + @as(u16, @intFromFloat(@ceil(part * @as(f32, @floatFromInt(m.stop - m.black)))));
 }
 
+pub fn nearClip(m: Mosaic) u16 {
+    return share(m, nearly);
+}
+
 /// What the untouched samples say.
 const Plan = struct {
     mosaic: Mosaic,
@@ -55,7 +59,7 @@ const Plan = struct {
         var plan = Plan{
             .mosaic = m,
             .cut = share(m, clip),
-            .near = share(m, nearly),
+            .near = nearClip(m),
             .cols = cols,
             .rows = rows,
             .marked = try allocator.alloc(bool, cols * rows),
