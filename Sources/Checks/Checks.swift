@@ -39,14 +39,11 @@ import UniformTypeIdentifiers
         guard CGImageDestinationFinalize(destination) else { throw Failure("Fixture creation failed") }
     }
 
-    static func run() async throws {
+    static func run(root: URL) async throws {
         let manager = FileManager.default
-        let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
         let card = root.appending(path: "DCIM")
         let out = root.appending(path: "Output")
         for dir in [card, out] { try manager.createDirectory(at: dir, withIntermediateDirectories: true) }
-        defer { try? manager.removeItem(at: root) }
-        setenv("FLOWSTATE_HOME", root.path, 1)
         let library = try Project.fixture(at: root.appending(path: ".library"))
         let engine = Imaging(previews: library.previews)
         let input = card.appending(path: "sample.JPG")
@@ -650,18 +647,26 @@ import UniformTypeIdentifiers
         _ = try await (crops, versions, stale)
     }
 
-    static func fileChecks() async throws {
+    static func fileChecks(root: URL) async throws {
         async let settings: Void = apart { root, _ in try await editSettingsChecks(root: root) }
         // Pictures, but the file checks leave a core to spare for them.
         async let tools: Void = apart { try await EditToolChecks.run($0, engine: $1) }
-        try await run()
+        try await run(root: root)
         _ = try await (settings, tools)
     }
 
     static func main() async {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        // Only the earlier-project child needs the home its parent prepared.
+        let child = CommandLine.arguments.dropFirst().first == "--move-earlier"
+        guard child ? ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]?.isEmpty == false : setenv("FLOWSTATE_HOME", root.path, 1) == 0 else {
+            print("FAIL Cannot give the checks a private home")
+            exit(1)
+        }
         reportCrashesHere()
         setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time.
         do {
+            defer { try? FileManager.default.removeItem(at: root) }
             if CommandLine.arguments.dropFirst().first == "--export-memory" { return try await exportMemory() }
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
@@ -692,10 +697,10 @@ import UniformTypeIdentifiers
             switch part {
             case nil:
                 async let pictures: Void = pictureChecks()
-                try await fileChecks()
+                try await fileChecks(root: root)
                 try await pictures
             case "0/2": try await pictureChecks()
-            case "1/2": try await fileChecks()
+            case "1/2": try await fileChecks(root: root)
             case let part?: throw Failure("FLOWSTATE_PART is \(part), not 0/2 or 1/2")
             }
         }

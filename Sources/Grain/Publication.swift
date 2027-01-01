@@ -77,7 +77,13 @@ extension Imaging {
     /// The only way to the Trash. FLOWSTATE_HOME has one of its own, so no check can reach the real one.
     package static func moveToTrash(_ url: URL) throws {
         let manager = FileManager.default
-        guard let home = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] else { return try manager.trashItem(at: url, resultingItemURL: nil) }
+        guard let home = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"], !home.isEmpty else {
+            guard Bundle.main.bundleIdentifier == "com.paulbalaji.flowstate" else {
+                print("FAIL Checks cannot use the real Trash. Set FLOWSTATE_HOME.")
+                exit(1)
+            }
+            return try manager.trashItem(at: url, resultingItemURL: nil)
+        }
         let trash = URL(fileURLWithPath: home).appending(path: "Trash"), stem = url.deletingPathExtension().lastPathComponent
         try manager.createDirectory(at: trash, withIntermediateDirectories: true)
         var place = trash.appending(path: url.lastPathComponent), number = 1
