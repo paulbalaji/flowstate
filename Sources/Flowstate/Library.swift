@@ -347,7 +347,7 @@ final class Library {
         pendingCrop = nil
         guard let updated = cropped(active, with: pending.edits) else { return true }
         saveCrop(active, updated, to: pending.selection, queue: false)
-        if message == nil { return true }
+        if message == nil, self.active?.edits == updated { return true }
         pendingCrop = pending
         return false
     }
@@ -365,7 +365,13 @@ final class Library {
         return keepTool()
     }
 
+    @ObservationIgnored private var reconnecting = Set<Photo.ID>()
+
     private func keepBeforeRelink(_ moving: Set<Photo.ID>) -> Bool {
+        // The destination is verified. A late preview of the old path says
+        // nothing about it, for either the source or an Auto Sync recipient.
+        reconnecting = moving
+        defer { reconnecting = [] }
         if !moving.isDisjoint(with: waitingEdits.keys) {
             retryGesture()
             guard !canRetryGesture else { return false }
@@ -1070,7 +1076,10 @@ final class Library {
     var originalOffline: Bool { active.flatMap(issue(for:)) == .offline }
 
     /// Goes by the last check. A drive can take for ever to answer.
-    private func canEdit(_ photo: Photo) -> Bool { viewer.canEdit(photo, issue: issue(for: photo)) && issue(for: photo) != .offline }
+    private func canEdit(_ photo: Photo) -> Bool {
+        let issue = issue(for: photo)
+        return issue != .offline && viewer.canEdit(photo, issue: issue, reconnecting: reconnecting.contains(photo.id))
+    }
 
     @ObservationIgnored var presence = OriginalPresence()
     @ObservationIgnored private var editCheck = 0
