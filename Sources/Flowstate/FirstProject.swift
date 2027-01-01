@@ -54,7 +54,7 @@ struct FirstProject: View {
     }
 }
 
-/// The photo that comes with the app, read away from the main thread and about as large as it is drawn.
+/// The photo that comes with the app, read away from the main thread at the size it is drawn.
 struct FirstPhoto: View {
     let dropping: Bool
     @Environment(\.workspaceAppearance) private var appearance
@@ -64,9 +64,7 @@ struct FirstPhoto: View {
     var body: some View {
         let frame = appearance.frame, inset = frame.photoInset
         GeometryReader { area in
-            let width = min(area.size.width - 2 * inset.width, (area.size.height - 2 * inset.height) * 1.5) * scale
-            // Resizing the window doesn't read it again for every point.
-            let steps = Int((width / 256).rounded(.up))
+            let width = Int((min(area.size.width - 2 * inset.width, (area.size.height - 2 * inset.height) * 1.5) * scale).rounded(.up))
             // Not a Group, which starts no task while it is empty.
             ZStack {
                 if let photo {
@@ -75,8 +73,8 @@ struct FirstPhoto: View {
             }
             .padding(.horizontal, inset.width).padding(.vertical, inset.height)
             .frame(width: area.size.width, height: area.size.height)
-            .task(id: steps) {
-                if let read = await Self.read(steps * 256), !Task.isCancelled { photo = read }
+            .task(id: width) {
+                if let read = await Self.read(width), !Task.isCancelled { photo = read }
             }
         }
         .modifier(PanelSurface(dark: Self.backdrop, kind: .stage))
