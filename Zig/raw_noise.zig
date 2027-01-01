@@ -503,20 +503,26 @@ const Patches = struct {
 /// differences cancel constant colour and linear gradients. Compare the
 /// quieter patches in two brightness bands, rejecting black and clipping.
 pub fn estimate(m: Mosaic) ?Model {
-    return estimatePatches(u16, m.samples, m.width, m.black, m.white, m.scale);
+    return estimateCrop(m, 0, 0, m.width, m.height);
+}
+
+/// The same RGGB squares as the cropped camera frame, before its measured
+/// greens change. The rectangle starts on red and lies inside the mosaic.
+pub fn estimateCrop(m: Mosaic, x: usize, y: usize, w: usize, h: usize) ?Model {
+    return estimatePatches(u16, m.samples[y * m.width + x ..], m.width, w, h, m.black, m.white, m.scale);
 }
 
 // With no calibrated gain or noise profile, measure the camera RGB that
 // the preview will actually average. Keep the same two-pixel spacing to
 // reduce correlation between interpolated neighbours.
 pub fn estimateCamera(pixels: []const Camera, w: usize, codes: Scale) ?Model {
-    return estimatePatches(Camera, pixels, w, 0, 65535, codes);
+    if (w == 0) return null;
+    return estimatePatches(Camera, pixels, w, w, pixels.len / w, 0, 65535, codes);
 }
 
-fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u16, white: u16, codes: Scale) ?Model {
+fn estimatePatches(comptime Pixel: type, raw: []const Pixel, stride: usize, w: usize, h: usize, black: u16, white: u16, codes: Scale) ?Model {
     const side = 32;
-    if (w < side or raw.len / w < side or white <= black) return null;
-    const h = raw.len / w;
+    if (w < side or h < side or white <= black) return null;
     const scale = 1 / @as(f64, @floatFromInt(white - black));
     var model = Model{ .a = undefined, .b = undefined };
     for (0..3) |c| {
@@ -530,9 +536,9 @@ fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u1
                 var ss: f64 = 0;
                 for (0..8) |j| {
                     for (0..8) |i| {
-                        const k = (top + 4 * j) * w + left + 4 * i;
+                        const k = (top + 4 * j) * stride + left + 4 * i;
                         var square: [4]u16 = undefined;
-                        for (&square, [_]usize{ k, k + 2, k + 2 * w, k + 2 * w + 2 }) |*v, at| v.* = if (Pixel == u16) raw[at] else raw[at][c].stored;
+                        for (&square, [_]usize{ k, k + 2, k + 2 * stride, k + 2 * stride + 2 }) |*v, at| v.* = if (Pixel == u16) raw[at] else raw[at][c].stored;
                         const a, const b, const d, const e = @as([4]f64, @as(@Vector(4, f64), @floatFromInt(codes.many(4, square))));
                         if (@max(a, b, d, e) >= @as(f64, @floatFromInt(white))) continue :next;
                         sum += a + b + d + e;

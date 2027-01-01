@@ -1142,10 +1142,20 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64, found: ?*Grid
         try mosaicCorrections(raw, 51009, g, red, active);
         reflect(u16, active, g.w, red);
         const bayer = @import("bayer.zig");
-        const mosaic = try @import("mosaic.zig").Mosaic.init(allocator, active, g.w, g.h, 0, 65535, neutral, found);
-        // Both frames use the same colour calibration. Sample the recorded
-        // greens here if interpolation will change them in the first frame.
-        if (bayer.pullsGreen(mosaic)) measured.* = noise.estimate(mosaic) orelse mosaic.original.?.noise;
+        var mosaic = try Mosaic.init(allocator, active, g.w, g.h, 0, 65535, neutral, found);
+        if (bayer.pullsGreen(mosaic)) {
+            // Both frames share a calibration. Match estimateCamera's sites
+            // before interpolation, or preserve its inputs if we can't.
+            if (red == 0 and (g.x | g.y) & 1 == 0 and raw.find(51022) == null)
+                measured.* = noise.estimateCrop(mosaic, g.x, g.y, g.cols, g.rows);
+            if (measured.* == null) {
+                // noiseModel can reject a profile with a positive floor
+                // in all three channels in favour of the camera estimate.
+                const recorded = noise.fromDng(raw) catch null;
+                if (recorded == null or @min(recorded.?.b[0], recorded.?.b[1], recorded.?.b[2]) > 0)
+                    mosaic.original = null;
+            }
+        }
         try bayer.rggb(mosaic, camera);
     }
     reflect(Camera, camera, g.w, red);

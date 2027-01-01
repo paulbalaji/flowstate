@@ -45,17 +45,25 @@ fn distance(photo: *const Noisy, frame: *const raw.Prepared, samples: []const sa
 }
 
 test "the cleaned frame keeps its noise calibration when the original greens change" {
-    const photo = try Noisy.init(false);
-    defer photo.deinit();
-    const frame = try prepare(&photo.bytes);
-    defer raw.sg_raw_release(frame);
-    const pair = try clean(frame, &photo.bytes);
-    defer raw.sg_raw_release(pair);
-    // Without a NoiseProfile the camera estimate samples measured sites.
-    // The reference decode keeps them all, including the noisy greens.
-    const reference = try @import("dng_reader.zig").prepare(try @import("dng_warp.zig").Ifd.root(&photo.bytes), null);
-    defer std.heap.page_allocator.free(reference.colour.storage);
-    try t.expectEqual(reference.noise.?, pair.noise.?);
+    const dng = @import("dng_warp.zig");
+    for ([_][2]u32{ .{ 0, w | h << 16 }, .{ 2, 96 | 80 << 16 }, .{ 1, 96 | 80 << 16 }, .{ 0, 16 | 16 << 16 } }) |crop| {
+        const photo = try Noisy.init(false);
+        defer photo.deinit();
+        const data = &photo.bytes;
+        const at = 10 + 12 * @as(usize, data[8]);
+        dng.field(data, at, .little, 50719, 3, 2, crop[0]);
+        dng.field(data, at + 12, .little, 50720, 3, 2, crop[1]);
+        data[8] += 2;
+        const frame = try prepare(&photo.bytes);
+        defer raw.sg_raw_release(frame);
+        const pair = try clean(frame, &photo.bytes);
+        defer raw.sg_raw_release(pair);
+        // Without a NoiseProfile the camera estimate samples measured sites.
+        // The reference decode keeps them all, including the noisy greens.
+        const reference = try @import("dng_reader.zig").prepare(try dng.Ifd.root(&photo.bytes), null);
+        defer std.heap.page_allocator.free(reference.colour.storage);
+        try t.expectEqual(reference.noise, pair.noise);
+    }
 }
 
 test "a second decode gives the cleaned frame, in the codes of the first" {
