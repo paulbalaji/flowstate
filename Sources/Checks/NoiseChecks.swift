@@ -22,6 +22,7 @@ extension Checks {
                 sizes.append(Small(width: width, height: height, cropped: cropped, known: edge.isMultiple(of: 2) == cropped))
             }
         }
+        sizes.append(Small(width: 40, height: 40, cropped: false, known: true))
         // Fit makes these smaller. Straddle the metering, measurement and cleaning cut-offs in both directions.
         for edge in [1, 2, 7, 8, 33, 34, 39, 40] {
             for (width, height) in [(edge, 2999), (2999, edge)] { sizes.append(Small(width: width, height: height, cropped: false, known: false)) }
