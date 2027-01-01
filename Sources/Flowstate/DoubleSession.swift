@@ -58,7 +58,7 @@ extension Library {
     private var places = [[Photo.ID]: Place]()
     /// A small copy of every photo that was shown, and all pixels of the two in the picture.
     private var lights = [Photo.ID: DoubleExposure.Light]()
-    @ObservationIgnored private var originals = [Photo.ID: DoubleExposure.Light]()
+    @ObservationIgnored private(set) var originals = [Photo.ID: DoubleExposure.Light]()
     /// As many copies as memory should hold, the last used first.
     @ObservationIgnored private var recent = [Photo.ID]()
     @ObservationIgnored private var before: (share: Double, place: Place)?
@@ -217,6 +217,7 @@ extension Library {
     // The last picture stays for a moment, so that stepping through photos doesn't flicker.
     private func load() {
         loading?.cancel()
+        finishing?.cancel()
         failure = ""
         let pair = [frame, second]
         originals = originals.filter { id, _ in pair.contains { $0.id == id } }

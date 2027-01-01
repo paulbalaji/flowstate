@@ -2,6 +2,7 @@ import AppKit
 import UniformTypeIdentifiers
 @testable import Flowstate
 @testable import Grain
+import os
 
 enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", slivers = "Double slivers", removal = "Double removal", follows = "Double follows", crash = "Double crash" }
 
@@ -364,6 +365,34 @@ func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
         try stage.click("Merge")
         try waitFor("The merge did not end: \(lib.status)") { lib.job == nil }
     }
+
+    // Somebody steps on while an original is being read for the finished picture. It doesn't stay in memory as a third.
+    try shoot.double(["Couple.dng", "Cove.dng", "Swans.dng", "Wall.jpg"])
+    try shoot.settled()
+    try stage.key(124, "\u{f703}")
+    let swans = try shoot.photo("Swans.dng").id
+    try waitFor("Swans.dng never lay over it") { try shoot.session.shown?.photos.last == swans }
+    // What is read from now on waits until its gate opens.
+    let gates = ["Swans.dng": DispatchSemaphore(value: 0), "Wall.jpg": DispatchSemaphore(value: 0)], asked = OSAllocatedUnfairLock(initialState: Set<String>())
+    PhotoBudget.asking = { url in
+        guard let gate = gates[url.lastPathComponent] else { return }
+        asked.withLock { _ = $0.insert(url.lastPathComponent) }
+        gate.wait()
+        gate.signal()
+    }
+    defer { PhotoBudget.asking = { _ in }; for gate in gates.values { gate.signal() } }
+    try waitFor("Nobody read Swans.dng for the finished picture") { asked.withLock { $0.contains("Swans.dng") } }
+    try stage.key(124, "\u{f703}")
+    try waitFor("Nobody read Wall.jpg") { asked.withLock { $0.contains("Wall.jpg") } }
+    gates["Swans.dng"]?.signal()
+    let start = ContinuousClock.now
+    try waitFor("The clock stands") { start.duration(to: .now) > .milliseconds(500) }
+    gates["Wall.jpg"]?.signal()
+    try shoot.settled()
+    guard try shoot.session.second.name == "Wall.jpg", try shoot.session.originals.count == 2 else { throw Failure("\(try shoot.session.originals.count) originals wait for \(try shoot.session.second.name)") }
+    PhotoBudget.asking = { _ in }
+    try stage.click("Cancel")
+    try shoot.closed("Cancel")
 
     // A photo that can't be read says why. The next one works again.
     let wall = try shoot.photo("Wall.jpg").url, bytes = try Data(contentsOf: wall)
