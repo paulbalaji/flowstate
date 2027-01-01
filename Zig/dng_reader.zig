@@ -916,6 +916,45 @@ pub const Site = enum { original, listed, filled };
 const Defects = struct {
     marker: ?u16 = null,
     sites: []Site = &.{},
+    edges: std.ArrayList(Edge) = .empty,
+
+    const Edge = struct {
+        row: u16,
+        left: u16,
+        right: u16,
+        delta: i16,
+
+        fn before(_: void, a: Edge, b: Edge) bool {
+            return a.row < b.row;
+        }
+    };
+
+    fn deinit(self: *Defects) void {
+        allocator.free(self.sites);
+        self.edges.deinit(allocator);
+    }
+
+    // Sweep the union once, however many rectangles cover a pixel. Each
+    // record takes 16 bytes in a tag of at most 2^32 bytes, so i32 suffices.
+    fn markRectangles(self: Defects, g: Geometry) !void {
+        var edges = self.edges.items;
+        if (edges.len == 0) return;
+        std.sort.heap(Edge, edges, {}, Edge.before);
+        const changes = try allocator.alloc(i32, g.width + 1);
+        defer allocator.free(changes);
+        @memset(changes, 0);
+        for (edges[0].row..edges[edges.len - 1].row) |row| {
+            while (edges[0].row == row) : (edges = edges[1..]) {
+                changes[edges[0].left] += edges[0].delta;
+                changes[edges[0].right] -= edges[0].delta;
+            }
+            var depth: i32 = 0;
+            for (self.sites[row * g.width ..][0..g.width], changes[0..g.width]) |*site, change| {
+                depth += change;
+                if (depth != 0) site.* = .listed;
+            }
+        }
+    }
 
     fn add(self: *Defects, op: Opcodes.Op, g: Geometry, red: usize, check: bool) !void {
         if (op.id == 4) {
@@ -935,10 +974,11 @@ const Defects = struct {
             self.sites = try allocator.alloc(Site, g.width * g.height);
             @memset(self.sites, .original);
         }
-        _ = try markListed(op.data, g, red, self.sites);
+        _ = try markListed(op.data, g, red, self);
     }
 
     fn apply(self: Defects, g: Geometry, red: usize, samples: []u16, black: u16) !void {
+        try self.markRectangles(g);
         const start = g.top * g.width + g.left;
         const repair = Repair{
             .raw = samples[start..],
@@ -1011,7 +1051,7 @@ const Defects = struct {
     }
 };
 
-fn markListed(data: []const u8, g: Geometry, red: usize, sites: ?[]Site) !bool {
+fn markListed(data: []const u8, g: Geometry, red: usize, defects: ?*Defects) !bool {
     const stored = red ^ ((g.top & 1) * 2 + (g.left & 1));
     if (data.len < 12) return error.InvalidOpcode;
     if (dng.word(data, .big) != stored) return error.UnsupportedDefectPattern;
@@ -1026,9 +1066,15 @@ fn markListed(data: []const u8, g: Geometry, red: usize, sites: ?[]Site) !bool {
         const right: usize = if (i < points) x + 1 else dng.word(rest[12..], .big);
         rest = rest[if (i < points) @as(usize, 8) else 16..];
         if (y >= bottom or x >= right or bottom > g.height or right > g.width) return error.InvalidOpcode;
-        if (sites) |mask| for (y..bottom) |row| {
-            @memset(mask[row * g.width + x .. row * g.width + right], .listed);
-        };
+        const d = defects orelse continue;
+        if (i < points) {
+            d.sites[y * g.width + x] = .listed;
+        } else {
+            try d.edges.appendSlice(allocator, &.{
+                .{ .row = @intCast(y), .left = @intCast(x), .right = @intCast(right), .delta = 1 },
+                .{ .row = @intCast(bottom), .left = @intCast(x), .right = @intCast(right), .delta = -1 },
+            });
+        }
     }
     return points + rectangles != 0;
 }
@@ -1108,7 +1154,7 @@ pub fn q3Defects(raw: Ifd, w: usize, h: usize, samples: ?[]u16, repairs: ?*Repai
 fn correctMosaic(raw: Ifd, tag: u16, g: Geometry, red: usize, samples: ?[]u16, comptime q3: bool) !void {
     var list = Opcodes.open(raw, tag, g);
     var defects = Defects{};
-    defer allocator.free(defects.sites);
+    defer defects.deinit();
     var scan = list;
     while (try scan.next(g, tag)) |op| {
         if (op.id != 4 and op.id != 5) {
@@ -1615,7 +1661,7 @@ test "DNG constant defects use the active CFA even when the optional opcode disa
 
 fn badPixels(data: []const u8, g: Geometry, red: usize, samples: []u16) !void {
     var defects = Defects{};
-    defer allocator.free(defects.sites);
+    defer defects.deinit();
     try defects.add(.{ .id = 5, .data = data, .optional = false }, g, red, false);
     try defects.apply(g, red, samples, 0);
 }
