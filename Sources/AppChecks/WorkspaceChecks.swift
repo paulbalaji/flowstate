@@ -358,6 +358,7 @@ private let longerChecks = [
         check("Paste of a balance copied before the read works after Undo removal and restoring History") { try walks.pasteBalanceCopiedBeforeRead() }
         check("Locate Original keeps Crop while RAW white balance is pending") { try walks.locateDuringEdit(crop: true, raw: true) }
         check("Locate Original keeps held Exposure while RAW white balance is pending") { try walks.locateDuringEdit(crop: false, raw: true) }
+        check("Locate Original keeps held Exposure after As Shot resolves") { try walks.locateDuringEdit(crop: false, raw: true, readsBeforeLocate: true) }
         check("Locate Original keeps the open crop as one Undo step") { try walks.locateDuringEdit(crop: true) }
         check("Locate Original keeps the held slider as one Undo step") { try walks.locateDuringEdit(crop: false) }
         check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
@@ -478,6 +479,7 @@ private let longerChecks = [
     check("A virtual copy that comes back after Update has the new file’s frame and recipe, and its own edits") { try checkDoubles(root, .removal) }
     check("Copied settings, a held slider and exports follow a double exposure to the file that Update writes") { try checkDoubles(root, .follows) }
     check("Update holds Exposure while the copy’s balance is pending") { try checkDoubles(root, .balance) }
+    check("Update keeps held Exposure after As Shot resolves") { try checkDoubles(root, .resolvedBalance) }
     check("A crash right before or after Update saves leaves a whole double exposure, and no folder offers the other file") { try checkDoubles(root, .crash) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
