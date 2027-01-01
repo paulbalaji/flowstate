@@ -388,7 +388,16 @@ package actor Imaging {
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
-    private typealias HeldPicture = (digest: String, stamp: FileStamp, url: URL, frame: CIImage, original: CIImage?)
+    private struct HeldPicture {
+        let digest: String
+        var stamp: FileStamp
+        let url: URL
+        let frame: CIImage
+        var original: CIImage?
+        let orientation: Int?
+        var verified = false
+        let id = UUID()
+    }
     private var activePicture: HeldPicture?
     // A step away and back needs the reduced picture, never a second full original.
     private var previousPicture: HeldPicture?
@@ -1182,8 +1191,8 @@ package actor Imaging {
 
     private func heldPicture(_ photo: Photo) -> HeldPicture? {
         guard engine.readFailure(photo) == nil else { return nil }
-        if let activePicture, activePicture.digest == photo.digest, activePicture.url == photo.url { return activePicture }
-        if let previousPicture, previousPicture.digest == photo.digest, previousPicture.url == photo.url { return previousPicture }
+        if let activePicture, activePicture.verified, activePicture.digest == photo.digest, activePicture.url == photo.url { return activePicture }
+        if let previousPicture, previousPicture.verified, previousPicture.digest == photo.digest, previousPicture.url == photo.url { return previousPicture }
         return nil
     }
 
@@ -1205,35 +1214,72 @@ package actor Imaging {
         return false
     }
 
-    func picturePreview(_ photo: Photo, retainingOriginal: Bool = false) async throws -> CIImage? {
+    func picturePreview(_ photo: Photo, retainingOriginal: Bool = false,
+                        recheck: @Sendable (FileStamp, Photo) async throws -> FileStamp? = {
+                            try await $0.recheckOriginal($1.url, digest: $1.digest)
+                        }) async throws -> CIImage? {
         guard let stamp = try await photo.askStamp() else { return nil }
-        let ready = activePicture.flatMap { $0.digest == photo.digest && $0.stamp == stamp && $0.url == photo.url ? $0 : nil }
-        if let ready, !retainingOriginal || ready.original != nil { return ready.frame }
-        if let activePicture, activePicture.url != photo.url {
-            previousPicture = activePicture
-            previousPicture?.original = nil
+        func active() -> HeldPicture? {
+            activePicture.flatMap { $0.digest == photo.digest && $0.stamp == stamp && $0.url == photo.url ? $0 : nil }
         }
-        activePicture = nil
+        if let ready = active() {
+            if !retainingOriginal || ready.original != nil {
+                if ready.verified { return ready.frame }
+                return try await finishPicture(ready, photo: photo, recheck: recheck)
+            }
+        } else {
+            if let activePicture, activePicture.url != photo.url, activePicture.verified {
+                previousPicture = activePicture
+                previousPicture?.original = nil
+            }
+            activePicture = nil
+        }
         let data = try await engine.read(photo, limit: Int(memory / 4))
+        // Fit and the histogram can both be waiting for the same original.
+        // A drag after export may also need to restore its full-size image.
+        let ready = active()
+        if let ready, !retainingOriginal || ready.original != nil {
+            return try await finishPicture(ready, photo: photo, recheck: recheck)
+        }
         let (original, orientation) = try decodedPicture(photo.url, data: data, readOrientation: photo.exifOrientation == nil)
         let frame = try ready?.frame ?? reducedPicture(original, edge: 2048)
-        // The file can be swapped after it was hashed.
-        guard let current = try await stamp.recheckOriginal(photo.url, digest: photo.digest) else { throw Failure.changedOriginal }
-        try Task.checkCancellation()
-        photo.verifiedOrientation(orientation)?.publish()
-        if original !== frame, let saved = file(neutralKey(photo, lens: true)),
+        let picture = HeldPicture(digest: photo.digest, stamp: stamp, url: photo.url, frame: frame,
+                                  original: original, orientation: orientation)
+        activePicture = picture
+        return try await finishPicture(picture, photo: photo, recheck: recheck)
+    }
+
+    private func finishPicture(_ picture: HeldPicture, photo: Photo,
+                               recheck: @Sendable (FileStamp, Photo) async throws -> FileStamp?) async throws -> CIImage {
+        do {
+            guard let current = try await recheck(picture.stamp, photo) else { throw Failure.changedOriginal }
+            try Task.checkCancellation()
+            if activePicture?.id == picture.id {
+                activePicture?.stamp = current
+                if activePicture?.verified == true { return picture.frame }
+                activePicture?.verified = true
+            }
+        } catch is CancellationError {
+            // A waiting view can finish verifying and saving this decode.
+            throw CancellationError()
+        } catch {
+            if activePicture?.id == picture.id { activePicture = nil }
+            throw error
+        }
+        photo.verifiedOrientation(picture.orientation)?.publish()
+        if picture.original !== picture.frame, let saved = file(neutralKey(photo, lens: true)),
            !FileManager.default.fileExists(atPath: saved.path) {
             var base = photo
             base.edits = photo.initialEdits
-            try? savePreview(savedPicture(frame), for: base, to: saved)
+            try? savePreview(savedPicture(picture.frame), for: base, to: saved)
         }
-        activePicture = (photo.digest, current, photo.url, frame, original)
-        return frame
+        return picture.frame
     }
 
     func activeOriginal(_ photo: Photo) async -> CIImage? {
-        guard let activePicture, activePicture.digest == photo.digest, activePicture.url == photo.url,
-              activePicture.stamp == (try? await photo.askStamp()) else { return nil }
+        let stamp = try? await photo.askStamp()
+        guard let activePicture, activePicture.verified, activePicture.digest == photo.digest,
+              activePicture.url == photo.url, activePicture.stamp == stamp else { return nil }
         return activePicture.original
     }
 

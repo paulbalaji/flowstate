@@ -79,6 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Detail** and **Contrast** no longer show under Noise Reduction for RAW photos that use the new one. Their values stay in your photos, presets and copied settings.
 - The first time you use Noise on a photo, flowstate reads the original again. If its drive is away, the photo stays on screen and a label says that Noise is approximate or still the earlier one. If the photo can’t follow while you hold the slider, the slider goes back to the last value you saw. A quick release keeps the new value, and the label says **Showing the earlier Noise** until the drive is back.
 - With the filmstrip open, Grid finishes showing edited RAW photos sooner after **Sync** or applying a preset.
+- JPEG, HEIC, PNG and TIFF photos open faster in **Develop** and use less memory while they do.
 
 ### Fixed
 
