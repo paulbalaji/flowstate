@@ -69,7 +69,7 @@ pub const Cache = struct {
         if (self.stage == null) return .texture;
         // Pass order differs from the field order in the C struct.
         // Enabling grain can enlarge a small crop to its display size.
-        var earliest: ?Stage = if ((settings.grain == 0) != (self.settings.grain == 0) and settings.edge != 0) .vertical else null;
+        var earliest: ?Stage = if (@import("grain.zig").on(settings) != @import("grain.zig").on(self.settings) and settings.edge != 0) .vertical else null;
         for (std.enums.values(Stage), self.mask_changes, @import("masks.zig").changes(settings.masks)) |key, old, now| {
             if (old != now) {
                 if (earliest == null or @backingInt(key) < @backingInt(earliest.?)) earliest = key;

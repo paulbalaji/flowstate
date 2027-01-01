@@ -39,7 +39,7 @@ extension Edits {
     ]
 
     // The curve points live only for the call. Edge 0 keeps the original size.
-    package func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false, prepared: MaskSet? = nil,
+    package func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false, profileApplied: Bool = false, prepared: MaskSet? = nil,
                                _ body: (UnsafePointer<sg_develop_settings>) throws -> T) throws -> T {
         var settings = sg_develop_settings()
         sg_develop_defaults(&settings)
@@ -49,11 +49,15 @@ extension Edits {
         if let reason = masks?.brushFailure { throw Failure(reason) }
         tone(&settings)
         let film = profile.film
-        let printFilm = raw && (film?.strength ?? 0) > 0
+        let printFilm = (raw || profileApplied) && (film?.strength ?? 0) > 0
         colour(&settings, printFilm: printFilm)
         var table: FilmTable?
         defer { withExtendedLifetime(table) {} }
-        if printFilm, let film {
+        if let film {
+            settings.film_grain = sg_film_grain(film.key.rawValue, Float(film.grain))
+            if profileApplied && film.key.monochrome { settings.film.mono = 1 }
+        }
+        if printFilm, !profileApplied, let film {
             let mix = ColourEdits.names.map { Float(film.key.monochrome ? colour?.grayMixer?[$0] ?? 0 : 0) }
             let active = try FilmTable.get(film, mix: mix)
             table = active

@@ -247,7 +247,7 @@ pub const Plan = struct {
         const requested: f64 = @floatFromInt(s.edge);
         // Draw fine grain at the requested size, within the original
         // canvas. A zero edge always means the native crop, also at 1:1.
-        const enlarge = s.grain > 0 and requested > edge and fraction < 1;
+        const enlarge = @import("grain.zig").on(s) and requested > edge and fraction < 1;
         const limit = if (enlarge) @min(requested, extent) else requested;
         const resize = enlarge or (limit > 0 and limit < edge);
         const aspect = if (!enlarge) pair(crop.width, crop.height) else if (s.turns % 2 == 0) bounds else pair(bounds[1], bounds[0]);

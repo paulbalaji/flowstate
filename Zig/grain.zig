@@ -19,6 +19,58 @@ fn noise(x: u32, y: u32, seed: u32) f32 {
 
 const Weight = @Vector(2, f32);
 
+pub const Film = extern struct { amount: f32 = 0, size: f32 = 0, kind: u32 = 0 };
+
+pub export fn sg_film_grain(name: [*:0]const u8, amount: f32) Film {
+    const key = std.meta.stringToEnum(@import("film.zig").Key, std.mem.span(name)) orelse return .{};
+    const full: f32 = switch (key) {
+        .n1 => 8,
+        .n6 => 20,
+        .n8, .n9, .c3, .s1, .s2, .b2 => 12,
+        .s4, .b4 => 16,
+        .b1 => 28,
+        .b3 => 32,
+    };
+    return .{
+        .amount = full * amount / 100,
+        .size = switch (key) {
+            .n1, .n9, .c3, .b2 => 0,
+            else => 10,
+        },
+        .kind = if (@tagName(key)[0] == 'b') 1 else 3,
+    };
+}
+
+pub fn on(s: Settings) bool {
+    return s.grain != 0 or s.film_grain.amount != 0;
+}
+
+/// Above Size 25 the panel's grain softens the picture and reads around a
+/// pixel. All other grain needs the place and the pixel alone.
+pub fn softens(s: Settings) bool {
+    return s.grain != 0 and s.size > 25;
+}
+
+/// The settings each layer of grain is drawn with, the panel's first.
+pub const Layers = struct {
+    items: [2]Settings,
+    films: [2]bool,
+    count: usize,
+
+    pub fn init(s: Settings) Layers {
+        var out = Layers{ .items = .{ s, s }, .films = .{ false, false }, .count = 0 };
+        if (s.grain != 0) out.count = 1;
+        const film = s.film_grain;
+        if (film.amount != 0) {
+            const own = &out.items[out.count];
+            own.grain, own.size, own.roughness, own.grain_type = .{ film.amount, film.size, 50, film.kind };
+            out.films[out.count] = true;
+            out.count += 1;
+        }
+        return out;
+    }
+};
+
 // Only the three taps at either end can differ from the interior.
 // Calculate them once per axis for both the CPU and Metal.
 pub const Span = extern struct {
@@ -130,29 +182,30 @@ pub const FieldKey = struct {
     native_edge: usize,
     size: f32,
     grain_type: u32,
+    film: bool,
 
-    pub fn init(width: usize, height: usize, edge: usize, native_edge: usize, s: Settings) FieldKey {
-        return .{ .width = width, .height = height, .edge = edge, .native_edge = native_edge, .size = s.size, .grain_type = s.grain_type };
+    pub fn init(width: usize, height: usize, edge: usize, native_edge: usize, s: Settings, own: bool) FieldKey {
+        return .{ .width = width, .height = height, .edge = edge, .native_edge = native_edge, .size = s.size, .grain_type = s.grain_type, .film = own };
     }
 };
 
 pub const Field = struct {
     values: [][2]f32 = &.{},
-    key: ?FieldKey = null,
+    keys: ?[2]?FieldKey = null,
 
     pub fn deinit(self: *Field) void {
         std.heap.page_allocator.free(self.values);
     }
 
-    fn prepare(self: *Field, key: FieldKey) !bool {
-        if (self.key) |old| if (std.meta.eql(old, key)) return true;
-        const area = key.width * key.height;
+    fn prepare(self: *Field, keys: [2]?FieldKey, count: usize) !bool {
+        if (self.keys) |old| if (std.meta.eql(old, keys)) return true;
+        const area = count * keys[0].?.width * keys[0].?.height;
         if (self.values.len != area) {
             const values = try std.heap.page_allocator.alloc([2]f32, area);
             self.deinit();
             self.values = values;
         }
-        self.key = key;
+        self.keys = keys;
         return false;
     }
 };
@@ -160,32 +213,39 @@ pub const Field = struct {
 const Grain = struct {
     field: ?[][2]f32,
     columns: []const [2]Span,
-    layers: [2]Layer,
-    taper: f32,
-    slope: f32,
+    plans: []const Plan,
 
     fn rows(g: Grain, pic: *Picture, first: usize, end: usize) void {
+        const count = g.plans.len;
         for (first..end) |y| {
-            const ys = [2]Span{ Span.init(pic.origin[1] + y, g.layers[0]), Span.init(pic.origin[1] + y, g.layers[1]) };
+            var ys: [2][2]Span = undefined;
+            for (g.plans, ys[0..count]) |plan, *spans| spans.* = .{ Span.init(pic.origin[1] + y, plan.layers[0]), Span.init(pic.origin[1] + y, plan.layers[1]) };
             for (pic.rows(y, y + 1), 0..) |*rgb, x| {
-                const i = y * pic.width + x;
-                var amount: f32 = 0;
-                var dye: f32 = 0;
-                inline for (g.layers, 0..) |layer, k| {
-                    const value = if (g.columns.len == 0) g.field.?[i][k] else layer.average(g.columns[x][k], ys[k]);
-                    if (g.columns.len != 0) {
-                        if (g.field) |field| field[i][k] = value;
+                const light = local.light(rgb.*);
+                var amounts: [2]f32 = @splat(0);
+                var dyes: [2]f32 = @splat(0);
+                var densities: [2]f32 = undefined;
+                for (g.plans, 0..) |plan, j| {
+                    const i = (y * pic.width + x) * count + j;
+                    inline for (plan.layers, 0..) |layer, k| {
+                        const value = if (g.columns.len == 0) g.field.?[i][k] else layer.average(g.columns[x * count + j][k], ys[j][k]);
+                        if (g.columns.len != 0) {
+                            if (g.field) |field| field[i][k] = value;
+                        }
+                        amounts[j] += layer.amplitude * value;
+                        dyes[j] += layer.dye * value;
                     }
-                    amount += layer.amplitude * value;
-                    dye += layer.dye * value;
+                    densities[j] = 1 + plan.slope * (light - 0.45);
                 }
-                const density = 1 + g.slope * (local.light(rgb.*) - 0.45);
                 // Keep the dye variation nearly neutral in ProPhoto luminance.
                 for (rgb, [3]f32{ 0.48, -0.194, 1 }) |*c, tint| {
                     if (c.* <= 0 or c.* >= 1) continue;
                     const root = @sqrt(c.*);
-                    const fade = @min(1, g.taper * @min(root, 1 - root));
-                    const delta = (amount + dye * tint) * density * root * (1 + 1.6 * @sqrt(root)) * fade;
+                    var delta: f32 = 0;
+                    for (g.plans, 0..) |plan, j| {
+                        const fade = @min(1, plan.taper * @min(root, 1 - root));
+                        delta += (amounts[j] + dyes[j] * tint) * densities[j] * root * (1 + 1.6 * @sqrt(root)) * fade;
+                    }
                     // Compress only the tails. A large negative sample on
                     // skin or sky must not punch a black hole in one channel.
                     const room = if (delta < 0) c.* else 1 - c.*;
@@ -243,7 +303,7 @@ pub const Plan = struct {
         return value / (1 + 0.15 * @max(0, value - 1));
     }
 
-    pub fn init(output_edge: usize, native_edge: usize, s: Settings) !Plan {
+    pub fn init(output_edge: usize, native_edge: usize, s: Settings, own: bool) !Plan {
         if (!(s.size >= 0 and s.size <= 100 and s.roughness >= 0 and s.roughness <= 100 and s.grain > 0 and s.grain <= 100) or output_edge == 0 or output_edge > std.math.maxInt(i32)) return error.InvalidPicture;
         if (s.grain_type >= textures.len) return error.InvalidPicture;
         const texture = textures[s.grain_type];
@@ -273,7 +333,7 @@ pub const Plan = struct {
         const coarse = amount * mix * 0.044 / std.math.pow(f32, 0.08 + 0.92 * t, 0.42);
         // Rotate the two independent fields a quarter turn for dye clouds.
         // This gives colour a different pattern without a third noise pass.
-        const dye = if (s.black_and_white or !std.mem.allEqual(f32, &s.grey_mix, 0)) 0 else texture.colour;
+        const dye = if (s.film.mono != 0 or s.black_and_white or !std.mem.allEqual(f32, &s.grey_mix, 0)) 0 else texture.colour;
         const softness = @max(texture.softness, @min(0.85, 2 * coarse_size));
         // A common pitch keeps the two grain diameters close at large
         // sizes. The remaining spread sets their response to Roughness.
@@ -289,36 +349,44 @@ pub const Plan = struct {
         const sharpness = std.math.lerp(texture.sharpness, 0.20, fine_mix);
         const clump = texture.clump * @max(0, 1 - 2 * growth);
         const layers = [2]Layer{
-            Layer.init(fine_cell, sharpness, surround, softness, fine, dye * coarse, edge, native, 0x73696c76),
-            Layer.init(coarse_cell, 0.20 * @exp(-6 * field) - clump, surround, softness, coarse, -dye * fine, edge, native, 0x67726169),
+            Layer.init(fine_cell, sharpness, surround, softness, fine, dye * coarse, edge, native, if (own) 0x66696c6d else 0x73696c76),
+            Layer.init(coarse_cell, 0.20 * @exp(-6 * field) - clump, surround, softness, coarse, -dye * fine, edge, native, if (own) 0x73746f63 else 0x67726169),
         };
         return .{ .layers = layers, .radius = radius, .slope = texture.slope, .taper = 0.54 / @sqrt(fine * fine + coarse * coarse) };
     }
 };
 
 pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
-    if (s.grain == 0) return;
+    if (!on(s)) return;
     const edge = if (pic.grain_edge == 0) @max(pic.width, pic.height) else pic.grain_edge;
-    const plan = try Plan.init(edge, pic.full_long_edge, s);
-    if (plan.radius > 0) {
-        try local.window(pic, scratch, plan.radius / pic.scale(), Soften{});
-        try local.window(pic, scratch, plan.radius / pic.scale(), Soften{});
+    const layers = Layers.init(s);
+    const count = layers.count;
+    var plans: [2]Plan = undefined;
+    var keys: [2]?FieldKey = .{ null, null };
+    for (layers.items[0..count], layers.films[0..count], plans[0..count], keys[0..count]) |one, own, *plan, *key| {
+        plan.* = try Plan.init(edge, pic.full_long_edge, one, own);
+        key.* = .init(pic.width, pic.height, edge, pic.full_long_edge, one, own);
     }
-    const layers = plan.layers;
+    // Only coarse panel grain softens. No film's grain is that coarse.
+    if (plans[0].radius > 0) {
+        try local.window(pic, scratch, plans[0].radius / pic.scale(), Soften{});
+        try local.window(pic, scratch, plans[0].radius / pic.scale(), Soften{});
+    }
     const field = if (pic.cache) |cache| &cache.grain else null;
-    const reuse = if (field) |f| try f.prepare(.init(pic.width, pic.height, edge, pic.full_long_edge, s)) else false;
+    const reuse = if (field) |f| try f.prepare(keys, count) else false;
     errdefer if (field) |f| {
-        f.key = null;
+        f.keys = null;
     };
-    const columns = try scratch.alloc([2]Span, if (reuse) 0 else pic.width);
+    const columns = try scratch.alloc([2]Span, if (reuse) 0 else pic.width * count);
     defer scratch.free(columns);
-    for (columns, 0..) |*col, x| col.* = .{ Span.init(pic.origin[0] + x, layers[0]), Span.init(pic.origin[0] + x, layers[1]) };
+    for (columns, 0..) |*col, i| {
+        const plan = plans[i % count];
+        col.* = .{ Span.init(pic.origin[0] + i / count, plan.layers[0]), Span.init(pic.origin[0] + i / count, plan.layers[1]) };
+    }
     try develop.parallel(pic, Grain{
         .field = if (field) |f| f.values else null,
         .columns = columns,
-        .layers = layers,
-        .taper = plan.taper,
-        .slope = plan.slope,
+        .plans = plans[0..count],
     }, Grain.rows);
 }
 
@@ -346,6 +414,28 @@ test "preview grain equals reduced export for fine and coarse mixes" {
         }
         try std.testing.expect(variance > 0.01);
     }
+}
+
+test "film grain and the panel's grain add up as two layers, each with noise of its own" {
+    const width = 6000;
+    const height = 48;
+    const pixels = try std.testing.allocator.alloc(f32, width * height * 3);
+    defer std.testing.allocator.free(pixels);
+    // The worst case: both of the same type and size.
+    const panel = Settings{ .grain = 40, .size = 10, .grain_type = 3 };
+    var powers: [3]f64 = @splat(0);
+    for (&powers, [_]f32{ 0, 25, 25 }, [_]Settings{ panel, .{}, panel }) |*power, amount, input| {
+        var s = input;
+        s.film_grain = sg_film_grain("n6", amount);
+        @memset(pixels, 0.16);
+        var pic = Picture{ .pixels = pixels, .width = width, .height = height, .full_long_edge = width };
+        try apply(&pic, s, std.testing.allocator);
+        var mean: f64 = 0;
+        for (pic.rows(0, height)) |rgb| mean += @sqrt(rgb[1]);
+        mean /= width * height;
+        for (pic.rows(0, height)) |rgb| power.* += (@sqrt(rgb[1]) - mean) * (@sqrt(rgb[1]) - mean);
+    }
+    try std.testing.expectApproxEqAbs(@as(f64, 1), powers[2] / (powers[0] + powers[1]), 0.05);
 }
 
 test "native grain has the measured amplitude and short correlation on mid-grey" {

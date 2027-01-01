@@ -24,7 +24,7 @@ struct Tables {
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
-    Span spans[16384][2];
+    Span spans[2][16384][2];
     float filmStrength;
     uint filmMono;
     GainMap map;
@@ -1525,9 +1525,9 @@ struct Effects {
     AxisMask x, y;
     float protect;
     uint style, darken;
-    packed_float2 amplitude;
-    float taper, slope;
-    packed_float2 dye;
+    packed_float2 amplitude[2];
+    float taper[2], slope[2];
+    packed_float2 dye[2];
     uint stride, start, left, top;
     uint pitch;
 };
@@ -1676,7 +1676,7 @@ float grain(Span xs, Span ys, float2 whole, uint seed) {
     return total.x - total.y;
 }
 struct Grain {
-    uint width, left, top;
+    uint width, left, top, start, layer;
     packed_float2 whole[2];
     uint seeds[2];
 };
@@ -1684,8 +1684,8 @@ kernel void grainField(device float2 *field [[buffer(0)]], device const Tables &
                        constant Grain &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     float2 v;
     for (uint i = 0; i < 2; ++i)
-        v[i] = grain(t.spans[pos.x + p.left][i], t.spans[pos.y + p.top][i], p.whole[i], p.seeds[i]);
-    field[pos.y * p.width + pos.x] = v;
+        v[i] = grain(t.spans[p.layer][pos.x + p.left][i], t.spans[p.layer][pos.y + p.top][i], p.whole[i], p.seeds[i]);
+    field[p.start + pos.y * p.width + pos.x] = v;
 }
 kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[buffer(1)]],
                     texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
@@ -1696,13 +1696,17 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
     float3 v = src[p.start + pos.y * p.stride + pos.x];
     if (features & 1) v = vignette(v, pos + uint2(p.left, p.top), p, t);
     if (features & 2) {
-        float2 amount = field[i] * float2(p.amplitude);
-        float3 root = sqrt(saturate(v));
-        float3 fade = min(1.f, p.taper * min(root, 1 - root));
-        float dye = dot(field[i], float2(p.dye));
-        float density = 1 + p.slope * (sqrt(max(0.f, light(v))) - .45f);
-        float3 delta = amount.x + amount.y + dye * float3(.48f, -.194f, 1.f);
-        delta *= density * root * (1 + 1.6f * sqrt(root)) * fade;
+        float3 root = sqrt(saturate(v)), delta = 0;
+        // Two layers of grain, the panel's and the film's, add up before the tails are compressed once.
+        for (uint j = 0; j < ((features & 4) ? 2 : 1); ++j) {
+            float2 value = field[j * p.width * p.height + i], amount = value * float2(p.amplitude[j]);
+            float3 fade = min(1.f, p.taper[j] * min(root, 1 - root));
+            float dye = dot(value, float2(p.dye[j]));
+            float density = 1 + p.slope[j] * (sqrt(max(0.f, light(v))) - .45f);
+            float3 one = amount.x + amount.y + dye * float3(.48f, -.194f, 1.f);
+            one *= density * root * (1 + 1.6f * sqrt(root)) * fade;
+            delta += one;
+        }
         float3 room = max(0.f, select(1 - v, v, delta < 0));
         float3 excess = max(0.f, abs(delta) - .7f * room);
         v += delta - copysign(excess * excess / max(1e-20f, .3f * room + excess), delta);

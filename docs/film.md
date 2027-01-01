@@ -15,3 +15,7 @@ A film profile saves its stable key, data version, Strength, Push and Film Grain
 The print replaces the camera tone curve. The processor and Metal read the same page-aligned table. They estimate missing channels before the camera matrix and recover the exposure gain from the response, including any shadow lift. A camera with its own embedded starting profile cannot use this path.
 
 B&W Mix changes the light at the table points before the negative, preserving the paper tint. Strength blends the print with a plain response in signed 1/2.2 powers. At zero the app can skip the table and use its regular Colour or Monochrome profile.
+
+## Grain
+
+Film Grain scales the stock’s own texture. It and the Grain panel use independent patterns, measured on the same ungrained pixel. Add the changes before compressing the tails. Both follow the final crop, including on transparent pictures and offline previews. A brush can still redraw a small region because the film textures do not soften neighbouring pixels.

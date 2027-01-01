@@ -126,7 +126,7 @@ bool sg_metal_warm(void) {
             {"applyWindow"}, {"applyWindow", 1}, {"applyWindow", 4},
             {"resample"}, {"geometry"}, {"geometry", 1}, {"geometry", 2}, {"geometry", 3},
             {"falloff"}, {"falloff", 1}, {"shade"}, {"soften"}, {"soften", 1}, {"grainField"},
-            {"deliver", canvas | 1}, {"deliver", canvas | 2}, {"deliver", canvas | 3},
+            {"deliver", canvas | 1}, {"deliver", canvas | 2}, {"deliver", canvas | 3}, {"deliver", canvas | 6}, {"deliver", canvas | 7},
             {"bayerGreen", 2}, {"bayerGreen", 3},
             {"glowSource"}, {"glowGate"}, {"glowGate", 1}, {"glowGate", 2}, {"glowGate", 3}, {"glowReduce"}, {"glowExpand"},
             {"glowTrail"}, {"glowTrail", 1}, {"glowTrail", 2}, {"glowTrail", 3}, {"glowTrail", 4}, {"glowTrail", 5},

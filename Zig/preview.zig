@@ -20,6 +20,7 @@ const Mask = @import("vignette.zig").Mask;
 const Span = @import("grain.zig").Span;
 const FieldKey = @import("grain.zig").FieldKey;
 const Falloff = extern struct { width: u32, height: u32, left: u32, top: u32, strength: f32, power: f32 };
+const film_grain = @import("grain.zig");
 const Effects = extern struct {
     width: u32,
     height: u32,
@@ -28,17 +29,17 @@ const Effects = extern struct {
     protect: f32 = 0,
     style: u32 = 0,
     darken: u32 = 0,
-    amplitude: [2]f32 = @splat(0),
-    taper: f32 = 0,
-    slope: f32 = 0,
-    dye: [2]f32 = @splat(0),
+    amplitude: [2][2]f32 = @splat(@splat(0)),
+    taper: [2]f32 = @splat(0),
+    slope: [2]f32 = @splat(0),
+    dye: [2][2]f32 = @splat(@splat(0)),
     stride: u32,
     start: u32 = 0,
     left: u32 = 0,
     top: u32 = 0,
     pitch: u32 = 0,
 };
-const Grain = extern struct { width: u32, left: u32, top: u32, whole: [2][2]f32, seeds: [2]u32 };
+const Grain = extern struct { width: u32, left: u32, top: u32, start: u32, spans: u32, whole: [2][2]f32, seeds: [2]u32 };
 const Geometry = extern struct {
     width: u32,
     height: u32,
@@ -152,7 +153,7 @@ const Plan = struct {
     // changes a global reduction or a running sum on a shared guide.
     fn brush(self: *Plan, s: d.Settings, first: restart.Stage, r: Region) void {
         const a = self.masks.active;
-        if (r.right == 0 or s.grain != 0) return;
+        if (r.right == 0 or film_grain.softens(s)) return;
         // Lens falloff can overwrite the input needed by a later stroke.
         if (s.lens_amount != 0 and (a.sharpness != 0 or s.sharpen != 0)) return;
         const pyramid = s.highlights != 0 or s.shadows != 0 or a.highlights != 0 or a.shadows != 0;
@@ -927,7 +928,7 @@ const Tables = extern struct {
     grey: mixer.Wheel,
     grade: grading.Table,
     density: [2049]f32,
-    spans: [16384][2]Span,
+    spans: [2][16384][2]Span,
     film_strength: f32,
     film_mono: u32,
     map: GainMap,
@@ -968,7 +969,7 @@ pub const Preview = struct {
     linear: bool,
     previous: ?raw.Settings = null,
     rgb_profile: ?[2]f32 = null,
-    grain_key: ?FieldKey = null,
+    grain_keys: [2]?FieldKey = .{ null, null },
     spatial_slot: u32 = 4,
     lent: ?GlowMix = null,
     edits: restart.Cache = .{},
@@ -1300,53 +1301,63 @@ pub const Preview = struct {
             data.style = @backingInt(mask.style);
             data.darken = @intFromBool(mask.darken);
         }
-        if (s.grain != 0) {
-            if (@max(g.width, g.height) > self.tables.spans.len) return error.InvalidPicture;
+        const kinds = film_grain.Layers.init(s);
+        if (kinds.count != 0) {
+            if (@max(g.width, g.height) > self.tables.spans[0].len) return error.InvalidPicture;
             const native = if (self.rect != null) @max(self.frame.?.width, self.frame.?.height) else self.edge;
-            const grain = try @import("grain.zig").Plan.init(g.grain_edge, native, s);
-            if (grain.radius > 0) {
-                if (grain.radius > 2048) return error.InvalidPicture;
-                if (s.vignette != 0) {
-                    var shade = data;
-                    shade.width = @intCast(bounds.width);
-                    shade.left = @intCast(bounds.x);
-                    shade.top = @intCast(bounds.y);
-                    plan.sizes[8] = @max(plan.sizes[8], bounds.width * bounds.height * 12);
-                    plan.add("shade", 0, bounds.width, bounds.height, .{ input, 8, 0, 0 }, shade);
+            const area = r.width * r.height;
+            // A second layer can replace the buffer and lose the first
+            // field even if none of the panel settings have changed.
+            if ((kinds.count == 2) != (self.grain_keys[1] != null)) self.grain_keys = .{ null, null };
+            plan.sizes[10] = kinds.count * area * 8;
+            for (kinds.items[0..kinds.count], kinds.films[0..kinds.count], 0..) |one, own, j| {
+                const grain = try film_grain.Plan.init(g.grain_edge, native, one, own);
+                if (j == 0 and grain.radius > 0) {
+                    if (grain.radius > 2048) return error.InvalidPicture;
+                    if (s.vignette != 0) {
+                        var shade = data;
+                        shade.width = @intCast(bounds.width);
+                        shade.left = @intCast(bounds.x);
+                        shade.top = @intCast(bounds.y);
+                        plan.sizes[8] = @max(plan.sizes[8], bounds.width * bounds.height * 12);
+                        plan.add("shade", 0, bounds.width, bounds.height, .{ input, 8, 0, 0 }, shade);
+                        input = 8;
+                        flags = 0;
+                    }
+                    plan.window(input, bounds.width, bounds.height, 3, grain.radius, 0, 0, 0);
+                    plan.window(7, bounds.width, bounds.height, 3, grain.radius, 0, 0, 0);
                     input = 8;
-                    flags = 0;
                 }
-                plan.window(input, bounds.width, bounds.height, 3, grain.radius, 0, 0, 0);
-                plan.window(7, bounds.width, bounds.height, 3, grain.radius, 0, 0, 0);
-                input = 8;
-            }
-            const fine, const coarse = grain.layers;
-            const key = FieldKey.init(g.width, g.height, g.grain_edge, native, s);
-            plan.sizes[10] = r.width * r.height * 8;
-            const fresh = self.grain_key == null or !std.meta.eql(self.grain_key.?, key);
-            if (fresh) {
-                for (0..@max(g.width, g.height)) |i| {
-                    inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, grain.layers[k]);
+                const fine, const coarse = grain.layers;
+                const key = FieldKey.init(g.width, g.height, g.grain_edge, native, one, own);
+                const fresh = self.grain_keys[j] == null or !std.meta.eql(self.grain_keys[j].?, key);
+                if (fresh) {
+                    for (0..@max(g.width, g.height)) |i| {
+                        inline for (0..2) |k| self.tables.spans[j][i][k] = Span.init(i, grain.layers[k]);
+                    }
+                    self.grain_keys[j] = key;
                 }
-                self.grain_key = key;
+                // The film's field lies behind the panel's.
+                if (fresh or plan.banded) {
+                    plan.add("grainField", 0, r.width, r.height, .{ 10, 0, 0, 0 }, Grain{
+                        .width = data.width,
+                        .left = data.left,
+                        .top = data.top,
+                        .start = @intCast(j * area),
+                        .spans = @intCast(j),
+                        .whole = .{ fine.whole(), coarse.whole() },
+                        .seeds = .{ fine.seed, coarse.seed },
+                    });
+                }
+                data.amplitude[j] = .{ fine.amplitude, coarse.amplitude };
+                data.taper[j] = grain.taper;
+                data.slope[j] = grain.slope;
+                data.dye[j] = .{ fine.dye, coarse.dye };
             }
-            if (fresh or plan.banded) {
-                plan.add("grainField", 0, r.width, r.height, .{ 10, 0, 0, 0 }, Grain{
-                    .width = data.width,
-                    .left = data.left,
-                    .top = data.top,
-                    .whole = .{ fine.whole(), coarse.whole() },
-                    .seeds = .{ fine.seed, coarse.seed },
-                });
-            }
-            data.amplitude = .{ fine.amplitude, coarse.amplitude };
-            data.taper = grain.taper;
-            data.slope = grain.slope;
-            data.dye = .{ fine.dye, coarse.dye };
-            flags |= 2;
+            flags |= if (kinds.count == 2) 6 else 2;
         }
         if (self.linear) flags |= 1 << 27;
-        plan.add("deliver", flags, r.width, r.height, .{ input, 1, if (s.grain != 0) 10 else 0, 0 }, data);
+        plan.add("deliver", flags, r.width, r.height, .{ input, 1, if (film_grain.on(s)) 10 else 0, 0 }, data);
         plan.limit();
     }
 
@@ -1388,7 +1399,7 @@ pub const Preview = struct {
         const first = if (same) self.edits.changed(s) else restart.Stage.calibration;
         errdefer {
             self.previous = null;
-            self.grain_key = null;
+            self.grain_keys = .{ null, null };
         }
         if (self.rect) |rect| return self.section(rect, options, s, first, seconds, target);
         var plan = Plan{};
@@ -1498,7 +1509,7 @@ pub const Preview = struct {
             sg_metal_release(self.metal);
             self.metal = metal;
             self.capacity = room;
-            self.grain_key = null;
+            self.grain_keys = .{ null, null };
             self.tables.delivery = delivery_codes;
         }
         self.source = source;
@@ -1652,7 +1663,7 @@ pub const Stages = struct {
             .lens = .{ .enabled = s.lens_amount != 0 },
             .geometry = .{ .enabled = moved },
             .vignette = .{ .enabled = s.vignette != 0 },
-            .grain = .{ .enabled = s.grain != 0, .radius = grain },
+            .grain = .{ .enabled = film_grain.on(s), .radius = grain },
             .output = .{ .enabled = true },
         }) };
     }
@@ -1995,7 +2006,7 @@ pub fn exportBands(source: raw.Source, s: d.Settings, output: [*]Pixel) !void {
     var plan = Plan{ .native = true, .banded = true };
     defer plan.masks.deinit();
     try plan.masks.encode(s, w, h, frame.meter);
-    const grain = if (s.grain != 0) try @import("grain.zig").Plan.init(g.grain_edge, @max(w, h), s) else null;
+    const grain = if (s.grain != 0) try film_grain.Plan.init(g.grain_edge, @max(w, h), s, false) else null;
     const radius = if (grain) |v| 2 * @as(usize, @intFromFloat(@ceil(v.radius))) else 0;
     const stages = Stages.init(s, &plan.masks, !geometry.unchanged(w, h, s), radius);
     const direct = stages.last() == null;
@@ -2384,6 +2395,17 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
 
 // A flat patch isolates the field integral from image resampling. A
 // moderate Amount keeps all channels below the sample limiter.
+// Compare the fields before compression. Above 70% of the room to
+// black or white the response is k*x/(k+x), k = 30% of that room.
+// Invert just those samples. At 0.4 a strong pair can cross that knee.
+fn grainSignal(value: f64) f64 {
+    const delta = value - 0.4;
+    const room: f64 = if (delta < 0) 0.4 else 0.6;
+    const excess = @abs(delta) - 0.7 * room;
+    if (excess <= 0) return value;
+    return value + std.math.copysign(excess * excess / (0.3 * room - excess), delta);
+}
+
 fn checkGrainReduction(metal: ?*Preview) !void {
     const w = 4096;
     const h = 32;
@@ -2391,8 +2413,10 @@ fn checkGrainReduction(metal: ?*Preview) !void {
     defer std.testing.allocator.free(full);
     const small = try std.testing.allocator.alloc(f32, full.len);
     defer std.testing.allocator.free(small);
-    for (0..@import("grain.zig").texture_count) |kind| {
-        var s = d.Settings{ .grain = 25, .grain_type = @intCast(kind) };
+    const kinds = film_grain.texture_count;
+    for (0..kinds + 3) |kind| {
+        var s = d.Settings{ .grain = if (kind == kinds + 1) 0 else 25, .grain_type = @intCast(@min(kind, kinds - 1)) };
+        if (kind >= kinds) s.film_grain = film_grain.sg_film_grain("b3", if (kind == kinds + 2) 100 else 25);
         @memset(full, 0.4);
         var pic = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = full };
         try d.apply(&pic, s, std.testing.allocator);
@@ -2415,14 +2439,14 @@ fn checkGrainReduction(metal: ?*Preview) !void {
                         var mean: [3]f64 = @splat(0);
                         for (0..factor) |j| {
                             for (rows[j * w + x * factor ..][0..factor]) |pixel| {
-                                for (&mean, pixel) |*sum, v| sum.* += v;
+                                for (&mean, pixel) |*sum, v| sum.* += grainSignal(v);
                             }
                         }
                         const i = y * s.edge + x;
                         for (mean, 0..) |sum, c| {
                             const expected = sum / @as(f64, @floatFromInt(factor * factor));
                             const actual: f64 = if (out) |data| @as(f64, @floatFromInt(data[i][c])) / 65535 else small[i * 3 + c];
-                            try std.testing.expectApproxEqAbs(expected, actual, @as(f64, if (out == null) 1e-6 else 0.00002));
+                            try std.testing.expectApproxEqAbs(expected, grainSignal(actual), @as(f64, if (out == null) 1e-6 else 0.00002));
                         }
                     }
                 }
@@ -3132,8 +3156,12 @@ test "live brush matches a full redraw after every random stroke across tile sea
         var set = try m.Set.init(&.{.{ .components = &.{part}, .edits = edits }});
         defer set.deinit();
         try set.brushes.put(set.owner.allocator(), @import("brush_stroke.zig").pending, &brush);
-        for ([_]usize{ 0, 173, 0 }, 0..) |edge, zoom| {
+        for ([_]usize{ 0, 173, 0, 0 }, 0..) |edge, zoom| {
             var settings = d.Settings{ .masks = &set, .edge = edge, .radius = 3 };
+            if (zoom == 3) {
+                settings.grain, settings.grain_type = .{ 40, 3 };
+                settings.film_grain = film_grain.sg_film_grain("b3", 100);
+            }
             if (zoom == 2) settings.glow = .{ .count = 2, .entries = .{ .{ .amount = 60 }, .{ .style = .diffusion, .amount = 40 }, .{}, .{}, .{} } };
             if (case >= fields.len and zoom == 1) settings.upright = .{ 1, 0.03, 0, -0.02, 1, 0, 0.09, 0.14, 1 };
             const size = try geometry.dimensions(w, h, settings);

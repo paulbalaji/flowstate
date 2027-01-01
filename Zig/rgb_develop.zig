@@ -60,7 +60,7 @@ fn render(picture: *stages.Picture, input: []const Pixel, output: []Pixel, setti
     // neighbours, so give it premultiplied ones and move the alpha the same
     // way. Vignette and grain follow the crop.
     var before = develop;
-    inline for (geometry_fields ++ .{ "vignette", "grain" }) |name| @field(before, name) = @field(stages.Settings{}, name);
+    inline for (geometry_fields ++ .{ "vignette", "grain", "film_grain" }) |name| @field(before, name) = @field(stages.Settings{}, name);
     try stages.applyFrom(picture, before, allocator, null, first, .calibration);
     const values = try allocator.alloc(f32, picture.pixels.len);
     defer allocator.free(values);

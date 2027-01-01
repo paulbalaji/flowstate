@@ -27,8 +27,8 @@ pub const Rect = extern struct {
     // Both softening passes read past the visible grain. Expand in
     // output coordinates before mapping the rectangle back to the sensor.
     pub fn withGrain(r: Rect, plan: geometry.Plan, edge: usize, s: d.Settings) !Rect {
-        if (s.grain == 0) return r;
-        const grain = try @import("grain.zig").Plan.init(plan.grain_edge, edge, s);
+        if (s.grain == 0) return r; // a film's own grain never softens
+        const grain = try @import("grain.zig").Plan.init(plan.grain_edge, edge, s, false);
         return r.expanded(.{ plan.width, plan.height }, 2 * @as(usize, @intFromFloat(@ceil(grain.radius))));
     }
 
@@ -516,7 +516,7 @@ const Native = struct {
         src.cancelled = n.original.camera.settings.cancelled;
         // The first field starts at byte zero for Metal's colour pass.
         n.base = try n.guides.storage.allocator().alloc(f32, src.pixels.len);
-        if (n.view.moved and s.grain == 0) {
+        if (n.view.moved and !@import("grain.zig").on(s)) {
             const rect = n.view.rect;
             n.guides.taps = try n.guides.storage.allocator().alloc(geometry.Tap, rect.width * rect.height);
             const Rows = struct {
@@ -556,7 +556,7 @@ const Native = struct {
 
     fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, target: ?*anyopaque) ![*]const Pixel {
         const s = (edits.develop orelse return error.Invalidated).*;
-        if (s.grain != 0) return error.Invalidated;
+        if (@import("grain.zig").on(s)) return error.Invalidated;
         if (!n.matches(edits, s)) return error.Invalidated;
         if (n.live == null) n.live = preview.guided(n.original.camera.frame, n.view.source, n.guides.storage.buffer) orelse return error.Metal;
         n.live.?.fit = fit;
@@ -632,7 +632,7 @@ pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Se
     const stride: usize = 12 + 32 + 8 + 16 + @as(usize, if (settings.chroma != 0) 32 else 0);
     const area = view.source.width * view.source.height;
     const pyramid = ((frame.width + 1) / 2) * ((frame.height + 1) / 2);
-    const taps = if (view.moved and settings.grain == 0) rect.width * rect.height * @sizeOf(geometry.Tap) else 0;
+    const taps = if (view.moved and !@import("grain.zig").on(settings.*)) rect.width * rect.height * @sizeOf(geometry.Tap) else 0;
     // The surround maps, the light for Glow and alignment take the rest.
     const bytes = area * stride + pyramid * 4 + taps + 12 * 1024 * 1024;
     const retained = bytes + area * 12;
@@ -732,7 +732,8 @@ test "adjacent native sections reproduce a turned RGB export with detail and gra
             .sharpen = 95,
             .luminance = 47,
             .vignette = -35,
-            .grain = 62,
+            .grain = if (i == 2) 0 else 62,
+            .film_grain = if (i == 0) .{} else @import("grain.zig").sg_film_grain("n6", 100),
         };
         const settings = rgb.Settings{ .develop = &edits, .exposure_ev = 0.35 };
         try std.testing.expectEqual(0, rgb.sg_rgb_look(&source, w, h, w, &settings, &full, h, w));

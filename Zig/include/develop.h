@@ -52,6 +52,9 @@ enum { SG_GLOW_SELECT, SG_GLOW_ADD, SG_GLOW_REMOVE, SG_GLOW_RESET, SG_GLOW_TOGGL
 // Glows go by their style. Returns the style to show next.
 uint32_t sg_glow_edit(sg_glow_list *, uint32_t selected, uint32_t command, uint32_t style);
 
+typedef struct { float amount, size; uint32_t kind; } sg_stock_grain;
+sg_stock_grain sg_film_grain(const char *key, float amount);
+
 // Borrow the immutable table for the duration of a render.
 typedef struct {
     const struct sg_film_table *table;
@@ -93,6 +96,7 @@ typedef struct {
     uint32_t vignette_style; // 1 highlight priority, 2 colour priority, 3 paint overlay
     float grain, size, roughness;
     uint32_t grain_type; // Standard, Speckled, Coarse, Night Colour
+    sg_stock_grain film_grain;
     struct {
         float shadow_tint;
         float hue[3], saturation[3]; // red, green, blue primaries
