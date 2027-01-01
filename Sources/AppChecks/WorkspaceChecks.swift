@@ -68,6 +68,8 @@ private let longerChecks = [
     "Bursts from Add, Copy, a later import and one after Stop become a stack only on request": "Each import must see the stacks left by the last one.",
     "One click or key says who took the photos, and nobody is chosen without one": "The next import must retain only a confirmed credit.",
     "Cancel and Stop end a panorama at any moment, and other apps don’t": "Each read of a preview and of a merge is a moment of its own, and the next one follows at once.",
+    "Edit Double Exposure opens it as it was, and Update writes the same photo again with its edits": "Every Update starts from the file that the one before left.",
+    "A crash at any step of Update leaves a whole double exposure that the project knows": "The app starts twice for each step, to end there and to open what is left.",
 ]
 
 // Exercise the app and its native bridges without opening
