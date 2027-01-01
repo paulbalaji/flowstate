@@ -13,7 +13,8 @@
     "method": "60 MP Leica Q3 RAWs, full-size JPEGs, Sharpening 40, Colour Noise 25. One Mac with 48 GB. The 16 GB limit selects a different memory budget on the same machine.",
     "single": "One photo after closing the preview and clearing the app caches. From delivery of a planned item to a written file.",
     "batch": "From the start of a planned batch until 20 files are written. The app caches were cleared first.",
-    "first": "First Noise adjustment at Fit, including the extra read. Observed range 413 to 428 ms. Peak physical footprint in decimal MB during that adjustment."
+    "first": "First Noise adjustment at Fit, including the extra read. Observed range 413 to 428 ms. Peak physical footprint in decimal MB during that adjustment.",
+    "heldColour": "Preliminary median time per held Colour draw on the coming change, measured on a 60 MP Leica Q3 RAW at Fit with Noise 50 and Sharpening 40. This improvement is still separate from the build measured for export."
   },
   "charts": {
     "batch": {
@@ -101,7 +102,24 @@
             4,
             420
           ],
-          "includes": "About 0.42 s including the extra read"
+          "includes": "Includes the extra read. The new time is rounded from the observed range.",
+          "hidden": true,
+          "sentence": "The first change took about {1} per photo, up from {0}."
+        }
+      ]
+    },
+    {
+      "name": "Dragging Colour at Fit, 48 GB",
+      "rows": [
+        {
+          "id": "heldColour",
+          "name": "Colour with Noise 50",
+          "includes": "Median per draw on a 60 MP Leica Q3 RAW",
+          "ms": [
+            21,
+            45
+          ],
+          "sentence": "With Noise at 50, dragging Colour on a Leica Q3 RAW is slower. The median time to draw each change went from {0} to {1}."
         }
       ]
     }

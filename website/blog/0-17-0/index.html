@@ -86,10 +86,20 @@
       </div>
     </section>
 
+    <figure>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin-bottom: 0.5rem">
+        <img src="/blog/0-17-0/shot0.jpg" width="640" height="480" loading="lazy" alt="The first photo, with houses climbing the hill on the left">
+        <img src="/blog/0-17-0/shot1.jpg" width="640" height="480" loading="lazy" alt="The second photo, looking down the valley towards the city">
+        <img src="/blog/0-17-0/shot2.jpg" width="640" height="480" loading="lazy" alt="The third photo, with the hill on the right and a building close to the camera">
+      </div>
+      <img src="/blog/0-17-0/hills.jpg" width="1392" height="470" loading="lazy" alt="One wide view across both hills, with the city between them">
+      <figcaption>Three overlapping RAWs and the resulting DNG, 7740 by 2615 pixels. <cite>Photos by <a href="https://discuss.pixls.us/t/play-raw-first-foss-processing-panorama/7078">gadolf on Play Raw</a>, rendered, joined and resized under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</cite></figcaption>
+    </figure>
+
     <section class="prose" id="colour" aria-labelledby="colour-title">
       <h2 id="colour-title">Skin in warm light</h2>
       <div>
-        <p>Turn up <strong>Saturation</strong> on a portrait in the evening sun. Skin stays closer to its original colour. You’ll see the same change inside a mask. Portraits you’ve already adjusted can look a little different.</p>
+        <p>Turn up <strong>Saturation</strong> on a portrait in the evening sun. Skin stays closer to its original colour. The old adjustment took blue out of warm midtones too quickly. We now keep more of it. The same change applies inside a mask. Portraits you’ve already adjusted can look a little different.</p>
       </div>
     </section>
 
@@ -134,7 +144,7 @@
         <p>A picture you’re editing goes first. Between draws, thumbnails and exports take turns. Return to Grid and the thumbnails get a longer turn, so you see the next row sooner without making the export wait for you to stop scrolling.</p>
         <figure class="drag-map">
           <img src="/blog/0-17-0/turns.svg" style="max-width: 28rem" width="392" height="220" loading="lazy" alt="With both waiting, one thumbnail takes a turn before an export while editing. Back in Grid, up to 16 thumbnails can start first.">
-          <figcaption>Each mark is a start. With room to run both jobs and a steady queue of each, Grid gets up to 16 starts before the next export. The marks don’t show how long a photo takes.</figcaption>
+          <figcaption>Each mark shows which photo starts next when both jobs are waiting and memory allows. Grid gets up to 16 turns when you return to it. The gaps don’t represent time.</figcaption>
         </figure>
       </div>
     </section>
@@ -166,10 +176,16 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">One 60&nbsp;MP RAW</h2>
-        <p>The first change to Noise takes about four tenths of a second once per photo at Fit. Further changes reuse the cleaned picture.</p>
+        <p>At Fit, the first change to Noise reads the original again. Further changes reuse the cleaned picture.</p>
+        <!-- times: heldColour -->
+        <p>With Noise at 50, dragging Colour on a Leica Q3 RAW is slower. The median time to draw each change went from 21.0 ms to 45.0 ms.</p>
+        <!-- /times -->
         <p>We call differences under 5% level. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.17.0.json">Measurements and method</a></p>
       </div>
       <div>
+        <!-- times: first -->
+        <p>The first change took about 420 ms per photo, up from 4.0 ms.</p>
+        <!-- /times -->
         <!-- times: memory -->
         <figure class="times bars">
           <div role="img" aria-label="First change to Noise, 518 MB before and 828 MB now. Holds the cleaned picture too.">
@@ -190,8 +206,8 @@
             <tr><th scope="row">Noise 50<span>Sharpening 40</span></th><td>340 ms</td><td>629 ms</td><td>85% more time</td></tr>
           </tbody>
           <tbody>
-            <tr><th scope="rowgroup" colspan="4">First change to Noise at Fit, 48&nbsp;GB</th></tr>
-            <tr><th scope="row">First draw<span>About 0.42&nbsp;s including the extra read</span></th><td>4.0 ms</td><td>420 ms</td><td>10400% more time</td></tr>
+            <tr><th scope="rowgroup" colspan="4">Dragging Colour at Fit, 48&nbsp;GB</th></tr>
+            <tr><th scope="row">Colour with Noise 50<span>Median per draw on a 60&nbsp;MP Leica Q3 RAW</span></th><td>21.0 ms</td><td>45.0 ms</td><td>115% more time</td></tr>
           </tbody>
         </table>
         <!-- /times -->
