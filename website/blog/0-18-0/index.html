@@ -14,7 +14,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="flowstate 0.18.0. Twelve films. Two photos on one frame. More detail in shadows. Part of a picture: Wildflowers and a stream in Soft">
+  <meta property="og:image:alt" content="flowstate 0.18.0. Twelve films. Two photos on one frame. More detail in shadows. Part of a picture: Portrait in Colour">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="Twelve films. Two photos on one frame. More detail in shadows.">
   <meta name="theme-color" content="#0e0e0e">
@@ -64,64 +64,129 @@
       <div>
         <p>In Develop, open <strong>Basic → Profile</strong> and point at a tile to see your photo in that film. Click to keep it. There are eight colour films and four black and white ones.</p>
         <p>Use <strong>Strength</strong> to blend the film with Colour or Monochrome. <strong>Push</strong> deepens contrast around middle grey, up to two stops where available. <strong>Film Grain</strong> starts at 25 and adds the film’s own grain. The Grain panel still works on top.</p>
-        <p>Try the same preset on two films. A preset with a compatible treatment keeps the film you chose, and you can keep moving the sliders. Press <strong>V</strong> to put the film away and again to bring it back at the same settings.</p>
-        <p>These films are our own. They don’t copy a stock. In a blind comparison with presets made to match the films, the two readers called 19 of their 32 comparisons a tie. They chose the film eight times and the preset five times.</p>
+        <p>Try the same preset on two films. A colour preset keeps your colour film, and a black and white one keeps your black and white film. Press <strong>V</strong> to put the film away and again to bring it back at the same settings.</p>
+        <p>These films are our own. They don’t copy a stock. An automated blind comparison called 19 of 32 comparisons between a film and a preset made to match it a tie.</p>
       </div>
     </section>
-    <figure>
-      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 0.75rem">
-        <div><a href="/blog/0-18-0/film-n1.jpg"><img src="/blog/0-18-0/film-n1.jpg" width="1024" height="683" fetchpriority="high" alt="Wildflowers and a stream in Soft"></a><p>Soft</p></div>
-        <div><a href="/blog/0-18-0/film-n6.jpg"><img src="/blog/0-18-0/film-n6.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Everyday"></a><p>Everyday</p></div>
-        <div><a href="/blog/0-18-0/film-n8.jpg"><img src="/blog/0-18-0/film-n8.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Deep"></a><p>Deep</p></div>
-        <div><a href="/blog/0-18-0/film-n9.jpg"><img src="/blog/0-18-0/film-n9.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Cool"></a><p>Cool</p></div>
-        <div><a href="/blog/0-18-0/film-c3.jpg"><img src="/blog/0-18-0/film-c3.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Cinema"></a><p>Cinema</p></div>
-        <div><a href="/blog/0-18-0/film-s1.jpg"><img src="/blog/0-18-0/film-s1.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Natural"></a><p>Natural</p></div>
-        <div><a href="/blog/0-18-0/film-s2.jpg"><img src="/blog/0-18-0/film-s2.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Vivid"></a><p>Vivid</p></div>
-        <div><a href="/blog/0-18-0/film-s4.jpg"><img src="/blog/0-18-0/film-s4.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Warm"></a><p>Warm</p></div>
+    <figure class="own" id="film-switch">
+      <style>
+        #film-switch .film-switch-line { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-bottom: var(--half) }
+        #film-switch .film-switch-fallback { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--half) }
+        #film-switch .film-switch-frame { display: block }
+        #film-switch .film-switch-frame img { width: 100%; aspect-ratio: 3 / 2; object-fit: contain }
+        #film-switch .film-switch-profiles { margin-top: var(--half) }
+        #film-switch .film-switch-profiles button { flex: 1 0 8.5rem }
+        #film-switch .film-switch-status { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0 }
+      </style>
+      <div class="film-switch-fallback">
+        <div><a href="/photos/film/film-portrait-colour.jpg"><img src="/photos/film/film-portrait-colour.jpg" width="1120" height="630" fetchpriority="high" alt="Portrait in Colour"></a><p>Colour</p></div>
+        <div><a href="/photos/film/film-portrait-mono.jpg"><img src="/photos/film/film-portrait-mono.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Monochrome"></a><p>Monochrome</p></div>
+        <div><a href="/photos/film/film-portrait-n1.jpg"><img src="/photos/film/film-portrait-n1.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Soft"></a><p>Soft</p></div>
+        <div><a href="/photos/film/film-portrait-n6.jpg"><img src="/photos/film/film-portrait-n6.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Everyday"></a><p>Everyday</p></div>
+        <div><a href="/photos/film/film-portrait-n8.jpg"><img src="/photos/film/film-portrait-n8.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Deep"></a><p>Deep</p></div>
+        <div><a href="/photos/film/film-portrait-n9.jpg"><img src="/photos/film/film-portrait-n9.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Cool"></a><p>Cool</p></div>
+        <div><a href="/photos/film/film-portrait-c3.jpg"><img src="/photos/film/film-portrait-c3.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Cinema"></a><p>Cinema</p></div>
+        <div><a href="/photos/film/film-portrait-s1.jpg"><img src="/photos/film/film-portrait-s1.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Natural"></a><p>Natural</p></div>
+        <div><a href="/photos/film/film-portrait-s2.jpg"><img src="/photos/film/film-portrait-s2.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Vivid"></a><p>Vivid</p></div>
+        <div><a href="/photos/film/film-portrait-s4.jpg"><img src="/photos/film/film-portrait-s4.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Warm"></a><p>Warm</p></div>
+        <div><a href="/photos/film/film-portrait-b1.jpg"><img src="/photos/film/film-portrait-b1.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Classic"></a><p>Classic</p></div>
+        <div><a href="/photos/film/film-portrait-b3.jpg"><img src="/photos/film/film-portrait-b3.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Fast"></a><p>Fast</p></div>
+        <div><a href="/photos/film/film-portrait-b2.jpg"><img src="/photos/film/film-portrait-b2.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Silver"></a><p>Silver</p></div>
+        <div><a href="/photos/film/film-portrait-b4.jpg"><img src="/photos/film/film-portrait-b4.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Frost"></a><p>Frost</p></div>
       </div>
-      <figcaption>Eight colour films on the same photo. Strength 100, Push 0 where available and Film Grain 25. <cite>Photo by <a href="https://www.flickr.com/photos/glaciernps/20360541280/">Jacob W. Frank, National Park Service</a>. Public domain.</cite></figcaption>
+      <div class="film-switch-live" hidden>
+        <div class="film-switch-line" role="group" aria-label="Photo"></div>
+        <a class="film-switch-frame" href="/photos/film/film-portrait-colour.jpg"><img src="/photos/film/film-portrait-colour.jpg" width="1120" height="630" alt="Portrait in Colour"></a>
+        <div class="film-switch-line film-switch-profiles" role="group" aria-label="Profile"></div>
+        <p class="film-switch-status" role="status"></p>
+      </div>
+      <figcaption>Choose a profile to see it on the same RAW. Films use Strength 100, Push 0 and Film Grain 25. <cite>Portrait by <a href="https://discuss.pixls.us/t/14077">fwolny on Play Raw</a>, valley by <a href="https://discuss.pixls.us/t/63564">LaurentFromSF on Play Raw</a>. Both developed and shared under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. House by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">@ddddavid-he</a>, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>.</cite></figcaption>
+      <script>
+        {
+          const figure = document.getElementById('film-switch')
+          const fallback = figure.querySelector('.film-switch-fallback')
+          const gallery = figure.querySelector('.film-switch-live')
+          const frame = gallery.querySelector('.film-switch-frame')
+          const picture = frame.querySelector('img')
+          const status = gallery.querySelector('[role="status"]')
+          const [photoGroup, profileGroup] = gallery.querySelectorAll('[role="group"]')
+          const photos = [
+            { key: 'portrait', name: 'Portrait', alt: 'A woman in a wide-brimmed hat with sunlight behind her' },
+            { key: 'dusk', name: 'Dusk', alt: 'A house with warm windows reflected in water at dusk' },
+            { key: 'valley', name: 'Valley', alt: 'A green valley with a waterfall under a darkening sky' },
+          ]
+          const profiles = [...fallback.children].map(tile => ({
+            name: tile.querySelector('p').textContent,
+            link: tile.querySelector('a').getAttribute('href'),
+          }))
+          let photo = photos[0]
+          let profile = profiles[0]
+
+          function show() {
+            const url = profile.link.replace('film-portrait-', 'film-' + photo.key + '-')
+            picture.src = url
+            picture.alt = photo.alt + ' in ' + profile.name
+            frame.href = url
+            status.textContent = photo.name + ' in ' + profile.name
+          }
+
+          function buttons(group, choices, select) {
+            for (const [index, choice] of choices.entries()) {
+              const button = document.createElement('button')
+              button.type = 'button'
+              button.textContent = choice.name
+              button.setAttribute('aria-pressed', index === 0)
+              button.addEventListener('click', () => {
+                group.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false')
+                button.setAttribute('aria-pressed', 'true')
+                select(choice)
+                show()
+              })
+              group.append(button)
+            }
+          }
+
+          buttons(photoGroup, photos, choice => { photo = choice })
+          buttons(profileGroup, profiles, choice => { profile = choice })
+          show()
+          gallery.hidden = false
+          fallback.hidden = true
+        }
+      </script>
     </figure>
-    <figure>
-      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 0.75rem">
-        <div><a href="/blog/0-18-0/film-b1.jpg"><img src="/blog/0-18-0/film-b1.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Classic"></a><p>Classic</p></div>
-        <div><a href="/blog/0-18-0/film-b3.jpg"><img src="/blog/0-18-0/film-b3.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Fast"></a><p>Fast</p></div>
-        <div><a href="/blog/0-18-0/film-b2.jpg"><img src="/blog/0-18-0/film-b2.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Silver"></a><p>Silver</p></div>
-        <div><a href="/blog/0-18-0/film-b4.jpg"><img src="/blog/0-18-0/film-b4.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Frost"></a><p>Frost</p></div>
+    <figure class="release-photo">
+      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem">
+        <div><a href="/photos/film/film-dusk-colour.jpg"><img src="/photos/film/film-dusk-colour.jpg" width="1120" height="747" loading="lazy" alt="Warm windows on a blue evening in Colour"></a><p>Colour</p></div>
+        <div><a href="/blog/0-18-0/preset-n1.jpg"><img src="/blog/0-18-0/preset-n1.jpg" width="1120" height="747" loading="lazy" alt="The house in Soft with hazy blue shadows and golden light"></a><p>Soft with preset</p></div>
+        <div><a href="/blog/0-18-0/preset-s2.jpg"><img src="/blog/0-18-0/preset-s2.jpg" width="1120" height="747" loading="lazy" alt="The house in Vivid with deeper blues and orange light"></a><p>Vivid with preset</p></div>
       </div>
-      <figcaption>Four black and white films on the same photo. Strength 100 and Film Grain 25. <cite>Photo by <a href="https://www.flickr.com/photos/glaciernps/20360541280/">Jacob W. Frank, National Park Service</a>. Public domain.</cite></figcaption>
+      <figcaption>The same preset on Soft and Vivid. It fades the blacks, grades the shadows blue and warms the highlights. <a href="/blog/0-18-0/blue-hour.fspreset" download>Download Blue hour</a> and copy it to <code>~/Library/Application Support/flowstate/Presets</code>. Choose <strong>Settings → Read Presets Again</strong>. <cite>Photo by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">@ddddavid-he</a>, developed from a RAW shared under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>.</cite></figcaption>
     </figure>
-    <figure>
-      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 0.75rem">
-        <div><a href="/blog/0-18-0/preset-n1.jpg"><img src="/blog/0-18-0/preset-n1.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Soft"></a><p>Soft</p></div>
-        <div><a href="/blog/0-18-0/preset-c3.jpg"><img src="/blog/0-18-0/preset-c3.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Cinema"></a><p>Cinema</p></div>
+    <figure class="release-photo">
+      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem">
+        <div><a href="/photos/film/film-portrait-mono.jpg"><img src="/photos/film/film-portrait-mono.jpg" width="1120" height="630" loading="lazy" alt="A woman in a wide-brimmed hat in Monochrome"></a><p>Monochrome</p></div>
+        <div><a href="/photos/film/film-portrait-b2.jpg"><img src="/photos/film/film-portrait-b2.jpg" width="1120" height="630" loading="lazy" alt="The same woman in Silver, with a cooler tint and deeper shadows"></a><p>Silver</p></div>
       </div>
-      <figcaption>The same preset on two films. Exposure +0.30, Highlights −35 and Contrast +15. <cite>Photo by <a href="https://www.flickr.com/photos/glaciernps/20360541280/">Jacob W. Frank, National Park Service</a>. Public domain.</cite></figcaption>
-    </figure>
-    <figure>
-      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 0.75rem">
-        <div><a href="/blog/0-18-0/film-mono.jpg"><img src="/blog/0-18-0/film-mono.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Monochrome"></a><p>Monochrome</p></div>
-        <div><a href="/blog/0-18-0/film-b2.jpg"><img src="/blog/0-18-0/film-b2.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream in Silver"></a><p>Silver</p></div>
-      </div>
-      <figcaption>Monochrome beside a black and white film. Look at the silvery tint in the water. <cite>Photo by <a href="https://www.flickr.com/photos/glaciernps/20360541280/">Jacob W. Frank, National Park Service</a>. Public domain.</cite></figcaption>
+      <figcaption>Look at the shadow under the hat and the sky beside it. <cite>Photo by <a href="https://discuss.pixls.us/t/14077">fwolny on Play Raw</a>, developed and shared under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</cite></figcaption>
     </figure>
 
     <section class="prose" id="double" aria-labelledby="double-title">
       <h2 id="double-title">Put two photos on one frame</h2>
       <div>
         <p>Select two photos and choose <strong>Photo → Merge to Double Exposure…</strong> to open the pair. The current photo gives the frame. Move the slider to change how much each photo counts. Drag the second photo to move it, scroll or pinch to size it, or press <strong>X</strong> to swap the two.</p>
-        <p><strong>Double Exposure</strong> adds light, like exposing one frame twice. A dark face can fill with the other photo. <strong>Sandwich</strong> lays two negatives over each other. Dark parts stay visible in both.</p>
+        <p><strong>Double Exposure</strong> adds light, like exposing one frame twice. A dark face can fill with the other photo. <strong>Sandwich</strong> lays two negatives over each other. The dark shapes of both photos stay dark, and the light between them shows the other photo.</p>
         <p>Click <strong>Merge</strong> and edit the new DNG in Develop. Use <strong>Edit Double Exposure…</strong> or <strong>Edit Sandwich…</strong> to open the pair again. <strong>Update</strong> writes a new file and carries over your edits, snapshots and virtual copies.</p>
       </div>
     </section>
-    <figure>
-      <a href="/photos/double.jpg"><img src="/photos/double.jpg" width="1400" height="933" loading="lazy" alt="Wildflowers and a stream fill the shadow of the mountainside"></a>
-      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-top: 0.5rem">
-        <a href="/blog/0-18-0/double-1.jpg"><img src="/blog/0-18-0/double-1.jpg" width="1050" height="700" loading="lazy" alt="Sunlight outlines a dark mountainside at Many Glacier"></a>
-        <a href="/blog/0-18-0/double-2.jpg"><img src="/blog/0-18-0/double-2.jpg" width="1024" height="683" loading="lazy" alt="Wildflowers and a stream on Clements Mountain"></a>
+    <figure class="release-photo">
+      <a href="/photos/double.jpg"><img src="/photos/double.jpg" width="1400" height="933" loading="lazy" alt="Two figures against a sunset with swans and ripples across their silhouettes"></a>
+      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-top: var(--half)">
+        <a href="/blog/0-18-0/double-1.jpg"><img src="/blog/0-18-0/double-1.jpg" width="1050" height="700" loading="lazy" alt="Two figures silhouetted against the sunset"></a>
+        <a href="/blog/0-18-0/double-2.jpg"><img src="/blog/0-18-0/double-2.jpg" width="1050" height="700" loading="lazy" alt="White swans and ripples on grey water"></a>
       </div>
-      <figcaption><strong>Double Exposure.</strong> The flowers fill the dark mountainside. The two originals are below. <cite><a href="https://www.flickr.com/photos/glaciernps/19431136310/">Many Glacier</a>, National Park Service, and <a href="https://www.flickr.com/photos/glaciernps/20360541280/">Clements Mountain</a> by Jacob W. Frank, National Park Service. Public domain.</cite></figcaption>
+      <figcaption><strong>Double Exposure.</strong> The water and swans show through the couple’s silhouettes. <cite>Sunset by <a href="https://discuss.pixls.us/t/62836">dark_photon on Play Raw</a>, swans by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">@ddddavid-he</a> (<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>). The sunset rendering and the double exposure are shared under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</cite></figcaption>
     </figure>
-    <figure>
+    <figure class="release-photo">
       <a href="/blog/0-18-0/sandwich.jpg"><img src="/blog/0-18-0/sandwich.jpg" width="1400" height="931" loading="lazy" alt="The Milky Way above a glowing lake with dark flowers in the foreground"></a>
       <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-top: 0.5rem">
         <a href="/blog/0-18-0/sandwich-1.jpg"><img src="/blog/0-18-0/sandwich-1.jpg" width="1050" height="698" loading="lazy" alt="Sunrise over Lake McDonald at Apgar"></a>
@@ -133,15 +198,15 @@
     <section class="prose" id="shadows" aria-labelledby="shadows-title">
       <h2 id="shadows-title">Open up a dark foreground</h2>
       <div>
-        <p>Raise <strong>Shadows</strong> on a backlit photo or in a mask. A shaded foreground opens up, and a backlit subject keeps more contrast. Try it on a photo with a light window behind a dark room.</p>
+        <p>Raise <strong>Shadows</strong> on a backlit photo or in a mask. A shaded foreground opens up, and a backlit subject keeps more contrast. Try it on a photo with a wide stretch of deep shadow.</p>
       </div>
     </section>
-    <figure>
-      <div class="raw-pair" style="padding: 0; gap: 0.75rem">
-        <div><a href="/blog/0-18-0/shadows-before.jpg"><img src="/blog/0-18-0/shadows-before.jpg" width="1050" height="788" loading="lazy" alt="A dim bar with dark stools under a lit counter"></a><p>Shadows 0</p></div>
-        <div><a href="/blog/0-18-0/shadows-after.jpg"><img src="/blog/0-18-0/shadows-after.jpg" width="1050" height="788" loading="lazy" alt="More of the wood and floor is visible under the counter"></a><p>Shadows +70</p></div>
+    <figure class="release-photo">
+      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem">
+        <div><a href="/blog/0-18-0/shadows-before.jpg"><img src="/blog/0-18-0/shadows-before.jpg" width="733" height="1100" loading="lazy" alt="A man in a pink shirt with dark trousers and pavement in shadow"></a><p>0.17.0</p></div>
+        <div><a href="/blog/0-18-0/shadows-after.jpg"><img src="/blog/0-18-0/shadows-after.jpg" width="733" height="1100" loading="lazy" alt="The same man with more detail in his trousers and the pavement around him"></a><p>0.18.0</p></div>
       </div>
-      <figcaption>Look at the wood below the counter and the floor around the stools. <cite>Photo by <a href="https://pixnio.com/interiors-and-exteriors-design/bar-pub-club-interior">Paolo Neo</a>. Public domain.</cite></figcaption>
+      <figcaption>The same RAW at Shadows +100 in both versions. Look at the folds in the trousers and the paving at the lower right. <cite>Photo by <a href="https://discuss.pixls.us/t/54881">pu.photograph on Play Raw</a>, developed and shared under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</cite></figcaption>
     </figure>
 
     <section class="prose" id="close-up" aria-labelledby="close-title">
@@ -151,24 +216,21 @@
         <p>At Fit the photo starts to update as soon as you move a Develop slider. The close-up follows as you drag, including on JPEGs.</p>
       </div>
     </section>
-    <figure>
+    <figure class="release-photo">
       <a href="/photos/close-up.jpg"><img src="/photos/close-up.jpg" width="2640" height="1660" loading="lazy" alt="Develop with the whole mountain at Fit, a 100% patch of rock in the Navigator and film tiles under Profile"></a>
       <figcaption>The whole frame stays in view while the close-up shows one patch of rock. <cite><a href="https://www.flickr.com/photos/glaciernps/51420895269/">Golden Valley</a>, National Park Service. Public domain.</cite></figcaption>
     </figure>
 
-    <!-- OPTIONAL_FIRST_WINDOW
+    <!-- OPTIONAL_FIRST_WINDOW -->
     <section class="prose" id="first-window" aria-labelledby="first-window-title">
       <h2 id="first-window-title">Choose how the window looks</h2>
       <div><p>The first window lets you choose an appearance before opening a project.</p></div>
     </section>
-    END_OPTIONAL_FIRST_WINDOW -->
-
-    <!-- OPTIONAL_REOPEN_FIT
-    <section class="prose" id="reopen-fit" aria-labelledby="reopen-fit-title">
-      <h2 id="reopen-fit-title">The same picture when you reopen it</h2>
-      <div><p>A photo at Fit looks the same after quitting and reopening the project.</p></div>
-    </section>
-    END_OPTIONAL_REOPEN_FIT -->
+    <figure class="release-photo">
+      <a href="/blog/0-18-0/first-window.jpg"><img src="/blog/0-18-0/first-window.jpg" width="1320" height="830" loading="lazy" alt="The first Projects window with Dark, Islands, Shell and Glow beneath the sample photo"></a>
+      <figcaption>Dark, Islands, Shell and Glow. You can change your choice later in <strong>View → Appearance</strong>. <cite><a href="https://www.flickr.com/photos/glaciernps/25711252203/">Howe Ridge</a> by Jacob W. Frank, National Park Service. Public domain.</cite></figcaption>
+    </figure>
+    <!-- END_OPTIONAL_FIRST_WINDOW -->
 
     <section class="prose" id="raw" aria-labelledby="raw-title">
       <h2 id="raw-title">Three more RAW formats</h2>
@@ -177,6 +239,13 @@
       </div>
     </section>
 
+    <!-- OPTIONAL_REOPEN_FIT -->
+    <section class="prose" id="fixes" aria-labelledby="fixes-title">
+      <h2 id="fixes-title">Fixes</h2>
+      <div><p>The whole photo at Fit looks the same after you quit and open the project again.</p></div>
+    </section>
+    <!-- END_OPTIONAL_REOPEN_FIT -->
+
     <section class="prose" id="light" aria-labelledby="light-title">
       <h2 id="light-title">The film takes the light</h2>
       <div>
@@ -184,8 +253,25 @@
         <p>The colour films use adapted data from Andrea Volpato’s spektrafilm. The app includes credit, a record of changes and the CC BY-SA 4.0 licence. Shared adaptations of the data carry the same licence. <a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></p>
       </div>
     </section>
-    <figure>
-      <img src="/blog/0-18-0/film.svg" width="720" height="270" loading="lazy" alt="Camera light goes through the film and its print or slide, then through the sliders and presets to Develop and export">
+    <figure class="diagram">
+      <svg height="124" role="img" aria-label="Camera light goes through Film, then sliders and presets. Develop and export use the result.">
+        <rect class="box" x="0%" y="2" width="44%" height="48"/>
+        <text class="head" x="22%" y="31" text-anchor="middle">Camera light</text>
+        <line class="wire" x1="44%" y1="26" x2="54%" y2="26"/>
+        <svg x="54%" y="22" overflow="visible"><path class="tip" d="M-6 0L2 4l-8 4z"/></svg>
+        <rect class="box on" x="56%" y="2" width="44%" height="48"/>
+        <text class="head" x="78%" y="31" text-anchor="middle">Film</text>
+        <line class="wire" x1="78%" y1="50" x2="78%" y2="61"/>
+        <line class="wire" x1="22%" y1="61" x2="78%" y2="61"/>
+        <line class="wire" x1="22%" y1="61" x2="22%" y2="68"/>
+        <svg x="22%" y="68" overflow="visible"><path class="tip" d="M-4 -2L0 5l4-7z"/></svg>
+        <rect class="box" x="0%" y="74" width="44%" height="48"/>
+        <text class="head" x="22%" y="103" text-anchor="middle">Sliders and presets</text>
+        <line class="wire" x1="44%" y1="98" x2="54%" y2="98"/>
+        <svg x="54%" y="94" overflow="visible"><path class="tip" d="M-6 0L2 4l-8 4z"/></svg>
+        <rect class="box" x="56%" y="74" width="44%" height="48"/>
+        <text class="head" x="78%" y="103" text-anchor="middle">Develop or export</text>
+      </svg>
       <figcaption>The same film starts the picture in Develop and in the export.</figcaption>
     </figure>
 
@@ -195,9 +281,22 @@
         <p>Each RAW brings its own white balance, repaired highlights and lens corrections to the pair. Double Exposure adds the two amounts of light. Sandwich multiplies them, so a dark area in either photo holds light back. The new DNG lets you choose a profile or film for the whole result.</p>
       </div>
     </section>
-    <figure>
-      <img src="/blog/0-18-0/mix.svg" width="720" height="330" loading="lazy" alt="Double Exposure adds light from the two photos while Sandwich multiplies it. Both produce one DNG">
-      <figcaption>Mix the light first, then develop the result.</figcaption>
+    <figure class="diagram">
+      <svg height="140" role="img" aria-label="Double Exposure adds two photos’ light. Sandwich multiplies their light.">
+        <rect class="box on" x="0%" y="2" width="44%" height="48"/>
+        <text class="head" x="22%" y="31" text-anchor="middle">Double Exposure</text>
+        <line class="wire" x1="44%" y1="26" x2="54%" y2="26"/>
+        <svg x="54%" y="22" overflow="visible"><path class="tip" d="M-6 0L2 4l-8 4z"/></svg>
+        <rect class="box" x="56%" y="2" width="44%" height="48"/>
+        <text class="head" x="78%" y="31" text-anchor="middle">Add the light</text>
+        <rect class="box on" x="0%" y="74" width="44%" height="48"/>
+        <text class="head" x="22%" y="103" text-anchor="middle">Sandwich</text>
+        <line class="wire" x1="44%" y1="98" x2="54%" y2="98"/>
+        <svg x="54%" y="94" overflow="visible"><path class="tip" d="M-6 0L2 4l-8 4z"/></svg>
+        <rect class="box" x="56%" y="74" width="44%" height="48"/>
+        <text class="head" x="78%" y="103" text-anchor="middle">Multiply the light</text>
+      </svg>
+      <figcaption>Both ways make one DNG from two photos.</figcaption>
     </figure>
 
     <section class="measured timings" id="measurements" aria-labelledby="measurements-title">

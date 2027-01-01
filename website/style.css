@@ -494,6 +494,7 @@ p + .drag-map, .prose p + figure { margin-top: var(--block) }
 #install li + li { margin-top: var(--half) }
 pre { margin: var(--step) 0 0; font: .8125rem/1.7 ui-monospace, Menlo, monospace; color: var(--bright); white-space: pre-wrap; overflow-wrap: anywhere }
 #install pre { padding: 1rem 1.125rem; background: #181818 }
+.release .prose + :is(.release-photo, .diagram, .own) { padding-top: var(--step) }
 .release .prose ul { margin-block: var(--step) }
 .release .prose li { position: relative; padding-left: var(--step) }
 .release .prose li::before { content: "•"; position: absolute; left: 0 }
@@ -776,20 +777,21 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
    to keep its proportions has a viewBox 340 wide and grows both ways. --most limits it where it would get too high, and
    --units says so if it isn't 340 wide. */
 .story :is(.diagram, .walk, .toggle, .own), .own div:has(> svg text) { container-type: inline-size }
-.story :is(.diagram, .walk, .toggle) svg:not(svg svg) { display: block; width: 100%; max-width: var(--most, none); overflow: visible }
+.story :is(.diagram, .walk, .toggle) svg:not(svg svg), .release .diagram svg:not(svg svg) { display: block; width: 100%; max-width: var(--most, none); overflow: visible }
 .story svg[viewBox^="0 0 320 "] { --units: 320px }
-.story svg text { fill: var(--text); font-size: min(15px, 4.4cqw) }
+.story svg text, .release .diagram text { fill: var(--text); font-size: min(15px, 4.4cqw) }
+.release .diagram { container-type: inline-size }
 .story svg[viewBox] text { --shrunk: min(1, tan(atan2(var(--units, 340px), min(100cqw, var(--most, 100cqw))))); font-size: calc(15px * var(--shrunk)); letter-spacing: calc(-.06em * (1 - var(--shrunk))) }
 .story svg[viewBox] :is(.wire, .box) { vector-effect: non-scaling-stroke }
-.story svg .head { fill: var(--bright); font-weight: 600 }
-.story svg .dim { fill: #8a8a8a }
-.story svg .box { fill: #1c1c1c; stroke: #5a5a5a }
-.story svg .fill { fill: #333 }
-.story svg .wire { fill: none; stroke: #8a8a8a; stroke-width: 2 }
-.story svg .tip { fill: #a3a3a3 }
-.story svg .box.on { fill: #3a1512; stroke: var(--red) }
-.story svg .wire.on { stroke: var(--red) }
-.story svg :is(.tip, .fill).on { fill: var(--red) }
+.story svg .head, .release .diagram svg .head { fill: var(--bright); font-weight: 600 }
+.story svg .dim, .release .diagram svg .dim { fill: #8a8a8a }
+.story svg .box, .release .diagram svg .box { fill: #1c1c1c; stroke: #5a5a5a }
+.story svg .fill, .release .diagram svg .fill { fill: #333 }
+.story svg .wire, .release .diagram svg .wire { fill: none; stroke: #8a8a8a; stroke-width: 2 }
+.story svg .tip, .release .diagram svg .tip { fill: #a3a3a3 }
+.story svg .box.on, .release .diagram svg .box.on { fill: #3a1512; stroke: var(--red) }
+.story svg .wire.on, .release .diagram svg .wire.on { stroke: var(--red) }
+.story svg :is(.tip, .fill).on, .release .diagram svg :is(.tip, .fill).on { fill: var(--red) }
 
 /* Steps, and states of one thing. The script shows one at a time in the space of the largest, so nothing below moves. */
 .walk ol { counter-reset: step }
@@ -806,12 +808,12 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .toggle .controls .bar { gap: 0 1.5rem }
 .moves { display: flex; align-items: center; gap: var(--half); margin-top: var(--step) }
 .moves output { margin-left: var(--half); font-size: .875rem; font-variant-numeric: tabular-nums }
-.story figure button { min-height: 2.75rem; padding: 0 1.125rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
-.story figure button:hover { background: #383838 }
+.story figure button, .release figure.own button { min-height: 2.75rem; padding: 0 1.125rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
+.story figure button:hover, .release figure.own button:hover { background: #383838 }
 .story figure button:is([aria-disabled=true], :disabled) { background: #1a1a1a; color: #8a8a8a; cursor: default }
 /* The one of several that is on, button or tab. Not in red: inside a figure red belongs to what the figure is about. */
 .story { --chosen: var(--bright) }
-.story figure button[aria-pressed=true] { box-shadow: inset 0 -4px var(--chosen) }
+.story figure button[aria-pressed=true], .release figure.own button[aria-pressed=true] { box-shadow: inset 0 -4px var(--chosen, var(--bright)) }
 .own [hidden] { display: none !important }
 .own label:has(> :is([type=radio], [type=checkbox])) { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
 .own label:has(> :is([type=radio], [type=checkbox]):checked) { color: var(--bright) }
