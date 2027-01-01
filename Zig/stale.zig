@@ -356,7 +356,7 @@ fn light(rng: std.Random, x: f32, y: f32, above: bool) [3]f32 {
 const Plane = @FieldType(raw.Prepared, "colour");
 
 // Where a photo with rebuilt highlights holds them, found from its stored pixels as in raw_rebuild.zig.
-fn lamps(plane: *const Plane, width: usize) area.Area {
+fn lamps(plane: *const Plane, width: usize) !*const area.Area {
     var sites: area.Sites = @splat(false);
     const n = @max(plane.storage.len, plane.averages.len);
     for (0..n) |i| {
@@ -365,7 +365,9 @@ fn lamps(plane: *const Plane, width: usize) area.Area {
         } else false else @reduce(.Max, @as(@Vector(3, f32), plane.averages[i])) > sample.white;
         if (high) sites[i / width * area.side / (n / width) * area.side + i % width * area.side / width] = true;
     }
-    return .around(&sites);
+    const found = try allocator.create(area.Area);
+    found.around(&sites);
+    return found;
 }
 
 const camera = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 3200, .model = .{ .a7iv = .compressed }, .camera_profile = profiles.a7iv, .width = 0, .height = 0, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
@@ -398,7 +400,8 @@ const Fit = struct {
         // sg_raw_reduce leaves the scale of the original with averages of its light.
         if (rebuilt(seed)) self.frame.colour.scale = .rebuilt;
         self.frame.colour.averages = self.samples;
-        if (rebuilt(seed)) self.frame.colour.area = lamps(&self.frame.colour, w);
+        if (rebuilt(seed)) self.frame.colour.area = try lamps(&self.frame.colour, w);
+        errdefer self.frame.colour.area.free(allocator);
         self.frame.width = w;
         self.frame.height = h;
         self.frame.reduced = true;
@@ -408,6 +411,7 @@ const Fit = struct {
 
     fn deinit(self: *Fit) void {
         preview.sg_preview_release(self.kept);
+        self.frame.colour.area.free(allocator);
         self.edits.deinit();
         allocator.free(self.samples);
     }
@@ -466,11 +470,12 @@ const Original = struct {
         };
         if (rebuilt(seed) and highest <= sample.white) return error.NothingRebuilt;
         frame.colour.storage = samples;
-        if (rebuilt(seed)) frame.colour.area = lamps(&frame.colour, frame.rotation.size(w, h)[0]);
+        if (rebuilt(seed)) frame.colour.area = try lamps(&frame.colour, frame.rotation.size(w, h)[0]);
         return .{ .frame = frame };
     }
 
     fn deinit(self: Original) void {
+        self.frame.colour.area.free(allocator);
         allocator.free(self.frame.colour.storage);
     }
 

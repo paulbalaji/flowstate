@@ -2428,6 +2428,9 @@ test "Sony missing gains are reported as estimated white balance" {
 }
 
 test "photos open on a worker thread with half the stack macOS gives it" {
+    // This checks macOS's 512 KiB worker stack. Linux uses another stack
+    // contract, and pthread_join cannot diagnose a macOS guard overflow.
+    if (comptime !@import("builtin").os.tag.isDarwin()) return;
     const fixtures = @import("raw_fixtures.zig");
     const Open = struct {
         fn run(data: []const u8, status: *c_int) void {
