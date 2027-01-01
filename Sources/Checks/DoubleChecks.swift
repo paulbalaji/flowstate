@@ -46,6 +46,21 @@ extension Checks {
             let now = await engine.engine.hasOriginal
             try expect(held && now == (memory == 16), "with \(memory) GB the window \(memory == 8 ? "takes" : "leaves") Develop the photo that it keeps for its zoom")
         }
+        // Noise works on the sensor's samples, which a double exposure takes as its camera left them.
+        let noisy = ["N-1", "N-2"].map { folder.appending(path: $0 + ".dng") }
+        for file in noisy { try syntheticDNG(model: "", at: file, noise: (0.002, 0.000_02), grain: 400) }
+        var files = [Data]()
+        for noise in [0, 80.0] {
+            var lights = [DoubleExposure.Light]()
+            for file in noisy {
+                var photo = try await engine.ingest(file)
+                photo.edits.finishing?.luminance = noise
+                try expect(photo.edits.cameraNoise.mixed == (noise > 0), "Noise at \(noise) cleans the samples")
+                lights.append(try await engine.light(photo))
+            }
+            files.append(try Data(contentsOf: try await engine.merge(DoubleExposure(lights[0], lights[1], kind: .double, amount: 0.5, place: .init()), avoiding: []).url))
+        }
+        try expect(files[0] == files[1], "Noise of the two photos stays out of their double exposure")
         let large = CGSize(width: 11_648, height: 8_736)
         try expect(DoubleExposure.refusal(large, .double, memory: 48 << 30) == nil && DoubleExposure.refusal(CGSize(width: 9504, height: 6336), .sandwich, memory: 8 << 30) == nil
                    && DoubleExposure.refusal(large, .double, memory: 8 << 30)
