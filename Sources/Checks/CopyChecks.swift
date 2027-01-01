@@ -227,15 +227,24 @@ extension Checks {
         guard CGImageDestinationFinalize(target) else { throw Failure("No JPEG with a serial number") }
         let time = Data("2026:04:20 05:12:09".utf8), later = Data("2026:04:20 05:12:08".utf8)
         var failures = [String](), count = 0
+        // The project, its drive and the card can spell one name differently. Most Macs take them for the same file.
+        var spellings = [(project: "Snap.jpg", drive: "Snap.jpg", card: "Snap.jpg")]
+        if try root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames == false {
+            for (small, large) in [("jpg", "JPG"), ("arw", "ARW")] {
+                spellings += [("Snap." + small, "Snap." + small, "Snap." + large), ("Snap." + large, "Snap." + large, "Snap." + small),
+                              ("Snap." + large, "Snap." + large, "SNAP." + large), ("snap." + large, "Snap." + large, "Snap." + large)]
+            }
+        }
         for (serial, bytes) in [(nil, jpeg), ("7", numbered as Data)] {
             // With everything known and equal nobody reads the pixels, so a change there goes unnoticed.
-            for what in Change.allCases where serial == nil || what != .pixels && what != .other {
+            let changes = Change.allCases.filter { serial == nil || $0 != .pixels && $0 != .other }
+            for (name, what) in spellings.flatMap({ name in changes.map { (name, $0) } }) {
                 count += 1
                 let base = root.appending(path: "Listed \(count)"), card = base.appending(path: "Card"), shoot = base.appending(path: "Shoot")
                 defer { try? FileManager.default.removeItem(at: base) }
                 for folder in [card, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-                let file = card.appending(path: "A.jpg"), original = shoot.appending(path: "A.jpg")
-                for url in [file, original] { try bytes.write(to: url) }
+                let file = card.appending(path: name.card), original = shoot.appending(path: name.project)
+                for url in [file, shoot.appending(path: name.drive)] { try bytes.write(to: url) }
                 var photo = Photo(url: original, digest: try Imaging.digest(original), width: 900, height: 600, camera: "Test Camera", lens: "",
                                   capture: "2026:04:20 05:12:09", settings: "", correctable: false)
                 photo.exif = CameraSettings(serial: serial, focalLength: nil, aperture: nil, iso: nil, shutter: nil)
@@ -261,7 +270,7 @@ extension Checks {
                 let before = [.touched, .checked, .other].contains(what)
                 let known = try await ImportedPhotos.find([file], in: [photo], audit: OriginalAudit(cache: base, receipts: receipts), estimate: estimate,
                                                           onCard: { _ in false }) { _, _ in }.known
-                guard (known[file] == nil) == before else { throw Failure("The listing: \(what.rawValue), serial number \(serial ?? "none")") }
+                guard (known[file] == nil) == before else { throw Failure("The listing: \(what.rawValue), serial number \(serial ?? "none"), \(name)") }
                 switch what {
                 case .nothing, .touched, .checked, .other: break
                 case .timeOnCard: try change(file, clock)
@@ -272,12 +281,12 @@ extension Checks {
                                                        engine: engine)[shoot] else { throw Failure("No estimate: \(what.rawValue)") }
                 let written = try await ImportBatch(engine: engine, destination: shoot, photographer: "", library: [photo]).plan([file]).first.count
                 if space.count != written || space.upper != (what == .pixels || what == .touched) || written != (what == .nothing ? 0 : 1) {
-                    failures.append("\(what.rawValue), serial number \(serial ?? "none"): \(space.upper ? "up to " : "")\(space.count), Copy writes \(written)")
+                    failures.append("\(name.project), \(name.drive), \(name.card), \(what.rawValue), serial number \(serial ?? "none"): \(space.upper ? "up to " : "")\(space.count), Copy writes \(written)")
                 }
             }
         }
         guard failures.isEmpty else { throw Failure("Import estimates after the listing: \(failures.joined(separator: "; "))") }
-        print("PASS the estimate notices what changed before or after the listing, in \(count) cases")
+        print("PASS the estimate notices what changed before or after the listing, in \(count) cases and \(spellings.count) spellings")
     }
 
     private static func checkEstimateReads(_ root: URL, engine: Imaging, jpeg: Data) async throws {
