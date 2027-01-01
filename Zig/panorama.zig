@@ -460,7 +460,7 @@ pub const Panorama = struct {
         if (self.owners.len == 0) return .invalid;
         const first = &self.sources[self.position(0)];
         if (!std.meta.eql(first.full, .{ frame.width, frame.height })) return .invalid;
-        if (!file.fits(self.size)) return .size;
+        if (!file.withinSizeLimit(self.size)) return .size;
         const header = try file.Header.init(self.arena.allocator(), original, frame, self.size, self.headroom, first.gain * @exp2(-self.headroom), null);
         self.output = .{ .file = try .init(header, fd, room) };
         return .ok;

@@ -11,11 +11,12 @@ const Prepared = develop.Prepared;
 pub const edge = 256;
 pub const tile_bytes = edge * edge * 6;
 
-pub fn fits(size: [2]usize) bool {
+pub fn withinSizeLimit(size: [2]usize) bool {
     const width, const height = size;
-    return @min(width, height) >= 2 and @max(width, height) <= 65535 and
+    return @max(width, height) <= 65535 and
         width * height <= @import("raw_support.zig").maximum_sites;
 }
+
 /// What a file was made as. It starts the private data under its name.
 pub const Kind = enum(c_int) {
     panorama = 1,

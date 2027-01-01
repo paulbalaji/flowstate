@@ -860,7 +860,7 @@ pub const Double = struct {
     fn begin(mix: Mix, recipe: file.Recipe, first: *const Copy, second: *const Copy, original: []const u8, frame: *const Prepared, fd: c_int, room: usize) !*Double {
         const photo = Photo.init(frame, recipe.photos[0].turns);
         const size = [2]usize{ photo.width, photo.height };
-        if (!file.fits(size)) return error.Changed;
+        if (!file.withinSizeLimit(size)) return error.Changed;
         if (!std.meta.eql(size, first.full) or frame.colour.storage.len < frame.width * frame.height) return error.Changed;
         const self = try allocator.create(Double);
         errdefer allocator.destroy(self);
