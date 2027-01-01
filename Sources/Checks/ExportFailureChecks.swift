@@ -214,7 +214,11 @@ extension Checks {
             }
         }
         file += Data(count: 4) + extra
-        file += le((0..<width * height).map { UInt16(512 + ($0 % width % 768) * 12 + ($0 &* 7919 % 104_729) % (grain + 1)) })
+        let samples = (0..<width * height).map { (i: Int) -> UInt16 in
+            let step: Int = i % width % 768 * 12, speck: Int = i &* 7919 % 104_729 % (grain + 1)
+            return UInt16(512 + step + speck)
+        }
+        file += le(samples)
         try file.write(to: url)
     }
 }
