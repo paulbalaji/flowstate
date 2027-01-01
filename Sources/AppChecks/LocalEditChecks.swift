@@ -2,6 +2,7 @@
 @testable import Grain
 import GrainZig
 import Metal
+import os
 import SwiftUI
 
 @MainActor func repair(_ library: Library, at x: Double, mode: String) throws {
@@ -684,6 +685,84 @@ private let drawingSize = CGSize(width: 480, height: 320)
     defer { standIn.removeFromSuperview() }
     let actual = try sample(main)
     guard abs(actual - wanted) < 8 else { throw Failure("Fit shows grey \(actual) after Exposure \(saved.edits.exposure), reopened \(wanted)") }
+    return true
+}
+
+// The drive answers only after Escape, a release, Undo and a round trip to a neighbour.
+@MainActor func checkSilentFit(_ root: URL, tiff: Bool) throws -> Bool {
+    let ext = tiff ? "tif" : "jpg", url = root.appending(path: "A." + ext)
+    let db = try Project.fixture(at: root.appending(path: "Silent Fit " + ext))
+    let jpeg = try plainPicture(480, 320, white: 0.45), other = try plainPicture(480, 320, white: 0.85)
+    guard let bytes = tiff ? NSBitmapImageRep(data: jpeg)?.tiffRepresentation : jpeg else { throw Failure("No TIFF") }
+    let next = root.appending(path: "B-\(ext).jpg")
+    try bytes.write(to: url)
+    try other.write(to: next)
+    let photo = try workspacePhoto(url, bytes: bytes, width: 480, height: 320)
+    try db.save([photo, workspacePhoto(next, bytes: other, width: 480, height: 320)])
+    let lib = try Library(project: db), undo = UndoManager()
+    lib.select(photo)
+    let stage = try Stage(lib), window = stage.window
+    defer { stage.close() }
+    lib.undo = undo
+    try stage.key(2, "d")
+    let context = CIContext()
+    func grey() throws -> Int? {
+        guard let texture = try mainSurface(stage.spoken.host)?.captureTexture(),
+              let image = CIImage(mtlTexture: texture),
+              let sample = context.createCGImage(image, from: CGRect(x: 100, y: 100, width: 1, height: 1)) else { return nil }
+        return try Int(Drawing(sample).pixels[0])
+    }
+    try waitFor("No Fit or Exposure") { try grey() != nil && stage.spoken.frame("Exposure").width > 0 && !lib.checkingOriginals }
+    guard let initial = try grey() else { throw Failure("No grey sample") }
+    let box = window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+    let mid = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+    let bright = CGPoint(x: mid.x + 30, y: mid.y), dark = CGPoint(x: mid.x - 30, y: mid.y)
+    try window.send(.leftMouseDown, at: mid)
+    try window.send(.leftMouseDragged, at: bright)
+    try waitFor("No bright drag") { try (grey() ?? 0) > initial + 20 }
+    let gate = DispatchSemaphore(value: 0), previous = PhotoBudget.asking
+    let questions = OSAllocatedUnfairLock(initialState: 0)
+    PhotoBudget.asking = { file in
+        if file == url, questions.withLock({ $0 += 1; return $0 == 1 }) { _ = gate.wait(timeout: .now() + 30) }
+    }
+    defer { PhotoBudget.asking = previous; gate.signal() }
+    let start = ContinuousClock.now
+    var missed = [String]()
+    func expect(_ step: String, _ matches: (Int) -> Bool) throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while try grey().map(matches) != true {
+            if ContinuousClock.now >= deadline { missed.append(step); return }
+            try nextTurn("Checking " + step)
+        }
+    }
+    try window.send(.leftMouseDragged, at: dark)
+    try expect("last move") { $0 < initial - 20 }
+    try stage.key(53, "\u{1b}")
+    try window.send(.leftMouseUp, at: dark)
+    try expect("Escape") { $0 == initial }
+    window.passDoubleClickTime()
+    try window.send(.leftMouseDown, at: mid)
+    try window.send(.leftMouseDragged, at: dark)
+    try window.send(.leftMouseUp, at: dark)
+    guard (lib.active?.edits.exposure ?? 0) < 0 else { throw Failure("No release") }
+    try expect("release") { $0 < initial - 20 }
+    if try !window.handles(stage.keyEvent(6, "z", .command), in: lib) { undo.undo() }
+    guard lib.active?.edits.exposure == 0 else { throw Failure("No Undo") }
+    try expect("Undo") { $0 == initial }
+    try stage.key(124, "\u{f703}")
+    try expect("neighbour") { $0 > initial + 50 }
+    try stage.key(123, "\u{f702}")
+    try expect("return") { $0 == initial }
+    while start.duration(to: .now) < .seconds(2) { try nextTurn("Silent drive") }
+    guard questions.withLock({ $0 }) == 1, missed.isEmpty else {
+        throw Failure("During silence missed \(missed), \(questions.withLock { $0 }) questions")
+    }
+    try other.write(to: url, options: .atomic)
+    gate.signal()
+    try waitFor("Fit kept a changed original or hid the warning") {
+        try lib.issue(for: photo) == .changed && grey() == nil &&
+            (stage.spoken.labels + stage.spoken.texts).contains(Failure.changedOriginal.localizedDescription)
+    }
     return true
 }
 

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - When another file replaces a RAW, Grid and Develop stop rereading it and tell you when an edit was skipped. **Locate Original** still keeps an edit in progress.
+- At **Fit**, JPEG and TIFF previews follow the slider, Escape and Undo while the drive is slow to answer.
 
 ## [0.16.0] - 2027-01-01
 

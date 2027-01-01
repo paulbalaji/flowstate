@@ -117,6 +117,7 @@ package actor Imaging {
         discardFocus()
         livePicture = nil
         activePicture = nil
+        previousPicture = nil
         activePreview = nil
         context.clearCaches()
     }
@@ -139,6 +140,7 @@ package actor Imaging {
         }
         if lastCanvas?.source != photo?.renderID { lastCanvas = nil }
         if activePicture?.digest != photo?.digest { activePicture = nil }
+        previousPicture = nil
         activePreview = nil
         listing = nil
         savedPictures.removeAll()
@@ -147,15 +149,20 @@ package actor Imaging {
     }
 
     package func canvas(_ photo: Photo, revision: Int, scrubbing: Bool = false) async throws -> CanvasFrame {
+        try await canvas(photo, revision: revision, scrubbing: scrubbing, onScreen: false).0
+    }
+
+    // Only a surface can withdraw a provisional frame when the drive answers.
+    package func canvas(_ photo: Photo, revision: Int, scrubbing: Bool, onScreen: Bool) async throws -> (CanvasFrame, FileStamp?) {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try await admitReference(photo, priority: .screen).restoringChanges(from: photo) : photo
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         return try await withCanvas(photo, interactive: scrubbing) {
-            try await drawCanvas(photo, revision: revision, scrubbing: scrubbing)
+            try await drawCanvas(photo, revision: revision, scrubbing: scrubbing, onScreen: onScreen)
         }
     }
 
-    private func drawCanvas(_ photo: Photo, revision: Int, scrubbing: Bool) async throws -> CanvasFrame {
+    private func drawCanvas(_ photo: Photo, revision: Int, scrubbing: Bool, onScreen: Bool) async throws -> (CanvasFrame, FileStamp?) {
         let masks = photo.edits.masks
         // While dragging, read native coverage over the Fit picture.
         // The settled photo and export apply the limit before reduction.
@@ -180,12 +187,15 @@ package actor Imaging {
             if lastCanvas.scrubbing != scrubbing, masks != nil || lastCanvas.frame.source != .rendered { return nil }
             return lastCanvas.frame
         }
-        if let frame = current() { return frame }
+        let held = onScreen && !photo.isRaw ? heldPicture(photo) : nil
+        if let frame = current() { return (frame, held?.stamp) }
         let painted = native && photo.isRaw ? await engine.paintedSource(photo) : nil
-        let source = native || photo.isRaw ? nil : try await picturePreview(photo)
+        let source: CIImage?
+        if let held { source = held.frame }
+        else { source = native || photo.isRaw ? nil : try await picturePreview(photo) }
         // Fit and Navigator can both be waiting for the same original.
         try Task.checkCancellation()
-        if let frame = current() { return frame }
+        if let frame = current() { return (frame, held?.stamp) }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
         // A drag can run for many frames without yielding the thread.
@@ -229,10 +239,15 @@ package actor Imaging {
         }
         let frame: CanvasFrame
         if let live { frame = live }
-        else {
+        else if let input = native ? held?.original : held?.frame {
+            // Keep the same full-size mask and transparency stages as a checked read.
+            let image = try develop(input, edits: photo.edits, edge: 2048, nativeEdge: native ? 0 : max(photo.width, photo.height))
+            let finished = try !native && photo.mayHaveAlpha ? Self.onWhite(image) : image
+            frame = try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: finished), nativeSize: nativeSize(photo))
+        } else {
             // Saved proxies and transparent pixels need their export stages.
             let picture = try await load(photo, edge: 2048, original: false, geometryOnly: false, prepared: nil, painted: painted)
-            if let frame = current() { return frame }
+            if let frame = current() { return (frame, held?.stamp) }
             frame = try autoreleasepool {
                 try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
                                 source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
@@ -240,7 +255,7 @@ package actor Imaging {
         }
         try Task.checkCancellation()
         lastCanvas = (photo.renderID, revision, photo.edits, scrubbing, frame)
-        return frame
+        return (frame, held?.stamp)
     }
 
     let context: CIContext
@@ -252,7 +267,10 @@ package actor Imaging {
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
-    private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage, original: CIImage?)?
+    private typealias HeldPicture = (digest: String, stamp: FileStamp, url: URL, frame: CIImage, original: CIImage?)
+    private var activePicture: HeldPicture?
+    // A step away and back needs the reduced picture, never a second full original.
+    private var previousPicture: HeldPicture?
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
     private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
@@ -959,10 +977,30 @@ package actor Imaging {
         return image
     }
 
+    private func heldPicture(_ photo: Photo) -> HeldPicture? {
+        guard engine.readFailure(photo) == nil else { return nil }
+        if let activePicture, activePicture.digest == photo.digest, activePicture.url == photo.url { return activePicture }
+        if let previousPicture, previousPicture.digest == photo.digest, previousPicture.url == photo.url { return previousPicture }
+        return nil
+    }
+
+    package func stillCurrent(_ photo: Photo, stamp: FileStamp) async throws -> Bool {
+        guard try await photo.askStamp() != stamp else { return true }
+        // Re-enter the ordinary checked path, including offline previews and metadata-only changes.
+        if activePicture?.url == photo.url, activePicture?.stamp == stamp { activePicture = nil }
+        if previousPicture?.url == photo.url, previousPicture?.stamp == stamp { previousPicture = nil }
+        if lastCanvas?.source == photo.renderID { lastCanvas = nil }
+        return false
+    }
+
     func picturePreview(_ photo: Photo) async throws -> CIImage? {
         guard let stamp = try await photo.askStamp() else { return nil }
         if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
             return activePicture.frame
+        }
+        if let activePicture, activePicture.url != photo.url {
+            previousPicture = activePicture
+            previousPicture?.original = nil
         }
         activePicture = nil
         let data = try await Self.verifiedOriginal(photo, limit: Int(memory / 4))
@@ -1612,8 +1650,8 @@ extension Imaging {
             guard let camera = engine.frame(photo) else { return nil }
             return Self.outputSize(photo, native: camera.originalSize)
         }
-        guard let activePicture, activePicture.digest == photo.digest else { return nil }
-        return Self.outputSize(photo, preview: activePicture.frame.extent.size)
+        guard let picture = heldPicture(photo) else { return nil }
+        return Self.outputSize(photo, preview: picture.frame.extent.size)
     }
 
     private static func outputSize(_ photo: Photo, preview: CGSize) -> CGSize? {
