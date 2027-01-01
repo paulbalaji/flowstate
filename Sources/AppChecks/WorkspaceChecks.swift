@@ -506,9 +506,10 @@ private let longerChecks = [
         try checkAppMenu(root, export: true)
     }
     check("Mask names survive alerts and a late field never steals the keyboard") { try checkMaskFocus(root) }
+    check("Fit follows release, Undo, Escape, another app and another photo during a draw") { try checkHeldFit(root) }
     check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
     check("Close-up after reopening a limited gradient, reconnecting and reading Fit ahead") { try checkSavedCloseUp(root) }
-    check("N keeps the close-up through a held slider and a smaller decoded RAW") { try checkCloseUp(root) }
+    check("N keeps the close-up with a film, a held slider and a smaller decoded RAW") { try checkCloseUp(root) }
     check("Exposure after stepping to a RAW appears above its saved preview") { try checkOpeningEdit(root) }
     check("A drive disconnects while DNG metadata is being checked") { try checkDNGDisconnect(root) }
     check("Noise on a RAW follows its slider, Undo and a missing original") { try checkNoise(root) }

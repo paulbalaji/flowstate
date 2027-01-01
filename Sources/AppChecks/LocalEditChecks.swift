@@ -321,7 +321,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         surface.request(PhotoCanvas(engine: engine, picture: photo, revision: 0, clipping: false, main: true, developing: true,
             scrubbing: false, previewing: false, covered: false, hidden: false, viewport: CGRect(x: 0, y: 0, width: 2048, height: 512),
             canvas: CGSize(width: 2048, height: 512), zoom: 0, live: live,
-            prepared: { frame, _ in frames.append(frame) }, changed: { _ in }))
+            prepared: { picture, _ in frames.append(picture.frame) }, changed: { _ in }))
     }
     show(nil)
     try waitFor("reduced crop") { !frames.isEmpty }
@@ -747,7 +747,9 @@ private extension Stage {
         let file = root.appending(path: "Detail-\(scale).dng")
         let data = try greyDNG(UInt16(3000 * scale))
         try data.write(to: file)
-        return try workspacePhoto(file, bytes: data, width: 768 * scale, height: 512 * scale)
+        var photo = try workspacePhoto(file, bytes: data, width: 768 * scale, height: 512 * scale)
+        if scale == 1 { photo.edits.profile = .film(Film(.n1)) }
+        return photo
     }
     try project.save(photos)
     let lib = try Library(project: project), stage = try Stage(lib)
@@ -764,15 +766,48 @@ private extension Stage {
     let initial = try sample()
     let box = window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
     let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
-    let to = CGPoint(x: from.x + 32, y: from.y)
+    guard let main = mainSurface(host) else { throw Failure("No Fit photo") }
+    try waitFor("No initial film at Fit") { main.ready?.request.picture.edits == photos[0].edits }
+    // The DNG is uniformly grey. Both views should show the same film
+    // and Exposure as an independent draw, including on the way back.
+    func checkFilm(_ photo: Photo, held: Bool) throws {
+        guard photo.edits.profile == photos[0].edits.profile else { throw Failure("Exposure removed the film") }
+        let fresh = try result("Drawing the film separately") {
+            try await Imaging(previews: project.previews).canvas(photo, revision: 0, scrubbing: held)
+        }
+        let expected = try Int(Drawing(fresh.image()).pixels[0])
+        try waitFor("Fit did not reach Exposure \(photo.edits.exposure) with the film") {
+            guard let drawn = main.ready, drawn.request.scrubbing == held else { return false }
+            return drawn.request.picture.edits == photo.edits
+        }
+        guard let drawn = main.ready, try Int(Drawing(drawn.frame.image()).pixels[0]) == expected else {
+            throw Failure("Fit showed the wrong film pixels at Exposure \(photo.edits.exposure)")
+        }
+        try waitFor("Close-up did not match Fit at Exposure \(photo.edits.exposure)") {
+            try !frame(0).isEmpty && abs(sample() - expected) <= 2
+        }
+    }
     try window.send(.leftMouseDown, at: from)
     // An original check can finish between the press and the first motion.
     lib.showOriginalIssues([:])
+    var to = from
+    for offset: CGFloat in [16, 32, 20] {
+        to.x = from.x + offset
+        try window.send(.leftMouseDragged, at: to)
+        guard let draft = lib.draft else { throw Failure("Exposure did not move") }
+        try checkFilm(draft, held: true)
+    }
+    guard try sample() > initial + 8 else { throw Failure("Exposure did not brighten the close-up") }
+    // Mouse-up overtakes the last drag. Neither view may keep the penultimate step.
+    to.x = from.x - 12
     try window.send(.leftMouseDragged, at: to)
-    try waitFor("The held Exposure never reached the close-up") { try lib.drafting && sample() > initial + 8 }
+    guard let last = lib.draft, last.edits.exposure < 0 else { throw Failure("Exposure did not cross zero") }
     try window.send(.leftMouseUp, at: to)
+    guard let released = lib.active, !lib.drafting, released.edits == last.edits else {
+        throw Failure("Exposure lost the last drag on release")
+    }
+    try checkFilm(released, held: false)
 
-    guard let main = mainSurface(host) else { throw Failure("No Fit photo") }
     let spot = main.convert(CGPoint(x: main.bounds.width * 0.8, y: main.bounds.midY), to: nil)
     try window.click(spot)
     try waitFor("Click did not pin the spot") { (lib.closeUpPoint?.x ?? 0) > 0.7 }
@@ -1088,6 +1123,73 @@ private extension Stage {
     try waitFor("Fit kept a changed original or hid the warning") {
         try lib.issue(for: photo) == .changed && grey() == nil &&
             (stage.spoken.labels + stage.spoken.texts).contains(Failure.changedOriginal.localizedDescription)
+    }
+    return true
+}
+
+// No turn or layout between the last pointer event and the interruption.
+// Both files have identical bytes. The result must still belong to the right photo.
+@MainActor func checkHeldFit(_ root: URL) throws -> Bool {
+    enum End: CaseIterable { case release, undo, escape, focus, photo }
+    let lib = try localLibrary(root.appending(path: "Held Fit"))
+    let stage = try Stage(lib), window = stage.window, undo = UndoManager()
+    defer { stage.close() }
+    lib.undo = undo
+    window.setContentSize(CGSize(width: 1320, height: 1000))
+    for ending in End.allCases {
+        let first = lib.photos[0], second = lib.photos[1]
+        try waitFor("Exposure or Fit missing before \(ending)") {
+            try stage.spoken.frame("Exposure").width > 0 && mainSurface(stage.spoken.host)?.captureTexture() != nil
+        }
+        guard let surface = mainSurface(stage.spoken.host), let initial = surface.ready?.generation else {
+            throw Failure("No Fit generation before \(ending)")
+        }
+        let box = window.convertFromScreen(stage.spoken.frame("Exposure"))
+        let from = CGPoint(x: box.midX, y: box.midY)
+        let to = CGPoint(x: box.midX + (first.edits.exposure == 0 ? 24 : -24), y: box.midY)
+        window.passDoubleClickTime()
+        try window.send(.leftMouseDown, at: ending == .escape ? to : from)
+        try window.send(.leftMouseDragged, at: to)
+        guard let held = lib.draft, held.edits != first.edits else { throw Failure("Exposure did not move before \(ending)") }
+        guard surface.drawing == held.edits else {
+            throw Failure("Fit still has the previous Exposure request before \(ending)")
+        }
+        switch ending {
+        case .release: break
+        case .undo: try stage.sendKey(6, "z", .command)
+        case .escape:
+            try stage.sendKey(53, "\u{1b}")
+            guard surface.drawing != held.edits else { throw Failure("Escape left the held Fit request running") }
+        case .focus: NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        case .photo: lib.select(second)
+        }
+        try window.send(.leftMouseUp, at: to)
+        if ending == .escape {
+            // A new press at the same position can arrive before SwiftUI
+            // has submitted the cancelled gesture's replacement.
+            window.passDoubleClickTime()
+            try window.send(.leftMouseDown, at: to)
+            try window.send(.leftMouseDragged, at: to)
+            guard lib.draft?.edits == held.edits else { throw Failure("Re-press did not reach the same Exposure") }
+            guard surface.drawing == held.edits else {
+                throw Failure("Fit reused the cancelled Exposure request")
+            }
+            try waitFor("Re-press showed the previous gesture") {
+                guard let drawn = surface.ready, drawn.request.scrubbing else { return false }
+                return drawn.generation > initial && drawn.request.picture.edits == held.edits
+            }
+            try stage.sendKey(53, "\u{1b}")
+            try window.send(.leftMouseUp, at: to)
+        }
+        let expected = ending == .photo ? second : ending == .release ? held : first
+        guard lib.active?.id == expected.id, lib.active?.edits == expected.edits, lib.draft == nil else {
+            throw Failure("Wrong selection or edits after \(ending)")
+        }
+        try waitFor("A late Exposure draw survived \(ending)") {
+            guard let surface = mainSurface(stage.spoken.host), let picture = surface.ready else { return false }
+            return surface.drawing == nil && picture.request.picture.id == expected.id &&
+                picture.request.picture.edits == expected.edits && !picture.request.scrubbing
+        }
     }
     return true
 }

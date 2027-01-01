@@ -677,6 +677,7 @@ final class Library {
     private(set) var drafting = false
     // The original is read for Noise as soon as a drag needs it.
     private(set) var draftMixed = false
+    @ObservationIgnored weak var developSurface: PhotoSurface?
     var draft: Photo? {
         didSet {
             if oldValue?.digest != draft?.digest, draft == nil || draft?.edits.masks != nil {
@@ -686,6 +687,7 @@ final class Library {
             let mixed = draft?.edits.cameraNoise.mixed == true
             if mixed != draftMixed { draftMixed = mixed }
             if draft == nil { heal.staged = nil }
+            if draft != nil || oldValue != nil { developSurface?.stage(draft, in: self) }
         }
     }
 

@@ -151,6 +151,10 @@ Shell and Glow soften a 64 × 40 thumbnail on the CPU. Glow also spreads its edg
 
 The panels and current photo’s rim keep their light until the new preview arrives, so they never flash grey between photos.
 
+### Moving a slider at Fit
+
+The Develop canvas starts the draft from the pointer event, so drawing can overlap the panel update. SwiftUI sends the same request with the latest layout. A single worker takes the newest pending edit as soon as it finishes a draw. It leaves at most one completed result waiting for the main thread, so a busy layout cannot build up a queue of textures. Fit, zoomed detail and errors all use that delivery. Each finished frame carries its photo, edits and generation through presentation. Ending the drag invalidates the old generation, including when Undo or a change of focus cancels the draft.
+
 ### Releasing a slider
 
 The canvas owns its focus and the key monitor reads the focused slider or preset, so moving focus doesn’t update the whole workspace. Changing photo closes open menus without rebuilding their buttons or the Grain and Glow panels.

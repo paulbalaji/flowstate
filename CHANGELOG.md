@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The close-up in the Navigator replaces the fixed preview in Detail. Click anywhere on the photo to choose what to inspect. Double-click to return to the focus area or centre. Press **Esc** while dragging to see the original slider value again at once. Restoring a replaced original brings back its focus point. **Z** zooms in on the spot shown.
 - Raising **Shadows** reveals more of the foreground in dark RAW photos and keeps more contrast in backlit subjects.
 - Projects move to rendering version 12. **After update** lists photos and virtual copies where **Shadows** can rise above zero, including inside masks. flowstate 0.17.0 and earlier can’t open the updated project.
-
+- At Fit, the photo starts updating as soon as you move a Develop slider.
 - **Shooting Statistics** shows its four numbers large, with the word beside each. In every row, the outline stands for all photos and the filled part for the picked ones.
 - **Shooting Statistics** counts a RAW and its JPEG as one photo in one row. It’s picked if either file is, and camera, lens and settings come from the RAW.
 - Dialogues are as large as what’s in them and leave out empty space. When something in an open dialogue changes, its top edge and the control you clicked stay where they are.
