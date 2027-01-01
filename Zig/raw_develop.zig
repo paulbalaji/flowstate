@@ -332,6 +332,11 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
     inline for (.{ @import("orf.zig"), @import("pef.zig"), @import("rw2.zig") }, .{ support.orf_layout, support.pef_layout, support.rw2_layout }) |reader, layout| {
         if (reader.recognises(data)) return decodeBayer(reader, layout, data, destination, options, sensor);
     }
+    return decodeCamera(data, destination, options, sensor);
+}
+
+// Keep these readers' working space off the stack while parsing Bayer tables.
+noinline fn decodeCamera(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
         if (!options.built_in or options.imported or options.detail) return 8;
         const raf = @import("raf.zig");
