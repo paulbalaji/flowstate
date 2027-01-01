@@ -443,16 +443,42 @@ fn missingData(book: *const Book, parts: []const m.Component) bool {
 }
 
 pub export fn sg_brush_bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, guide: ?[*]const [4]u8, live: ?*Drag) bool {
-    return bind(set, book, w, h, guide, live, null);
+    return bind(set, book, w, h, guide, live, null, null);
 }
 
 // The overlay reads one layer. A group in it can use several roots.
 pub export fn sg_brush_bind_layer(set: *m.Set, book: *const Book, w: u32, h: u32, guide: ?[*]const [4]u8, index: usize) bool {
     if (index >= set.masks.len) return false;
-    return bind(set, book, w, h, guide, null, index);
+    return bind(set, book, w, h, guide, null, index, null);
 }
 
-fn bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, guide: ?[*]const [4]u8, live: ?*Drag, layer: ?usize) bool {
+const Guide = struct { width: u32, height: u32, pixels: [*]const [4]u8 };
+
+pub export fn sg_brush_fit_bytes(book: *const Book, w: u32, h: u32) u64 {
+    return @as(u64, w) * h * @sizeOf(u16) * book.roots.count();
+}
+
+pub export fn sg_brush_bind_fit(set: *m.Set, book: *const Book, w: u32, h: u32, native_w: u32, native_h: u32, pixels: ?[*]const [4]u8) bool {
+    const guide: ?Guide = if (pixels) |p| .{ .width = native_w, .height = native_h, .pixels = p } else null;
+    return bind(set, book, w, h, null, null, null, guide);
+}
+
+pub export fn sg_brush_fit_matches(owner: *const m.Set, book: *const Book) bool {
+    if (book.missing or owner.brushes.count() != book.roots.count()) return false;
+    var keys = book.roots.keyIterator();
+    while (keys.next()) |key| if (!owner.brushes.contains(key.*)) return false;
+    return true;
+}
+
+// The caller retains the owner through the draw. Only the head planes
+// are borrowed. Adjustment values and component operations come from set.
+pub export fn sg_brush_borrow_fit(set: *m.Set, owner: *const m.Set) bool {
+    if (set.brushes.count() != 0) return false;
+    set.brushes = owner.brushes.clone(set.owner.allocator()) catch return false;
+    return true;
+}
+
+fn bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, guide: ?[*]const [4]u8, live: ?*Drag, layer: ?usize, fit_guide: ?Guide) bool {
     if (set.brushes.count() != 0 or set.frame.width != 0) return false;
     const a = set.owner.allocator();
     if (live) |drag| {
@@ -486,6 +512,18 @@ fn bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, guide: ?[*]const [4]u8,
         };
         if (node.is_subject) {
             alpha.draw(node.data, plane.*) catch return false;
+        } else if (node.guided and fit_guide != null) {
+            const full = fit_guide.?;
+            // Matching colour requires the original's neighbourhood.
+            // Keep only the coverage the live picture will sample.
+            const native = b.Canvas.init(full.width, full.height, full.pixels) catch return false;
+            defer native.deinit();
+            _ = node.replay(native, .exact) catch return false;
+            if (w == full.width and h == full.height) {
+                @memcpy(@constCast(plane.pixels), native.pixels);
+            } else {
+                alpha.resize(u16, native.pixels, full.width, full.height, plane.*) catch return false;
+            }
         } else {
             // Only a thumbnail or overlay may show the stroke footprint
             // while the original loads. Develop and export need the guide.

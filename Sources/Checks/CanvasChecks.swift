@@ -3,6 +3,7 @@ import Foundation
 @testable import Grain
 import ImageIO
 import Metal
+import os
 import UniformTypeIdentifiers
 
 extension Checks {
@@ -119,6 +120,101 @@ extension Checks {
         // Read the first frame last to catch reuse of a published destination.
         try await compareCanvas(frames.reversed(), clipping: true)
         print("PASS Metal canvas colour, orientation, crop, clipping, histogram and retained frames")
+    }
+
+    /// Develop and its histogram ask for a photo at the same time.
+    static func sharedPictureChecks(_ root: URL) async throws {
+        let file = root.appending(path: "together.jpg")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try fixture(at: file, stripes: true, width: 3000, height: 2000)
+        let photo = try await Imaging(previews: root).ingest(file)
+        for _ in 0..<4 {
+            let viewer = Imaging(previews: root)
+            async let canvas = viewer.picturePreview(photo)
+            async let histogram = viewer.picturePreview(photo)
+            let (a, b) = try await (canvas, histogram)
+            guard let a, a === b else { throw Failure("Two views decoded the same picture") }
+            await viewer.releaseNativeSamples()
+            async let drag = viewer.picturePreview(photo, retainingOriginal: true)
+            async let nextHistogram = viewer.picturePreview(photo)
+            let (restored, shared) = try await (drag, nextHistogram)
+            guard restored === a, shared === a, await viewer.activeOriginal(photo) != nil else {
+                throw Failure("Restoring the full JPEG replaced its reduced picture")
+            }
+        }
+        print("PASS views that open a picture together share one decode and keep its reduction after export")
+        try await cancelledPictureCheck(root, photo: photo)
+    }
+
+    private struct PictureCheckPause {
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+
+        func wait() async throws {
+            entered.continuation.yield(())
+            var iterator = release.stream.makeAsyncIterator()
+            _ = await iterator.next()
+            try Task.checkCancellation()
+        }
+
+        func didEnter() async -> Bool {
+            var iterator = entered.stream.makeAsyncIterator()
+            return await iterator.next() != nil
+        }
+    }
+
+    private static func cancelledPictureCheck(_ root: URL, photo: Photo) async throws {
+        let folder = root.appending(path: "Waiting JPEG")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let viewer = Imaging(previews: folder)
+        var unoriented = photo
+        unoriented.exifOrientation = nil
+        let source = unoriented
+        let seen = OSAllocatedUnfairLock(initialState: [Int]())
+        let observer = NotificationCenter.default.addObserver(forName: OriginalAudit.Orientation.verified, object: nil, queue: nil) { note in
+            if let orientation = note.object as? OriginalAudit.Orientation, orientation.url == source.url {
+                seen.withLock { $0.append(orientation.value) }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let first = PictureCheckPause()
+        let second = PictureCheckPause()
+        let opening = Task {
+            defer { first.entered.continuation.finish() }
+            return try await viewer.picturePreview(source, recheck: { stamp, photo in
+                try await first.wait()
+                return try await stamp.recheckOriginal(photo.url, digest: photo.digest)
+            })
+        }
+        defer { opening.cancel(); first.release.continuation.finish() }
+        guard await first.didEnter() else { throw Failure("First view did not start checking the decoded JPEG") }
+        let waiting = Task {
+            defer { second.entered.continuation.finish() }
+            return try await viewer.picturePreview(source, recheck: { stamp, photo in
+                try await second.wait()
+                return try await stamp.recheckOriginal(photo.url, digest: photo.digest)
+            })
+        }
+        defer { waiting.cancel(); second.release.continuation.finish() }
+        guard await second.didEnter() else { throw Failure("Second view did not wait for the decoded JPEG") }
+
+        opening.cancel()
+        first.release.continuation.finish()
+        do {
+            _ = try await opening.value
+            throw Failure("The cancelled view returned a frame")
+        } catch is CancellationError {}
+        second.release.continuation.finish()
+        guard let picture = try await waiting.value,
+              try await viewer.picturePreview(source) === picture,
+              let saved = viewer.file(viewer.neutralKey(source, lens: true)),
+              FileManager.default.fileExists(atPath: saved.path),
+              seen.withLock({ $0 }) == [1] else {
+            throw Failure("The waiting view did not save the shared JPEG and publish its orientation")
+        }
+        print("PASS a waiting JPEG view saves the shared preview and orientation after the first view cancels")
     }
 
     private static func checkViewport(_ base: CanvasFrame, _ tile: CanvasFrame, _ rect: CGRect) async throws {

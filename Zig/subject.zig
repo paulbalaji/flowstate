@@ -68,7 +68,7 @@ const Axis = struct {
         return .{ .a = a, .b = @min(a + 1, source - 1), .t = x - @floor(x) };
     }
 
-    fn sample(self: Axis, row: []const u8) f32 {
+    fn sample(self: Axis, row: anytype) f32 {
         return std.math.lerp(@as(f32, @floatFromInt(row[self.a])), @as(f32, @floatFromInt(row[self.b])), self.t);
     }
 };
@@ -76,17 +76,22 @@ const Axis = struct {
 pub fn draw(data: []const u8, canvas: @import("brush.zig").Canvas) !void {
     const image = try Image.decode(data);
     defer alloc.free(image.pixels);
+    try resize(u8, image.pixels, image.w, image.h, canvas);
+}
+
+pub fn resize(comptime T: type, source: []const T, width: usize, height: usize, canvas: @import("brush.zig").Canvas) !void {
     const columns = try alloc.alloc(Axis, canvas.width);
     defer alloc.free(columns);
-    for (columns, 0..) |*column, i| column.* = .at(i, canvas.width, image.w);
+    for (columns, 0..) |*column, i| column.* = .at(i, canvas.width, width);
     // The newly allocated shared buffer has no readers until bind returns.
     const pixels = @constCast(canvas.pixels);
     for (0..canvas.height) |j| {
-        const y = Axis.at(j, canvas.height, image.h);
-        const top = image.pixels[y.a * image.w ..];
-        const bottom = image.pixels[y.b * image.w ..];
+        const y = Axis.at(j, canvas.height, height);
+        const top = source[y.a * width ..];
+        const bottom = source[y.b * width ..];
         for (columns, pixels[j * canvas.width ..][0..canvas.width]) |x, *p| {
-            p.* = @intFromFloat(@round(257 * std.math.lerp(x.sample(top), x.sample(bottom), y.t)));
+            const scale = 65535 / std.math.maxInt(T);
+            p.* = @intFromFloat(@round(scale * std.math.lerp(x.sample(top), x.sample(bottom), y.t)));
         }
     }
 }
