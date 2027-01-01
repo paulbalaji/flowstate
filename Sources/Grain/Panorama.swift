@@ -240,7 +240,6 @@ extension Imaging {
                     try panorama.write(frame, at: index, original: original, to: fd)
                 }
             }
-            PublishedFile.setTime(fd)
             try Self.flush(fd)
             try parent.checkDirectory(folder, during: "merge")
             let stem = first.deletingPathExtension().lastPathComponent + "-Panorama"

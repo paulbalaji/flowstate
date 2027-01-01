@@ -3,7 +3,7 @@ import Foundation
 
 extension Checks {
     /// Which photos of a selection make a panorama, and what stops one before it starts.
-    static func panoramaChecks(_ root: URL) throws {
+    static func panoramaChecks(_ root: URL) async throws {
         func photo(_ name: String, _ time: String, _ camera: String = "ILCE-7M4", digest: String? = nil) -> Photo {
             Photo(url: URL(filePath: "/Shoot/" + name), digest: digest ?? name, width: 6000, height: 4000, camera: camera, lens: "",
                   capture: "2026:05:0" + time, settings: "", correctable: false)
@@ -50,63 +50,34 @@ extension Checks {
             func allows(_ scale: Double) -> Bool { Panorama.tooLarge(CGSize(width: side * scale, height: side * scale), memory: memory << 30) == nil }
             try expect(allows(0.97) && !allows(1.02), "the largest panorama for \(memory) GB is the largest that opens again")
         }
-        // Stop takes back the finished file, but never what somebody has put in its place.
-        for (what, stays) in [("nothing", nil), ("a file", "Panorama.dng"), ("a folder", "Panorama.dng"), ("a link", "Panorama.dng"), ("a longer version", "Panorama.dng"),
-                              ("another version", "Panorama.dng"), ("another folder", "Panorama.dng"), ("a locked folder", "Panorama.dng"), ("a read-only folder", "Panorama.dng")] as [(String, String?)] {
-            let folder = root.appending(path: "Stopped \(what)"), file = folder.appending(path: "Panorama.dng"), manager = FileManager.default
+        // Stop puts the finished file in the Trash, whatever it holds by now. What is clearly another file stays.
+        let manager = FileManager.default, trash = root.appending(path: "Trash")
+        try manager.createDirectory(at: trash, withIntermediateDirectories: true)
+        for (what, known) in [("nothing else", .trashed), ("another version with its time", .trashed), ("a longer version", .left), ("a later version", .left), ("a file", .left), ("a link", .left), ("a folder", .left),
+                              ("another folder", .left), ("no Trash", .left), ("no file", .gone), ("no way in", .unknown)] as [(String, PublishedFile.Place)] {
+            let folder = root.appending(path: "Stopped with \(what)"), file = folder.appending(path: "Panorama.dng"), aside = root.appending(path: "Aside"), thrown = trash.appending(path: what)
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data("panorama".utf8).write(to: file)
-            let handle = try FileHandle(forUpdating: file)
+            let handle = try FileHandle(forUpdating: file), stamp = try FileStamp(descriptor: handle.fileDescriptor)
             let made = try PublishedFile(file, in: DestinationDirectory(folder), descriptor: handle.fileDescriptor)
-            let aside = root.appending(path: "Aside \(what)")
-            switch what {
-            case "nothing": break
-            case "a longer version":
-                try handle.seekToEnd()
-                try handle.write(contentsOf: Data("+".utf8))
-            case "another version":
-                try handle.seek(toOffset: 0)
-                try handle.write(contentsOf: Data("PANORAMA".utf8))
-            case "a locked folder": chmod(folder.path, 0)
-            case "a read-only folder": chmod(folder.path, 0o555)
-            case "another folder":
+            PublishedFile.trash.withLock { $0 = { if what == "no Trash" { throw POSIXError(.ENOTSUP) } else { try FileManager.default.moveItem(at: $0, to: thrown) } } }
+            if what.contains("version") { try handle.write(contentsOf: Data((what == "a longer version" ? "PANORAMA+" : "PANORAMA").utf8)) }
+            let time = timespec(tv_sec: stamp.seconds + (what == "a later version" ? 3 : 0), tv_nsec: stamp.nanos)
+            guard futimens(handle.fileDescriptor, [time, time]) == 0 else { throw Failure("Could not set the time") }
+            if what == "no way in" { chmod(folder.path, 0) }
+            if what == "another folder" {
                 try manager.moveItem(at: folder, to: aside)
                 try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-                try Data("somebody".utf8).write(to: file)
-            default:
-                try manager.moveItem(at: file, to: aside)
-                if what == "a file" { try Data("somebody".utf8).write(to: file) }
-                if what == "a link" { try manager.createSymbolicLink(at: file, withDestinationURL: aside) }
-                if what == "a folder" { try manager.createDirectory(at: file, withIntermediateDirectories: true) }
-            }
-            let removal = made.remove(), known: PublishedFile.Removal = what == "a locked folder" || what == "a read-only folder" ? .unknown : stays == nil || what == "another folder" ? .removed : .left
+            } else if ["a file", "a link", "a folder", "no file"].contains(what) { try manager.moveItem(at: file, to: aside) }
+            if what == "a file" || what == "another folder" { try Data("somebody".utf8).write(to: file) }
+            if what == "a link" { try manager.createSymbolicLink(at: file, withDestinationURL: aside) }
+            if what == "a folder" { try manager.createDirectory(at: file, withIntermediateDirectories: true) }
+            let place = await made.takeBack()
             chmod(folder.path, 0o755)
-            try expect(manager.contentsOfDirectory(atPath: folder.path) == (stays.map { [$0] } ?? []) && removal == known, "Stop with \(what) in the place of its panorama: \(removal)")
-            if what == "another folder" { try expect(manager.contentsOfDirectory(atPath: aside.path) == [], "Stop finds its panorama in a folder that was moved") }
-            else if manager.fileExists(atPath: aside.path) { try expect(Data(contentsOf: aside) == Data("panorama".utf8), "a panorama that somebody moved stays") }
-        }
-
-        let unknown = root.appending(path: "Unknown.dng")
-        try Data("panorama".utf8).write(to: unknown)
-        try expect(PublishedFile(unknown, in: DestinationDirectory(root), descriptor: -1).remove() == .left && FileManager.default.fileExists(atPath: unknown.path),
-                   "a finished panorama that can’t be checked stays, and that’s no error")
-
-        // A drive keeps a time in steps and can forget the rest once the file is closed. Ours
-        // is the same after that, and a version written in its place a moment later never is.
-        for (drive, step) in [("an APFS drive", 1), ("an exFAT card", 10_000_000), ("a FAT card", 2_000_000_000)] {
-            for rewritten in [false, true] {
-                let file = root.appending(path: "\(drive) \(rewritten).dng")
-                try Data("panorama".utf8).write(to: file)
-                let handle = try FileHandle(forUpdating: file)
-                PublishedFile.setTime(handle.fileDescriptor)
-                let made = try PublishedFile(file, in: DestinationDirectory(root), descriptor: handle.fileDescriptor)
-                if rewritten { try handle.write(contentsOf: Data("PANORAMA".utf8)) }
-                let stamp = try FileStamp(descriptor: handle.fileDescriptor), time = (stamp.seconds * 1_000_000_000 + stamp.nanos) / step * step
-                let kept = timespec(tv_sec: time / 1_000_000_000, tv_nsec: time % 1_000_000_000)
-                guard futimens(handle.fileDescriptor, [kept, kept]) == 0 else { throw Failure("Could not set the time") }
-                try expect(made.remove() == (rewritten ? .left : .removed) && FileManager.default.fileExists(atPath: file.path) == rewritten,
-                           "Stop on \(drive) \(rewritten ? "leaves a version that somebody wrote in place" : "takes back its panorama")")
-            }
+            let kept = (try? Data(contentsOf: thrown)).map { String(decoding: $0, as: UTF8.self) }
+            try expect(place == known && manager.fileExists(atPath: file.path) == (known == .left || known == .unknown) && kept == (known != .trashed ? nil : what.contains("version") ? "PANORAMA" : "panorama"),
+                       "Stop with \(what) in the place of its panorama: \(place), \(kept ?? "nothing") in the Trash")
+            try? manager.removeItem(at: aside)
         }
 
         let full = WriteLocation(root).panoramaFailure(POSIXError(.ENOSPC))

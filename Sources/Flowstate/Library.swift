@@ -2273,7 +2273,7 @@ final class Library {
         return job == nil ? nil : jobWait
     }
     private var jobWait: String?
-    /// What Stop says about a finished file that it couldn’t take back.
+    /// What Stop says about a finished file.
     @ObservationIgnored private var leftBehind: String?
 
     // Keep the standard Edit menu and text responder except when a project
@@ -2761,29 +2761,30 @@ final class Library {
     }
 
     /// Saves the panorama next to its first photo and adds it to the project.
-    /// Stop leaves neither behind.
+    /// Stop puts a finished one in the Trash.
     func merge(_ panorama: Panorama) {
         guard job == nil else { return }
         sheet = nil
         let work = UnfinishedWork(kind: .merging, left: 1, total: PhotoCount(files: 1, pairs: 0))
-        run(wait: "Finish merging first", work: work) { [self] in
-            let generation = jobGeneration, revision = selectionRevision
+        let generation = jobGeneration
+        var made: PublishedFile?
+        run(wait: "Finish merging first", work: work, finally: { [self] in
+            guard let made, model.find(PathKey(made.url.path)) == nil else { return }
+            let place = await made.takeBack(), name = made.url.lastPathComponent
+            guard generation == jobGeneration else { return }
+            leftBehind = switch place {
+            case .trashed: "\(name) is in the Trash."
+            case .left: "\(name) was left in the folder."
+            case .unknown: "\(name) may still be in the folder."
+            case .gone: nil
+            }
+        }) { [self] in
+            let revision = selectionRevision
             incoming = ([], false)
             defer { if generation == jobGeneration { incoming = nil } }
             status = "Merging \(PhotoCount(files: panorama.photos.count, pairs: 0).label)…"
             let merged = try await viewer.merge(panorama, avoiding: Set(photos.map { PathKey($0.url.path) })), file = merged.url
-            defer {
-                if model.find(PathKey(file.path)) == nil {
-                    let removal = merged.remove()
-                    if generation == jobGeneration {
-                        leftBehind = switch removal {
-                        case .removed: nil
-                        case .left: "\(file.lastPathComponent) was left in the folder."
-                        case .unknown: "\(file.lastPathComponent) may still be in the folder."
-                        }
-                    }
-                }
-            }
+            made = merged
             try Task.checkCancellation()
             guard generation == jobGeneration else { return }
             let batch = try await ImportBatch(engine: worker, destination: nil, photographer: panorama.photos[0].photographer, library: photos)

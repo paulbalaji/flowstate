@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 // Import and export hold the chosen folder across confirmation and retries.
 // Dismissing a dialogue can release the last reference on the main thread.
@@ -46,39 +47,32 @@ final class DestinationDirectory: Sendable {
     }
 }
 
-/// A file that this app has just put in place, and the only one it may take away again.
+/// A file that this app has just put in place. Stop can take it back.
 package struct PublishedFile: Sendable {
     package let url: URL
     private let folder: DestinationDirectory
     private let stamp: FileStamp?
 
     /// Keep the file open across its rename. FAT only gives it a lasting number then.
-    /// It's in place already, so if it can't be checked `remove` leaves it there.
     init(_ url: URL, in folder: DestinationDirectory, descriptor: Int32) {
         (self.url, self.folder) = (url, folder)
         stamp = try? FileStamp(descriptor: descriptor)
     }
 
-    /// After the last write and before the flush. Every drive gives a whole even second
-    /// back as it was, FAT and exFAT too, and nobody can write at a time that has passed.
-    static func setTime(_ descriptor: Int32) {
-        let time = timespec(tv_sec: (Int(Date.now.timeIntervalSince1970) / 2 - 1) * 2, tv_nsec: 0)
-        futimens(descriptor, [time, time])
-    }
+    /// Checks have a folder of their own for it.
+    package static let trash = OSAllocatedUnfairLock<@Sendable (URL) throws -> Void>(initialState: { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) })
 
-    /// What `remove` knows of the file afterwards. `unknown` if nobody can look, as without its drive.
-    package enum Removal { case removed, left, unknown }
+    /// Where the file is afterwards. `unknown` if nobody can look, as without its drive.
+    package enum Place { case trashed, left, gone, unknown }
 
-    /// Something else may have taken the place of the file or its folder since, or
-    /// another app may have changed it. When in doubt the file stays.
-    package func remove() -> Removal {
-        let name = url.lastPathComponent
+    /// To the Trash and never deleted, as another app may have changed it since in a way
+    /// that only its bytes show. What is clearly another file stays.
+    @concurrent package nonisolated func takeBack() async -> Place {
         var info = stat()
-        guard fstatat(folder.fileDescriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return errno == ENOENT ? .removed : .unknown }
-        let found = FileStamp(info)
-        guard info.st_mode & S_IFMT == S_IFREG, let stamp, found.identity == stamp.identity, found.size == stamp.size,
-              (found.seconds, found.nanos) == (stamp.seconds, stamp.nanos) else { return .left }
-        return unlinkat(folder.fileDescriptor, name, 0) == 0 || errno == ENOENT ? .removed : .unknown
+        if lstat(url.path, &info) == 0, let stamp, case let found = FileStamp(info), found.identity == stamp.identity, found.size == stamp.size,
+           abs(found.seconds - stamp.seconds) <= 2, (try? Self.trash.withLock({ $0 })(url)) != nil { return .trashed }
+        if fstatat(folder.fileDescriptor, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0 { return .left }
+        return errno == ENOENT ? .gone : .unknown
     }
 }
 
