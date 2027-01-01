@@ -104,6 +104,11 @@ pub const View = struct {
     corner: f64,
     bend: f64,
 
+    pub fn contains(self: *const View, ray: Vec) bool {
+        const x, const y = self.at(ray) orelse return false;
+        return @min(x, y, 2 * self.middle[0] - x, 2 * self.middle[1] - y) >= -0.5;
+    }
+
     /// Where a ray of the panorama meets the photo. Null behind it or far outside,
     /// where a bend would lead back in.
     pub inline fn at(self: *const View, ray: Vec) ?[2]f64 {
@@ -156,6 +161,8 @@ pub const Panorama = struct {
     canvas: Canvas = undefined,
     /// Which photo every canvas pixel comes from.
     owners: []u8 = &.{},
+    /// Photos that can contribute to a soft seam in each canvas pixel.
+    covered: []u32 = &.{},
     /// One per photo, for the canvas before it was cropped by `crop`.
     lights: []seams.Light = &.{},
     crop: [2]f64 = .{ 0, 0 },
@@ -329,6 +336,7 @@ pub const Panorama = struct {
         self.headroom = @log2(top * 16.0 / 15.0);
         const w = box[2] - box[0];
         const h = box[3] - box[1];
+        self.covered = try seams.coverage(keep, layers, box);
         self.owners = try keep.alloc(u8, w * h);
         for (0..h) |y| @memcpy(self.owners[y * w ..][0..w], owners[(box[1] + y) * self.canvas.width + box[0] ..][0..w]);
         self.crop = .{ number(box[0]), number(box[1]) };
@@ -673,7 +681,7 @@ fn Compose(comptime Pixel: type) type {
                 const down = (canvas.top + y) / canvas.scale;
                 const up = [2]f64{ @sin(down), @cos(down) };
                 for (out[row * stride ..][0..box.width], places[0..box.width], turns[0..box.width]) |*o, x, turn| {
-                    const share = seams.share(self.panorama.owners, canvas.width, canvas.height, x, y, @intCast(self.index));
+                    const share = seams.share(self.panorama.owners, self.panorama.covered, canvas.width, canvas.height, x, y, @intCast(self.index));
                     if (share == 0) continue;
                     const at = self.view.at(.{ turn[0] * up[1], up[0], turn[1] * up[1] }) orelse continue;
                     const u: f32 = @floatCast(at[0]);

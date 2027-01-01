@@ -167,6 +167,20 @@ const Roll = struct {
     canvas: Canvas,
     neutral: RGB,
     layer: *Layer,
+    corners: []bool,
+
+    // A canvas pixel stands for a whole block in the result. Check each
+    // shared corner once, with both sizes since the proof rounds its height.
+    fn vertices(self: @This(), first: usize, end: usize) void {
+        const s = self.source;
+        const full = s.view(s.full[0], s.full[1]);
+        const small = s.view(s.width, s.height);
+        const stride = self.layer.width + 1;
+        for (first..end) |y| for (0..stride) |x| {
+            const ray = self.canvas.ray(number(self.layer.left + x) - 0.5, number(self.layer.top + y) - 0.5);
+            self.corners[y * stride + x] = full.contains(ray) and small.contains(ray);
+        };
+    }
 
     fn rows(self: @This(), first: usize, end: usize) void {
         const view = self.source.view(self.cols, self.lines);
@@ -180,7 +194,10 @@ const Roll = struct {
             self.layer.pixels[i] = @splat(0);
             const u, const v = view.at(self.canvas.ray(number(self.layer.left + x), number(self.layer.top + y))) orelse continue;
             const inside = @min(u, right - u, v, bottom - v);
-            if (inside < -0.5) continue;
+            const k = i + y;
+            const below = k + self.layer.width + 1;
+            const c = self.corners;
+            if (!(c[k] and c[k + 1] and c[below] and c[below + 1])) continue;
             self.layer.cover[i] = if (inside < 1.5) 1 else 2;
             const cu = std.math.clamp(u, 0, right - 1e-6);
             const cv = std.math.clamp(v, 0, bottom - 1e-6);
@@ -209,7 +226,10 @@ pub fn roll(arena: Allocator, sources: []const Source, shade: f64, neutral: RGB,
         layer.pixels = try arena.alloc(RGB, layer.width * layer.height);
         layer.cover = try arena.alloc(u8, layer.width * layer.height);
         layer.cut = try arena.alloc(RGB, layer.width * layer.height);
-        const job = Roll{ .source = s, .shade = shade, .half = half, .cols = cols, .lines = lines, .canvas = canvas, .neutral = neutral, .layer = layer };
+        const corners = try arena.alloc(bool, (layer.width + 1) * (layer.height + 1));
+        defer arena.free(corners);
+        const job = Roll{ .corners = corners, .source = s, .shade = shade, .half = half, .cols = cols, .lines = lines, .canvas = canvas, .neutral = neutral, .layer = layer };
+        strips(job, layer.height + 1, @min(48, layer.height + 1), Roll.vertices);
         strips(job, layer.height, @min(48, layer.height), Roll.rows);
     }
     return layers;
@@ -758,10 +778,31 @@ pub fn rectangle(arena: Allocator, labels: []const u8, width: usize) ![4]usize {
     return box;
 }
 
+/// A neighbouring owner need not cover this pixel. Keep the eligible
+/// photos in one bit per source, only inside the final crop.
+pub fn coverage(arena: Allocator, layers: []const Layer, box: [4]usize) ![]u32 {
+    const left, const top, const right, const bottom = box;
+    const w = right - left;
+    const masks = try arena.alloc(u32, w * (bottom - top));
+    @memset(masks, 0);
+    for (layers, 0..) |layer, i| {
+        const bit = align_.bit(i);
+        for (0..layer.height) |y| {
+            const v = layer.top + y;
+            if (v < top or v >= bottom) continue;
+            for (0..layer.width) |x| {
+                const u = layer.left + x;
+                if (u >= left and u < right and layer.cover[y * layer.width + x] != 0) masks[(v - top) * w + u - left] |= bit;
+            }
+        }
+    }
+    return masks;
+}
+
 /// How much of a place a photo gives, 0 to 1. The shares of all photos add up
 /// to 1. A smooth curve through the owners rounds their steps, and the change
 /// from one photo to the next is kept to about a proof pixel.
-pub fn share(labels: []const u8, width: usize, height: usize, x: f64, y: f64, index: u8) f32 {
+pub fn share(labels: []const u8, covered: []const u32, width: usize, height: usize, x: f64, y: f64, index: u8) f32 {
     const fx = @floor(x);
     const fy = @floor(y);
     const cx: isize = @intFromFloat(fx);
@@ -777,11 +818,17 @@ pub fn share(labels: []const u8, width: usize, height: usize, x: f64, y: f64, in
         }
     }
     if (same) return if (around[0] == index) 1 else 0;
+    // Only the owner of the nearest cell is guaranteed to reach here.
+    // Exclude the others that fall short before normalising the weights.
+    const u: usize = @intFromFloat(x + 0.5);
+    const v: usize = @intFromFloat(y + 0.5);
+    const mask = covered[v * width + u];
     const wx = spline(@floatCast(x - fx));
     const wy = spline(@floatCast(y - fy));
     var own: f32 = 0;
     var all: f32 = 0;
     for (around, 0..) |label, k| {
+        if (label == nobody or mask & align_.bit(label) == 0) continue;
         const seen = for (around[0..k]) |earlier| {
             if (earlier == label) break true;
         } else false;
@@ -803,6 +850,51 @@ fn spline(t: f32) [4]f32 {
     return .{ s * s * s / 6, (3 * t * t * t - 6 * t * t + 4) / 6, (3 * s * s * s - 6 * s * s + 4) / 6, t * t * t / 6 };
 }
 
+test "the crop and every share of a seam stay inside the photo at both sizes" {
+    const t = std.testing;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const pixels = try a.alloc(RGB, 96 * 65);
+    @memset(pixels, @splat(0.2));
+    var sources: [2]Source = undefined;
+    for (&sources, [_]f64{ -0.44, 0.44 }) |*s, yaw| s.* = .{
+        .width = 96,
+        .height = 65,
+        .small = pixels,
+        .full = .{ 962, 648 },
+        .camera = .{ .focal = 92, .turn = align_.rotation(.{ 0, yaw, yaw * 0.1 }) },
+    };
+    const canvas = Canvas{ .width = 100, .height = 40, .left = -50, .top = -20, .scale = 46 };
+    const layers = try roll(a, &sources, 0, @splat(1), canvas);
+    for ([_]bool{ false, true }) |sketch| {
+        const labels = if (sketch) try closest(a, layers, canvas) else try owners(a, layers, canvas, null);
+        const l, const top, const r, const bottom = try rectangle(a, labels, canvas.width);
+        const w = r - l;
+        const h = bottom - top;
+        try t.expect(w > 70 and h > 20);
+        const covered = try coverage(a, layers, .{ l, top, r, bottom });
+        const cropped = try a.alloc(u8, w * h);
+        for (0..h) |y| @memcpy(cropped[y * w ..][0..w], labels[(top + y) * canvas.width + l ..][0..w]);
+        const scale: usize = if (sketch) 2 else 20;
+        for (0..h * scale) |row| for (0..w * scale) |col| {
+            const x = (number(col) + 0.5) / number(scale) - 0.5;
+            const y = (number(row) + 0.5) / number(scale) - 0.5;
+            const ray = canvas.ray(number(l) + x, number(top) + y);
+            var sum: f32 = 0;
+            for (&sources, 0..) |*s, i| {
+                const part = share(cropped, covered, w, h, x, y, @intCast(i));
+                if (part == 0) continue;
+                sum += part;
+                const size = if (sketch) [2]usize{ s.width, s.height } else s.full;
+                const u, const v = s.view(size[0], size[1]).at(ray) orelse return error.Outside;
+                try t.expect(@min(u, v, number(size[0] - 1) - u, number(size[1] - 1) - v) >= -0.5);
+            }
+            try t.expectApproxEqAbs(@as(f32, 1), sum, 1e-5);
+        };
+    }
+}
+
 test "the shares of a cut add up and the largest rectangle avoids the gaps" {
     const t = std.testing;
     const labels = [_]u8{
@@ -811,9 +903,10 @@ test "the shares of a cut add up and the largest rectangle avoids the gaps" {
         0,   2, 2, 1, 1,
         255, 2, 2, 1, 1,
     };
+    const covered: [labels.len]u32 = @splat(7);
     for ([_][2]f64{ .{ 1.2, 1.4 }, .{ 2, 2.5 }, .{ 0.1, 0 }, .{ 3.9, 3 } }) |p| {
         var sum: f32 = 0;
-        for ([_]u8{ 0, 1, 2, 255 }) |i| sum += share(&labels, 5, 4, p[0], p[1], i);
+        for ([_]u8{ 0, 1, 2 }) |i| sum += share(&labels, &covered, 5, 4, p[0], p[1], i);
         try t.expectApproxEqAbs(@as(f32, 1), sum, 1e-5);
     }
     var arena = std.heap.ArenaAllocator.init(t.allocator);
