@@ -310,6 +310,11 @@ extension Checks {
         add(6, both, "Follow Edges with Heal", true) { $0.repairs = repair; $0.masks = guided }
         add(8, raw, "Bayer detail with Colour Noise off", true, finish([\.chroma: 0]))
         add(8, jpeg, "no edits", false)
+        // 0.13.0 to 0.15.0
+        add(9, raw, "no edits", true)
+        add(9, raw, "lower Exposure", true) { $0.exposure = -1 }
+        add(9, jpeg, "no edits", false)
+        add(9, jpeg, "lower Exposure", false) { $0.exposure = -1 }
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")

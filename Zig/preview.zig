@@ -1,6 +1,7 @@
 //! Synchronous, single-owner Develop previews. Zig builds the same tables
 //! as the export path. The native boundary only dispatches Metal commands.
 const std = @import("std");
+const rebuilt = @import("rebuilt_area.zig");
 const d = @import("develop.zig");
 const rgb_source = @import("rgb_develop.zig");
 const raw = @import("raw_develop.zig");
@@ -13,6 +14,9 @@ const mixer = @import("mixer.zig");
 const grading = @import("colour_grading.zig");
 const restart = @import("develop_cache.zig");
 const allocator = std.heap.page_allocator;
+const Camera = @import("sample.zig").Camera;
+const Scale = @import("sample.zig").Scale;
+const wrap = @import("sample.zig").wrap;
 const Pixel = [4]u16;
 
 const geometry = @import("geometry.zig");
@@ -698,18 +702,18 @@ pub export fn sg_export_rgb(source: [*]const u8, count: usize, tiff: bool, displ
 
 // Keep two strips so that every neighbourhood still reads the original
 // rows. Copy strip N only after N+1 has finished reading its last two rows.
-pub fn bayerColour(pixels: [][3]u16, w: usize, sensor: @import("bayer_colour.zig").Sensor) !void {
+pub fn bayerColour(pixels: []Camera, w: usize, sensor: @import("bayer_colour.zig").Sensor) !void {
     var plan = Plan{ .overwrites_source = true };
     const h = pixels.len / w;
     // Each thread writes four rows. Only the last of the 32 strips may end early.
     const rows = 4 * ((h + 127) / 128);
-    plan.sizes[8] = w * rows * @sizeOf([3]u16);
+    plan.sizes[8] = w * rows * @sizeOf(Camera);
     plan.sizes[9] = plan.sizes[8];
     var y: usize = 0;
     var slot: u32 = 8;
     while (y < h + rows) : (y += rows) {
         if (y < h) {
-            plan.add("bayerRatios", 0, w, (@min(rows, h - y) + 3) / 4, .{ 0, slot, 0, 0 }, sensor);
+            plan.add("bayerRatios", unbent(sensor.knee), w, (@min(rows, h - y) + 3) / 4, .{ 0, slot, 0, 0 }, sensor);
             plan.passes[plan.count - 1].origin = .{ @intCast(y), @intCast(h) };
         }
         slot = if (slot == 8) 9 else 8;
@@ -721,7 +725,8 @@ pub fn bayerColour(pixels: [][3]u16, w: usize, sensor: @import("bayer_colour.zig
     _ = try bufferPasses(null, &plan, std.mem.sliceAsBytes(pixels), null, &.{});
 }
 
-pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize) !tone.Meter {
+/// Read the light of a frame, green up to `most`.
+pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale, width: usize, most: u32) !tone.Meter {
     const cols = width / 8;
     const rows = source.len / width / 8;
     if (cols * rows == 0) return .{};
@@ -735,9 +740,8 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize
     const stride = (width + 7) / 8;
     const lines = (source.len / width + 7) / 8;
     plan.sizes[7] = stride * lines * 12;
-    plan.add("cameraMeans", 0, stride, lines, .{ 0, 7, 0, 0 }, [4]u32{ @intCast(width), @intCast(source.len / width), @intCast(width), 0 });
     plan.add("clearMeter", 0, bins, 1, .{ 3, 0, 0, 0 }, @as(u32, 0));
-    plan.add("readMeter", 0, cols, rows, .{ 7, 3, 0, 0 }, @as(u32, @intCast(stride)));
+    plan.add("cameraMeans", 1 | unbent(scale.knee), stride, lines, .{ 0, 7, 3, 0 }, CameraCells{ .width = @intCast(width), .height = @intCast(source.len / width), .stride = @intCast(width), .first = 0, .knee = scale.knee, .most = most });
     plan.add("sumMeter", 0, blocks, 1, .{ 3, 4, 0, 0 }, @as(u32, 0));
     plan.add("groupMeter", 0, groups, 1, .{ 4, 5, 0, 0 }, @as(u32, 0));
     plan.add("finishMeter", 0, 1, 1, .{ 3, 4, 5, 1 }, @as(u32, 0));
@@ -745,14 +749,23 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize
     return .{ .pivot_ev = reading[0], .bright = reading[1], .dark = reading[2] };
 }
 
+/// The bit for `unbent` in preview.metal.
+pub fn unbent(knee: u32) u32 {
+    return if (knee == 65535) 1 << 16 else 0;
+}
+
 const chroma = @import("raw_chroma.zig");
-pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination: [][3]u16, settings: chroma.Filter, cal: *const chroma.Calibration) !void {
+pub fn colourCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale, destination: []Camera, whole: chroma.Filter, cal: *const chroma.Calibration) !void {
     var plan = Plan{};
+    var settings = whole;
+    settings.knee = scale.knee;
     const cells = colourCells(&plan, camera.*, settings, cal.high);
-    plan.add("cameraRestore", @intFromBool(cal.high), settings.width, settings.height, .{ 0, cells, 1, 0 }, settings);
+    plan.add("cameraRestore", @intFromBool(cal.high) | unbent(scale.knee), settings.width, settings.height, .{ 0, cells, 1, 0 }, settings);
     var table: chroma.Calibration.Table = undefined;
     _ = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), std.mem.sliceAsBytes(destination), cal.table(&table));
 }
+
+const CameraCells = extern struct { width: u32, height: u32, stride: u32, first: u32, knee: u32, most: u32 = 65535 };
 
 fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, high: bool) u32 {
     const w = settings.width;
@@ -766,7 +779,7 @@ fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, hig
     const means: u32 = if (camera != null) 11 else 7;
     if (means == 7) {
         plan.sizes[7] = count * 12;
-        plan.add("cameraMeans", 0, cols, rows, .{ 0, 7, 0, 0 }, [4]u32{ w, h, settings.stride, settings.top * settings.stride + settings.left });
+        plan.add("cameraMeans", unbent(settings.knee), cols, rows, .{ 0, 7, 0, 0 }, CameraCells{ .width = w, .height = h, .stride = settings.stride, .first = settings.top * settings.stride + settings.left, .knee = settings.knee });
     }
     plan.add("cameraRatios", @intFromBool(high), cols, rows, .{ means, 4, 0, 0 }, settings);
     if (high) {
@@ -786,10 +799,10 @@ fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, hig
 }
 
 const Curve = @import("raw_preview.zig").Curve;
-const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32, rows: u32 };
+const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32, rows: u32, knee: u32 };
 const CameraSpread = extern struct { cov: [6]f32, count: f32 };
 
-pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []const [3]u16, model: ?@import("raw_noise.zig").Model, filter: ?chroma.Filter) !void {
+pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []const Camera, model: ?@import("raw_noise.zig").Model, whole: ?chroma.Filter) !void {
     const width, const height = src.rotation.size(src.width, src.height);
     const cols, const rows = src.rotation.size(dst.width, dst.height);
     const area = CameraArea{
@@ -797,6 +810,7 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
         .height = @intCast(height),
         .turn = @backingInt(src.rotation),
         .rows = @intCast(rows),
+        .knee = src.colour.scale.knee,
         .shot = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.a))) else @splat(0),
         .read = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.b))) else @splat(0),
     };
@@ -804,11 +818,14 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
     var plan = Plan{};
     var table: chroma.Calibration.Table = undefined;
     var clips: []const u8 = &.{};
-    const flags: u32 = @intFromBool(model != null);
+    const bit = unbent(src.colour.scale.knee);
+    const flags = @intFromBool(model != null) | bit;
     var cells: u32 = 0;
-    if (filter) |settings| {
+    var filter = whole;
+    if (filter) |*settings| {
+        settings.knee = src.colour.scale.knee;
         const cal = &src.chroma_calibration.?;
-        cells = colourCells(&plan, src.colour.buffer, settings, cal.high);
+        cells = colourCells(&plan, src.colour.buffer, settings.*, cal.high);
         clips = cal.table(&table);
     }
     if (model != null) {
@@ -827,8 +844,8 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
         const top = y * height / rows;
         if (filter) |settings| {
             const span = (end * height + rows - 1) / rows - top;
-            plan.sizes[4] = @max(plan.sizes[4], span * width * @sizeOf([3]u16));
-            plan.add("cameraRestore", @intFromBool(src.chroma_calibration.?.high), width, span, .{ 0, cells, 4, 0 }, settings);
+            plan.sizes[4] = @max(plan.sizes[4], span * width * @sizeOf(Camera));
+            plan.add("cameraRestore", @intFromBool(src.chroma_calibration.?.high) | bit, width, span, .{ 0, cells, 4, 0 }, settings);
             plan.passes[plan.count - 1].origin[1] = @intCast(top);
         }
         plan.add("cameraReduce", flags, cols, end - y, .{ if (filter == null) 0 else 4, 1, if (model != null) 8 else 0, 0 }, area);
@@ -908,6 +925,7 @@ const Tables = extern struct {
     soften_green: u32,
     sony_hues: u32,
     estimated_cr3: u32,
+    knee: u32,
     nikon_blue: sdr.Linear,
     warm_cast: f32,
     dng_shoulder: f32,
@@ -925,6 +943,7 @@ const Tables = extern struct {
     grade: grading.Table,
     density: [2049]f32,
     spans: [16384][2]Span,
+    rebuilt: [rebuilt.side * rebuilt.side]u8,
     map: GainMap,
 };
 
@@ -980,11 +999,17 @@ pub const Preview = struct {
         if (!options.valid()) return error.InvalidSettings;
         var response: raw.ProfileTables = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{}, &t.camera_matrix);
+        const first, const dx, const dy = sensorSteps(frame);
         t.map.rows = 0;
+        t.map.stride = @intCast(job.width);
+        t.map.height = @intCast(frame.width * frame.height / job.width);
+        t.map.first = first;
+        t.map.dx = dx;
+        t.map.dy = dy;
+        if (job.codes.headroom() != 1) t.rebuilt = frame.colour.area.cells;
         if (job.start) |start| {
             const field = start.field;
             const p = start.placement;
-            const first, const dx, const dy = sensorSteps(frame);
             t.map = .{
                 .rows = @intCast(field.row_count),
                 .columns = @intCast(field.column_count),
@@ -1028,6 +1053,7 @@ pub const Preview = struct {
         t.soften_green = @intFromBool(job.soften_green);
         t.sony_hues = @intFromBool(job.sony_hues);
         t.estimated_cr3 = @intFromBool(job.estimated_cr3);
+        t.knee = job.codes.knee;
         const nikon = job.nikon_blue;
         t.nikon_blue = .{ @floatCast(nikon.green), @floatCast(nikon.blue), @floatCast(nikon.start) };
         t.warm_cast = switch (job.sensor.matrix_only) {
@@ -1051,7 +1077,7 @@ pub const Preview = struct {
                 sensor = .{ .meter = frame.meter };
                 if (frame.reduced and frame.rotation == .half) flags |= 1 << 26;
                 try camera(t, frame, options);
-                if (t.map.rows != 0) t.map.first = @intCast(frame.sensorIndex(self.source.x, self.source.y));
+                t.map.first = @intCast(frame.sensorIndex(self.source.x, self.source.y));
             }
         } else if (options.custom_white) {
             const light = try rgb_source.lighting(.{ .temperature = options.temperature, .tint = options.tint });
@@ -1505,11 +1531,11 @@ pub const Preview = struct {
         self.copyRows(frame, frame.colour.storage, size[0], 0, 0);
     }
 
-    fn copyRows(self: *Preview, frame: *const raw.Prepared, samples: []const [3]u16, stride: usize, left: usize, top: usize) void {
+    fn copyRows(self: *Preview, frame: *const raw.Prepared, samples: []const Camera, stride: usize, left: usize, top: usize) void {
         const Rows = struct {
             frame: *const raw.Prepared,
             source: region.Rect,
-            samples: []const [3]u16,
+            samples: []const Camera,
             stride: usize,
             left: usize,
             top: usize,
@@ -1519,7 +1545,7 @@ pub const Preview = struct {
                 for (begin..end) |y| {
                     for (0..job.source.width) |x| {
                         const col, const row = rotation.point(x + job.source.x, y + job.source.y, job.frame.width, job.frame.height);
-                        const pixel = job.samples[(row - job.top) * job.stride + col - job.left];
+                        const pixel: [3]u32 = job.frame.colour.scale.openRgb(job.samples[(row - job.top) * job.stride + col - job.left]);
                         const dest = job.out[3 * (y * job.source.width + x) ..][0..3];
                         inline for (pixel, dest) |v, *c| c.* = @floatFromInt(v);
                     }
@@ -1559,10 +1585,10 @@ pub const Preview = struct {
         filter.height = @intCast(rows);
         filter.left = @intCast(left);
         filter.top = @intCast(top);
-        const pixels = try pages.buffer(allocator, [3]u16, cols * rows);
+        const pixels = try pages.buffer(allocator, Camera, cols * rows);
         defer pages.discard(allocator, pixels);
         var buffer: ?*CameraBuffer = null;
-        try colourCamera(&buffer, frame.colour.storage, pixels, filter, cal);
+        try colourCamera(&buffer, frame.colour.storage, frame.colour.scale, pixels, filter, cal);
         buffer.?.release();
         self.copyRows(frame, pixels, cols, left, top);
     }
@@ -2573,7 +2599,7 @@ test "live RAW sections rotate the sensor once and keep the same pixels across e
     const frame = raw.Prepared{
         .model = .{ .a7iv = .compressed },
         .camera_profile = @import("camera_profiles.zig").a7iv,
-        .colour = .{ .storage = &samples },
+        .colour = .{ .storage = wrap(&samples) },
         .width = 4,
         .height = 2,
         .neutral = .{ 0.5, 1, 0.625 },
@@ -2969,7 +2995,7 @@ test "native profile keeps sensor order through the final short tile and stops b
     var frame = raw.Prepared{
         .model = .{ .a7iv = .compressed },
         .camera_profile = @import("camera_profiles.zig").a7iv,
-        .colour = .{ .storage = samples },
+        .colour = .{ .storage = wrap(samples) },
         .width = w,
         .height = h,
         .neutral = .{ 0.5, 1, 0.625 },
@@ -3161,7 +3187,7 @@ test "native sharpening matches the full RAW across a section boundary" {
         const v: u16 = @intCast(3000 + i * 59 % 22000);
         pixel.* = .{ v / 2, v, v / 2 };
     }
-    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = samples }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = wrap(samples) }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
     var full = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = try allocator.alloc(f32, w * h * 3) };
     defer allocator.free(full.pixels);
     for ([_]f32{ 0.5, 3 }) |radius| {
@@ -3231,7 +3257,7 @@ test "ProRAW gain follows sensor coordinates through Metal, masks and saved rota
     const identity = [9]f64{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
     var frame = raw.Prepared{
         .model = .{ .iphone = .{ .model = @import("dcp_neutral.zig").iphone_models[0], .analog = @splat(1), .first = identity, .second = identity, .sites = &.{}, .embedded = field } },
-        .colour = .{ .storage = samples },
+        .colour = .{ .storage = wrap(samples) },
         .width = w,
         .height = h,
         .neutral = @splat(1),
@@ -3286,7 +3312,7 @@ test "live colour noise uses the same sensor neighbourhood and guide as the whol
         const frame = raw.Prepared{
             .model = .{ .a7iv = .compressed },
             .camera_profile = @import("camera_profiles.zig").a7iv,
-            .colour = .{ .storage = samples },
+            .colour = .{ .storage = wrap(samples) },
             .chroma_calibration = cal,
             .width = h,
             .height = w,
@@ -3329,7 +3355,7 @@ test "native noise sample keeps all diagonal pairs after grading and rotation" {
     const frame = raw.Prepared{
         .model = .{ .a7iv = .compressed },
         .camera_profile = @import("camera_profiles.zig").a7iv,
-        .colour = .{ .storage = samples },
+        .colour = .{ .storage = wrap(samples) },
         .width = w,
         .height = h,
         .rotation = .left,

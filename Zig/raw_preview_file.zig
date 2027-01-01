@@ -6,6 +6,8 @@ const raw = @import("raw_develop.zig");
 const measured = @import("camera_profiles.zig");
 const Curve = @import("raw_preview.zig").Curve;
 const Linear = @import("sdr_profile.zig").Linear;
+const Scale = @import("sample.zig").Scale;
+const rebuilt = @import("rebuilt_area.zig");
 const phones = @import("dcp_neutral.zig").iphone_models;
 const allocator = std.heap.page_allocator;
 
@@ -62,6 +64,8 @@ const Header = extern struct {
     half_turn: u8,
     phone: u8,
     mosaic: u8,
+    knee: u64,
+    area: [rebuilt.side * rebuilt.side]u8,
     neutral: [3]f64,
     baseline: f64,
     pivot: f64,
@@ -80,6 +84,7 @@ fn valid(h: *const Header) bool {
     if (h.width == 0 or h.height == 0 or @max(h.width, h.height) != 2048 or
         h.native_width <= h.width or h.native_height <= h.height or
         @max(h.native_width, h.native_height) > 65535 or h.phone >= phones.len) return false;
+    if (h.knee != (Scale{}).knee and h.knee != Scale.rebuilt.knee) return false;
     const x = @as(usize, h.width) * h.native_height;
     const y = @as(usize, h.height) * h.native_width;
     return @max(x, y) - @min(x, y) <= @max(h.native_width, h.native_height) / 2;
@@ -91,6 +96,7 @@ const Codec = struct {
     bytes: []u8,
 
     // Difference red and blue against green, then predict from the left.
+    // Rebuilt highlights reach twice the code of sensor white.
     // Separating the high bytes gives the compressor long runs of zeros.
     fn encode(s: *const Codec, start: usize, end: usize) void {
         for (start..end) |y| {
@@ -121,7 +127,7 @@ const Codec = struct {
                 }
                 inline for (0..3) |c| {
                     const code = if (c == 1) last[1] else last[c] +% last[1];
-                    const t: f32 = @as(f32, @floatFromInt(std.math.clamp(code, 0, 8191))) / 8191;
+                    const t: f32 = @as(f32, @floatFromInt(std.math.clamp(code, 0, 2 * 8191))) / 8191;
                     s.plane[i][c] = t * t * 65535;
                 }
             }
@@ -145,6 +151,8 @@ pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_h
     h.height = @intCast(f.height);
     h.native_width = @intCast(native_width);
     h.native_height = @intCast(native_height);
+    h.knee = f.colour.scale.knee;
+    h.area = f.colour.area.cells;
     if (!valid(&h)) return 0;
     h.body = @backingInt(std.meta.activeTag(f.model));
     h.half_turn = @intFromBool(f.rotation == .half);
@@ -236,6 +244,7 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
         .reduced = true,
         .meter = .{ .pivot_ev = h.pivot, .bright = h.bright, .dark = h.dark },
         .full_long_edge = @max(h.native_width, h.native_height),
+        .colour = .{ .scale = .{ .knee = @intCast(h.knee) } },
     };
     if (len > end) {
         if (body != .iphone or h.mosaic != 0) {
@@ -246,6 +255,14 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
             allocator.destroy(f);
             return null;
         };
+    }
+    if (f.colour.scale.headroom() != 1) {
+        const area = allocator.create(rebuilt.Area) catch {
+            raw.sg_raw_release(f);
+            return null;
+        };
+        area.cells = h.area;
+        f.colour.area = area;
     }
     if (!std.mem.allEqual(f64, &h.counts, 0)) {
         const curve = allocator.create(Curve) catch {

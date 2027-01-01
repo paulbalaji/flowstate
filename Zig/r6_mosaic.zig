@@ -3,6 +3,7 @@
 const std = @import("std");
 const dng = @import("dng_warp.zig");
 const raw_noise = @import("raw_noise.zig");
+const Camera = @import("sample.zig").Camera;
 const tile = @import("r6_tile.zig");
 const Ifd = dng.Ifd;
 const identity = @import("r6_identity.zig");
@@ -231,7 +232,7 @@ pub const Five = struct {
     }
 
     /// Fill in the noise model of a file that has none.
-    pub fn cameraFrame(self: *Five, allocator: std.mem.Allocator, shadows: ?*@import("raw_shadows.zig").Grid) ![][3]u16 {
+    pub fn cameraFrame(self: *Five, allocator: std.mem.Allocator, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
         const raw = try decodeTiles(allocator, self.raw, cr2.sensor_width, cr2.sensor_height);
         defer allocator.free(raw);
         try checkBlack(raw, cr2.sensor_width, cr2.top, self.black);
@@ -242,15 +243,19 @@ pub const Five = struct {
                 dst.* = @min(v, self.white);
             }
         }
-        const rgb = try allocator.alloc([3]u16, cr2.active_width * cr2.active_height);
+        const rgb = try allocator.alloc(Camera, cr2.active_width * cr2.active_height);
         defer allocator.free(rgb);
         const bayer = @import("bayer.zig");
         if (shadows) |grid| try grid.capture(allocator, raw[cr2.crop_y * cr2.active_width + cr2.crop_x ..], cr2.active_width, cr2.width, cr2.height, self.black, self.white, self.rotation.sideways());
-        try bayer.rggb(raw[0..rgb.len], cr2.active_width, cr2.active_height, rgb, self.neutral, self.black, self.white);
-        bayer.restore(raw[0..rgb.len], rgb, cr2.active_width, @splat(self.black), self.white, null);
-        if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) self.noise = raw_noise.measure(raw[0..rgb.len], rgb, cr2.active_width, self.black, self.white);
-        const out = try allocator.alloc([3]u16, cr2.width * cr2.height);
+        const mosaic = try @import("mosaic.zig").Mosaic.init(allocator, raw[0..rgb.len], cr2.active_width, cr2.active_height, self.black, self.white, self.neutral, shadows);
+        try bayer.rggb(mosaic, rgb);
+        bayer.restore(mosaic, rgb, @splat(self.black), null);
+        if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) self.noise = raw_noise.measure(mosaic, rgb);
+        const out = try allocator.alloc(Camera, cr2.width * cr2.height);
         @import("canon_frame.zig").crop(rgb, cr2.active_width, out, cr2.width, cr2.height, if (self.rotation.sideways()) 8 else 1);
+        if (shadows) |grid| if (self.rotation.sideways()) {
+            grid.setArea(allocator, try grid.area.turned(allocator, .left));
+        };
         return out;
     }
 };

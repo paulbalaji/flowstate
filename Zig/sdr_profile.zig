@@ -23,6 +23,10 @@ const headroom = @import("profile_headroom.zig");
 const curves = @import("dcp_curve.zig");
 const Transform = @import("profile_probe.zig").Transform;
 const Camera = [3]u16;
+const Stored = @import("sample.zig").Camera;
+const Scale = @import("sample.zig").Scale;
+const bare = @import("sample.zig").bare;
+const wrap = @import("sample.zig").wrap;
 const RGB = [3]f64;
 pub const workers = 8;
 const enhanced = @import("enhanced_profile.zig");
@@ -91,16 +95,16 @@ pub fn tables() *const Tables {
 
 // Keep the full active area until bicubic correction has sampled the margins.
 // Only the upright crop and one strip of floating point codes are needed here.
-pub fn corrected(allocator: std.mem.Allocator, data: []const u8, geometry: [17]f64, neutral: RGB, w: usize, h: usize, relative: bool, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
+pub fn corrected(allocator: std.mem.Allocator, data: []const u8, geometry: [17]f64, neutral: RGB, w: usize, h: usize, relative: bool, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Stored {
     const frame = if (relative)
         try q3.relativeFrame(allocator, data, h > w, neutral, noise, model, shadows)
     else
         try q3.cameraFrame(allocator, data, h > w, neutral);
     defer pages.discard(allocator, frame);
-    const camera = try pages.buffer(allocator, Camera, w * h);
+    const camera = try pages.buffer(allocator, Stored, w * h);
     errdefer pages.discard(allocator, camera);
     const warp = @import("warp_probe.zig");
-    const projection = q3.cameraProjection(geometry, h > w);
+    const projection = q3.cameraProjection(geometry, h > w, if (shadows) |grid| grid.scale else .{});
     try warp.cameraCrop(allocator, frame, camera, w, projection);
     if (shadows) |grid| grid.map = projection;
     return camera;
@@ -240,7 +244,9 @@ pub fn extendEndpoints(value: RGB, scene_rgb: RGB) Linear {
 pub const Render = struct {
     start: ?@import("iphone_import.zig").Start = null,
     pixels: []Linear = &.{},
-    camera: []Camera,
+    camera: []Stored,
+    codes: Scale,
+    area: ?*const @import("rebuilt_area.zig").Area = null,
     averages: []const Linear = &.{},
     rgba: [][4]u16,
     width: usize,
@@ -294,10 +300,41 @@ pub const Render = struct {
     }
 
     fn cameraSample(self: *const Render, i: usize) RGB {
-        if (self.averages.len == 0) return headroom.unpack(self.camera[i]);
         var rgb: RGB = undefined;
-        inline for (&rgb, self.averages[i]) |*v, mean| v.* = @as(f64, mean) / 65535;
+        if (self.averages.len == 0)
+            rgb = unpack(self.codes, self.camera[i])
+        else inline for (&rgb, self.averages[i]) |*v, mean| v.* = @as(f64, mean) / 65535;
+        // Elsewhere light ends at white, as in a photo without rebuilt light.
+        if (@max(rgb[0], rgb[1], rgb[2]) > 1) {
+            const most = 1 + 3 * self.rebuiltNear(i);
+            for (&rgb) |*v| v.* = @min(v.*, most);
+        }
         return rgb;
+    }
+
+    // How much of the light above white is real at one pixel, from 0 to 1.
+    fn rebuiltNear(self: *const Render, i: usize) f64 {
+        if (self.codes.headroom() == 1) return 0;
+        const area = self.area orelse return 1;
+        return area.at(i, self.width, @max(self.camera.len, self.averages.len) / self.width);
+    }
+
+    // Two saturated sites no longer determine a hue. When even the weakest
+    // balanced channel is near white, fade their cast at constant luminance.
+    // Use camera levels, independent of how far the exposure is pulled down.
+    // Rebuilt highlights have the colour that clipping took.
+    fn recoverWhite(self: *const Render, i: usize, src: RGB, light: *RGB, weight: f64) void {
+        const r, const g, const b = src;
+        const middle = @max(@min(r, g), @min(@max(r, g), b));
+        // A shared tone gain also preserves a false colour when just one
+        // channel clips. Fade only highlights with light in all three.
+        const level = middle + weight * (@max(r, g, b) - middle);
+        if (level <= 15.0 / 16.0) return;
+        const white = self.transform.neutral;
+        const low = @min(r / white[0], g / white[1], b / white[2]);
+        const mix = std.math.clamp(16 * level - 15, 0, 1) * std.math.clamp(2 * low - 1, 0, 1) * (1 - self.rebuiltNear(i));
+        const y = scene.luminance(light.*);
+        for (light) |*c| c.* += mix * (y - c.*);
     }
 
     fn localGain(self: *const Render, i: usize) f64 {
@@ -312,11 +349,11 @@ pub const Render = struct {
 
     fn lightAt(self: *const Render, i: usize, gain: f64) !RGB {
         var src = self.cameraSample(i);
-        if (self.pooled_black > 0) src = recoverShadows(self.camera, self.width, i, src, self.pooled_black / self.ramp);
+        if (self.pooled_black > 0) src = recoverShadows(self.camera, self.codes, self.width, i, src, self.pooled_black / self.ramp);
         if (self.canon_bias > 0) src = canon_shadow.adjust(src, self.transform.neutral, self.canon_bias);
         var linear = switch (self.sensor) {
             .gr3_shoulder, .r6, .q3, .a7iv, .zr => |patch| blk: {
-                const recovered = headroom.recoverAt(self.camera, self.width, i, src, self.recovery_neutral orelse self.transform.neutral);
+                const recovered = headroom.recoverAt(bare(self.camera), self.width, i, src, self.recovery_neutral orelse self.transform.neutral);
                 break :blk try headroom.develop(self.transform, recovered, self.ramp, self.transform.look, patch, true);
             },
             .iphone => try headroom.develop(self.transform, src, self.ramp, self.transform.look, null, false),
@@ -359,7 +396,7 @@ pub const Render = struct {
                     rgb[1] += red;
                     rgb[2] -= red;
                 }
-                recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
+                self.recoverWhite(i, src, &rgb, switch (self.sensor.matrix_only) {
                     .dng => |d| d.weight,
                     else => 0,
                 });
@@ -368,7 +405,7 @@ pub const Render = struct {
             .gr3, .canon5d4 => blk: {
                 if (self.sensor == .canon5d4) {
                     if (self.sensor.canon5d4) |patch| {
-                        const recovered = headroom.recoverAt(self.camera, self.width, i, src, self.recovery_neutral orelse self.transform.neutral);
+                        const recovered = headroom.recoverAt(bare(self.camera), self.width, i, src, self.recovery_neutral orelse self.transform.neutral);
                         break :blk try headroom.develop(self.transform, recovered, self.ramp, self.transform.look, patch, true);
                     }
                 }
@@ -424,7 +461,7 @@ pub const Render = struct {
         }
         if (self.sensor == .iphone) {
             if (self.sensor.iphone) |curve| {
-                return curve.develop(self.transform, headroom.unpack(self.camera[i]), self.ramp, self.black, self.response, self.look);
+                return curve.develop(self.transform, headroom.unpack(bare(self.camera[i])), self.ramp, self.black, self.response, self.look);
             }
         }
         const gain = self.localGain(i);
@@ -468,7 +505,7 @@ pub const Render = struct {
         };
         var balanced = gamut.working(holdHue(light, result));
         if (self.soften_green) softenGreen(&balanced);
-        return if (self.averages.len != 0) balanced else balanceRounding(self.camera[i], self.transform.neutral, balanced);
+        return if (self.averages.len != 0) balanced else balanceRounding(self.codes.openRgb(self.camera[i]), self.transform.neutral, balanced);
     }
 
     // The SDR curves are measured only between black and white. Carry
@@ -549,9 +586,9 @@ pub const Render = struct {
             const low = first -| 8 * w;
             const high = @min(self.camera.len, last + 8 * w);
             var filtered = self.*;
-            filtered.camera = try allocator.alloc(Camera, high - low);
+            filtered.camera = try allocator.alloc(Stored, high - low);
             defer allocator.free(filtered.camera);
-            try @import("camera_chroma.zig").zrDetail(self.camera, filtered.camera, w, low / w, self.transform.neutral);
+            try @import("camera_chroma.zig").zrDetail(bare(self.camera), bare(filtered.camera), w, low / w, self.transform.neutral);
             try filtered.importCodes(allocator, first - low, first - low + rgb.len, rgb, null);
         }
         // Only the unfiltered render needs the shadow guard's outer rows.
@@ -1204,7 +1241,7 @@ pub fn finishZrMono(rgba: [][4]u16, width: usize, iso: u32) c_int {
 
 // Both camera buffers are scratch space owned by the caller. Use the first
 // import as a fallback when the second pass runs out of headroom.
-fn runCanonImport(settings: Render, storage: []Camera, floor: f64, pair: canon.Shadows) c_int {
+fn runCanonImport(settings: Render, storage: []Stored, floor: f64, pair: canon.Shadows) c_int {
     const allocator = std.heap.page_allocator;
     const camera = settings.camera;
     const cross = @import("camera_chroma.zig").cross;
@@ -1212,9 +1249,9 @@ fn runCanonImport(settings: Render, storage: []Camera, floor: f64, pair: canon.S
     const neutral = settings.transform.neutral;
     const filtered = allocator.alloc(Camera, camera.len) catch return 5;
     defer allocator.free(filtered);
-    cross(camera, filtered, w, 0, neutral, true) catch return 5;
+    cross(bare(camera), filtered, w, 0, neutral, true) catch return 5;
     var job = settings;
-    job.camera = filtered;
+    job.camera = wrap(filtered);
     const original = runCanon(job);
     if (original != 0) return original;
     const patch = headroom.PatchShoulder.init(neutral, job.ramp) catch return 0;
@@ -1225,7 +1262,7 @@ fn runCanonImport(settings: Render, storage: []Camera, floor: f64, pair: canon.S
     const weight = pair.weight;
     const blend = if (weight > 0) storage else camera;
     job.camera = if (weight > 0) camera else storage;
-    cross(blend, job.camera, w, 0, neutral, false) catch return 5;
+    cross(bare(blend), bare(job.camera), w, 0, neutral, false) catch return 5;
     for (filtered, job.rgba) |*base, pixel| base.* = pixel[0..3].*;
     job.sensor = .{ .canon5d4 = patch };
     job.canon_bias = @min(128.0 / 65535.0, 0.625 * floor);
@@ -1233,9 +1270,9 @@ fn runCanonImport(settings: Render, storage: []Camera, floor: f64, pair: canon.S
     if (adjusted != 0) return adjusted;
     const imports = @import("canon_import.zig");
     if (!pair.highlights) {
-        imports.finish(allocator, job.rgba, filtered, blend, w, weight) catch return 7;
+        imports.finish(allocator, job.rgba, filtered, bare(blend), w, weight) catch return 7;
     } else {
-        imports.finishHighlights(allocator, job.rgba, filtered, blend, job.camera, w, weight) catch return 7;
+        imports.finishHighlights(allocator, job.rgba, filtered, bare(blend), bare(job.camera), w, weight) catch return 7;
     }
     return 0;
 }
@@ -1253,7 +1290,7 @@ fn finishCanonMono(pixels: [][4]u16, width: usize, shoulder: bool, plus: bool) v
 pub fn finishCanon(settings: Render, input: cr2.Input, high_pedestal: bool, shadows: canon.Shadows, perturbed: bool, colour_detail: bool, gain: f64) c_int {
     const allocator = std.heap.page_allocator;
     var job = settings;
-    const camera = job.camera;
+    const camera = bare(job.camera);
     const w = job.width;
     const h = camera.len / w;
     const transform = job.transform;
@@ -1261,9 +1298,9 @@ pub fn finishCanon(settings: Render, input: cr2.Input, high_pedestal: bool, shad
     const broad = job.canon_mono_pass and canon_mono.needsShoulder(camera, w, input.neutral);
     if (job.canon_mono_pass and !broad and shadows.storage == null) job.canon_projection = perturbed;
     if (shadows.storage) |storage| pair: {
-        const floor = estimateBlack(allocator, camera, w, input.neutral) catch return 6;
+        const floor = estimateBlack(allocator, job.camera, job.codes, w, input.neutral) catch return 6;
         if (shadows.weight > 0) {
-            for (camera, storage[0..camera.len]) |base, *relative| relative.* = canon_shadow.combine(base, relative.*, input.neutral, mono, shadows.weight);
+            for (camera, bare(storage[0..camera.len])) |base, *relative| relative.* = canon_shadow.combine(base, relative.*, input.neutral, mono, shadows.weight);
         }
         if (job.treatment == .imported) return runCanonImport(job, storage[0..camera.len], floor, shadows);
         // Reuse the directional buffer for fallback codes, including
@@ -1281,7 +1318,7 @@ pub fn finishCanon(settings: Render, input: cr2.Input, high_pedestal: bool, shad
         const adjusted = runCanon(job);
         if (adjusted != 0) return adjusted;
         if (mono) finishCanonMono(job.rgba, w, broad or perturbed, false);
-        for (camera, job.rgba, job.camera) |base, *pixel, sensor| {
+        for (camera, job.rgba, bare(job.camera)) |base, *pixel, sensor| {
             pixel[0..3].* = canon_shadow.finish(base, pixel[0..3].*, sensor, perturbed and job.look == null, if (perturbed) shadows.weight else 1);
         }
         if (perturbed) @import("canon_plus_detail.zig").finish(job.rgba, camera[0..w], shadows.weight);
@@ -1314,14 +1351,14 @@ pub fn finishCanon(settings: Render, input: cr2.Input, high_pedestal: bool, shad
     defer if (mosaic) |buf| allocator.free(buf.raw);
     job.camera = canon.monoFrame(allocator, input, if (mosaic) |*buf| buf else null) catch return 5;
     defer allocator.free(job.camera);
-    const plain = allocator.alloc(u16, job.rgba.len) catch return 6;
-    defer allocator.free(plain);
-    for (plain, job.rgba) |*code, pixel| code.* = pixel[0];
-    const black = estimateFloor(allocator, job.camera, w, transform.neutral, .noise) catch return 6;
+    const unlifted = allocator.alloc(u16, job.rgba.len) catch return 6;
+    defer allocator.free(unlifted);
+    for (unlifted, job.rgba) |*code, pixel| code.* = pixel[0];
+    const black = estimateFloor(allocator, job.camera, job.codes, w, transform.neutral, .noise) catch return 6;
     job.black = @min(1.0 / 256.0, job.ramp * black);
     const status = runCanon(job);
     if (status != 0) return status;
-    @import("canon_mono_detail.zig").finish(allocator, job.rgba, w, input.grid(), plain, lifted, mosaic) catch return 7;
+    @import("canon_mono_detail.zig").finish(allocator, job.rgba, w, input.grid(), unlifted, lifted, mosaic) catch return 7;
     return 0;
 }
 
@@ -1461,7 +1498,7 @@ fn runCanon(settings: Render) c_int {
     if (job.look != null and
         (job.treatment == .prophoto or job.treatment == .monochrome))
     {
-        job.pooled_black = prepareShadows(allocator, job.camera, job.width, job.transform.neutral, job.ramp, job.black, job.treatment == .prophoto) catch return 6;
+        job.pooled_black = prepareShadows(allocator, job.camera, job.codes, job.width, job.transform.neutral, job.ramp, job.black, job.treatment == .prophoto) catch return 6;
     }
     return finishProfile(job);
 }
@@ -1543,7 +1580,7 @@ pub fn finishProfile(settings: Render) c_int {
         // Reuse the same camera samples, black estimate and profile. Keep
         // the original grey in alpha until the rolling pass has finished.
         job.sensor = .{ .gr3_shoulder = curve };
-        for (job.rgba, job.camera, 0..) |*p, rgb, i| {
+        for (job.rgba, bare(job.camera), 0..) |*p, rgb, i| {
             const grey = p[0];
             const alternate = if (table[grey] > 0.75) proPhoto(scene.luminance(job.develop(i) catch return 7)) else grey;
             p.* = .{ alternate, grey, @min(rgb[0], rgb[1], rgb[2]), grey };
@@ -1565,7 +1602,13 @@ fn percentile(sorted: []const f64, fraction: f64) f64 {
 
 // Below the measured floor, borrow up to a quarter of the axial mean.
 // Cap each neighbour at the floor so a bright edge cannot bleed into black.
-fn recoverShadows(pixels: []const Camera, width: usize, i: usize, src: RGB, floor: f64) RGB {
+fn unpack(codes: Scale, pixel: Stored) RGB {
+    var camera: RGB = undefined;
+    for (&camera, @as([3]u32, codes.openRgb(pixel))) |*v, light| v.* = @as(f64, @floatFromInt(light)) / 65535;
+    return camera;
+}
+
+fn recoverShadows(pixels: []const Stored, codes: Scale, width: usize, i: usize, src: RGB, floor: f64) RGB {
     const peak = @max(src[0], src[1], src[2]);
     if (peak >= floor) return src;
     const x = i % width;
@@ -1578,7 +1621,7 @@ fn recoverShadows(pixels: []const Camera, width: usize, i: usize, src: RGB, floo
     var result = src;
     const weight = (1 - peak / floor) / 16;
     for (neighbours) |j| {
-        for (&result, src, headroom.unpack(pixels[j])) |*out, v, other| out.* += weight * (@min(floor, other) - v);
+        for (&result, src, unpack(codes, pixels[j])) |*out, v, other| out.* += weight * (@min(floor, other) - v);
     }
     return result;
 }
@@ -1587,24 +1630,24 @@ test "noisy shadows use bounded neighbours and preserve flat black" {
     var pixels: [9]Camera = @splat(@splat(0));
     const black: RGB = @splat(0);
     const floor: f64 = 32.0 / 65535.0;
-    try std.testing.expectEqual(black, recoverShadows(&pixels, 3, 4, black, floor));
+    try std.testing.expectEqual(black, recoverShadows(wrap(&pixels), .{}, 3, 4, black, floor));
     pixels[1] = @splat(65535);
-    try std.testing.expectEqual(@as(RGB, @splat(floor / 16)), recoverShadows(&pixels, 3, 4, black, floor));
-    try std.testing.expectEqual(black, recoverShadows(&pixels, 3, 3, black, floor));
+    try std.testing.expectEqual(@as(RGB, @splat(floor / 16)), recoverShadows(wrap(&pixels), .{}, 3, 4, black, floor));
+    try std.testing.expectEqual(black, recoverShadows(wrap(&pixels), .{}, 3, 3, black, floor));
     const grey: RGB = @splat(floor);
-    try std.testing.expectEqual(grey, recoverShadows(&pixels, 3, 4, grey, floor));
+    try std.testing.expectEqual(grey, recoverShadows(wrap(&pixels), .{}, 3, 4, grey, floor));
 }
 
-pub fn prepareShadows(allocator: std.mem.Allocator, pixels: []Camera, width: usize, neutral: RGB, ramp: f64, black: f64, colour: bool) !f64 {
-    return applyShadows(allocator, pixels, width, neutral, ramp, black, colour, try pooledBlack(allocator, pixels, width, neutral));
+pub fn prepareShadows(allocator: std.mem.Allocator, pixels: []Stored, codes: Scale, width: usize, neutral: RGB, ramp: f64, black: f64, colour: bool) !f64 {
+    return applyShadows(allocator, pixels, width, neutral, ramp, black, colour, try pooledBlack(allocator, pixels, codes, width, neutral));
 }
 
-pub fn applyShadows(allocator: std.mem.Allocator, pixels: []Camera, width: usize, neutral: RGB, ramp: f64, black: f64, colour: bool, floor: f64) !f64 {
+pub fn applyShadows(allocator: std.mem.Allocator, pixels: []Stored, width: usize, neutral: RGB, ramp: f64, black: f64, colour: bool, floor: f64) !f64 {
     if (floor == 0) return 0;
     // Fine texture can mimic noise. Fade out colour smoothing when
     // individual sites still measure at least half the pooled floor.
     const excess = @max(0, floor - 2 * black / ramp);
-    if (colour) try @import("camera_guide.zig").filter(allocator, pixels, width, neutral, @min(0.375, excess * 512));
+    if (colour) try @import("camera_guide.zig").filter(allocator, bare(pixels), width, neutral, @min(0.375, excess * 512));
     return @min(1.0 / 256.0, ramp * floor);
 }
 
@@ -1612,7 +1655,7 @@ pub fn applyShadows(allocator: std.mem.Allocator, pixels: []Camera, width: usize
 /// measure read noise. Use the quieter tenth of the green blocks to
 /// reduce the influence of edges. Variance divided by mean accounts for
 /// shot noise increasing with signal. Both are in camera RGB16 codes.
-pub fn pooledBlack(allocator: std.mem.Allocator, pixels: []const Camera, width: usize, neutral: RGB) !f64 {
+pub fn pooledBlack(allocator: std.mem.Allocator, pixels: []const Stored, codes: Scale, width: usize, neutral: RGB) !f64 {
     const height = pixels.len / width;
     if (width < 12 or height < 12) return 0;
     const cols = 1 + (width - 12) / 17;
@@ -1623,23 +1666,36 @@ pub fn pooledBlack(allocator: std.mem.Allocator, pixels: []const Camera, width: 
     defer allocator.free(samples);
     const floors = samples[0..count];
     const noise = samples[count..];
-    for (0..rows) |y| {
-        for (0..cols) |x| {
-            const first = (4 + 17 * y) * width + 4 + 17 * x;
-            var sum: [3]u32 = @splat(0);
-            var squares: u64 = 0;
-            for (0..8) |dy| {
-                for (pixels[first + dy * width ..][0..8]) |rgb| {
-                    inline for (&sum, rgb) |*v, code| v.* += code;
-                    squares += @as(u64, rgb[1]) * rgb[1];
+    const Blocks = struct {
+        pixels: []const Stored,
+        codes: Scale,
+        width: usize,
+        cols: usize,
+        neutral: RGB,
+        noise: []f64,
+        floors: []f64,
+
+        fn measure(self: *const @This(), start: usize, end: usize) void {
+            for (start..end) |y| for (0..self.cols) |x| {
+                const first = (4 + 17 * y) * self.width + 4 + 17 * x;
+                var sum: [3]u32 = @splat(0);
+                var squares: u64 = 0;
+                for (0..8) |dy| {
+                    for (self.pixels[first + dy * self.width ..][0..8]) |pixel| {
+                        const rgb: [3]u32 = self.codes.openRgb(pixel);
+                        inline for (&sum, rgb) |*v, light| v.* += light;
+                        squares += @as(u64, rgb[1]) * rgb[1];
+                    }
                 }
-            }
-            const i = y * cols + x;
-            const green: f64 = @floatFromInt(sum[1]);
-            noise[i] = (@as(f64, @floatFromInt(squares)) - green * green / 64) / (green + 64);
-            floors[i] = @min(@as(f64, @floatFromInt(sum[0])) / neutral[0], green, @as(f64, @floatFromInt(sum[2])) / neutral[2]);
+                const i = y * self.cols + x;
+                const green: f64 = @floatFromInt(sum[1]);
+                self.noise[i] = (@as(f64, @floatFromInt(squares)) - green * green / 64) / (green + 64);
+                self.floors[i] = @min(@as(f64, @floatFromInt(sum[0])) / self.neutral[0], green, @as(f64, @floatFromInt(sum[2])) / self.neutral[2]);
+            };
         }
-    }
+    };
+    const blocks = Blocks{ .pixels = pixels, .codes = codes, .width = width, .cols = cols, .neutral = neutral, .noise = noise, .floors = floors };
+    @import("develop.zig").strips(&blocks, rows, @min(48, rows), Blocks.measure);
     std.mem.sortUnstable(f64, noise, {}, std.sort.asc(f64));
     // Fade in from three to four codes of normalised standard deviation.
     const weight = std.math.clamp((percentile(noise, 0.10) - 9) / 7, 0, 1);
@@ -1655,24 +1711,24 @@ test "pooled black rejects quiet and isolated samples but measures a noisy pedes
     const neutral = RGB{ 0.5, 1, 0.5 };
     var pixels: [w * w]Camera = @splat(.{ 50, 100, 50 });
     pixels[8 * w + 8] = @splat(0);
-    try std.testing.expectEqual(0, try pooledBlack(alloc, &pixels, w, neutral));
+    try std.testing.expectEqual(0, try pooledBlack(alloc, wrap(&pixels), .{}, w, neutral));
     for (&pixels, 0..) |*p, i| p.* = .{ 50, if (i % 2 == 0) 0 else 200, 50 };
-    try std.testing.expectEqual(0, try estimateBlack(alloc, &pixels, w, neutral));
-    try std.testing.expectApproxEqAbs(75.0 / 65535.0, try pooledBlack(alloc, &pixels, w, neutral), 1e-12);
+    try std.testing.expectEqual(0, try estimateBlack(alloc, wrap(&pixels), .{}, w, neutral));
+    try std.testing.expectApproxEqAbs(75.0 / 65535.0, try pooledBlack(alloc, wrap(&pixels), .{}, w, neutral), 1e-12);
 
     for (&pixels, 0..) |*p, i| p.* = .{ 50, if (i % 2 == 0) 50 else 150, 50 };
     const original = pixels;
-    _ = try prepareShadows(alloc, &pixels, w, neutral, 2, 100.0 / 65535.0, true);
+    _ = try prepareShadows(alloc, wrap(&pixels), .{}, w, neutral, 2, 100.0 / 65535.0, true);
     try std.testing.expectEqualSlices(Camera, &original, &pixels);
 }
 
 /// Sample the upright, warped RGB16 crop before chroma filtering.
 /// The offset is in linear camera units, before exposure and the 1/256 cap.
-pub fn estimateBlack(allocator: std.mem.Allocator, pixels: []const Camera, width: usize, neutral: RGB) !f64 {
-    return estimateFloor(allocator, pixels, width, neutral, .standard);
+pub fn estimateBlack(allocator: std.mem.Allocator, pixels: []const Stored, codes: Scale, width: usize, neutral: RGB) !f64 {
+    return estimateFloor(allocator, pixels, codes, width, neutral, .standard);
 }
 
-pub fn estimateFloor(allocator: std.mem.Allocator, pixels: []const Camera, width: usize, neutral: RGB, mode: enum { standard, noise, gr3_import }) !f64 {
+pub fn estimateFloor(allocator: std.mem.Allocator, pixels: []const Stored, codes: Scale, width: usize, neutral: RGB, mode: enum { standard, noise, gr3_import }) !f64 {
     if (width == 0 or pixels.len % width != 0) return error.InvalidDimensions;
     const height = pixels.len / width;
     if (width <= 8 or height <= 8) return 0;
@@ -1685,7 +1741,7 @@ pub fn estimateFloor(allocator: std.mem.Allocator, pixels: []const Camera, width
     if (cols * rows == 1) return 0;
     const samples = try allocator.alloc(f64, cols * rows);
     defer allocator.free(samples);
-    const first = sampleFloor(pixels, width, white, samples, cols, 8, 8, mode == .noise);
+    const first = sampleFloor(pixels, codes, width, white, samples, cols, 8, 8, mode == .noise);
     if (mode != .gr3_import) return first;
 
     // A GR III quarter turn reverses the long axis. Reflect the grid
@@ -1693,21 +1749,34 @@ pub fn estimateFloor(allocator: std.mem.Allocator, pixels: []const Camera, width
     // sites. Take the smaller subtraction to protect shadow detail.
     const x = if (width > height) (width - 9) % 17 else 8;
     const y = if (width > height) 8 else (height - 9) % 17;
-    return @min(first, sampleFloor(pixels, width, white, samples, cols, x, y, false));
+    return @min(first, sampleFloor(pixels, codes, width, white, samples, cols, x, y, false));
 }
 
-fn sampleFloor(pixels: []const Camera, width: usize, white: RGB, samples: []f64, cols: usize, x0: usize, y0: usize, noise: bool) f64 {
-    for (0..samples.len / cols) |y| {
-        const first = (y0 + 17 * y) * width + x0;
-        for (0..cols) |x| {
-            const rgb = pixels[first + 17 * x];
-            samples[y * cols + x] = minimumChannel(rgb, white);
+fn sampleFloor(pixels: []const Stored, codes: Scale, width: usize, white: RGB, samples: []f64, cols: usize, x0: usize, y0: usize, noise: bool) f64 {
+    const Sites = struct {
+        pixels: []const Stored,
+        codes: Scale,
+        width: usize,
+        white: RGB,
+        samples: []f64,
+        cols: usize,
+        x0: usize,
+        y0: usize,
+
+        fn measure(self: *const @This(), start: usize, end: usize) void {
+            for (start..end) |y| {
+                const first = (self.y0 + 17 * y) * self.width + self.x0;
+                for (self.samples[y * self.cols ..][0..self.cols], 0..) |*v, x| v.* = minimumChannel(self.codes.openRgb(self.pixels[first + 17 * x]), self.white);
+            }
         }
-    }
+    };
+    const sites = Sites{ .pixels = pixels, .codes = codes, .width = width, .white = white, .samples = samples, .cols = cols, .x0 = x0, .y0 = y0 };
+    const rows = samples.len / cols;
+    @import("develop.zig").strips(&sites, rows, @min(48, rows), Sites.measure);
     return floorPercentiles(samples, noise);
 }
 
-fn minimumChannel(rgb: Camera, white: RGB) f64 {
+fn minimumChannel(rgb: [3]u32, white: RGB) f64 {
     return @min(
         @as(f64, @floatFromInt(rgb[0])) / white[0],
         @as(f64, @floatFromInt(rgb[1])) / white[1],
@@ -1732,7 +1801,7 @@ pub fn siteBlack(allocator: std.mem.Allocator, sites: []const Camera, neutral: R
     for (&white) |*v| v.* *= 65535;
     const samples = try allocator.alloc(f64, sites.len);
     defer allocator.free(samples);
-    for (sites, samples) |rgb, *v| v.* = minimumChannel(rgb, white);
+    for (sites, samples) |rgb, *v| v.* = minimumChannel(@as(@Vector(3, u16), rgb), white);
     return floorPercentiles(samples, false);
 }
 
@@ -1761,7 +1830,7 @@ test "black estimate matches NumPy on synthetic upright RGB16 crops" {
         for (pixels, 0..) |*rgb, i| {
             for (rgb, 0..) |*v, c| v.* = @truncate((3 * i + c) * 7919 + 2345);
         }
-        try std.testing.expectEqual(expected, try estimateBlack(std.testing.allocator, pixels, w, .{ 2, 5, 3 }));
+        try std.testing.expectEqual(expected, try estimateBlack(std.testing.allocator, wrap(pixels), .{}, w, .{ 2, 5, 3 }));
     }
 }
 
@@ -1776,14 +1845,14 @@ test "GR III ISO 500 imports use the smaller black estimate in either orientatio
             for (rgb, 0..) |*v, c| v.* = @truncate((3 * i + c) * 7919 + 2345);
             rotated[(width - 1 - i % width) * height + i / width] = rgb.*;
         }
-        const a = try estimateBlack(allocator, &pixels, width, neutral);
-        const b = try estimateBlack(allocator, &rotated, height, neutral);
+        const a = try estimateBlack(allocator, wrap(&pixels), .{}, width, neutral);
+        const b = try estimateBlack(allocator, wrap(&rotated), .{}, height, neutral);
         // One grid wins at width 66, the other at 67. At 68 they coincide.
         if (width == 66) try std.testing.expect(a < b);
         if (width == 67) try std.testing.expect(b < a);
         if (width == 68) try std.testing.expectEqual(a, b);
-        try std.testing.expectEqual(@min(a, b), try estimateFloor(allocator, &pixels, width, neutral, .gr3_import));
-        try std.testing.expectEqual(@min(a, b), try estimateFloor(allocator, &rotated, height, neutral, .gr3_import));
+        try std.testing.expectEqual(@min(a, b), try estimateFloor(allocator, wrap(&pixels), .{}, width, neutral, .gr3_import));
+        try std.testing.expectEqual(@min(a, b), try estimateFloor(allocator, wrap(&rotated), .{}, height, neutral, .gr3_import));
     }
 }
 
@@ -1792,20 +1861,20 @@ test "black estimate preserves flat, small and already black frames" {
     @memset(&pixels, .{ 120, 400, 300 });
     const n = [3]f64{ 1, 2, 2 };
     const alloc = std.testing.allocator;
-    try std.testing.expectEqual(0, try estimateBlack(alloc, pixels[0..72], 9, n));
-    try std.testing.expectEqual(0, try estimateBlack(alloc, pixels[0..81], 9, n));
-    try std.testing.expectEqual(0, try estimateBlack(alloc, &pixels, 170, n));
+    try std.testing.expectEqual(0, try estimateBlack(alloc, wrap(pixels[0..72]), .{}, 9, n));
+    try std.testing.expectEqual(0, try estimateBlack(alloc, wrap(pixels[0..81]), .{}, 9, n));
+    try std.testing.expectEqual(0, try estimateBlack(alloc, wrap(&pixels), .{}, 170, n));
     pixels[8 * 170 + 8][0] = 100;
-    try std.testing.expectApproxEqAbs(40 * (0.01 - 0.0005) * 99 / 65535.0, try estimateBlack(alloc, &pixels, 170, n), 1e-16);
+    try std.testing.expectApproxEqAbs(40 * (0.01 - 0.0005) * 99 / 65535.0, try estimateBlack(alloc, wrap(&pixels), .{}, 170, n), 1e-16);
     // With 100 samples, the darkest interval spans both percentiles.
     // First the gap limits subtraction, then half the lower percentile.
-    try std.testing.expectApproxEqAbs(40 * 0.005 * 99 / 65535.0, try estimateFloor(alloc, &pixels, 170, n, .noise), 1e-16);
+    try std.testing.expectApproxEqAbs(40 * 0.005 * 99 / 65535.0, try estimateFloor(alloc, wrap(&pixels), .{}, 170, n, .noise), 1e-16);
     pixels[8 * 170 + 8][0] = 0;
-    try std.testing.expectApproxEqAbs(240 * 0.005 * 99 / 2.0 / 65535.0, try estimateFloor(alloc, &pixels, 170, n, .noise), 1e-16);
+    try std.testing.expectApproxEqAbs(240 * 0.005 * 99 / 2.0 / 65535.0, try estimateFloor(alloc, wrap(&pixels), .{}, 170, n, .noise), 1e-16);
     pixels[8 * 170 + 25][0] = 0;
-    try std.testing.expectEqual(0, try estimateBlack(alloc, &pixels, 170, n));
-    try std.testing.expectError(error.InvalidDimensions, estimateBlack(alloc, &pixels, 0, n));
-    try std.testing.expectError(error.InvalidNeutral, estimateBlack(alloc, &pixels, 170, .{ 1, 0, 1 }));
+    try std.testing.expectEqual(0, try estimateBlack(alloc, wrap(&pixels), .{}, 170, n));
+    try std.testing.expectError(error.InvalidDimensions, estimateBlack(alloc, wrap(&pixels), .{}, 0, n));
+    try std.testing.expectError(error.InvalidNeutral, estimateBlack(alloc, wrap(&pixels), .{}, 170, .{ 1, 0, 1 }));
 }
 
 // Scripts/profile_render.py _TO_SRGB, computed from row-normalised D50 primaries.
@@ -1845,22 +1914,6 @@ fn calibrateRed(rgb: *RGB, red: [2]f64, capture_red: f64) void {
     rgb[2] += red[1] * amount;
 }
 
-// Two saturated sites no longer determine a hue. When even the weakest
-// balanced channel is near white, fade their cast at constant luminance.
-// Use camera levels, independent of how far the exposure is pulled down.
-fn recoverWhite(src: RGB, white: RGB, light: *RGB, weight: f64) void {
-    const r, const g, const b = src;
-    const middle = @max(@min(r, g), @min(@max(r, g), b));
-    // A shared tone gain also preserves a false colour when just one
-    // channel clips. Fade only highlights with light in all three.
-    const level = middle + weight * (@max(r, g, b) - middle);
-    if (level <= 15.0 / 16.0) return;
-    const low = @min(r / white[0], g / white[1], b / white[2]);
-    const mix = std.math.clamp(16 * level - 15, 0, 1) * std.math.clamp(2 * low - 1, 0, 1);
-    const y = scene.luminance(light.*);
-    for (light) |*c| c.* += mix * (y - c.*);
-}
-
 // At high saturation, clipping just one channel rotates the hue before
 // the other two reach the shoulder. Near black, the linear toe in Lab
 // affects the three components at different levels. Hold the hue of a
@@ -1895,7 +1948,7 @@ fn holdHue(light: RGB, colour: RGB) RGB {
 // can leave up to one camera code of disagreement. High exposure gains
 // magnify that error. Preserve the rendered Y even when the first few
 // codes of a coloured ramp are indistinguishable from grey.
-fn balanceRounding(src: Camera, white: RGB, rgb: RGB) RGB {
+fn balanceRounding(src: [3]u32, white: RGB, rgb: RGB) RGB {
     if (@max(white[0], white[1], white[2]) != 1 or @min(white[0], white[1], white[2]) == 1) return rgb;
     const peak: f64 = @floatFromInt(@max(src[0], src[1], src[2]));
     var error_codes: f64 = 0;
@@ -2064,7 +2117,8 @@ test "green recovery sees adjacent rows across strips and writes the last partia
     profile.sg_fitted_response(&response);
     var rgba: [camera.len][4]u16 = @splat(@splat(0));
     const job = Render{
-        .camera = &camera,
+        .codes = .{},
+        .camera = wrap(&camera),
         .rgba = &rgba,
         .width = w,
         .transform = transform,
@@ -2154,7 +2208,8 @@ test "imports at both sharpening radii match one continuous pass across every wo
     var expected: [count][4]u16 = undefined;
     var actual: [count][4]u16 = undefined;
     var job = Render{
-        .camera = &camera,
+        .codes = .{},
+        .camera = wrap(&camera),
         .rgba = &expected,
         .width = width,
         .transform = transform,
@@ -2176,7 +2231,7 @@ test "imports at both sharpening radii match one continuous pass across every wo
     {
         var probe = job;
         probe.width = 3;
-        probe.camera = camera[0..3];
+        probe.camera = wrap(camera[0..3]);
         var sharp: [3]Camera = @splat(@splat(32768));
         const reference: [3][4]u16 = @splat(.{ 35500, 30200, 37000, 65535 });
         try probe.importDetail(alloc, &sharp, &reference, &.{ 0, 0.25, 1 }, 0, 0, 3);

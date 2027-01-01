@@ -10,7 +10,7 @@ const warp = @import("warp_probe.zig");
 const wb = @import("dcp_neutral.zig");
 const curve = @import("dcp_curve.zig");
 
-const Camera = [3]u16;
+const Camera = @import("sample.zig").Camera;
 const RGB = [3]f32;
 const Matrix = [9]f64;
 const width = mosaic.sensor_width;
@@ -173,34 +173,37 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
         }
         var settings = noise;
         if (model) |m| {
-            m.* = raw_noise.estimateMosaic(raw, width, 512, 16383);
+            m.* = raw_noise.estimateMosaic(.of(raw, width, height, 512, 16383, neutral));
             if (noise.iso == 0 and noise.colour) {
                 settings.iso = raw_noise.q3Iso(m.*);
                 settings.low_iso_colour = settings.iso >= 100 and settings.iso <= 500;
             }
         }
+        const sensor = try @import("mosaic.zig").Mosaic.init(allocator, raw, width, height, 512, 16383, neutral, shadows);
         if (relative)
-            try bayer.q3Relative(raw, width, height, frame, neutral, settings)
+            try bayer.q3Relative(sensor, frame, settings)
         else
-            try bayer.demosaic(raw, width, height, frame, neutral);
-        if (model) |m| if (m.*) |*sample| raw_noise.measureLift(sample, raw, frame, width, 512, 16383);
+            try bayer.demosaic(sensor, frame);
+        if (model) |m| if (m.*) |*sample| raw_noise.measureLift(sample, sensor, frame);
     }
     if (!rotated) return frame;
 
     // Orientation 8. Rotate after interpolation to retain the Bayer phase.
     const upright = try pages.buffer(allocator, Camera, frame.len);
     @import("raw_blocks.zig").rotateLeft(frame, upright, width, width, height);
+    if (shadows) |grid| grid.setArea(allocator, try grid.area.turned(allocator, .left));
     pages.discard(allocator, frame);
     return upright;
 }
 
-pub fn cameraProjection(geometry: [17]f64, rotated: bool) warp.Projection {
+pub fn cameraProjection(geometry: [17]f64, rotated: bool, scale: @import("sample.zig").Scale) warp.Projection {
     // The warp centre stays fixed in full sensor coordinates, even
     // when an odd crop leaves unequal margins after the quarter turn.
     const left: usize = @intFromFloat((if (rotated) @as(f64, 3172) else 4768) - geometry[2]);
     const top: usize = @intFromFloat((if (rotated) @as(f64, 4767) else 3172) - geometry[3]);
     const k = [3][4]f64{ geometry[5..9].*, geometry[9..13].*, geometry[13..17].* };
     return .{
+        .scale = scale,
         .width = if (rotated) height else width,
         .stride = if (rotated) height else width,
         .height = if (rotated) width else height,
@@ -216,8 +219,8 @@ pub fn cameraProjection(geometry: [17]f64, rotated: bool) warp.Projection {
 
 pub fn warpRows(frame: []const Camera, output: [*]RGB, w: usize, h: usize, geometry: [17]f64, y: usize, rows: usize, bicubic: bool) !void {
     const rotated = h > w;
-    const p = cameraProjection(geometry, rotated);
-    if (warp.sg_warp_camera(frame.ptr, p.width, p.height, output, p.left, p.top + y, w, rows, p.cx, p.cy, p.radius, &p.planes, bicubic, rotated) != 0) return error.InvalidWarp;
+    const p = cameraProjection(geometry, rotated, .{});
+    if (warp.sg_warp_camera(@import("sample.zig").bare(frame.ptr), p.width, p.height, output, p.left, p.top + y, w, rows, p.cx, p.cy, p.radius, &p.planes, bicubic, rotated) != 0) return error.InvalidWarp;
 }
 
 // The caller supplies a disjoint, tightly packed RGB float output. Width

@@ -235,12 +235,13 @@ pub const Scan = struct {
 // govern prediction even when the DNG strip has a different aspect ratio.
 pub fn predict6(dc: []const u8, entropy: []const u8, width: usize, pixels: []u16) !void {
     if (width == 0 or pixels.len == 0 or pixels.len % width != 0) return error.InvalidDimensions;
-    var lut: [1 << 15]Code = undefined;
-    try buildTable(15, 14, dc, &lut, true);
+    const lut = try std.heap.c_allocator.create([1 << 15]Code);
+    defer std.heap.c_allocator.destroy(lut);
+    try buildTable(15, 14, dc, lut, true);
     var reader = Scan{ .rest = entropy };
     for (pixels, 0..) |*v, i| {
         const prediction: i32 = if (i == 0) 8192 else if (i < width) pixels[i - 1] else if (i % width == 0) pixels[i - width] else @as(i32, pixels[i - width]) + @divFloor(@as(i32, pixels[i - 1]) - pixels[i - width - 1], 2);
-        const value = prediction + try reader.difference(true, 15, 14, &lut);
+        const value = prediction + try reader.difference(true, 15, 14, lut);
         if (value < 0 or value >= 16384) return error.InvalidSample;
         v.* = @intCast(value);
     }
@@ -292,9 +293,11 @@ pub fn decodeScan(
 ) !void {
     if (height == 0 or width == 0 or width % components != 0 or
         pixels.len % width != 0 or pixels.len / width != height) return error.InvalidDimensions;
-    var lut: [tables][1 << max_bits]Code = undefined;
-    for (dc, &lut) |data, *codes| try table(max_bits, precision, data, codes);
-    return horizontal(.jpeg, max_bits, precision, components, tables, &lut, entropy, width, pixels, padding);
+    // Up to 128 KB, too much for the stack of a worker.
+    const lut = try std.heap.c_allocator.create([tables][1 << max_bits]Code);
+    defer std.heap.c_allocator.destroy(lut);
+    for (dc, lut) |data, *codes| try table(max_bits, precision, data, codes);
+    return horizontal(.jpeg, max_bits, precision, components, tables, lut, entropy, width, pixels, padding);
 }
 
 const Layout = enum {
