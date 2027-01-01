@@ -127,10 +127,11 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     guard let small = try shoot.finished("No picture in Library", { [viewer = lib.viewer] in await viewer.unedited(now, edge: 300) }), small.height > small.width else { throw Failure("Library shows the old picture") }
 
     // Undo takes back an edit and leaves the file. A crop from before keeps its shape.
-    try stage.key(6, "z", .command)
-    try waitFor("Undo did not reach the copy: \((try? shoot.family(name).map(\.edits.exposure)) ?? []) \(stage.state)") { try shoot.family(name).map(\.edits.exposure) == [1, 1] }
+    guard let undo = lib.undo else { throw Failure("No Undo") }
+    undo.undo()
+    try waitFor("Undo did not reach the copy: \((try? shoot.family(name).map(\.edits.exposure)) ?? [])") { try shoot.family(name).map(\.edits.exposure) == [1, 1] }
     guard try shoot.family(name).allSatisfy(square), try sum(made.url) == second else { throw Failure("Undo changed the crop or the file") }
-    try stage.key(6, "z", [.command, .shift])
+    undo.redo()
     try waitFor("Redo did not reach the copy: \((try? shoot.family(name).map(\.edits.exposure)) ?? [])") { try shoot.family(name).map(\.edits.exposure) == [1, -1] }
     _ = lib.select([made.id])
     lib.change([made.id], editsOnly: true) { $0.edits.exposure = 0; $0.edits.framing = nil }
