@@ -605,6 +605,62 @@ private let drawingSize = CGSize(width: 480, height: 320)
     return nil
 }
 
+// A brightness limit draws Fit straight from the original, bypassing the normal picture preview.
+@MainActor func checkSavedCloseUp(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let project = try Project.fixture(at: root.appending(path: "Saved close-up"))
+    let jpeg = try plainPicture(1200, 800, colour: .darkGray, middle: .orange)
+    guard let bitmap = NSBitmapImageRep(data: jpeg) else { throw Failure("No source picture") }
+    let reader = Imaging(previews: root)
+    func picture(_ name: String, _ data: Data) throws -> Photo {
+        let file = root.appending(path: name)
+        try data.write(to: file)
+        return try result("Adding \(name)") { try await reader.ingest(file) }
+    }
+    var first = try picture("Limited.jpg", jpeg)
+    let gradient = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.5,0.1],"end":[0.5,0.8]}}}]}]}"#)
+    var light = MaskLimit()
+    light.low = 24
+    first.edits.masks = try MaskSet.apply(.limit(mask: 0, light), to: gradient).record
+    var copy = first.copyVersion()
+    copy.edits.turns = 1
+    var photos = [first, copy]
+    for (name, type) in [("Detail.tif", NSBitmapImageRep.FileType.tiff), ("Detail.png", .png)] {
+        guard let data = bitmap.representation(using: type, properties: [:]) else { throw Failure(name) }
+        photos.append(try picture(name, data))
+    }
+    let shots = try [0.0, 0.5].enumerated().map { try picture("Part-\($0.offset).dng", turningRAW(yaw: $0.element)) }
+    let panorama = try result("Merging the close-up panorama") {
+        let scene = try await reader.panorama(reader.sketch(shots))
+        return try await reader.ingest(reader.merge(scene, avoiding: []))
+    }
+    photos.append(panorama)
+    try project.save(photos)
+    let lib = try Library(project: project), stage = try Stage(lib)
+    defer { stage.close() }
+    try stage.key(2, "d")
+    try stage.key(45, "n")
+    for (index, photo) in photos.enumerated() {
+        if index > 0 {
+            _ = try result("Reading Fit ahead") { try await lib.viewer.load(photo, edge: 2048) }
+            try stage.key(124, "\u{f703}", [.numericPad, .function])
+        }
+        let frame = try result("Reading Fit") { try await lib.viewer.canvas(photo, revision: lib.revision(for: photo)) }
+        guard let size = frame.nativeSize, photo.isRaw || size == photo.shownSize else {
+            throw Failure("Missing or wrong Fit dimensions for \(photo.name), turns \(photo.edits.turns)")
+        }
+        func shown() -> Bool { !stage.spoken.frame("Close-up, " + photo.name).isEmpty }
+        try waitFor("No close-up of \(photo.name)") { lib.current == photo.id && shown() }
+        if index == 0 {
+            lib.showOriginalIssues([photo.url: .offline])
+            try waitFor("Offline kept the close-up") { !shown() && stage.spoken.texts.contains("Offline") }
+            lib.showOriginalIssues([:])
+            try waitFor("No close-up after reconnect") { shown() }
+        }
+    }
+    return true
+}
+
 // Digital zoom can leave the catalogue dimensions larger than the decoded RAW.
 @MainActor func checkCloseUp(_ root: URL) throws -> Bool {
     guard hasSession else { return false }

@@ -233,9 +233,10 @@ package actor Imaging {
             // Saved proxies and transparent pixels need their export stages.
             let picture = try await load(photo, edge: 2048, original: false, geometryOnly: false, prepared: nil, painted: painted)
             if let frame = current() { return frame }
+            let size = picture.nativeSize ?? (native || livePicture != nil ? nativeSize(photo) : nil)
             frame = try autoreleasepool {
                 try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
-                                source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
+                                source: picture.source, nativeSize: size)
             }
         }
         try Task.checkCancellation()
@@ -277,6 +278,7 @@ package actor Imaging {
         let image: CGImage
         var kind = Preview.Source.rendered
         var tones: PhotoTones?
+        var nativeSize: CGSize?
         var settled = false
     }
     private enum Size: Hashable { case display(Int), fit, native }
@@ -1122,6 +1124,7 @@ package actor Imaging {
         package let image: CGImage
         package let source: Source
         package fileprivate(set) var settled = false
+        fileprivate var nativeSize: CGSize?
         /// Only for the filmstrip and Grid, where a flag lies on the photo.
         package let tones: PhotoTones?
         package var outdated: Bool { source == .outdated }
@@ -1326,8 +1329,10 @@ package actor Imaging {
         }
         if display, edge == 640, !photo.pendingBalance {
             if let preview = try await gridPreview(photo) { return preview }
-        } else if display, let image = cachedPreview(photo, edge: edge) {
-            return Preview(image)
+        } else if display, let frame = cachedFrame(photo, edge: edge) {
+            var preview = Preview(frame.image, source: frame.kind, tones: frame.tones)
+            preview.nativeSize = frame.nativeSize
+            return preview
         }
         // Add saves a quick thumbnail. A prepared RAW or its saved rendering
         // takes precedence, including after the prepared frame is evicted.
@@ -1340,6 +1345,7 @@ package actor Imaging {
         let source = neutralKey(photo, lens: photo.edits.lens)
         var cacheable = display && source.file != nil
         var outdated = false
+        var nativeSize: CGSize?
         func draw() async throws -> CGImage {
             // Filmstrip and grid keep using small cached proxies. Develop,
             // Navigator and the histogram share the original's RAW settings.
@@ -1360,7 +1366,11 @@ package actor Imaging {
                     let guide = record.limited && activeGuide?.matches(photo) == true ? activeGuide : nil
                     return try develop(painted, edits: edits, edge: edge, prepared: guide?.prepared(record))
                 }
-                return try await exportFrame(photo, edge: edge, format: .RGBA8, guide: activeGuide).image
+                // A limited gradient or brush bypasses picturePreview. Keep the
+                // oriented size with Fit, including when a reader gets there first.
+                let rendered = try await exportFrame(photo, edge: edge, format: .RGBA8, guide: activeGuide)
+                if edge == 2048 { nativeSize = Self.outputSize(photo, native: rendered.originalSize) }
+                return rendered.image
             }
             if photo.isRaw {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
@@ -1430,9 +1440,10 @@ package actor Imaging {
         try Task.checkCancellation()
         let image = try await draw()
         try Task.checkCancellation()
-        let preview = Preview(image, source: outdated ? .outdated : .rendered)
+        var preview = Preview(image, source: outdated ? .outdated : .rendered)
+        preview.nativeSize = nativeSize
         if cacheable {
-            let frame = Frame(source: source, edits: photo.edits, image: image, tones: preview.tones)
+            let frame = Frame(source: source, edits: photo.edits, image: image, tones: preview.tones, nativeSize: nativeSize)
             remember(frame, at: .display(edge), limit: edge == 640 ? 24 : 2)
         }
         return preview
@@ -1492,7 +1503,7 @@ package actor Imaging {
     }
 
     nonisolated(nonsending) func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb,
-                                 includeCredit: Bool? = nil, guide: BrushGuide? = nil) async throws -> (image: CGImage, metadata: [CFString: Any], estimatedColour: Bool?) {
+                                 includeCredit: Bool? = nil, guide: BrushGuide? = nil) async throws -> (image: CGImage, metadata: [CFString: Any], estimatedColour: Bool?, originalSize: CGSize) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
@@ -1513,7 +1524,7 @@ package actor Imaging {
                 image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
             }
             try Task.checkCancellation()
-            return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour)
+            return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour, frame.originalSize)
         }
         let stamp = try await FileStamp.requireOriginal(photo.url)
         let data = try await Self.verifiedOriginal(photo, limit: Int(memory / 4))
@@ -1522,7 +1533,7 @@ package actor Imaging {
         let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
         guard try await stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
         photo.verifiedOrientation(orientation)?.publish()
-        return (image, metadata, nil)
+        return (image, metadata, nil, full.extent.size)
     }
 
     // Use the reference only for its embedded output profile. Keep the original
