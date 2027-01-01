@@ -78,7 +78,7 @@ extension Library {
 
     func size(_ photo: Photo) -> CGSize {
         if let light = lights[photo.id] { return light.size }
-        let size = CGSize(width: max(1, photo.width), height: max(1, photo.height))
+        let upright = photo.uprightSize, size = CGSize(width: max(1, upright.width), height: max(1, upright.height))
         return photo.edits.turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)
     }
 
