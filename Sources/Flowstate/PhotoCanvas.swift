@@ -85,6 +85,7 @@ package final class PhotoSurface: NSView {
     private var fadingFit: CanvasFrame?
     private var detailOpacity: Float = 1
     private var rendering: Task<Void, Never>?
+    private var checking: Task<Void, Never>?
     #if TIMING
     private var answer: WindowTiming.Update?
     #endif
@@ -105,6 +106,8 @@ package final class PhotoSurface: NSView {
     func stop() {
         generation.withLock { $0 += 1 }
         ready = nil
+        checking?.cancel()
+        checking = nil
         saved = nil
         opening?.cancel()
         warming?.cancel()
@@ -160,7 +163,7 @@ package final class PhotoSurface: NSView {
         // Match the edits baked into EngineFrame before keeping that work.
         if opening != nil, refresh || !request.developing || request.zoom == 0 && (
             view?.zoom != 0 || request.hidden || view?.picture.renderID != request.picture.renderID ||
-            edits?.rawColour != request.picture.edits.rawColour || edits?.repairs != request.picture.edits.repairs
+            edits?.cameraNoise != request.picture.edits.cameraNoise || edits?.repairs != request.picture.edits.repairs
         ) {
             opening?.cancel()
             opening = nil
@@ -247,7 +250,7 @@ package final class PhotoSurface: NSView {
                         redraw()
                         continue
                     }
-                    let frame = try await next.engine.canvas(next.picture, revision: next.revision, scrubbing: next.scrubbing)
+                    let (frame, stamp) = try await next.engine.canvas(next.picture, revision: next.revision, scrubbing: next.scrubbing, onScreen: true)
                     try Task.checkCancellation()
                     guard generation.withLock({ $0 == batch }) else { continue }
                     // A first drag may have changed the thumbnail during
@@ -259,6 +262,16 @@ package final class PhotoSurface: NSView {
                                                      requested: start, complete: true)
                     }
                     #endif
+                    if let stamp, checking == nil {
+                        checking = Task { [weak self] in
+                            let current = try? await next.engine.stillCurrent(next.picture, stamp: stamp)
+                            guard let self, !Task.isCancelled else { return }
+                            checking = nil
+                            guard current == false, let view, view.picture.renderID == next.picture.renderID else { return }
+                            stop()
+                            self.request(view)
+                        }
+                    }
                     ready = (frame, next, false)
                     next.prepared(frame, next.picture.needsDetails ? nil : frame.nativeSize)
                     refine(settling: settling)

@@ -1002,7 +1002,7 @@ fn mosaicCorrection(op: Opcodes.Op, g: Geometry, red: usize, samples: []u16, fir
             const active = try allocator.alloc(u16, g.w * g.h);
             defer allocator.free(active);
             for (0..g.h) |y| @memcpy(active[y * g.w ..][0..g.w], samples[(y + g.top) * g.width + g.left ..][0..g.w]);
-            try @import("q3_render.zig").repairBayer(allocator, active, g.w, red);
+            try @import("q3_render.zig").repairBayer(allocator, active, g.w, red, 0);
             for (0..g.h) |y| @memcpy(samples[(y + g.top) * g.width + g.left ..][0..g.w], active[y * g.w ..][0..g.w]);
         },
         3 => {
@@ -1273,7 +1273,8 @@ pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
         };
         if (@abs(baseline + offset) <= 16) baseline += offset else estimated = true;
     }
-    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral, if (recorded) found else null);
+    if (found) |grid| grid.guessed_white = !recorded;
+    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral, found);
     const model = noiseModel(raw, pixels, if (found) |grid| grid.scale else .{}, g);
     return .{
         .model = .{ .dng = if (linear) .linear else .bayer },
@@ -1953,7 +1954,7 @@ test "a tiny positive DNG baseline preserves sky colour across zero" {
         }
         if (!preview.sg_metal_available()) continue;
         var input: [*]f32 = undefined;
-        const canvas = preview.sg_preview_prepare(w, h, 768, &.{ .frame = reduced }, &input) orelse return error.Metal;
+        const canvas = preview.sg_preview_prepare(w, h, 768, reduced, &input) orelse return error.Metal;
         defer preview.sg_preview_release(canvas);
         var elapsed: f64 = 0;
         const drawn = preview.sg_preview_render(canvas, &.{}, &elapsed) orelse return error.Metal;

@@ -9,6 +9,12 @@ package struct Failure: LocalizedError {
     package init(_ message: String) { errorDescription = message }
 }
 
+/// Work on a photo that opened didn’t end. It says nothing about the original, so editing goes on.
+struct Unfinished: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
 package enum Crop: String, CaseIterable, Codable, Sendable {
     case original = "Original", square = "1:1"
     case classic = "3:2", classicPortrait = "2:3"

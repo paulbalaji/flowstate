@@ -9,7 +9,7 @@ package struct Rendering: Codable, Hashable, Sendable {
     // update for 12 then fails to compile until it replaces the reservation.
     private enum Update: Int, CaseIterable {
         case film = 12
-        case finished = 2, raw, crop, transform, exposure, edges, camera, detail, clipped
+        case finished = 2, raw, crop, transform, exposure, edges, camera, detail, clipped, warmthAndNoise
     }
 
     private static let updates = Update.allCases.dropFirst()
@@ -19,7 +19,7 @@ package struct Rendering: Codable, Hashable, Sendable {
     package static let current = 1 + updates.count
 
     // Films require a newer reader but use the current decoder and its previews.
-    // Reserve 12 for film records. Version 11 belongs to the next global update.
+    // Reserve 12 for film records. The global changes stop at 11.
     static let film = Update.film.rawValue
     package static let latest = film
 
@@ -70,6 +70,15 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 10, in 0.16.0. Clipped colours are rebuilt on every Bayer mosaic.
         // A project cannot tell offline whether anything in a photo clipped.
         case .clipped: return photo.isRaw && photo.format != "RAF"
+        // 11, in 0.17.0. Warm colours, mosaic Noise and the Q3 black level at high ISO.
+        case .warmthAndNoise:
+            let mosaic = photo.isRaw && photo.format != "RAF"
+            if mosaic && photo.displayCamera == "Leica Q3" && (photo.cameraSettings.iso ?? 0) > 8_000 { return true }
+            func affected(_ edits: Edits) -> Bool {
+                (mosaic && edits.cameraNoise.mixed) ||
+                    (!edits.profile.isMonochrome && (edits.saturation != 1 || edits.masks?.changesSaturation == true))
+            }
+            return affected(photo.edits) || photo.snapshots?.contains { affected($0.edits) } == true
         }
     }
 

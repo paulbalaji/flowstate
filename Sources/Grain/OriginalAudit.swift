@@ -98,7 +98,7 @@ package actor OriginalAudit {
         return found
     }
 
-    package func review(_ photos: [Photo], verifyAll: Bool = false,
+    package func review(_ photos: [Photo], verifyAll: Bool = false, engine: EngineQueue? = nil,
                         preliminary: (@MainActor @Sendable ([URL: OriginalIssue]) -> Void)? = nil) async throws
         -> (issues: [URL: OriginalIssue], updates: [URL: Update]) {
         var updates = [URL: Update]()
@@ -115,6 +115,7 @@ package actor OriginalAudit {
             if photo.needsDetails { results[url] = photo.pendingStamp == nil ? .offline : .unfinished; continue }
             do {
                 guard let stamp = try FileStamp(url) else { results[url] = .offline; continue }
+                engine?.checked(url, unless: stamp)
                 let key = Self.key(url, stamp, &volumes)
                 let previous = previousHash(url, key, known)
                 switch sg_check_original(stamp.placeholder, verifyAll, previous != nil, previous == photo.digest) {
@@ -134,6 +135,7 @@ package actor OriginalAudit {
             let photo = photos[slot]
             let url = photo.url, expected = photo.digest
             try Task.checkCancellation()
+            defer { if results[url] == nil && !Task.isCancelled { engine?.checked(url) } }
             do {
                 let actual: String
                 if photo.isRaw, key.stamp.size <= Imaging.originalLimit(url) {

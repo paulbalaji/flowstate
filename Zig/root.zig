@@ -43,5 +43,9 @@ test {
     _ = @import("raf_stripes.zig");
     _ = @import("xtrans.zig");
     _ = @import("sample_readers.zig");
+    _ = @import("mix_readers.zig");
+    _ = @import("clean.zig");
+    _ = @import("clean_mix.zig");
+    _ = @import("colour_difference.zig");
     _ = @import("stale.zig");
 }

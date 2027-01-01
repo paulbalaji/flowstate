@@ -52,15 +52,19 @@ pub fn relativeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bo
 // The closest same-colour sites lie diagonally for green and two steps
 // along each axis for red and blue. Skip missing or marked neighbours.
 pub fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void {
-    return repairBayer(allocator, raw, stride, 0);
+    return repairBayer(allocator, raw, stride, 0, 0);
 }
 
-pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, red: usize) !void {
+/// A camera marks dead sites with zero. At the highest ISOs it also cuts noise off at
+/// zero, at ISO 100,000 in one of seven sites of a black area. Those become the lowest
+/// code, because a brighter neighbour in their place lifts black and turns it violet.
+/// Pass 0 for an unknown black, then every zero counts as dead.
+pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, red: usize, black: u16) !void {
     const stages = @import("develop.zig");
     const rows = raw.len / stride;
     const values = try pages.buffer(allocator, u16, raw.len);
     defer pages.discard(allocator, values);
-    var job = Repair{ .raw = raw, .stride = stride, .rows = rows, .red = red, .values = values };
+    var job = Repair{ .raw = raw, .stride = stride, .rows = rows, .red = red, .black = black, .values = values };
     const n = stages.stripCount(stride, rows);
     stages.strips(&job, rows, n, Repair.collect);
     if (job.invalid.load(.monotonic)) return error.InvalidSample;
@@ -72,6 +76,7 @@ const Repair = struct {
     stride: usize,
     rows: usize,
     red: usize,
+    black: u16,
     values: []u16,
     invalid: std.atomic.Value(bool) = .init(false),
 
@@ -79,13 +84,21 @@ const Repair = struct {
     // pages cost no physical memory. Both passes visit zeros in row order.
     fn collect(self: *Repair, first: usize, end: usize) void {
         var p = first * self.stride;
+        var cell: usize = std.math.maxInt(usize);
+        var noise = false;
         for (first..end) |y| {
             for (self.raw[y * self.stride ..][0..self.stride], 0..) |sample, x| {
                 if (sample != 0) continue;
-                self.values[p] = self.replacement(x, y) orelse {
+                const value = self.replacement(x, y) orelse {
                     self.invalid.store(true, .monotonic);
                     return;
                 };
+                const here = y / side * self.stride + x / side;
+                if (here != cell) {
+                    cell = here;
+                    noise = self.cutOff(x / side * side, y / side * side);
+                }
+                self.values[p] = if (noise and value < 3 * @as(u32, self.black)) 1 else value;
                 p += 1;
             }
         }
@@ -98,6 +111,20 @@ const Repair = struct {
             sample.* = self.values[p];
             p += 1;
         }
+    }
+
+    const side = 16;
+
+    /// Light only adds to black, so codes under half of it are noise. With one in 32
+    /// of them around, zero is within its reach as well.
+    fn cutOff(self: *const Repair, left: usize, top: usize) bool {
+        const end = @min(self.rows, top + side);
+        const cols = @min(self.stride - left, side);
+        var count: usize = 0;
+        for (top..end) |y| for (self.raw[y * self.stride + left ..][0..cols]) |v| {
+            count += @intFromBool(v != 0 and v < self.black / 2);
+        };
+        return 32 * count >= (end - top) * cols;
     }
 
     fn replacement(self: *const Repair, x: usize, y: usize) ?u16 {
@@ -165,12 +192,12 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
     {
         const raw = try mosaic.decode(allocator, data);
         defer pages.discard(allocator, raw);
-        if (shadows) |grid| try grid.capture(allocator, raw, width, width, height, 512, 16383, false);
         if (std.mem.indexOfScalar(u16, raw, 0) != null) {
             // Require the Q3 FixBadPixelsConstant opcode (zero, RGGB).
             _ = try dng.q3Calibration(data);
-            try repairDefects(allocator, raw, width);
+            try repairBayer(allocator, raw, width, 0, 512);
         }
+        if (shadows) |grid| try grid.capture(allocator, raw, width, width, height, 512, 16383, false);
         var settings = noise;
         if (model) |m| {
             m.* = try raw_noise.estimateMosaic(.of(raw, width, height, 512, 16383, neutral));
@@ -306,6 +333,29 @@ test "Q3 zero markers use original same-colour sites before demosaic" {
         20,  400, 30,  600, 50,
         500, 24,  700, 49,  600,
     }, &raw);
+}
+
+test "Q3 keeps noise that is cut off at zero dark, and still repairs dead sites in quiet darks and beside light" {
+    const w = 64;
+    var random = std.Random.DefaultPrng.init(7);
+    for ([_]f32{ 470, 90 }) |sigma| {
+        var raw: [w * w]u16 = undefined;
+        for (&raw, 0..) |*v, i| {
+            const light: f32 = if (i % w < 40) 512 else 6000;
+            v.* = @intFromFloat(@max(0, @round(light + sigma * random.random().floatNorm(f32))));
+        }
+        // One dead site in the dark and one in the light of a cell with both.
+        const dead = [_]usize{ 20 * w + 9, 37 * w + 44 };
+        for (dead) |i| raw[i] = 0;
+        var mended = raw;
+        try repairBayer(std.testing.allocator, &mended, w, 0, 512);
+        try std.testing.expect(mended[dead[1]] > 5000);
+        if (sigma < 100) {
+            try std.testing.expect(mended[dead[0]] > 300 and mended[dead[0]] < 750);
+        } else for (raw, mended, 0..) |a, b, i| {
+            if (i % w < 32) try std.testing.expectEqual(@max(1, a), b);
+        }
+    }
 }
 
 test "Q3 refuses a zero marker with no usable same-colour neighbour" {

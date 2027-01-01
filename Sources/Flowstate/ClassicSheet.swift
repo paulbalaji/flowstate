@@ -130,8 +130,6 @@ struct ClassicSheet: View {
                 }
             }.buttonStyle(StudioButtonStyle())
         }
-        .font(.system(size: Style.body))
-        .padding(Style.margin).frame(width: 760).dialogueSurface()
-        .padding(Style.margin)
+        .dialogue(.table)
     }
 }

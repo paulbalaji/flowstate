@@ -7,6 +7,7 @@ const seams = @import("panorama_seams.zig");
 const sift = @import("sift.zig");
 const perspective = @import("perspective.zig");
 const develop = @import("raw_develop.zig");
+const sensor = @import("sample.zig");
 const headroom = @import("profile_headroom.zig");
 const srgb = @import("dcp_map.zig");
 const strips = @import("develop.zig").strips;
@@ -18,7 +19,6 @@ pub const RGB = @Vector(3, f32);
 
 /// Long edge of the pictures that everything is measured on.
 const proof = 768;
-const sensor = @import("sample.zig");
 /// Places to match in each photo, and in each picture of a sketch. With half as
 /// many, a quarter of the loose sets that the originals join had no sketch.
 const points = 1400;
@@ -57,7 +57,7 @@ pub const Source = struct {
     index: usize = 0,
     /// A checksum of what it shows.
     content: u64 = 0,
-    /// Upright linear camera values, 0 to 1.
+    /// Upright linear camera values. Sensor white is 1.
     small: []RGB = &.{},
     width: usize = 0,
     height: usize = 0,
@@ -71,6 +71,14 @@ pub const Source = struct {
     uprights: [][2][2]f64 = &.{},
     camera: align_.Camera = .{ .focal = 1 },
     gain: f32 = 1,
+    rebuilt: bool = false,
+
+    /// The mosaic already supplied the missing light. Estimating green again
+    /// or filling individual channels from a neighbour would change its hue.
+    pub fn highlight(self: *const Source, code: RGB, neutral: RGB) struct { value: RGB, cut: RGB } {
+        if (self.rebuilt) return .{ .value = code, .cut = @splat(0) };
+        return .{ .value = recovered(code, neutral), .cut = seams.cutBy(code) };
+    }
 
     pub fn photo(self: *const Source) align_.Photo {
         return .{ .features = self.features, .width = self.width, .height = self.height, .focal = self.focal };
@@ -181,6 +189,7 @@ pub const Panorama = struct {
         };
         try self.measure(temporary, index, .{
             .small = pixels,
+            .rebuilt = small.colour.scale.headroom() > 1,
             .width = w,
             .height = h,
             .full = full,
@@ -380,7 +389,7 @@ pub const Panorama = struct {
         defer std.heap.page_allocator.free(out);
         self.draw(w, h, out);
         const frame = try develop.joined(self.donor.?, w, h, @max(self.size[0], self.size[1]), self.headroom);
-        for (frame.colour.averages, out) |*v, p| v.* = p * @as(RGB, @splat(65535));
+        for (frame.colour.averages, out) |*v, p| v.* = capped(p * @as(RGB, @splat(65535)));
         return frame;
     }
 
@@ -408,8 +417,8 @@ pub const Panorama = struct {
         try output.header.shots.agree(original);
         const origin = frame.sensorIndex(0, 0);
         const photo = Picture(sensor.Camera){
-            .pixels = frame.colour.storage[0 .. frame.width * frame.height],
             .codes = frame.colour.scale,
+            .pixels = frame.colour.storage[0 .. frame.width * frame.height],
             .width = frame.width,
             .height = frame.height,
             .origin = origin,
@@ -526,12 +535,19 @@ const Output = struct {
             self.composer.add(box, &tile.light, file.edge);
             for (&tile.codes, &tile.light) |*code, light| {
                 const sum = @as(RGB, @floatFromInt(@as(@Vector(3, u16), code.*))) + light * @as(RGB, @splat(65535));
-                code.* = @as(@Vector(3, u16), @round(@min(sum, @as(RGB, @splat(65535)))));
+                code.* = @as(@Vector(3, u16), @round(capped(sum)));
             }
             try self.output.put(bytes, at);
         }
     };
 };
+
+// A small bright point may exceed the headroom measured on the proof.
+// Keep the channel ratios in both the preview and the file.
+fn capped(value: RGB) RGB {
+    const peak = @reduce(.Max, value);
+    return if (peak > 65535) value * @as(RGB, @splat(65535 / peak)) else value;
+}
 
 /// Develop estimates green that is cut off near sensor white, and calls a place
 /// white where every channel is. Values that a panorama holds down never get
@@ -560,7 +576,7 @@ pub fn Picture(comptime Pixel: type) type {
         inline fn at(self: @This(), x: isize, y: isize) RGB {
             const v = self.pixels[@intCast(@as(isize, @intCast(self.origin)) + x * self.right + y * self.down)];
             if (Pixel == RGB) return v;
-            return @as(RGB, @floatFromInt(self.codes.openRgb(v)));
+            return @floatFromInt(self.codes.openRgb(v));
         }
 
         // Catmull-Rom. The outermost pixels repeat.
@@ -667,8 +683,9 @@ fn Compose(comptime Pixel: type) type {
                     const px = x + self.panorama.crop[0];
                     const py = y + self.panorama.crop[1];
                     const light = @as(RGB, @splat(self.gain * @exp(@as(f32, @floatCast(self.panorama.shade)) * r))) * @exp(lights.gain.at(px, py));
-                    var value = recovered(code, self.neutral) * light;
-                    const cut = seams.cutBy(code);
+                    const sample = self.panorama.sources[self.index].highlight(code, self.neutral);
+                    var value = sample.value * light;
+                    const cut = sample.cut;
                     if (@reduce(.Or, cut > @as(RGB, @splat(0)))) value = @max(code * light, value * @exp(lights.fill.at(px, py) * cut));
                     o.* += value * @as(RGB, @splat(share * self.held));
                 }
@@ -915,7 +932,40 @@ test "the same photos in any order make the same panorama" {
     }
 }
 
+test "rebuilt channels need no further recovery or fill at sensor white" {
+    const t = std.testing;
+    const neutral: RGB = .{ 0.5, 1, 0.5 };
+    const rebuilt = Source{ .rebuilt = true };
+    for (1..8) |mask| {
+        var code: RGB = .{ 0.65, 0.8, 0.55 };
+        inline for (0..3) |c| if (mask & (1 << c) != 0) {
+            code[c] = 1;
+        };
+        const sample = rebuilt.highlight(code, neutral);
+        try t.expectEqual(code, sample.value);
+        try t.expectEqual(@as(RGB, @splat(0)), sample.cut);
+    }
+    // A linear file has no mosaic to rebuild.
+    const plain = (Source{}).highlight(.{ 0.625, 1, 0.625 }, neutral);
+    try t.expectEqual(RGB{ 0.625, 1.25, 0.625 }, plain.value);
+    try t.expectEqual(RGB{ 0, 1, 0 }, plain.cut);
+}
+
+test "a point brighter than the proof keeps its colour at the file limit" {
+    try std.testing.expectEqual(RGB{ 32767.5, 65535, 16383.75 }, capped(.{ 65535, 131070, 32767.5 }));
+}
+
 test "the merged file shows what the preview showed, with a turned photo in it" {
+    try mergedFile(.plain);
+}
+
+test "a neutral lamp stays neutral beside a shorter exposure in the preview and the DNG" {
+    try mergedFile(.equal);
+    try mergedFile(.bracket);
+}
+
+fn mergedFile(scene: enum { plain, equal, bracket }) !void {
+    const rebuilt = scene != .plain;
     const t = std.testing;
     const w = 900;
     const h = 600;
@@ -941,10 +991,10 @@ test "the merged file shows what the preview showed, with a turned photo in it" 
     var frames: [2]Prepared = undefined;
     var made: usize = 0;
     defer for (frames[0..made]) |f| t.allocator.free(f.colour.storage);
-    const reduced = try t.allocator.alloc([3]f32, w * h);
-    defer t.allocator.free(reduced);
     for (&frames, 0..) |*frame, i| {
-        const pixels = try t.allocator.alloc([3]u16, w * h);
+        const exposure: f64 = if (scene == .bracket and i == 1) 0.5 else 1;
+        const clipped = rebuilt and exposure == 1;
+        const pixels = try t.allocator.alloc(sensor.Camera, w * h);
         frame.* = .{
             .model = .{ .dng = .linear },
             .camera_profile = @import("camera_profiles.zig").all_sensors,
@@ -953,23 +1003,24 @@ test "the merged file shows what the preview showed, with a turned photo in it" 
             .rotation = if (i == 1) .right else .none,
             .neutral = .{ 0.5, 1, 0.65 },
             .baseline = 0,
-            .colour = .{ .storage = sensor.wrap(pixels) },
+            .colour = .{ .storage = pixels, .scale = if (clipped) .rebuilt else .{} },
         };
         made += 1;
         for (0..h) |y| for (0..w) |x| {
             const dx = number(x) - number(w - 1) / 2.0;
             const dy = number(y) - number(h - 1) / 2.0;
-            const v = Scene.light(std.math.atan2(dx, focal) + 0.45 * number(i), std.math.atan2(dy, std.math.hypot(dx, focal)));
+            const across = std.math.atan2(dx, focal) + 0.45 * number(i);
+            const down = std.math.atan2(dy, std.math.hypot(dx, focal));
+            const v = Scene.light(across, down);
+            // Both photos see the same lamp halfway between their centres.
+            const offset = across - 0.225;
+            const lamp = if (rebuilt) @exp(-(offset * offset + (down - 0.19) * (down - 0.19)) / 0.0011) else 0;
             const k = frame.sensorIndex(x, y);
-            for (&pixels[k], &reduced[k], frame.neutral) |*code, *mean, n| {
-                code.* = @round(v * n * 65535);
-                mean.* = @floatFromInt(code.*);
-            }
+            for (&pixels[k], frame.neutral) |*code, n|
+                code.* = frame.colour.scale.round((v + 1.4 * lamp) * n * exposure * 65535);
         };
-        var small = frame.*;
-        small.colour = .{ .averages = reduced };
-        small.reduced = true;
-        try t.expectEqual(0, sg_panorama_add(self, i, &small, w, h, 1, 0, 0));
+        if (clipped) frame.colour.area = &.{ .cells = @splat(255) };
+        try t.expectEqual(0, sg_panorama_add(self, i, frame, w, h, exposure, 0, 0));
     }
     var apart: u32 = undefined;
     try t.expectEqual(0, sg_panorama_solve(self, null, &apart));
@@ -1000,11 +1051,24 @@ test "the merged file shows what the preview showed, with a turned photo in it" 
     var shown: [2]usize = undefined;
     const preview = sg_panorama_preview(self, @max(size[0], size[1]) / 2, &shown).?;
     defer develop.sg_raw_release(preview);
+    var proof_dng: ?*Prepared = null;
+    if (rebuilt) try t.expectEqual(0, develop.sg_raw_reduce(joined.?, shown[0], shown[1], &proof_dng));
+    defer develop.sg_raw_release(proof_dng);
+    var peak: f32 = 0;
     var worst: f32 = 0;
     for (8..shown[1] - 8) |y| for (8..shown[0] - 8) |x| {
         const want = preview.colour.averages[y * shown[0] + x];
-        const got = joined.?.colour.storage[(y * size[1] / shown[1]) * size[0] + x * size[0] / shown[0]];
-        for (want, sensor.bare(got), frames[0].neutral) |a, b, n| worst = @max(worst, @abs(a - float(b)) / 65535 / @as(f32, @floatCast(n)));
+        const got = if (proof_dng) |small| small.colour.averages[y * shown[0] + x] else blk: {
+            const codes = sensor.bare(joined.?.colour.storage)[(y * size[1] / shown[1]) * size[0] + x * size[0] / shown[0]];
+            break :blk [3]f32{ float(codes[0]), float(codes[1]), float(codes[2]) };
+        };
+        if (rebuilt) for (want, got, frames[0].neutral) |a, b, n| {
+            try t.expectApproxEqAbs(want[1] * n, a, 32);
+            try t.expectApproxEqAbs(got[1] * n, b, 32);
+        };
+        peak = @max(peak, got[1]);
+        for (want, got, frames[0].neutral) |a, b, n| worst = @max(worst, @abs(a - b) / 65535 / @as(f32, @floatCast(n)));
     };
+    if (rebuilt) try t.expect(@as(f64, peak) * @exp2(self.headroom) > 1.4 * 65535 * @exp2(if (scene == .bracket) @as(f64, -0.5) else 0));
     try t.expect(worst < 0.01);
 }

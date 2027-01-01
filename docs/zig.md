@@ -44,8 +44,8 @@ For JPEG, HEIC, PNG and TIFF, Core Image converts overlapping bands to 16-bit Pr
 
 - **During a drag at Fit** it draws a copy of the whole photo with a long edge of 2048 px on the [GPU](../Zig/preview.zig).
 - **At rest** export reduces the original crop to 2048 px. Cropping the Fit preview loses detail. Live previews stop at 4096 px.
-- **A noisy RAW or one with Sharpening** also uses the full frame at rest. Averaging before the curve shifts dark colours and hides edges from Sharpening. Grid keeps the faster reduction for Sharpening. `sg_raw_needs_fit` holds the ISO per camera from which either profile differed by more than one 8-bit code on average.
-- **At 100% and 200%** a [region](../Zig/region.zig) covers the visible part. The live RAW preview keeps the sensor grid for colour noise and the photo coordinates for grain. Both read enough extra pixels for their neighbours. At 200% the noise slider uses the local guides without preparing the whole scene. Linear and radial gradients keep their original coordinates through the filter margin. Brush and Subject need full coverage. Masks with Highlights, Shadows, Clarity, Dehaze, Noise or Glow need more than the section. In those cases, or with missing guides, the canvas enlarges Fit until release.
+- **A noisy RAW, one with Noise or one with Sharpening** also uses the full frame at rest. Averaging before the curve shifts dark colours and hides edges from Sharpening. Grid keeps the faster reduction for Sharpening. `sg_raw_needs_fit` holds the ISO per camera from which either profile differed by more than one 8-bit code on average.
+- **At 100% and 200%** a [region](../Zig/region.zig) covers the visible part. The live RAW preview keeps the sensor grid for colour noise and the photo coordinates for grain. Both read enough extra pixels for their neighbours. At 200% the noise slider uses the local guides without preparing the whole scene. Linear and radial gradients keep their original coordinates through the filter margin. Brush and Subject need full coverage. Masks with Highlights, Shadows, Clarity, Dehaze or Glow need more than the section, and so does Noise in a mask on photos that keep the filter after the profile. In those cases, or with missing guides, the canvas enlarges Fit until release.
 
 A covered window can finish a frame before Metal can show it. Fit and Navigator keep their picture until the new one is on screen. If Metal gives no answer for a second, the canvas shows the latest frame again.
 
@@ -72,6 +72,10 @@ It also lists RAWs with Colour Noise on at a recorded ISO of at least 6,400. Red
 Version 9 changes Nikon, Canon and Fujifilm decoding and Bayer colour. Offline, **After update** conservatively lists every RAW except RAF, regardless of Colour Noise. The schema stays unchanged.
 
 Version 10 rebuilds clipped highlights. The list stays the same because clipping can be unknown offline.
+
+Version 11 changes Saturation on warm colours. Check the photo and its snapshots, including active masks. Skip Monochrome and matching masks whose adjustments cancel out. Zig and Metal combine the slider and mask values before adjusting colour once, after the grey mix and before grading.
+
+It also moves Noise onto the mosaic. It lists every RAW except RAF where the photo or a mask adds Noise, because a project can’t tell offline which RAWs hold a mosaic. A mask that could only take Noise away changes nothing. Leica Q3 photos above ISO 8,000 are listed without Noise, too, because [noise cut off at zero](raw-noise.md#colour-noise) no longer counts as dead pixels.
 
 ### Saved previews
 

@@ -270,6 +270,10 @@ extension Checks {
         _ = try await small.nativeImage(photo, rect: first, pan: true)
         try expect(await !small.engine.hasPanDetail, "an 8 GB Mac keeps no extra section")
 
+        // The first use of Noise reads the original again. The next ones don't.
+        var quiet = photo
+        quiet.edits.finishing?.luminance = 20
+        _ = try await pixels(quiet, first, pan: false)
         try await compare(photo, "opening")
         let away = original.url.appendingPathExtension("away")
         try FileManager.default.moveItem(at: original.url, to: away)

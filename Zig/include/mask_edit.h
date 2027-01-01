@@ -44,6 +44,7 @@ typedef struct {
 size_t sg_masks_count(const struct sg_masks *set);
 // False when no mask would change a pixel. Then develop without the set.
 bool sg_masks_active(const struct sg_masks *set);
+bool sg_masks_change_saturation(const struct sg_masks *set);
 bool sg_masks_change_exposure(const struct sg_masks *set, bool lower_only);
 bool sg_masks_same_coverage(const struct sg_masks *a, const struct sg_masks *b, size_t mask);
 bool sg_masks_item(const struct sg_masks *set, size_t mask, sg_mask_item *out);

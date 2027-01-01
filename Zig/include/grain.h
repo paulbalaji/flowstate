@@ -77,6 +77,29 @@ int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *opt
 uint16_t sg_dng_orientation(const sg_raw_frame *frame);
 // Static explanation for a DNG refusal, or NULL for another status.
 const char *sg_raw_problem(int32_t status);
+// The same photo from its mosaic without the noise, only for sg_noise below.
+// Pass the bytes given to sg_raw_prepare. Keep source alive until
+// sg_raw_release(*out). *out stays NULL for a file without a Bayer mosaic. Returns
+// 9 once cancelled says so, which it is asked before the samples are cleaned.
+int32_t sg_raw_clean(const sg_raw_frame *source, const uint8_t *bytes, size_t len, bool (*cancelled)(void), sg_raw_frame **out);
+bool sg_raw_cleans(const sg_raw_frame *frame);
+struct sg_masks;
+// Noise mixes the cleaned photo into the other one. Masks can add to amount or
+// take away from it. The last three are Colour Noise.
+typedef struct {
+    const sg_raw_frame *clean;
+    float amount;
+    struct sg_masks *masks;
+    float colour, detail, smoothness;
+} sg_noise;
+// Mix into a frame that nobody else holds, after Colour Noise and before
+// repairs. After a failure only release it.
+int32_t sg_raw_mix(sg_raw_frame *frame, const sg_noise *noise);
+// Reduce the photo so that sg_raw_stage can draw any setting of Noise.
+int32_t sg_raw_reduce_stages(const sg_raw_frame *source, size_t width, size_t height,
+                             const sg_noise *noise, sg_raw_frame **out);
+// Keep source alive until sg_raw_release(*out).
+int32_t sg_raw_stage(const sg_raw_frame *source, float amount, struct sg_masks *masks, sg_raw_frame **out);
 // Filter native colour before reducing or rendering. Keep source alive until
 // sg_raw_release(*out). Pass zero chroma in subsequent Develop settings.
 int32_t sg_raw_colour(const sg_raw_frame *source, float amount, float detail, float smoothness, sg_raw_frame **out);
@@ -139,19 +162,12 @@ bool sg_metal_ready(void);
 // Use one preview per picture and one render at a time. For RAW, lend
 // a reduced frame until release. Leave *input untouched. For RGB, pass
 // NULL for frame and fill *input once with linear ProPhoto f32 triples.
-// edge is the original long edge. A NULL source selects RGB and ProPhoto.
-// With no matrix, output is packed ProPhoto RGBA16. Supply a row-major
-// destination matrix as for sg_deliver to receive linear RGBA16 in that
-// space instead. Recreate on destination changes. Do not convert twice.
+// edge is the original long edge. Output is packed ProPhoto RGBA16.
 // Preparation or rendering returns NULL on failure. Consume the borrowed
 // output before the next render or release. Query size with sg_develop_size.
 typedef struct sg_preview sg_preview;
-typedef struct {
-    const sg_raw_frame *frame;
-    const double *matrix; // nine doubles, copied during prepare
-} sg_preview_source;
 sg_preview *sg_preview_prepare(size_t width, size_t height, size_t edge,
-                               const sg_preview_source *source, float **input);
+                               const sg_raw_frame *frame, float **input);
 const uint16_t *sg_preview_render(sg_preview *preview, const sg_raw_settings *settings,
                                   double *gpu_seconds);
 void sg_preview_release(sg_preview *preview);
@@ -215,7 +231,7 @@ int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
 bool sg_raw_needs_fit(const sg_raw_frame *frame, double iso);
 // Same render before delivery with dimension-preserving settings.
 // Supply width * height * 3 floats for
-// upright linear ProPhoto RGB. Call sg_deliver once after the last edit.
+// upright linear ProPhoto RGB.
 int32_t sg_raw_profile_linear(const sg_raw_frame *frame, int32_t selection,
                               float *pixels, size_t count, const sg_raw_settings *settings);
 
@@ -279,7 +295,8 @@ sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *r
 // owner draws local edits. Keep the handle alive until both finish.
 bool sg_guides_complete(sg_guides *guides, const sg_raw_settings *raw);
 // fit is the whole photo, reduced. Glow needs it, everything else ignores it.
-bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, sg_preview *fit, void *target);
+// Pass noise as for sg_preview_section.
+bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, sg_preview *fit, const sg_noise *noise, void *target);
 bool sg_guides_render(sg_guides *guides, const sg_raw_settings *raw, uint16_t *output);
 void sg_guides_release(sg_guides *guides);
 // A live section borrows the original for the lifetime of the preview. rect is
@@ -287,8 +304,8 @@ void sg_guides_release(sg_guides *guides);
 bool sg_preview_local(const sg_develop_settings *edits);
 sg_preview *sg_preview_region(const sg_raw_frame *frame, sg_region rect);
 // Draw that section. fit is the whole photo, reduced. Only Glow needs it.
-// Pass amount, detail and smoothness only when the RAW colour changes.
-bool sg_preview_section(sg_preview *section, const sg_raw_settings *settings, sg_preview *fit, const float noise[3], void *target);
+// Pass noise only when it differs from the frame's own.
+bool sg_preview_section(sg_preview *section, const sg_raw_settings *settings, sg_preview *fit, const sg_noise *noise, void *target);
 
 // Decode opaque ProPhoto samples once into the prepared input. False for
 // transparency. Draw into a caller-owned, writable RGBA16Unorm MTLTexture

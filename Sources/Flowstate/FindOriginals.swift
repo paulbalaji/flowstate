@@ -29,58 +29,58 @@ struct FindOriginals: View {
     }
 
     var body: some View {
-        GeometryReader { area in
-            let width = min(max(1, area.size.width - 24), 1080)
-            VStack(spacing: 1) {
-                HStack(spacing: 10) {
-                    Text(locating ? "Locate Folder" : "Find Originals").font(.system(size: Style.title, weight: .medium))
-                    Spacer()
-                    if locating {
-                        if let relocation {
-                            Text("Originals  \(results.count.formatted())  ·  Folders  \(relocation.folderCount.formatted())").font(.figures(Style.body))
-                                .help("Folders with photos from your project, nested ones included")
-                        }
-                    } else if lib.reviewingMoves {
-                        Text("Originals  \(lib.possibleMoves.count)").font(.figures(Style.body))
-                    } else {
-                        Text("\(PhotoCount(lib.sheetSelection).photos) selected").captionInk().font(.figures(Style.body))
+        VStack(spacing: 1) {
+            HStack(spacing: 10) {
+                Text(locating ? "Locate Folder" : "Find Originals").font(.system(size: Style.title, weight: .medium))
+                Spacer()
+                if locating {
+                    if let relocation {
+                        Text("Originals  \(results.count.formatted())  ·  Folders  \(relocation.folderCount.formatted())").font(.figures(Style.body))
+                            .help("Folders with photos from your project, nested ones included")
                     }
-                }.padding(.horizontal, Style.margin).frame(height: 46)
-                HStack(spacing: 1) {
-                    if !lib.reviewingMoves {
-                        ImportBrowser(folder: Binding(get: { folder }, set: { path in
-                            if path != folder { clear(); folder = path }
-                            choseDestination = true
-                        }), title: locating ? "New location" : "Folder").frame(width: max(210, width * 0.25))
-                    }
-                    VStack(spacing: 0) {
-                        searchBar
-                        review.frame(maxWidth: .infinity, maxHeight: .infinity)
-                        if !results.isEmpty {
-                            HStack {
-                                if locating || lib.reviewingMoves {
-                                    Text("Matches  \(eligible.count.formatted())  ·  Checked  \(checked.count.formatted())  ·  Keeping old paths  \((results.count - checked.count).formatted())")
-                                        .lineLimit(1)
-                                } else {
-                                    Text("Matches  \(eligible.count.formatted())  ·  Originals  \(results.count.formatted())")
-                                }
-                                Spacer()
-                                Button("All") { checked = eligible }.disabled(checked.count == eligible.count)
-                                Button("None") { checked.removeAll() }.disabled(checked.isEmpty)
-                            }.font(.figures(Style.body)).padding(.horizontal, Style.margin).frame(height: 38)
-                        }
-                    }.photoWell()
+                } else if lib.reviewingMoves {
+                    Text("Originals  \(lib.possibleMoves.count)").font(.figures(Style.body))
+                } else {
+                    Text("\(PhotoCount(lib.sheetSelection).photos) selected").captionInk().font(.figures(Style.body))
                 }
-                actions
+            }.padding(.horizontal, Style.margin).frame(height: 46)
+            HStack(spacing: 1) {
+                if !lib.reviewingMoves {
+                    ImportBrowser(folder: Binding(get: { folder }, set: { path in
+                        if path != folder { clear(); folder = path }
+                        choseDestination = true
+                    }), title: locating ? "New location" : "Folder").frame(width: 240)
+                }
+                VStack(spacing: 0) {
+                    searchBar
+                    review.frame(maxWidth: .infinity, idealHeight: rows, maxHeight: rows ?? .infinity)
+                    if !results.isEmpty || lib.reviewingMoves {
+                        HStack {
+                            if locating || lib.reviewingMoves {
+                                Text("Matches  \(eligible.count.formatted())  ·  Checked  \(checked.count.formatted())  ·  Keeping old paths  \((results.count - checked.count).formatted())")
+                                    .lineLimit(1)
+                            } else {
+                                Text("Matches  \(eligible.count.formatted())  ·  Originals  \(results.count.formatted())")
+                            }
+                            Spacer()
+                            Button("All") { checked = eligible }.disabled(checked.count == eligible.count)
+                            Button("None") { checked.removeAll() }.disabled(checked.isEmpty)
+                        }.font(.figures(Style.body)).padding(.horizontal, Style.margin).frame(height: 38).opacity(results.isEmpty ? 0 : 1)
+                    }
+                }.photoWell()
             }
-            .frame(width: width, height: min(max(1, area.size.height - 28), 680))
-            .dialogueSurface()
-            .buttonStyle(StudioButtonStyle()).toggleStyle(StudioToggleStyle()).font(.system(size: 12))
-            .position(x: area.size.width / 2, y: area.size.height / 2)
+            actions
         }
+        .buttonStyle(StudioButtonStyle()).toggleStyle(StudioToggleStyle())
+        // Every folder on the left is another length, and Search would move with it. So the browser keeps its height.
+        .frame(idealHeight: lib.reviewingMoves ? nil : 680, maxHeight: 680)
+        .dialogue(.wide, inset: 0)
         .onAppear { if lib.reviewingMoves { search() } }
         .onDisappear { scan?.cancel() }
     }
+
+    /// Every original that moved gets a row, so the answer fits where the search was.
+    private var rows: CGFloat? { lib.reviewingMoves ? CGFloat(max(2, lib.possibleMoves.count) * 49) : nil }
 
     private var searchBar: some View {
         HStack {

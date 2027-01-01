@@ -18,9 +18,11 @@ The print replaces the camera tone curve. The processor and Metal read the same 
 
 Strength blends in signed 1/2.2 powers. Colour films blend before tone edits. For black and white, the two sides meet at B&W Mix. Monochrome keeps the camera response and the ProRAW map where present, then uses the edited colours for the mix. The film uses the mix as a filter before the negative. Each side gets its own tone edits, Glow and curves so the first step from zero keeps the same order as Monochrome.
 
-The paper takes its tint from the blended lightness. Channel curves and local white balance cannot recolour it. Colour Grading can then tone the print. At zero the app skips the table. Film Grain is independent of Strength.
+Saturation acts on the blended colour after the curves and before Colour Grading. Black and white films skip Saturation. The paper takes its tint from the blended lightness. Channel curves and local white balance cannot recolour it. Colour Grading can then tone the print. At zero Strength the app skips the table. Film Grain is independent of Strength.
 
 ## Grain
+
+On a sensor mosaic, Noise cleans the camera samples before the film sees them. A drag mixes the prepared samples and runs the same film on the result. Where Noise runs after the profile, it still comes before Sharpening and both layers of grain.
 
 Film Grain scales the stock’s own texture. It and the Grain panel use independent patterns, measured on the same ungrained pixel. Add the changes before compressing the tails. Both follow the final crop, including on transparent pictures and offline previews. A brush can still redraw a small region because the film textures do not soften neighbouring pixels.
 
