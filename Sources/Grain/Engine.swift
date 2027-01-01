@@ -845,7 +845,7 @@ package actor EngineQueue {
                     // The canvas may have prepared the same RAW during the read.
                     if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, refine ? source : nil) }
                 } else {
-                    let data = try await Imaging.originalBytes(photo, limit: Imaging.originalLimit)
+                    let data = try await Imaging.originalBytes(photo, limit: Imaging.originalLimit(photo.url))
                     if self.frame(photo) != nil { return (.ready, nil) }
                     // The original on screen before goes first, so there are never two at full size.
                     if retain == .native { retainOnly(photo.digest) }
