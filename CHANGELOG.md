@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import, edit and export Olympus and OM System ORF photos, including high resolution shots.
 - Import, edit and export uncompressed 12-bit and compressed 14-bit Pentax PEF photos.
 - **Profile** warns about damaged rows in RW2, ORF and PEF photos that still open.
+- On a Mac that is new to flowstate, the first window shows a sample photo and asks for an appearance. Click **Dark**, **Islands**, **Shell** or **Glow** and the window changes at once. Dark is already chosen, so Return still starts a new project.
 - Open RAW files over 100 megapixels when memory allows. Import explains when a photo is too large to edit on this Mac.
 
 ### Changed

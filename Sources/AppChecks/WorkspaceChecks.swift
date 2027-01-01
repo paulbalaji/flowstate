@@ -389,6 +389,7 @@ private let longerChecks = [
             return true
         }
         check("the first page asks for an appearance only on a Mac without a trace of any version") { try checkFirstOpen(root) }
+        check("first page: clicks, arrows, Tab, Return, VoiceOver and a folder from Finder at 820 × 500") { try checkFirstPage(root) }
         check("A stalled project keeps queued ratings, held edits and names") { try checkQueuedSaves(root) }
         check("Auto Sync keeps a typed number through a failed save and a change of collection") { try checkRetryNumbers(root) }
         try checkQuitSave(root, check)
@@ -477,6 +478,7 @@ private let longerChecks = [
     check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
     check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
     check("An empty Library says how many photos it looked through") { try checkNothingFound(root) }
+    check("first page: readable and lit by its own photo in every appearance, also at 820 × 500") { try checkFirstPageAppearance(root) }
     check("Library panels stay in place and readable in every appearance") { try checkLibraryAppearance(root) }
     check("Develop panels stay in place and readable in every appearance") { try checkDevelopAppearance(root) }
     check("Masks stays readable in Dark and Shell on any photo") { try checkMaskAppearance(root, transparent: true, in: [.dark, .shell]) }
@@ -2421,8 +2423,8 @@ let menuCheck = "--check-menu"
         .frame(width: 1320, height: 830).environment(\.controlActiveState, .key), in: window)
     defer { view.close() }
     window.orderBack(nil)
-    try waitFor("The first start doesn’t offer one project-sized button and Open Other") {
-        view.labels.filter { $0 == "New Project…" }.count == 1 && view.frame("New Project…").width >= 260 && view.contains("Open Other…")
+    try waitFor("An empty list doesn’t offer New Project… and Open Project…") {
+        view.labels.filter { $0 == "New Project…" }.count == 1 && view.contains("Open Project…") && !view.contains("Open Other…")
     }
     for file in files {
         projects.open(file)
@@ -2816,7 +2818,7 @@ func menuStep(_ name: String) {
 }
 
 /// Deliver the whole burst before SwiftUI gets a turn to put a field in the window.
-@MainActor private func queued(_ events: [NSEvent]) throws {
+@MainActor func queued(_ events: [NSEvent]) throws {
     for event in events.reversed() { NSApp.postEvent(event, atStart: true) }
     let burst = try events.map { key in
         guard let event = NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .default, dequeue: true),

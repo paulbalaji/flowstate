@@ -221,7 +221,7 @@ On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all p
 
 Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc or ⌘Z to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
 
-Choose **View → Appearance** or open **Settings**. **Dark** is the default. **Islands** keeps the panels separate on even grey at every zoom. **Shell** puts the controls on one light, translucent frame. A soft, black and white copy of the photo continues behind it when you zoom in. In **Glow** the photo lights the panels. Each part of a panel takes its light and colour from the part of the photo nearest to it. In Import the light of the selected photos mixes. In all four appearances, the Navigator outlines the area in view when you zoom in to develop a photo. In Grid, Compare, Export and the filmstrip, the current photo has a light grey rim in Dark and Islands, a frosted rim in Shell and a rim tinted by the photo in Glow. Dialogues and popovers use the same appearance. The choice stays on this Mac and leaves photos and exports alone.
+On first start, choose an appearance below the sample photo. Change it later in **View → Appearance** or **Settings**. **Dark** is the default. **Islands** keeps the panels separate on even grey at every zoom. **Shell** puts the controls on one light, translucent frame. A soft, black and white copy of the photo continues behind it when you zoom in. In **Glow** the photo lights the panels. Each part of a panel takes its light and colour from the part of the photo nearest to it. In Import the light of the selected photos mixes. In all four appearances, the Navigator outlines the area in view when you zoom in to develop a photo. In Grid, Compare, Export and the filmstrip, the current photo has a light grey rim in Dark and Islands, a frosted rim in Shell and a rim tinted by the photo in Glow. Dialogues and popovers use the same appearance. The choice stays on this Mac and leaves photos and exports alone.
 
 F shows the photo full view and F6 to F8 toggle the filmstrip, left and right panels. Option-Tab and Option-Shift-Tab hide panels from anywhere except a text field. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. VoiceOver can adjust sliders, colour wheels and tone curves. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 
@@ -326,7 +326,7 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 
 ## Projects and backups
 
-On first start choose **New Project…** or drop photos, a folder or a card on Projects. Choose a name and a folder. Press Return to review the photos you dropped in Import.
+On first start choose **New Project…** or drop photos, a folder or a card anywhere in the window. Choose a name and a folder. Press Return to review the photos you dropped in Import. If somebody gave you a project, choose **Open Project…** (⌘O) instead.
 
 If you added photos without naming a project in an earlier version, look for **Photos.flowstate** in `~/Pictures/flowstate`. **Photos Backup.flowstate** is beside it. If the name is taken, flowstate uses **Photos 2**, **Photos 3** and so on.
 

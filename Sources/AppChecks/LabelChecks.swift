@@ -193,7 +193,7 @@ import SwiftUI
     lib.error = nil
     projects.showWall()
     try waitFor("No project list") { projects.showsWall }
-    try draw("Projects", buttons: ["Open Other…"])
+    try draw("Projects", buttons: ["New Project…", "Open Project…"])
     guard problems.isEmpty else { throw Failure(appearance.rawValue + ": " + problems.joined(separator: "; ")) }
     return true
 }

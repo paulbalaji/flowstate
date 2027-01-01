@@ -10,11 +10,14 @@ struct Wall: View {
     let projects: Projects
     /// Tab put the keyboard in the top bar.
     let onBar: Bool
+    @AppStorage(ChosenAppearance.setting) private var choice = WorkspaceAppearance.dark
     @ViewState private var chosen: ProjectRecord.ID?
     @ViewState private var typed = (text: "", at: Date.distantPast)
     @ViewState private var keyboard = WorkspaceKeys.Focus()
     /// Tab put the keyboard on a button.
     @FocusState private var onButton: Bool
+    /// Tab was pressed. Before that nothing has a ring.
+    @ViewState private var tabbing = false
 
     private var records: [ProjectRecord] { projects.list.records }
     /// What the outline is on. The first one until an arrow key moves it.
@@ -26,14 +29,12 @@ struct Wall: View {
         GeometryReader { area in
             let layout = sg_wall_layout(records.count, area.size.width, area.size.height - Self.footer)
             VStack(spacing: appearance.frame.gap) {
-                Group {
-                    if records.isEmpty {
-                        FirstProject(projects: projects, layout: layout)
-                    } else { grid(layout) }
-                }.modifier(PanelSurface(appearance: appearance))
-                if appearance == .dark { Hairline() }
-                tools.focused($onButton).padding(.horizontal, 2 * Self.edge).frame(height: Self.footer - 2)
-                    .modifier(PanelSurface(appearance: appearance))
+                if records.isEmpty { FirstProject(projects: projects, tabbing: tabbing) } else { grid(layout).modifier(PanelSurface(appearance: appearance)) }
+                if !records.isEmpty || hasNews {
+                    if appearance == .dark { Hairline() }
+                    tools.focused($onButton).padding(.horizontal, 2 * Self.edge).frame(height: Self.footer - 2)
+                        .modifier(PanelSurface(appearance: appearance))
+                }
             }
             .background(appearance == .dark ? Color.panel : .clear)
             .background(WorkspaceKeys(focus: keyboard, suspendHover: {}) { press($0, layout) })
@@ -70,12 +71,17 @@ struct Wall: View {
         }
     }
 
+    /// Without a project the row below is only there for what it has to say. The first page has its own buttons.
+    private var hasNews: Bool { projects.message != nil || projects.removed != nil || projects.backingUp != nil }
+
     private var tools: some View {
         HStack(spacing: 8) {
-            Group {
-                if !records.isEmpty { Button("New Project…") { projects.choose(create: true) }.help("New project (⌥⌘N)") }
-                Button("Open Other…") { projects.choose(create: false) }.help("Open a project that isn’t here (⌘O)")
-            }.disabled(projects.locked != nil)
+            if !records.isEmpty {
+                Group {
+                    Button("New Project…") { projects.choose(create: true) }.help("New project (⌥⌘N)")
+                    Button("Open Other…") { projects.choose(create: false) }.help("Open a project that isn’t here (⌘O)")
+                }.disabled(projects.locked != nil)
+            }
             Group {
                 if let reason = projects.locked { Text(reason) }
                 else if let message = projects.message { Text(message) }
@@ -96,6 +102,18 @@ struct Wall: View {
 
     private func press(_ event: NSEvent, _ layout: sg_wall) -> Bool {
         guard !projects.opening, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        if records.isEmpty, event.keyCode != 53 {
+            // From the start, and wherever Tab has put the keyboard: Return goes on, and arrows move as in any row of radio buttons.
+            let all = WorkspaceAppearance.allCases, steps: [UInt16: Int32] = [123: -1, 126: -1, 124: 1, 125: 1]
+            tabbing = tabbing || event.keyCode == 48
+            if [36, 76].contains(event.keyCode), !onBar {
+                if !event.isARepeat { DispatchQueue.main.async { projects.choose(create: true) } }
+                return true
+            }
+            guard projects.firstOpen, let step = steps[event.keyCode], let now = all.firstIndex(of: choice) else { return false }
+            choice = all[sg_wall_move(now, all.count, UInt32(all.count), step, 0)]
+            return true
+        }
         func move(_ x: Int32, _ y: Int32) -> Bool {
             let next = sg_wall_move(outlined ?? -1, records.count, layout.columns, x, y)
             if next >= 0 { chosen = records[next].id }
