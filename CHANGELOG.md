@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Profile** says when only the first exposure in a multi-shot DNG is used.
+- Import no longer reports unsupported 16-bit lossless Fujifilm RAF files as damaged.
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
 - The info overlay ends without an empty line on photos that have no camera settings.
 

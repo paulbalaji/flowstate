@@ -34,7 +34,7 @@ pub fn recognises(data: []const u8) bool {
 pub fn parse(data: []const u8) !Input {
     if (!recognises(data)) return error.UnsupportedRw2;
     return read(data) catch |err| switch (err) {
-        error.UnsupportedRw2, error.MissingTag, error.InvalidDirectory, error.UnsupportedType => error.UnsupportedRw2,
+        error.UnsupportedRw2, error.MissingTag, error.UnsupportedType => error.UnsupportedRw2,
         else => error.DamagedFile,
     };
 }

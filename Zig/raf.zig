@@ -62,8 +62,8 @@ pub const Container = struct {
         if (w < 6 or h < 6 or w > 20000 or h > 20000 or w * h > @import("raw_support.zig").maximum_sites) return invalid;
         const mode: Mode = switch (tiff.word(data[108..], .big)) {
             0 => if (bits == 14 and bytes.len >= w * h * 2) .words else if (bits == 12 and w % 2 == 0 and bytes.len >= w * h / 2 * 3) .packed12 else return invalid,
-            2 => if (bits == 14) .lossless else return invalid,
-            3 => if (bits == 14) .lossy else return invalid,
+            2 => if (bits == 14) .lossless else return error.UnsupportedRaf,
+            3 => if (bits == 14) .lossy else return error.UnsupportedRaf,
             else => return error.UnsupportedRaf,
         };
         return .{ .metadata = meta, .jpeg = jpeg, .raw = raw, .bytes = bytes, .width = w, .height = h, .mode = mode };

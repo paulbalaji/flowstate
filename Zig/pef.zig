@@ -19,7 +19,7 @@ pub fn recognises(data: []const u8) bool {
 
 pub fn parse(data: []const u8) !Input {
     return read(data) catch |err| switch (err) {
-        error.UnsupportedPef, error.MissingTag, error.InvalidDirectory, error.UnsupportedType => error.UnsupportedPef,
+        error.UnsupportedPef, error.MissingTag, error.UnsupportedType => error.UnsupportedPef,
         else => error.DamagedFile,
     };
 }

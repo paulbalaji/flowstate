@@ -21,7 +21,7 @@ pub fn recognises(data: []const u8) bool {
 pub fn parse(data: []const u8) !Input {
     if (!recognises(data) or data[0] != 'I') return error.UnsupportedOrf;
     return read(data) catch |err| switch (err) {
-        error.UnsupportedOrf, error.MissingTag, error.InvalidDirectory, error.UnsupportedType => error.UnsupportedOrf,
+        error.UnsupportedOrf, error.MissingTag, error.UnsupportedType => error.UnsupportedOrf,
         else => error.DamagedFile,
     };
 }

@@ -109,7 +109,7 @@ pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
         if (parse(data)) |_| return false else |err| if (err == error.DamagedFile) return true;
     }
     return @import("dng_reader.zig").damagedStorage(data) catch |err| switch (err) {
-        error.InvalidOffset, error.TruncatedBlock => true,
+        error.InvalidOffset, error.TruncatedBlock, error.InvalidDirectory => true,
         else => false,
     };
 }
@@ -209,4 +209,33 @@ pub export fn sg_raw_problem(status: c_int) ?[*:0]const u8 {
     if (status == dng_start + dng_problems.len) return "flowstate can’t read the image data in this DNG.";
     if (status < dng_start or status >= dng_start + dng_problems.len) return null;
     return dng_problems[@intCast(status - dng_start)].message.ptr;
+}
+
+test "RAW damage distinguishes a broken directory from missing tags" {
+    const expect = @import("std").testing.expect;
+    inline for (.{ "IIU\x00", "IIRO", "II*\x00" }) |signature| {
+        const broken = signature ++ "\x08\x00\x00\x00\xd0\x07";
+        try expect(sg_raw_damaged(broken[0..].ptr, broken.len));
+        const empty = signature ++ "\x08\x00\x00\x00" ++ @as([6]u8, @splat(0));
+        try expect(!sg_raw_damaged(empty[0..].ptr, empty.len));
+    }
+}
+
+test "RAW damage excludes an unsupported 16-bit lossless RAF" {
+    const tiff = @import("dng_warp.zig");
+    var bytes: [208]u8 = @splat(0);
+    @memcpy(bytes[0..16], "FUJIFILMCCD-RAW ");
+    bytes[95] = 112;
+    bytes[103] = 112;
+    bytes[107] = 96;
+    bytes[111] = 2;
+    const raw = bytes[112..];
+    @memcpy(raw[0..10], "II*\x00\x08\x00\x00\x00\x01\x00");
+    tiff.field(raw, 10, .little, 0xf000, 13, 1, 26);
+    raw[26] = 5;
+    for ([_]u16{ 1, 2, 3, 7, 8 }, [_]u32{ 12, 12, 16, 92, 4 }, 0..) |tag, value, i|
+        tiff.field(raw, 28 + 12 * i, .little, 0xf000 + tag, 4, 1, value);
+    try @import("std").testing.expect(!sg_raw_damaged(&bytes, bytes.len));
+    raw[72] = 93;
+    try @import("std").testing.expect(sg_raw_damaged(&bytes, bytes.len));
 }
