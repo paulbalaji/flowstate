@@ -1176,7 +1176,11 @@ fn colourReduce(src: *const Prepared, w: usize, h: usize, settings: stages.Setti
         var filtered = src.*;
         const plane = if (src.chroma_calibration) |*cal| chroma.apply(allocator, src.pixels(src.colour), src.colour.scale, width, cal, &settings, null) catch |err| return cameraFailure(err, 5) else null;
         defer if (plane) |own| pages.discard(allocator, own);
-        if (plane) |own| filtered.colour.storage = own;
+        if (plane) |own| {
+            const cal = &src.chroma_calibration.?;
+            if (cal.from_clean) clean_mix.cleanEdges(src, own, cal.parameters(width, height, &settings).?);
+            filtered.colour.storage = own;
+        }
         return sg_raw_reduce(&filtered, w, h, out);
     }
     return reduce(src, w, h, out, false, if (src.chroma_calibration) |*cal| cal.parameters(width, height, &settings) else null);

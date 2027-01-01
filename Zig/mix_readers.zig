@@ -423,3 +423,41 @@ test "Noise in the camera frame isn't filtered a second time on the processor" {
     try d.apply(&picture, .{ .masks = &set }, t.allocator);
     try t.expect(!std.mem.eql(f32, &pixels, &other));
 }
+
+test "Colour Noise keeps white beside a red edge in the mix" {
+    const pair = try Pair.init(false, .none);
+    defer pair.deinit();
+    const scale = pair.frame.colour.scale;
+    const cal = @import("raw_chroma.zig").Calibration.init(Noisy.model, pair.frame.chroma_calibration.?.weights, pair.frame.neutral, 6400).?;
+    for ([_]*raw.Prepared{ pair.frame, pair.quiet }) |one| {
+        one.chroma_calibration = if (one == pair.quiet) try cal.cleaned(t.allocator) else cal;
+        for (one.colour.storage, 0..) |*pixel, i| {
+            const light: [3]u32 = if (i % w < w / 2) .{ 12000, 8000, 5300 } else .{ 16000, 32000, 21333 };
+            for (pixel, light) |*v, x| v.* = scale.close(x);
+        }
+    }
+    const mix = Mix{ .clean = pair.quiet, .amount = 50, .colour = 25 };
+    const cpu = try pair.whole(mix);
+    defer raw.sg_raw_release(cpu);
+    const white = cpu.colour.storage[h / 2 * w + w / 2];
+    try t.expectApproxEqAbs(@as(f32, @floatFromInt(scale.open(white[1]))), @as(f32, @floatFromInt(2 * scale.open(white[0]))), 800);
+    // Even near the all-clean end of a drag the white side stays white.
+    for (metals()) |metal| {
+        if (metal) for ([_]*raw.Prepared{ pair.frame, pair.quiet }) |one| {
+            _ = try gpu.meterCamera(&one.colour.buffer, one.colour.storage, scale, w, 65535);
+        };
+        var held: ?*raw.Prepared = null;
+        try t.expectEqual(0, raw.sg_raw_reduce_stages(pair.frame, w / 2, h / 2, &mix, &held));
+        defer raw.sg_raw_release(held);
+        var stage: ?*raw.Prepared = null;
+        try t.expectEqual(0, raw.sg_raw_stage(held.?, 100, null, &stage));
+        defer raw.sg_raw_release(stage);
+        const edge = stage.?.colour.averages[h / 4 * (w / 2) + w / 4];
+        try t.expectApproxEqAbs(edge[1], 2 * edge[0], 800);
+    }
+    if (metals().len < 2) return;
+    const metal = try pair.whole(mix);
+    defer raw.sg_raw_release(metal);
+    for (cpu.colour.storage, metal.colour.storage) |a, b| for (a, b) |x, y|
+        try t.expectApproxEqAbs(@as(f32, @floatFromInt(scale.open(x))), @as(f32, @floatFromInt(scale.open(y))), 3);
+}

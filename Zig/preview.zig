@@ -828,8 +828,8 @@ pub fn mixCamera(mix: clean_mix.Mix, clean: *const raw.Prepared, frame: raw.Prep
         clips = cal.table(&table);
         flags |= @as(u32, 2) | @intFromBool(cal.high);
     }
-    const Parameters = extern struct { filter: chroma.Filter, upright: Upright };
-    plan.add("mixCamera", flags, area.w, area.h, .{ 0, 1, cells, 0 }, Parameters{ .filter = filter, .upright = .of(frame.rotation, size, area.x, area.y, mix.amount) });
+    const Parameters = extern struct { filter: chroma.Filter, upright: Upright, rows: u32 };
+    plan.add("mixCamera", flags, area.w, area.h, .{ 0, 1, cells, 0 }, Parameters{ .filter = filter, .rows = @intCast(size[1]), .upright = .of(frame.rotation, size, area.x, area.y, mix.amount) });
     _ = try bufferPasses(&camera, &plan, std.mem.sliceAsBytes(clean.pixels(clean.colour)), std.mem.sliceAsBytes(pixels), clips);
     camera.?.release();
 }
@@ -929,7 +929,9 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
         if (filter) |settings| {
             const span = (end * height + rows - 1) / rows - top;
             plan.sizes[4] = @max(plan.sizes[4], span * width * @sizeOf(Camera));
-            plan.add("cameraRestore", @intFromBool(src.chroma_calibration.?.high) | bit, width, span, .{ 0, cells, 4, 0 }, settings);
+            const cal = &src.chroma_calibration.?;
+            const restore: u32 = if (cal.from_clean) 3 else @intFromBool(cal.high);
+            plan.add("cameraRestore", restore | bit, width, span, .{ 0, cells, 4, 0 }, settings);
             plan.passes[plan.count - 1].origin[1] = @intCast(top);
         }
         plan.add("cameraReduce", flags, cols, end - y, .{ if (filter == null) 0 else 4, 1, if (model != null) 8 else 0, 0 }, area);
