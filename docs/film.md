@@ -8,7 +8,7 @@ A black and white film has a Print followed by its development curves in order o
 
 ## Saved edits
 
-A film profile saves its stable key, data version, Strength, Push and Film Grain together. The version covers the calculation as well as the data. A film can be suspended by V and restored with the same settings. With Auto Sync, V suspends or restores each selected photo’s own film. Photos without film stay as they are. Copy, Sync and Previous transfer the whole profile, including a suspended film. A preset that asks only for colour or black and white keeps a compatible film. Grain in a preset changes the separate Grain panel.
+A film profile saves its stable key, data version, Strength, Push and Film Grain together. The version covers the calculation as well as the data. A film can be suspended by V and restored with the same settings. With Auto Sync, V suspends or restores each selected photo’s own film. Photos without film stay as they are. Copy, Sync and Previous transfer the whole profile, including a suspended film. A preset that asks only for colour or black and white keeps a compatible film. While V shows Monochrome, a Monochrome preset keeps the hidden film. A Colour preset restores a hidden colour film or selects Colour for a hidden black and white film. Grain in a preset changes the separate Grain panel.
 
 ## RAW colour
 

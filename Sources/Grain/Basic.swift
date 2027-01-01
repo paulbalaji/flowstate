@@ -145,11 +145,6 @@ package enum Profile: Hashable, Codable, Sendable {
     package var title: String { film?.key.title ?? (isMonochrome ? "Monochrome" : "Colour") }
     package var isMonochrome: Bool { film?.key.monochrome ?? (self != .colour) }
 
-    package func treatment(monochrome: Bool) -> Profile {
-        if film != nil, monochrome == isMonochrome { return self }
-        return monochrome ? .mono : .colour
-    }
-
     package var toggled: Profile {
         guard case .film(var film) = self else { return isMonochrome ? .colour : .mono }
         film.suspended.toggle()

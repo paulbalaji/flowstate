@@ -425,6 +425,31 @@ extension Checks {
             }
         }
 
+        // A treatment selects what is visible. A film behind Monochrome
+        // still has its own three settings when V brings it back.
+        let colour = source.profile, cold = Profile.film(frost), own = Profile.film(Film(.s4))
+        let cases: [(Profile, [Profile])] = [
+            (colour, [colour, .mono, own, colour]),
+            (colour.toggled, [colour, colour.toggled, own, colour.toggled]),
+            (cold, [.colour, cold, own, cold]),
+            (cold.toggled, [.colour, cold.toggled, own, cold.toggled])
+        ]
+        let treatments: [Profile?] = [.colour, .mono, own, nil]
+        for (i, incoming) in treatments.enumerated() {
+            var saved = Edits()
+            saved.profile = incoming ?? .colour
+            saved.contrast = 1.3
+            let preset = try store.save(name: "Treatment \(i)", folder: "Films", edits: saved, raw: false,
+                                        groups: incoming == nil ? [.contrast] : [.profile])
+            for (start, expected) in cases {
+                var result = Edits()
+                result.profile = start
+                preset.apply(to: &result)
+                try expect(result.profile == expected[i] && result.profile.toggled == expected[i].toggled,
+                           "Preset \(i) on \(start.rawValue) showing \(start.title) preserves the right film")
+            }
+        }
+
         let profiles: [Profile] = [.colour, .mono, source.profile, .film(Film(.b1))]
         for (index, profile) in profiles.enumerated() {
             var saved = Edits()
