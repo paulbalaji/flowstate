@@ -290,7 +290,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
     if (panorama.record(data)) |record| {
         if (!options.built_in or options.imported or options.detail) return 8;
         const frame = destination orelse return 0;
-        frame.* = panorama.read(data, record) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+        panorama.read(data, record, frame) catch |reason| return @import("raw_support.zig").dngStatus(reason);
         return 0;
     }
     if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {

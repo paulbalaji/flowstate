@@ -112,7 +112,7 @@ pub fn record(data: []const u8) ?[]const u8 {
     return bytes[name.len + 1 ..];
 }
 
-pub fn read(data: []const u8, json: []const u8) !Prepared {
+pub inline fn read(data: []const u8, json: []const u8, frame: *Prepared) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const camera = std.json.parseFromSliceLeaky(Camera, arena.allocator(), json, .{ .ignore_unknown_fields = true }) catch return error.InvalidDirectory;
@@ -120,13 +120,10 @@ pub fn read(data: []const u8, json: []const u8) !Prepared {
     for (camera.red) |v| if (!(@abs(v) <= 1)) return error.InvalidDirectory;
     const root = try tiff.Ifd.root(data);
     const noise = @import("raw_noise.zig").fromDng(root) catch return error.InvalidDirectory;
-    var frame = try @import("dng_reader.zig").prepare(root, null);
+    frame.* = try @import("dng_reader.zig").prepare(root, null);
     frame.noise = noise;
-    camera.apply(&frame) catch |err| {
-        @import("pages.zig").discard(std.heap.page_allocator, frame.colour.storage);
-        return err;
-    };
-    return frame;
+    // The caller releases the frame even if the camera record is invalid.
+    try camera.apply(frame);
 }
 
 const Row = struct {
@@ -495,6 +492,13 @@ test "a panorama develops like the photos of every camera it was made from" {
         var joined: ?*Prepared = null;
         var w: usize = 0;
         var h: usize = 0;
+        if (body == .q3) {
+            // Reject an unknown camera after allocating the DNG pixels.
+            const at = (std.mem.indexOf(u8, data, "\"q3\"") orelse return error.MissingCamera) + 1;
+            data[at] = 'x';
+            try t.expect(develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &joined, &w, &h) != 0);
+            data[at] = 'q';
+        }
         try t.expectEqual(0, develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &joined, &w, &h));
         defer develop.sg_raw_release(joined);
         try t.expectEqual([2]usize{ edge, edge }, .{ w, h });
