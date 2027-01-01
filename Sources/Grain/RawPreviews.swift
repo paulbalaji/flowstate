@@ -11,7 +11,11 @@ final class RawPreviews: Sendable {
     private typealias Copy = (key: PreviewKey, stamp: FileStamp, frame: EngineFrame)
     private let state = OSAllocatedUnfairLock(initialState: (pressure: false, copy: Copy?.none))
     private static let writer = DispatchSemaphore(value: 1)
-    private static let limit = 10_000_000
+    // At most 2048² RGB16 pixels (24 MiB), plus the header and ProRAW gain map.
+    private static let limit = 32 << 20
+    // Allow for LZFSE framing, the original size and the checksum even
+    // when noise leaves the pixels incompressible.
+    private static let overhead = 64 << 10
 
     init(_ previews: URL) { folder = previews.appending(path: "Reductions", directoryHint: .isDirectory) }
 
@@ -56,12 +60,12 @@ final class RawPreviews: Sendable {
         func fits(_ frame: EngineFrame) -> Bool { frame.holds(photo.edits) || quick && frame.plain(for: photo.edits) }
         if let copy = state.withLock({ $0.copy }), copy.stamp == stamp, copy.key == Imaging.key(photo, "loupe"),
            fits(copy.frame), (try? FileStamp(photo.url)) == stamp { return copy.frame }
-        guard let data = try? Imaging.readCameraFile(url, limit: Self.limit), data.count > 36 else { return nil }
+        guard let data = try? Imaging.readCameraFile(url, limit: Self.limit + Self.overhead), data.count > 36 else { return nil }
         let bytes = data.dropLast(32)
         guard let noise = [wanted, plain].first(where: { checksum(photo, $0, stamp, bytes).elementsEqual(data.suffix(32)) }),
               available else { return nil }
         let count = Int(bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
-        guard count > 0, count <= 26_000_000 else { return nil }
+        guard count > 0, count <= Self.limit else { return nil }
         var buffer = Data(count: count + 1)
         let decoded = buffer.withUnsafeMutableBytes { output in
             bytes.withUnsafeBytes { input -> Int in
@@ -93,13 +97,13 @@ final class RawPreviews: Sendable {
               let frame = try? source.reduced(edge: 2048), max(frame.width, frame.height) == 2048 else { return }
         let w = Int(frame.originalSize.width), h = Int(frame.originalSize.height)
         let size = sg_raw_store(frame.handle, w, h, nil, 0)
-        guard size > 0 else { return }
+        guard size > 0, size <= Self.limit else { return }
         var plain = Data(count: size)
         let written = plain.withUnsafeMutableBytes {
             sg_raw_store(frame.handle, w, h, $0.bindMemory(to: UInt8.self).baseAddress, size)
         }
         guard written == size, available else { return }
-        var data = Data(count: Self.limit)
+        var data = Data(count: size + Self.overhead)
         let n = data.withUnsafeMutableBytes { output in
             plain.withUnsafeBytes { input -> Int in
                 guard let dst = output.bindMemory(to: UInt8.self).baseAddress,

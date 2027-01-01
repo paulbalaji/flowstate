@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Very noisy RAW photos can keep an editable preview too, so returning to Fit can skip reading the original again.
 - VoiceOver no longer repeats “folder” in **Find Originals**.
 - **Undo** and **Redo** put the white balance eyedropper away before your next click.
 - With Auto Sync off, you can finish typing a number if another selected photo moves out of the folder during **Locate Original**.
