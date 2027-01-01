@@ -141,10 +141,10 @@ package final class EngineFrame: @unchecked Sendable {
 
     // A high ISO import develops at full size before reduction. Its private
     // frame can give up the original samples once Colour Noise is applied.
-    static func forImport(_ raw: Data) throws -> EngineFrame {
+    static func forImport(_ raw: Data, start: Edits) throws -> EngineFrame {
         let frame = try EngineFrame(raw)
         try PhotoBudget.checkReader()
-        if frame.needsFit { try frame.filterInPlace(Edits.rawDefaults.rawColour) }
+        if frame.needsFit { try frame.filterInPlace(start.rawColour) }
         return frame
     }
 

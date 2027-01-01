@@ -17,6 +17,11 @@ package enum MergedFile {
         if status == SG_PANORAMA_DISK { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         guard status == 0 else { throw Failure("Could not merge \(name).") }
     }
+
+    /// Whether the photos in a file had their colour noise reduced one by one. The start of it is enough.
+    static func noiseReduced(_ data: Data) -> Bool {
+        data.withUnsafeBytes { sg_merged_noise_reduced($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+    }
 }
 
 extension Imaging {

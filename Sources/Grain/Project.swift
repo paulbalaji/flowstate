@@ -192,6 +192,8 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         var correctable: Bool
         var requiresLensWarp: Bool?
         var nefWarpChecked: Bool?
+        /// The file's photos had their colour noise reduced before they were merged.
+        var noiseReduced: Bool?
         var edits = Edits()
         // Nil in projects from before versions existed. Read renderingVersion.
         var rendering: Rendering?
@@ -301,6 +303,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     package fileprivate(set) var correctable: Bool { get { record[0].correctable } set { record[0].correctable = newValue } }
     package var requiresLensWarp: Bool? { get { record[0].requiresLensWarp } set { record[0].requiresLensWarp = newValue } }
     var nefWarpChecked: Bool? { get { record[0].nefWarpChecked } set { record[0].nefWarpChecked = newValue } }
+    var noiseReduced: Bool? { get { record[0].noiseReduced } set { record[0].noiseReduced = newValue } }
     package var edits: Edits { get { record[0].edits } set { record[0].edits = newValue } }
     package internal(set) var rendering: Rendering? { get { record[0].rendering } set { record[0].rendering = newValue } }
     package typealias Mark = (rating: Int, flag: Flag)
@@ -350,6 +353,9 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
             restored.correctable = correctable
             restored.requiresLensWarp = requiresLensWarp
             restored.nefWarpChecked = nefWarpChecked
+            restored.noiseReduced = noiseReduced
+            // Where its Colour Noise starts only shows once the file is read.
+            if restored.edits.finishing == snapshot.initialEdits.finishing { restored.edits.finishing = initialEdits.finishing }
             restored.picture = picture
             restored.rendering = rendering
         } else {

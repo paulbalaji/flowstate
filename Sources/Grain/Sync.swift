@@ -111,8 +111,6 @@ extension Edits {
             if f.grain == 0 { (f.grainType, f.size, f.roughness) = (start.grainType, start.size, start.roughness) }
             if f.perspective?.matrix == [1, 0, 0, 0, 1, 0, 0, 0, 1] { f.perspective = nil }
             value.finishing = !raw && f == start ? nil : f
-        } else if raw {
-            value.finishing = Edits.rawDefaults.finishing
         }
         if glow?.active == false { value.glow = nil }
         if repairs?.active == false { value.repairs = nil }

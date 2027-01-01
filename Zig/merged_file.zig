@@ -152,6 +152,15 @@ pub fn record(data: []const u8) ?struct { kind: Kind, json: []const u8 } {
     return null;
 }
 
+/// Whether a file that flowstate merged says that nothing is left of its photos' noise.
+pub fn noiseReduced(data: []const u8) bool {
+    if (record(data) == null) return false;
+    const root = tiff.Ifd.root(data) catch return false;
+    const bytes = root.read(50935, 5, 1) catch return false;
+    const word = @import("dng_warp.zig").word;
+    return word(bytes, root.order) > 0 and word(bytes, root.order) == word(bytes[4..], root.order);
+}
+
 pub fn read(data: []const u8, json: []const u8) !Prepared {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
@@ -433,6 +442,8 @@ pub const Header = struct {
         try root.ratios(50728, false, &frame.neutral);
         const file_exposure = measured.cameras.get(frame.model).matrices == null or frame.model == .cr2 or frame.model == .cr3;
         try root.ratios(50730, true, &.{headroom + if (file_exposure) frame.baseline else 0});
+        // Each photo of a double exposure brings its own noise, already reduced.
+        if (kind == .double) try root.ratios(50935, false, &.{1});
         if (frame.noise) |noise| {
             const scaled = noise.scaled(@splat(gain), 1);
             var values: [6]f64 = undefined;

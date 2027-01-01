@@ -26,6 +26,9 @@ enum {
 // 128 KB are enough.
 enum { SG_MERGED_PANORAMA = 1, SG_MERGED_DOUBLE = 2 };
 int32_t sg_merged_kind(const uint8_t *start, size_t length);
+// Whether the photos in it had their colour noise reduced one by one. Other
+// apps' files never count, whatever they say.
+bool sg_merged_noise_reduced(const uint8_t *start, size_t length);
 // 2 to 32 photos of one camera.
 sg_panorama *sg_panorama_create(size_t count);
 void sg_panorama_release(sg_panorama *panorama);

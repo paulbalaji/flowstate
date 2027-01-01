@@ -678,6 +678,10 @@ pub export fn sg_merged_kind(start: [*]const u8, len: usize) c_int {
     return if (file.record(start[0..len])) |record| @backingInt(record.kind) else 0;
 }
 
+pub export fn sg_merged_noise_reduced(start: [*]const u8, len: usize) bool {
+    return file.noiseReduced(start[0..len]);
+}
+
 pub export fn sg_panorama_create(count: usize) ?*Panorama {
     if (count < 2 or count > most) return null;
     const self = std.heap.c_allocator.create(Panorama) catch return null;

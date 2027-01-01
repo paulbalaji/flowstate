@@ -350,6 +350,7 @@ extension Imaging {
         let developedSize = Self.needsDevelopedSize(ext, metadata)
         let useEmbedded = embedded && !developedSize
         var corrections: sg_lens_corrections?
+        let noiseReduced = ext == "dng" && MergedFile.noiseReduced(bytes)
         let image: CGImage
         var reduced: EngineFrame?
         if useEmbedded, let source {
@@ -379,7 +380,8 @@ extension Imaging {
             try Task.checkCancellation()
         } else if Self.raw.contains(ext) {
             try PhotoBudget.checkReader()
-            let frame = try EngineFrame.forImport(bytes)
+            let start = noiseReduced ? Edits.cleanDefaults : .rawDefaults
+            let frame = try EngineFrame.forImport(bytes, start: start)
             if developedSize || ext == "raf" {
                 // Store the sensor dimensions and the turn separately.
                 let turn = Int(sg_dng_orientation(frame.handle))
@@ -389,9 +391,9 @@ extension Imaging {
                 properties[kCGImagePropertyPixelHeight] = sideways ? frame.width : frame.height
             }
             try PhotoBudget.checkReader()
-            let loupe = try frame.forLoupe(.rawDefaults)
+            let loupe = try frame.forLoupe(start)
             try PhotoBudget.checkReader()
-            image = try develop(loupe, edits: .rawDefaults, edge: 2048)
+            image = try develop(loupe, edits: start, edge: 2048)
             // High ISO Loupe can keep a full-size plane. Only pass on a
             // self-contained reduction already made for the preview.
             if !frame.needsFit, frame.nativeEdge > 2048 { reduced = loupe }
@@ -405,6 +407,7 @@ extension Imaging {
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
         photo.dngDigest = Self.dngDigest(input, bytes)
+        if noiseReduced { photo.startWithoutNoise() }
         photo.picture = Picture(image)?.signature
         let preview = !useEmbedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         try PhotoBudget.checkReader()
