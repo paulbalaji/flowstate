@@ -282,6 +282,19 @@ import SQLite3
     guard try lib.project.savedPhotos()[0].rating == 2, lib.status != notice else {
         throw Failure("Retry left \(lib.photos.map(\.rating)), \(lib.status)")
     }
+    try stage.key(3, "f")
+    let again = DispatchSemaphore(value: 0)
+    defer { again.signal() }
+    try pauseEditing(lib.project, until: again)
+    try stage.sendKey(6, "z", [.command, .shift])
+    again.signal()
+    _ = try lib.project.afterSaves()
+    let redo = "Redo skipped while saving. Try again."
+    guard undo.canRedo, lib.status == redo else { throw Failure("Redo was lost while saving") }
+    try waitFor("Full view hid the Redo retry") { stage.spoken.texts.contains(redo) }
+    if try !stage.window.handles(stage.keyEvent(6, "z", [.command, .shift]), in: lib) { undo.redo() }
+    guard try lib.project.savedPhotos()[0].rating == rating, lib.status != redo else { throw Failure("Redo did not retry") }
+    try stage.key(3, "f")
     lib.undo = nil
 
     let file = lib.project.file
