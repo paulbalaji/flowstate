@@ -2964,6 +2964,7 @@ final class Library {
             let listed = listed ?? files
             var progress = ImportBatch.Plan.Progress(plan)
             var invalid = Set<URL>()
+            var receipts = OriginalAudit.Receipts()
             var failures = plan.failures
             let shots = submitted?.selection.shots ?? ImportedPhotos.Listing(review: listed)
             var failedFiles = Set<URL>()
@@ -2980,7 +2981,7 @@ final class Library {
                     index()
                     if let first {
                         if reviewing { showFirst(first) }
-                        startMonitoring()
+                        startMonitoring(receipts: receipts)
                         offerBursts(Array(progress.added.subtracting(invalid)), earlier: known.values.map(\.url))
                     }
                 }
@@ -3121,7 +3122,8 @@ final class Library {
             guard generation == jobGeneration else { return }
             if !reviewing { unfinished = nil }
             workingFile = nil
-            var changed = await batch.recheck()
+            var changed: [URL]
+            (changed, receipts) = await batch.recheck(added: progress.added)
             if let discovery {
                 invalid = Set(changed)
                 reviewed.removeAll { invalid.contains($0.url) }
@@ -3151,7 +3153,11 @@ final class Library {
                     return
                 }
             }
-            if let backup { changed += await backup.recheck() }
+            if let backup {
+                let other = await backup.recheck(added: progress.added)
+                changed += other.changed
+                receipts.merge(other.receipts) { first, _ in first }
+            }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let incomplete = transferFailures > 0 || !changed.isEmpty
             let firstCopies = await batch.newPhotos, secondCopies = await backup?.newPhotos ?? []

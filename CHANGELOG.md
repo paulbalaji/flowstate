@@ -1,13 +1,15 @@
 # Changelog
+
+All notable changes to flowstate are listed here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0.0, any release can change how edits look or upgrade a project.
+
+## [Unreleased]
+
 ### Added
 
 - Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
 - Open larger uncompressed, tiled linear DNGs when memory allows.
-
-### Fixed
-
-- **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
-- The info overlay ends without an empty line on photos that have no camera settings.
 
 ### Changed
 
@@ -24,13 +26,9 @@
 
 - A long folder name no longer cuts off the number beside it in **Shooting Statistics** or before you replace existing files.
 - An open menu marks one choice and no longer draws lines around all of them.
-
-
-All notable changes to flowstate are listed here.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0.0, any release can change how edits look or upgrade a project.
-
-## [Unreleased]
+- **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
+- The info overlay ends without an empty line on photos that have no camera settings.
+- Reopening **Import** straight after **Copy** leaves the photos just verified unticked, even while the project is still being checked.
 
 ## [0.16.0] - 2027-01-01
 
