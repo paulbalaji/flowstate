@@ -7,7 +7,7 @@
 // dimensions and byte counts are for tightly packed buffers.
 typedef struct {
     const char *name;
-    uint32_t features, width, height, slots[4], secondOffset;
+    uint32_t features, width, height, slots[4], secondOffset, table;
     uint32_t parameters[64], origin[2], extent[2];
 } Pass;
 
@@ -135,6 +135,10 @@ bool sg_metal_warm(void) {
             {"falloff"}, {"falloff", 1}, {"shade"}, {"soften"}, {"soften", 1}, {"grainField"},
             {"deliver", canvas | 1}, {"deliver", canvas | 2}, {"deliver", canvas | 3},
             {"bayerGreen", 2}, {"bayerGreen", 3},
+            {"cleanRead"}, {"cleanSearch"}, {"cleanBorder"}, {"cleanClear"}, {"cleanDetail"}, {"cleanAdd"},
+            {"cleanDown"}, {"cleanBlur"}, {"cleanGreens"}, {"cleanWrite"},
+            {"mixCamera"}, {"mixCamera", 2}, {"mixCamera", 3}, {"mixCamera", 4}, {"mixCamera", 6}, {"mixCamera", 7},
+            {"mixStages"}, {"mixStages", 4}, {"mixBand"}, {"mixBand", 2}, {"mixBand", 3}, {"mixBand", unbent}, {"mixBand", unbent | 2}, {"mixBand", unbent | 3},
             {"glowSource"}, {"glowGate"}, {"glowGate", 1}, {"glowGate", 2}, {"glowGate", 3}, {"glowReduce"}, {"glowExpand"},
             {"glowTrail"}, {"glowTrail", 1}, {"glowTrail", 2}, {"glowTrail", 3}, {"glowTrail", 4}, {"glowTrail", 5},
             {"glowRestore"}, {"glowRestore", 1}, {"glowAccumulate"}, {"glowAccumulate", 1}, {"glowFinish"}, {"glowFinish", 1},
@@ -171,6 +175,8 @@ typedef struct {
     float red, blue, iso, strength, chroma;
     uint32_t shared, low, knee;
     int32_t top;
+    float shot, readNoise, weight;
+    int32_t nearClip;
 } Sensor;
 
 // Scalar kernels take a single row. Each pipeline has its own thread limit.
@@ -308,6 +314,105 @@ bool sg_metal_xtrans(uint16_t *raw, uint16_t *rgb, const XTrans *sensor, const f
     }
 }
 
+// As clean::Strip. Rows are rows of blocks of two by two sites.
+typedef struct {
+    uint32_t width, height;
+    int32_t black, white;
+    float a[4], b[4];
+    uint32_t first, rows, top, core, kept, down, shift[2];
+    uint32_t knee;
+    int32_t most, unused[2];
+} Strip;
+
+static bool cleanPass(id<MTLComputeCommandEncoder> encoder, const Strip *strip, const char *name, NSArray<id<MTLTexture>> *planes, uint32_t columns, uint32_t rows) {
+    id<MTLComputePipelineState> state = pipeline(&(Pass){name});
+    if (!state) return false;
+    [encoder setComputePipelineState:state];
+    [encoder setBytes:strip length:sizeof(*strip) atIndex:2];
+    for (NSUInteger i = 0; i < planes.count; ++i) [encoder setTexture:planes[i] atIndex:i];
+    [encoder dispatchThreads:MTLSizeMake(columns, rows, 1) threadsPerThreadgroup:groupSize(state, rows)];
+    return true;
+}
+
+// Cleans the mosaic in place, in strips of at most that many rows. Each
+// needs rows around it that it doesn't change, for the search and the wide
+// average.
+bool sg_metal_clean(uint16_t *raw, const Strip *mosaic, uint32_t most) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return false;
+        id<MTLDevice> device = library.device;
+        enum { border = 16, support = 32 };
+        const uint32_t w = mosaic->width / 2, h = mosaic->height / 2;
+        const NSUInteger start = (uintptr_t)raw % NSPageSize(), line = 2 * mosaic->width * sizeof(uint16_t);
+        id<MTLBuffer> samples = borrowed((void *)((uintptr_t)raw - start), (NSUInteger)mosaic->width * mosaic->height * 2 + start);
+        // The next strip also reads its own mirrored border from the rows above.
+        // They all have to come from one strip. Strips start on a multiple of
+        // four, like the steps of the wide average.
+        const uint32_t above = support + border + 2;
+        const uint32_t strips = (h + most - 1) / most, core = (MAX(above, (h + strips - 1) / strips) + 3) & ~3u;
+        id<MTLBuffer> kept = [device newBufferWithLength:above * line options:MTLResourceStorageModePrivate];
+        const uint32_t wide = (w + 2 * border + 3) & ~3u, high = (MIN(h, core + 2 * support) + 2 * border + 3) & ~3u;
+        id<MTLTexture> (^plane)(MTLPixelFormat, uint32_t) = ^(MTLPixelFormat format, uint32_t scale) {
+            MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:wide / scale height:high / scale mipmapped:NO];
+            d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+            d.storageMode = MTLStorageModePrivate;
+            return [device newTextureWithDescriptor:d];
+        };
+        id<MTLTexture> light = plane(MTLPixelFormatRGBA16Float, 1), strength = plane(MTLPixelFormatRGBA16Float, 1);
+        id<MTLTexture> out = plane(MTLPixelFormatRGBA16Float, 1), back = plane(MTLPixelFormatRGBA16Float, 1);
+        id<MTLTexture> across = plane(MTLPixelFormatR16Float, 1);
+        id<MTLTexture> low = plane(MTLPixelFormatRGBA16Float, 4), blurred = plane(MTLPixelFormatRGBA16Float, 4);
+        if (!light || !strength || !out || !back || !across || !low || !blurred) return false;
+        if (!samples || !kept || !nativeQueue) return false;
+        for (uint32_t begin = 0; begin < h; begin += core) {
+            Strip strip = *mosaic;
+            strip.first = begin > support ? begin - support : 0;
+            strip.top = begin - strip.first;
+            strip.core = MIN(core, h - begin);
+            strip.rows = MIN(h, begin + strip.core + support) - strip.first;
+            strip.kept = MIN(begin, above);
+            const uint32_t tall = (strip.rows + 2 * border + 3) & ~3u;
+            id<MTLCommandBuffer> command = [nativeQueue commandBuffer];
+            id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+            if (!encoder) return false;
+            bool ready = true;
+            [encoder setBuffer:samples offset:start atIndex:0];
+            [encoder setBuffer:kept offset:0 atIndex:1];
+            ready &= cleanPass(encoder, &strip, "cleanRead", @[light, strength], wide, tall);
+            if (begin + strip.core < h) {
+                // This strip has read what it needs. Save what it will change.
+                [encoder endEncoding];
+                id<MTLBlitCommandEncoder> blit = [command blitCommandEncoder];
+                const uint32_t save = MIN(begin + strip.core, above);
+                [blit copyFromBuffer:samples sourceOffset:start + (begin + strip.core - save) * line toBuffer:kept destinationOffset:0 size:save * line];
+                [blit endEncoding];
+                encoder = [command computeCommandEncoder];
+                if (!encoder) return false;
+                [encoder setBuffer:samples offset:start atIndex:0];
+            }
+            ready &= cleanPass(encoder, &strip, "cleanSearch", @[light, strength, out], (w + 1) / 2, (strip.rows + 1) / 2);
+            ready &= cleanPass(encoder, &strip, "cleanBorder", @[out], wide, tall);
+            ready &= cleanPass(encoder, &strip, "cleanClear", @[back], wide, tall);
+            for (uint32_t i = 0; i < 16; ++i) {
+                strip.shift[0] = i % 4;
+                strip.shift[1] = i / 4;
+                ready &= cleanPass(encoder, &strip, "cleanDetail", @[light, out, back], (w + 3) / 4 + 1, (strip.rows + 3) / 4 + 1);
+            }
+            ready &= cleanPass(encoder, &strip, "cleanAdd", @[back, out], wide, tall);
+            ready &= cleanPass(encoder, &strip, "cleanBorder", @[back], wide, tall);
+            ready &= cleanPass(encoder, &strip, "cleanDown", @[light, back, low], wide / 4, tall / 4);
+            ready &= cleanPass(encoder, &strip, "cleanBlur", @[low, blurred], wide / 4, tall / 4);
+            strip.down = 1;
+            ready &= cleanPass(encoder, &strip, "cleanBlur", @[blurred, low], wide / 4, tall / 4);
+            ready &= cleanPass(encoder, &strip, "cleanGreens", @[back, across], wide, tall);
+            ready &= cleanPass(encoder, &strip, "cleanWrite", @[back, across, low], w, strip.core);
+            [encoder endEncoding];
+            if (!ready || !completed(command, "Clean")) return false;
+        }
+        return true;
+    }
+}
+
 bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_t columns, size_t rows,
                    const void *map, size_t mapBytes, uint32_t features, bool *valid) {
     @autoreleasepool {
@@ -418,7 +523,6 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             const uint32_t empty[5 + 17 + 2] = {0};
             [encoder setBytes:empty length:sizeof(empty) atIndex:6];
         }
-        [encoder setBuffer:picture->buffers[2] offset:0 atIndex:4];
         for (size_t i = 0; i < count; ++i) {
             const Pass *pass = &passes[i];
             id<MTLComputePipelineState> state = pipeline(pass);
@@ -432,6 +536,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             [encoder setComputePipelineState:state];
             for (unsigned j = 0; j < 4; ++j)
                 [encoder setBuffer:picture->buffers[pass->slots[j]] offset:(j == 1 ? pass->secondOffset : 0) atIndex:j];
+            [encoder setBuffer:picture->buffers[2] offset:pass->table atIndex:4];
             [encoder setBytes:pass->parameters length:sizeof(pass->parameters) atIndex:5];
             [encoder setBytes:pass->origin length:sizeof(pass->origin) atIndex:7];
             [encoder dispatchThreads:MTLSizeMake(pass->extent[0], pass->extent[1], 1)
@@ -456,6 +561,14 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
 // The light of the whole photo, for a section of it.
 void sg_metal_lend(void *handle, void *whole) {
     ((__bridge SGPreview *)handle)->buffers[11] = ((__bridge SGPreview *)whole)->buffers[8];
+}
+
+// The photo's cleaned frame beside its own, with its means.
+void sg_metal_pair(void *handle, void *clean) {
+    SGPreview *picture = (__bridge SGPreview *)handle;
+    SGCamera *camera = (__bridge SGCamera *)clean;
+    picture->buffers[12] = camera->samples;
+    picture->buffers[13] = camera->means;
 }
 
 // Keep the 8 × 8 means from metering for changes to colour noise.

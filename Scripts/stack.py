@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Check how much stack the engine can need to open a photo.
+"""Check how much stack the engine needs to prepare RAW photos.
 
     Scripts/stack.py PROGRAM [KB]
 
 Photos are read on worker threads, which macOS gives 512 KB, and a frame that
 is too large ends the app. Tests only reach the paths of the files they have.
-This adds up the frames of every path under sg_raw_prepare in the machine code
-of a linked program, so it knows all cameras. Calls into macOS count as nothing.
+This adds up the frames under each RAW entry point listed below in
+the machine code of a linked program, so it knows all cameras. Calls into macOS
+count as nothing.
 """
 import re
 import subprocess
 import sys
 
 LIMIT = 128
-ROOT = "_sg_raw_prepare"
+ROOTS = {"_sg_raw_prepare": "Opening a photo", "_sg_raw_clean": "Cleaning it of noise",
+         "_sg_raw_restore": "Restoring a preview", "_sg_raw_colour": "Reducing colour noise",
+         "_sg_raw_reduce": "Reducing a photo"}
 
 
 def run(*command):
@@ -76,14 +79,18 @@ def main():
     program, limit = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else LIMIT
     sys.setrecursionlimit(10000)
     names, addresses, frame, calls = functions(program)
-    total, path = deepest(addresses[ROOT], frame, calls)
-    print(f"Opening a photo takes up to {total / 1024:.0f} KB of stack, {limit} allowed")
-    if total <= limit * 1024:
-        return 0
-    for f in path:
-        print(f"{frame[f]:8} {names[f]}")
-    print("Move the largest to the heap. Workers have 512 KB for this and everything above it.")
-    return 1
+    over = False
+    for root, work in ROOTS.items():
+        total, path = deepest(addresses[root], frame, calls)
+        print(f"{work} takes up to {total / 1024:.0f} KB of stack, {limit} allowed")
+        if total <= limit * 1024:
+            continue
+        over = True
+        for f in path:
+            print(f"{frame[f]:8} {names[f]}")
+    if over:
+        print("Move the largest to the heap. Workers have 512 KB for this and everything above it.")
+    return over
 
 
 if __name__ == "__main__":

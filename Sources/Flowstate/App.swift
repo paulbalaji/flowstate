@@ -405,7 +405,7 @@ struct Workspace: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if state.full || lib.comparison != nil || lib.onTransferPage || lib.presetTrial != nil, let notice = lib.project.saves.notice {
+            if state.full || lib.comparison != nil || lib.onTransferPage || lib.presetTrial != nil, let notice = lib.saveNotice {
                 Text(notice).font(.system(size: Style.small)).padding(6)
                     .modifier(PanelSurface(kind: .floating)).padding(choice.panelGap).allowsHitTesting(false)
             }
@@ -848,7 +848,7 @@ struct Workspace: View {
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
-            if let notice = lib.project.saves.notice {
+            if let notice = lib.saveNotice {
                 Text(notice).fixedSize()
             } else if lib.exportProgress == nil, lib.waitingForDrive == nil {
                 let message = message
@@ -1366,7 +1366,11 @@ struct Workspace: View {
                 focusPhoto()
                 undoCancels = true
             } else if !event.isARepeat { undoCancels = false }
-            if undoCancels || lib.project.saves.paused { return true }
+            if undoCancels { return true }
+            if lib.project.saves.paused {
+                if !event.isARepeat { lib.skippedUndo(redo: event.modifierFlags.contains(.shift)) }
+                return true
+            }
             // The menu gets its Undo back a moment after Try closes. A key in between would be lost.
             if lib.appliedTrial != nil, !lib.presenting, !event.modifierFlags.contains(.shift),
                let undo = lib.undo, undo.canUndo, lib.projectWait == nil {

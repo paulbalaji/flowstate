@@ -106,6 +106,7 @@ extension Checks {
         fields["url"] = folder.appending(path: "Offline.dng").absoluteString
         fields["camera"] = "iPhone 18 Pro"
         var phone = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        try expect(phone.format == "DNG", "iPhone ProRAW uses the DNG format offline")
         phone.edits = .rawDefaults
         phone.edits.exposure = 0.7
         var crop = phone.copyVersion()
@@ -142,7 +143,7 @@ extension Checks {
     private static func updateListChecks(_ root: URL) async throws {
         struct Example {
             let version: Int, raw: Bool, name: String, listed: Bool
-            var profile: String?, snapshot = false, change: (inout Edits) -> Void = { _ in }
+            var profile: String?, snapshot = false, iso: Double?, raf: Bool, change: (inout Edits) -> Void = { _ in }
         }
         func finish(_ settings: [WritableKeyPath<FinishingEdits, Double>: Double], _ crop: CropFraming? = nil) -> (inout Edits) -> Void {
             { edits in
@@ -169,8 +170,8 @@ extension Checks {
         }
         let inset = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 0), right = CropFraming(rect: [0.5, 0.3, 0.95, 0.8], angle: 0)
         var examples = [Example]()
-        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, snapshot: Bool = false, _ change: @escaping (inout Edits) -> Void = { _ in }) {
-            examples += kinds.map { Example(version: version, raw: $0, name: name, listed: listed, profile: profile, snapshot: snapshot, change: change) }
+        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, snapshot: Bool = false, iso: Double? = 100, raf: Bool = false, _ change: @escaping (inout Edits) -> Void = { _ in }) {
+            examples += kinds.map { Example(version: version, raw: $0, name: name, listed: listed, profile: profile, snapshot: snapshot, iso: iso, raf: raf, change: change) }
         }
         let raw = [true], jpeg = [false], both = [true, false]
         // 0.1.0 drew finished pictures with Core Image.
@@ -271,8 +272,11 @@ extension Checks {
         try fixture(at: source, stripes: false)
         let finished = try await Imaging(previews: folder).ingest(source)
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finished)) as? [String: Any] ?? [:]
-        fields["url"] = folder.appending(path: "listed.dng").absoluteString
+        // Unlike DNG and ARW, an untouched CR3 at low ISO should stay off the v11 list.
+        fields["url"] = folder.appending(path: "listed.cr3").absoluteString
         let camera = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        fields["url"] = folder.appending(path: "listed.raf").absoluteString
+        let fuji = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         // Saved by 0.12.0 after moving Colour Noise from 25 to zero by hand.
         let saved = #"{"centerY":0.5,"crop":"Original","lens":true,"centerX":0.5,"contrast":1,"turns":0,"exposure":0,"warmth":0,"saturation":1}"#
         var off = camera
@@ -321,7 +325,7 @@ extension Checks {
         add(9, jpeg, "no edits", false)
         add(9, jpeg, "lower Exposure", false) { $0.exposure = -1 }
         // 0.16.0
-        add(10, both, "no edits", false)
+        add(10, both, "no edits at ISO 100", false, iso: 100)
         add(10, both, "Saturation", true) { $0.saturation = 1.4 }
         add(10, both, "lower Saturation", true) { $0.saturation = 0.7 }
         add(10, both, "mask Saturation", true, mask(#""saturation":40"#))
@@ -335,6 +339,49 @@ extension Checks {
         add(10, both, "disabled mask", false, mask(#""saturation":-30"#, options: #""enabled":false,"#))
         add(10, both, "Saturation in a snapshot", true, snapshot: true) { $0.saturation = 1.2 }
         add(10, both, "mask Saturation in a snapshot", true, snapshot: true, mask(#""saturation":40"#))
+        add(10, both, "Edge mask alone", false, finish([\.masking: 50]))
+        add(10, both, "positive sharpening", true, finish([\.sharpen: 1]))
+        add(10, raw, "Noise and sharpening", true, finish([\.luminance: 30, \.sharpen: 50]))
+        add(10, both, "local sharpening", true, mask(#""sharpness":25"#))
+        add(10, both, "disabled sharpening", false, mask(#""sharpness":25"#, options: #""enabled":false,"#))
+        add(10, both, "sharpening only in a snapshot", true, snapshot: true, finish([\.sharpen: 25]))
+        add(10, raw, "Noise", true, finish([\.luminance: 10]))
+        add(10, raw, "Noise in a mask", true, mask(#""noise":30"#))
+        add(10, raw, "a mask that could only take Noise away", false, mask(#""noise":-30"#))
+        add(10, raw, "Colour Noise", false, finish([\.chroma: 100]))
+        add(10, raw, "Exposure in a mask", false, mask(#""exposure":1"#))
+        add(10, raw, "Noise off at ISO 400", false, iso: 400)
+        add(10, raw, "Noise off at ISO 401", true, iso: 401)
+        add(10, raw, "Noise off without ISO", true, iso: nil)
+        add(10, raw, "RAF without ISO", false, iso: nil, raf: true)
+        add(10, jpeg, "without ISO", false, iso: nil)
+        add(10, raw, "Noise at ISO 6,400", true, iso: 6_400, finish([\.luminance: 10]))
+        add(10, raw, "RAF at ISO 6,400", false, iso: 6_400, raf: true)
+        add(10, jpeg, "ISO 6,400", false, iso: 6_400)
+        add(10, jpeg, "Noise", false, finish([\.luminance: 10]))
+        add(10, raw, "Noise only in a snapshot", true, snapshot: true, finish([\.luminance: 10]))
+        add(10, raw, "Saturation and Noise", true) {
+            $0.saturation = 1.4
+            $0.finishing = FinishingEdits()
+            $0.finishing?.luminance = 50
+        }
+        fields["url"] = folder.appending(path: "offline.DNG").absoluteString
+        fields["exif"] = ["iso": 75]
+        var dng = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        dng.rendering = Rendering(version: 10)
+        fields["url"] = folder.appending(path: "offline.arw").absoluteString
+        fields["camera"] = "ILCE-7"
+        fields["exif"] = ["iso": 100] // Test the ARW rule on its own, without the missing ISO rule.
+        var sony = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        sony.rendering = Rendering(version: 10)
+        var sharpened = sony.copyVersion()
+        finish([\.luminance: 30, \.sharpen: 25])(&sharpened.edits)
+        let offline = folder.appending(path: "Offline.flowstate")
+        try Project.open(offline, cache: folder, create: true, rendering: 10).save([sony, sharpened, dng])
+        let db = try Project.open(offline, cache: folder)
+        _ = try db.loadUpdated()
+        try expect(db.upgrade?.slots == [0, 1, 2] && db.upgrade?.count == 3,
+                   "After update lists each offline ARW and the untouched ISO 75 DNG once")
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
@@ -345,7 +392,8 @@ extension Checks {
         for target in [8, Rendering.current] {
             let examples = examples.filter { ($0.version < 8) == (target == 8) }
             let photos = examples.enumerated().map { index, example in
-                var photo = example.raw ? camera : finished
+                var photo = example.raf ? fuji : example.raw ? camera : finished
+                if let iso = example.iso { photo.exif = CameraSettings(serial: nil, focalLength: nil, aperture: nil, iso: iso, shutter: nil) }
                 photo.virtualCopy = "\(index)"
                 photo.edits = Edits()
                 example.change(&photo.edits)

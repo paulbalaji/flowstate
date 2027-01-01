@@ -415,7 +415,9 @@ const Guide = struct {
         if (self.shadows.cells.len != 0) {
             inline for (0..n) |i| {
                 const v = @min(all(top), @max(all(0), RGB{ values[0][i], values[1][i], values[2][i] }));
-                const y = sum(v * self.weights);
+                // A negative blue weight can otherwise switch off the shadow
+                // correction as a noisy cell crosses zero luminance.
+                const y = self.lightOf(v);
                 if (y > 0) {
                     const patch = self.shadows.at(@floatFromInt((pos + i) % self.w), @floatFromInt((pos + i) / self.w));
                     const pixel: RGB = @floatFromInt(self.scale.openRgb(src[i]));
@@ -489,6 +491,23 @@ pub const Calibration = struct {
             .rate = all(1) / @max(all(1e-9), @max(shot, read / all(4096))),
         };
     }
+    /// For the frame from the cleaned mosaic. Next to nothing of it is cut off
+    /// at black, so its table leaves every mean as it is. The shadow cells
+    /// stay: at the highest ISOs a cast in the blacks is left even there.
+    pub fn cleaned(cal: Calibration, allocator: std.mem.Allocator) !Calibration {
+        var own = cal;
+        if (!cal.high) return own;
+        inline for (&own.clips, 0..) |*clip, c| clip.* = .init(cal.shot[c], cal.read[c], 0);
+        if (cal.shadows.len == 0) return own;
+        own.shadows = &.{};
+        var entries: Table = undefined;
+        const head = own.table(&entries);
+        // The cells carry the table in front of them.
+        own.shadows = try allocator.dupe(shadow.Cell, cal.shadows);
+        @memcpy(std.mem.sliceAsBytes(own.shadows[0..shadow.header]), head);
+        return own;
+    }
+
     // The wider pass needs the detail estimates from the residual stage.
     pub fn jointStrength(cal: *const Calibration) f32 {
         return if (cal.high) cal.read_strength else 0;
@@ -742,6 +761,26 @@ test "a freckle stands out from noise that leaves no spots on the skin around it
     }
     try std.testing.expect(kept > 0.75);
     try std.testing.expect(spots < 20);
+}
+
+test "a blue noise spike with negative luminance still gets the shadow colour" {
+    const t = std.testing;
+    const w = 16;
+    const original: [w * w][3]u16 = @splat(.{ 0, 0, 2000 });
+    const model = noise.Model{ .a = @splat(0.01), .b = @splat(0.00045) };
+    var cal = Calibration.init(model, .{ 0.62, 0.9, -0.38 }, .{ 0.5, 1, 0.625 }, 102400).?;
+    // The signed measurements before black subtraction say this cell is grey.
+    var cells: [shadow.header + 1]shadow.Cell = undefined;
+    var table: Calibration.Table = undefined;
+    @memcpy(std.mem.sliceAsBytes(cells[0..shadow.header]), cal.table(&table));
+    cells[shadow.header] = .{ cal.neutral[0], cal.neutral[1], cal.neutral[2], 1 };
+    cal.shadows = &cells;
+    const pixels = (try apply(t.allocator, wrap(&original), .{}, w, &cal, &.{ .chroma = 25 }, null)).?;
+    defer t.allocator.free(pixels);
+    for (bare(pixels)) |p| {
+        try t.expect(p[1] > 0);
+        try t.expect(p[2] < 400);
+    }
 }
 
 test "a violet lamp keeps its light through colour noise reduction at low and high ISO" {

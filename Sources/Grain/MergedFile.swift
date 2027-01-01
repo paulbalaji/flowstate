@@ -72,7 +72,7 @@ extension Imaging {
             for (index, photo) in photos.enumerated() {
                 try Task.checkCancellation()
                 try await withPhoto(photo, .importing) {
-                    var original = try await Self.verifiedOriginal(photo, limit: photo.isRaw ? nil : Int(memory / 4))
+                    var original = try await engine.read(photo, limit: photo.isRaw ? nil : Int(memory / 4))
                     try Task.checkCancellation()
                     let frame = try open(photo, original)
                     // The new photo copies its time from here.

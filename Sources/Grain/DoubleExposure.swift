@@ -219,7 +219,7 @@ extension Imaging {
         do {
             return try await withPhoto(photo, .importing) {
                 try Task.checkCancellation()
-                let frame = try exposed(photo, await Self.verifiedOriginal(photo, limit: photo.isRaw ? nil : Int(memory / 4)))
+                let frame = try exposed(photo, await engine.read(photo, limit: photo.isRaw ? nil : Int(memory / 4)))
                 try Task.checkCancellation()
                 return try read(frame)
             }

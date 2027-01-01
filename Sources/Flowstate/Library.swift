@@ -59,12 +59,13 @@ final class Library {
     private var selectedIDs = Set<Photo.ID>()
     var selected: Set<Photo.ID> {
         get { selectedIDs }
-        set {
-            selectedRange = false
-            selectionRevision += 1
-            if newValue != selectedIDs { finishTyping() }
-            selectedIDs = newValue
-        }
+        set { setSelection(newValue, keepTyping: false) }
+    }
+    private func setSelection(_ ids: Set<Photo.ID>, keepTyping: Bool) {
+        selectedRange = false
+        selectionRevision += 1
+        if !keepTyping && ids != selectedIDs { finishTyping() }
+        selectedIDs = ids
     }
     @ObservationIgnored var appliedPreset: AppliedPreset?
     @ObservationIgnored var gridPosition: Double?
@@ -665,12 +666,16 @@ final class Library {
 
     // Menus care only when a drag starts or ends.
     private(set) var drafting = false
+    // The original is read for Noise as soon as a drag needs it.
+    private(set) var draftMixed = false
     var draft: Photo? {
         didSet {
             if oldValue?.digest != draft?.digest, draft == nil || draft?.edits.masks != nil {
                 viewer.trackBrushDrag(job == nil && !conserveMemory ? draft?.digest : nil)
             }
             if (oldValue == nil) != (draft == nil) { drafting = draft != nil }
+            let mixed = draft?.edits.cameraNoise.mixed == true
+            if mixed != draftMixed { draftMixed = mixed }
             if draft == nil { heal.staged = nil }
         }
     }
@@ -979,6 +984,7 @@ final class Library {
             exportedFolder = nil
             reportedMissing = []
             settingsNotice = nil
+            skippedEdit = false
             statusIsAboutEdit = editing
             if !editing { otherStatus = status }
         }
@@ -998,6 +1004,7 @@ final class Library {
         }
     }
     /// Undo and Redo take back what such a message says, so it goes with them. Anything else on the line stays.
+    @ObservationIgnored private var skippedEdit = false
     @ObservationIgnored private var statusIsAboutEdit = false
     @ObservationIgnored private var otherStatus = "Ready"
     @ObservationIgnored private var editing = false
@@ -1111,7 +1118,7 @@ final class Library {
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) async throws -> Bool {
         guard !updates.isEmpty else { return false }
-        try await Project.Saves.verifyDNG(updates)
+        let updates = await Project.Saves.verifiedDNG(updates)
         guard !closed, !Task.isCancelled else { return false }
         let slots = photos.indices.filter { updates[photos[$0].url] != nil }
         let changes = try project.saves.dng(updates, for: slots.map { photos[$0] })
@@ -1156,6 +1163,14 @@ final class Library {
         if scope == .unavailable { refresh() }
     }
 
+    /// A drag of Noise that can't change the photo without its drive. Nobody saw its value, so it
+    /// goes back as with Escape. The monitor only looks after a drag.
+    func losesOriginal(_ photo: Photo) {
+        guard let draft, draft.id == photo.id, draft.edits.cameraNoise != active?.edits.cameraNoise, !originalOffline else { return }
+        cancelSlider(holdingKeys: true)
+        showOriginalIssues(originalIssues.merging([photo.url: .offline]) { $1 }, complete: false)
+    }
+
     private func indexAvailability() {
         let issues = originalIssues
         let missing = photos.indices.filter { issues[photos[$0].url] != nil }
@@ -1185,20 +1200,31 @@ final class Library {
         let digest: String
         let issue: OriginalIssue?
         let colour: RawColour
+        /// The first use of Noise needs the original again, the next ones don't.
+        let mixed: Bool
     }
     var engineRequest: EngineRequest? {
         guard comparison == nil, develop || (loupe && !stepping), let photo = active, photo.isRaw, !photo.needsDetails else { return nil }
-        return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo), colour: photo.edits.rawColour)
+        return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo), colour: photo.edits.rawColour,
+                             mixed: draftMixed || photo.edits.cameraNoise.mixed)
     }
     // Nil while preparing.
-    private(set) var engineState: (request: EngineRequest, state: EngineState?, savedProfile: Bool)?
+    // With a camera frame on show, only its noise is still being worked on.
+    private(set) var engineState: (request: EngineRequest, state: EngineState?, savedProfile: Bool, cleaning: Bool)?
 
     func prepareEngine() async {
-        guard let request = engineRequest, let photo = active else {
+        guard let request = engineRequest, let photo = draftMixed ? draft : active else {
             engineState = nil
             return
         }
-        engineState = (request, nil, false)
+        let cleaning = viewer.engine.frame(photo.digest) != nil
+        // The photo stays as it is meanwhile. Say so only if that takes a moment.
+        if !cleaning { engineState = (request, nil, false, false) }
+        let sign = cleaning ? Task {
+            try await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled, engineRequest == request { engineState = (request, nil, false, true) }
+        } : nil
+        defer { sign?.cancel() }
         do {
             if viewer.hasEngineFrame(photo) {
                 try resolveBalances(for: photo.digest)
@@ -1212,7 +1238,8 @@ final class Library {
             try Task.checkCancellation()
             guard engineRequest == request else { return }
             if state == .ready { try resolveBalances(for: photo.digest) }
-            engineState = (request, state, saved)
+            sign?.cancel()
+            engineState = (request, state, saved, cleaning)
             originalRevision &+= 1
         } catch is CancellationError { return }
         catch { self.error = error.localizedDescription }
@@ -1612,7 +1639,9 @@ final class Library {
             return
         }
         let retained = model.positions(selected, visible: true)
-        if retained.count != selected.count, finishTyping() { refresh(); return }
+        // A reconnected neighbour can leave this folder without changing the target of a slider.
+        let keepTyping = retained.count != selected.count && keyboard.entry != nil && !autoSync && retained.contains { visible[$0].id == current }
+        if retained.count != selected.count, !keepTyping, finishTyping() { refresh(); return }
         // Finish on the old selection before a filter removes the active photo.
         if retained.count != selected.count, heal.drag != nil || heal.staged != nil || masking && (masks.dragging || masks.sliding) {
             guard keepTool() else { return }
@@ -1626,7 +1655,7 @@ final class Library {
                 current = photos[top].id
                 next.insert(photos[top].id)
             }
-            selected = next
+            setSelection(next, keepTyping: keepTyping)
         }
         reconcileAnchor()
     }
@@ -1737,6 +1766,7 @@ final class Library {
         if !parts.isEmpty {
             if !reconnecting.isEmpty { edited() }
             status = parts.joined(separator: " ")
+            skippedEdit = message.isEmpty && count.files > 0
         }
     }
 
@@ -2292,6 +2322,7 @@ final class Library {
             burstOffer = nil
             let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
             try save(changed)
+            if editsOnly && skippedEdit { unsay(status) }
             if let inverse {
                 inverses.add(inverse)
                 let pending = changed.contains(where: \.needsDetails) ? inverse : nil
@@ -2367,6 +2398,19 @@ final class Library {
     @ObservationIgnored private let pendingUndo = NSHashTable<PhotoModel.Inverse>.weakObjects()
     @ObservationIgnored private let inverses = NSHashTable<PhotoModel.Inverse>.weakObjects()
 
+    private static let undoSkipped = "Undo skipped while saving. Try again."
+    private static let redoSkipped = "Redo skipped while saving. Try again."
+
+    var saveNotice: String? {
+        project.saves.notice ?? (status == Self.undoSkipped || status == Self.redoSkipped ? status : nil)
+    }
+
+    // Saving can finish before the next frame. Keep the refusal until the person retries.
+    func skippedUndo(redo: Bool) {
+        edited()
+        status = redo ? Self.redoSkipped : Self.undoSkipped
+    }
+
     func clearUndo() {
         undo?.removeAllActions(withTarget: self)
         for action in pendingUndo.allObjects { undo?.removeAllActions(withTarget: action) }
@@ -2404,6 +2448,7 @@ final class Library {
                 do {
                     if projectChange, let reason = library.projectWait { throw Failure(reason) }
                     try action(library)
+                    if library.sampling { library.endTools() }
                     library.editCheck &+= 1
                 } catch { library.error = error.localizedDescription }
                 guard library.message != nil, let undo = library.undo else {
@@ -2629,6 +2674,7 @@ final class Library {
             if let mark = exporting.removeValue(forKey: old.id) { exporting[updated.id] = mark }
             (relinked[old.id], before[old.id]) = (updated, old)
             moved.append(i)
+            viewer.engine.checked(updated.url)
             moveUnread(old, to: updated)
             photos[i] = updated
         }

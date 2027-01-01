@@ -161,8 +161,13 @@ pub fn noiseReduced(data: []const u8) bool {
     return word(bytes, root.order) > 0 and word(bytes, root.order) == word(bytes[4..], root.order);
 }
 
-/// Without `decoded` it refuses the same files and gives back a frame without pixels.
-pub fn read(data: []const u8, json: []const u8, comptime decoded: bool) !Prepared {
+/// Refuses the same files as `read`, without decoding a pixel. Its frame stays off the decoder's stack.
+pub noinline fn check(data: []const u8, json: []const u8) !void {
+    var frame: Prepared = undefined;
+    try read(data, json, &frame, false);
+}
+
+pub inline fn read(data: []const u8, json: []const u8, frame: *Prepared, comptime decoded: bool) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const camera = std.json.parseFromSliceLeaky(Camera, arena.allocator(), json, .{ .ignore_unknown_fields = true }) catch return error.InvalidDirectory;
@@ -171,13 +176,10 @@ pub fn read(data: []const u8, json: []const u8, comptime decoded: bool) !Prepare
     const root = try tiff.Ifd.root(data);
     const noise = @import("raw_noise.zig").fromDng(root) catch return error.InvalidDirectory;
     const reader = @import("dng_reader.zig");
-    var frame = if (decoded) try reader.prepare(root, null) else try reader.inspect(root);
+    frame.* = if (decoded) try reader.prepare(root, null) else try reader.inspect(root);
     frame.noise = noise;
-    camera.apply(&frame) catch |err| {
-        @import("pages.zig").discard(std.heap.page_allocator, frame.colour.storage);
-        return err;
-    };
-    return frame;
+    // The caller releases the frame even if the camera record is invalid.
+    try camera.apply(frame);
 }
 
 /// The camera of a double exposure.
@@ -637,10 +639,18 @@ test "a panorama develops like the photos of every camera it was made from" {
         var joined: ?*Prepared = null;
         var w: usize = 0;
         var h: usize = 0;
+        if (body == .q3) {
+            // Reject an unknown camera after allocating the DNG pixels.
+            const at = (std.mem.indexOf(u8, data, "\"q3\"") orelse return error.MissingCamera) + 1;
+            data[at] = 'x';
+            try t.expect(develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &joined, &w, &h) != 0);
+            data[at] = 'q';
+        }
         try t.expectEqual(0, develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &joined, &w, &h));
         defer develop.sg_raw_release(joined);
         try t.expectEqual([2]usize{ edge, edge }, .{ w, h });
         try t.expectEqual(body, std.meta.activeTag(joined.?.model));
+        try t.expect(!develop.sg_raw_cleans(joined.?));
         try t.expectEqual(frame.estimated_profile, joined.?.estimated_profile);
         for (joined.?.noise.?.a, [3]f64{ 0.0005, 0.001, 0.0015 }) |a, half| try t.expectApproxEqAbs(half, a, 1e-9);
         // Black is measured in the picture. It has its own checks.

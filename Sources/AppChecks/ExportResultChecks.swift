@@ -391,7 +391,7 @@ enum ExportResultRun: String { case formats, conflicts, stops }
     withUnsafeBytes(of: UInt32(rated.count).littleEndian) { rated.replaceSubrange(4..<8, with: $0) }
     try (rated + directory).write(to: raw.url, options: .atomic)
     try manager.moveItem(at: originals.appending(path: solo.name), to: solo.url)
-    try actions.press("Check Originals")
+    try pressCheckOriginals(lib, using: actions.press)
     try waitFor("Check Originals did not accept the DNG rating") {
         !lib.checkingOriginals && lib.originalIssues[raw.url] == nil && lib.originalIssues[solo.url] == nil
             && lib.photos.contains { $0.id == raw.id && $0.digest != raw.digest && $0.dngDigest == raw.dngDigest }

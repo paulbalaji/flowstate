@@ -9,6 +9,12 @@ package struct Failure: LocalizedError {
     package init(_ message: String) { errorDescription = message }
 }
 
+/// Work on a photo that opened didn’t end. It says nothing about the original, so editing goes on.
+struct Unfinished: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
 package enum Crop: String, CaseIterable, Codable, Sendable {
     case original = "Original", square = "1:1"
     case classic = "3:2", classicPortrait = "2:3"
@@ -1327,8 +1333,12 @@ extension Project.Saves {
     // The audit may have finished while the writer was busy. Recheck the
     // file before accepting its digest, then treat a disconnect like any
     // other original going offline after an edit.
-    @concurrent package static func verifyDNG(_ updates: [URL: OriginalAudit.Update]) async throws {
-        try Project.checkFiles(updates)
+    @concurrent package static func verifiedDNG(_ updates: [URL: OriginalAudit.Update]) async -> [URL: OriginalAudit.Update] {
+        updates.filter { _, update in
+            guard let stamp = update.stamp else { return true }
+            // Leave missing or changed files for the next folder check.
+            return (try? FileStamp.original(at: update.url)) == stamp
+        }
     }
 
     package func dng(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {

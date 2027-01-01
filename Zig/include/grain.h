@@ -78,6 +78,29 @@ int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *opt
 uint16_t sg_dng_orientation(const sg_raw_frame *frame);
 // Static explanation for a DNG refusal, or NULL for another status.
 const char *sg_raw_problem(int32_t status);
+// The same photo from its mosaic without the noise, only for sg_noise below.
+// Pass the bytes given to sg_raw_prepare. Keep source alive until
+// sg_raw_release(*out). *out stays NULL for a file without a Bayer mosaic. Returns
+// 9 once cancelled says so, which it is asked before the samples are cleaned.
+int32_t sg_raw_clean(const sg_raw_frame *source, const uint8_t *bytes, size_t len, bool (*cancelled)(void), sg_raw_frame **out);
+bool sg_raw_cleans(const sg_raw_frame *frame);
+struct sg_masks;
+// Noise mixes the cleaned photo into the other one. Masks can add to amount or
+// take away from it. The last three are Colour Noise.
+typedef struct {
+    const sg_raw_frame *clean;
+    float amount;
+    struct sg_masks *masks;
+    float colour, detail, smoothness;
+} sg_noise;
+// Mix into a frame that nobody else holds, after Colour Noise and before
+// repairs. After a failure only release it.
+int32_t sg_raw_mix(sg_raw_frame *frame, const sg_noise *noise);
+// Reduce the photo so that sg_raw_stage can draw any setting of Noise.
+int32_t sg_raw_reduce_stages(const sg_raw_frame *source, size_t width, size_t height,
+                             const sg_noise *noise, sg_raw_frame **out);
+// Keep source alive until sg_raw_release(*out).
+int32_t sg_raw_stage(const sg_raw_frame *source, float amount, struct sg_masks *masks, sg_raw_frame **out);
 // Filter native colour before reducing or rendering. Keep source alive until
 // sg_raw_release(*out). Pass zero chroma in subsequent Develop settings.
 int32_t sg_raw_colour(const sg_raw_frame *source, float amount, float detail, float smoothness, sg_raw_frame **out);
@@ -273,7 +296,8 @@ sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *r
 // owner draws local edits. Keep the handle alive until both finish.
 bool sg_guides_complete(sg_guides *guides, const sg_raw_settings *raw);
 // fit is the whole photo, reduced. Glow needs it, everything else ignores it.
-bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, sg_preview *fit, void *target);
+// Pass noise as for sg_preview_section.
+bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, sg_preview *fit, const sg_noise *noise, void *target);
 bool sg_guides_render(sg_guides *guides, const sg_raw_settings *raw, uint16_t *output);
 void sg_guides_release(sg_guides *guides);
 // A live section borrows the original for the lifetime of the preview. rect is
@@ -281,8 +305,8 @@ void sg_guides_release(sg_guides *guides);
 bool sg_preview_local(const sg_develop_settings *edits);
 sg_preview *sg_preview_region(const sg_raw_frame *frame, sg_region rect);
 // Draw that section. fit is the whole photo, reduced. Only Glow needs it.
-// Pass amount, detail and smoothness only when the RAW colour changes.
-bool sg_preview_section(sg_preview *section, const sg_raw_settings *settings, sg_preview *fit, const float noise[3], void *target);
+// Pass noise only when it differs from the frame's own.
+bool sg_preview_section(sg_preview *section, const sg_raw_settings *settings, sg_preview *fit, const sg_noise *noise, void *target);
 
 // Decode opaque ProPhoto samples once into the prepared input. False for
 // transparency. Draw into a caller-owned, writable RGBA16Unorm MTLTexture

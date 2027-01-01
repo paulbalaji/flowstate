@@ -1098,7 +1098,9 @@ enum TransformRun: String {
             _ = lib.select(ids)
             try nextTurn("Preset recipients")
             try stage.click("Auto Sync")
-            try stage.click(route == .saved ? own.name : route == .scale ? partial.name : route == .crop ? crop.name : full.name)
+            let preset = route == .saved ? own.name : route == .scale ? partial.name : route == .crop ? crop.name : full.name
+            try waitFor("No \(preset) after Auto Sync") { lib.autoSync && stage.spoken.frame(preset).width > 0 }
+            try stage.click(preset)
         }
         try nextTurn("Save \(route)")
         let saved = try edits(lib)

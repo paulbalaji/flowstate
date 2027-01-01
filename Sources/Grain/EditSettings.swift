@@ -11,7 +11,7 @@ extension Edits {
     ]
 
     // The curve points live only for the call. Edge 0 keeps the original size.
-    package func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false, prepared: MaskSet? = nil,
+    package func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false, mixed: Bool = false, prepared: MaskSet? = nil,
                                _ body: (UnsafePointer<sg_develop_settings>) throws -> T) throws -> T {
         var settings = sg_develop_settings()
         sg_develop_defaults(&settings)
@@ -25,6 +25,8 @@ extension Edits {
         if let glow { settings.glow = glow.value }
         // RAW colour noise was removed on the sensor grid before the profile.
         if raw { settings.chroma = 0 }
+        // So was Noise, if the frame holds the cleaned mosaic.
+        if mixed { (settings.luminance, settings.noise_done) = (0, true) }
         var local: OpaquePointer?
         defer { sg_masks_release(local) }
         defer { withExtendedLifetime(prepared) {} }

@@ -134,8 +134,8 @@ pub const Layer = struct {
     height: usize,
     /// Linear camera values.
     pixels: []RGB,
-    /// 0 outside the photo, 1 too near its edge for a soft cut, 2 inside.
-    cover: []u8,
+    /// -1 on the rim, 0 outside the photo, 1 too near its edge for a soft cut, 2 inside.
+    cover: []i8,
     /// How sure it is that each channel is at the top of its range.
     cut: []RGB,
     /// Largest for the photo with the least exposure.
@@ -167,6 +167,20 @@ const Roll = struct {
     canvas: Canvas,
     neutral: RGB,
     layer: *Layer,
+    corners: []bool,
+
+    // A canvas pixel stands for a whole block in the result. Check each
+    // shared corner once, with both sizes since the proof rounds its height.
+    fn vertices(self: @This(), first: usize, end: usize) void {
+        const s = self.source;
+        const full = s.view(s.full[0], s.full[1]);
+        const small = s.view(s.width, s.height);
+        const stride = self.layer.width + 1;
+        for (first..end) |y| for (0..stride) |x| {
+            const ray = self.canvas.ray(number(self.layer.left + x) - 0.5, number(self.layer.top + y) - 0.5);
+            self.corners[y * stride + x] = full.contains(ray) and small.contains(ray);
+        };
+    }
 
     fn rows(self: @This(), first: usize, end: usize) void {
         const view = self.source.view(self.cols, self.lines);
@@ -180,7 +194,13 @@ const Roll = struct {
             self.layer.pixels[i] = @splat(0);
             const u, const v = view.at(self.canvas.ray(number(self.layer.left + x), number(self.layer.top + y))) orelse continue;
             const inside = @min(u, right - u, v, bottom - v);
-            if (inside < -0.5) continue;
+            const k = i + y;
+            const below = k + self.layer.width + 1;
+            const c = self.corners;
+            if (!(c[k] and c[k + 1] and c[below] and c[below + 1])) {
+                if (c[k] or c[k + 1] or c[below] or c[below + 1]) self.layer.cover[i] = -1;
+                continue;
+            }
             self.layer.cover[i] = if (inside < 1.5) 1 else 2;
             const cu = std.math.clamp(u, 0, right - 1e-6);
             const cv = std.math.clamp(v, 0, bottom - 1e-6);
@@ -207,9 +227,12 @@ pub fn roll(arena: Allocator, sources: []const Source, shade: f64, neutral: RGB,
         const box = canvas.bounds(s);
         layer.* = .{ .left = box[0], .top = box[1], .width = box[2] - box[0], .height = box[3] - box[1], .pixels = undefined, .cover = undefined, .cut = undefined, .gain = s.gain };
         layer.pixels = try arena.alloc(RGB, layer.width * layer.height);
-        layer.cover = try arena.alloc(u8, layer.width * layer.height);
+        layer.cover = try arena.alloc(i8, layer.width * layer.height);
         layer.cut = try arena.alloc(RGB, layer.width * layer.height);
-        const job = Roll{ .source = s, .shade = shade, .half = half, .cols = cols, .lines = lines, .canvas = canvas, .neutral = neutral, .layer = layer };
+        const corners = try arena.alloc(bool, (layer.width + 1) * (layer.height + 1));
+        defer arena.free(corners);
+        const job = Roll{ .corners = corners, .source = s, .shade = shade, .half = half, .cols = cols, .lines = lines, .canvas = canvas, .neutral = neutral, .layer = layer };
+        strips(job, layer.height + 1, @min(48, layer.height + 1), Roll.vertices);
         strips(job, layer.height, @min(48, layer.height), Roll.rows);
     }
     return layers;
@@ -695,7 +718,7 @@ pub fn owners(arena: Allocator, layers: []const Layer, canvas: Canvas, cancelled
     for ([_]bool{ false, true }) |cut| for (layers, held, 0..) |*layer, mine, i| {
         for (0..layer.height) |y| for (0..layer.width) |x| {
             const k = y * layer.width + x;
-            if (if (cut) mine[k] != 0 else layer.cover[k] != 0) labels[(layer.top + y) * canvas.width + layer.left + x] = @intCast(i);
+            if (if (cut) mine[k] != 0 else layer.cover[k] > 0) labels[(layer.top + y) * canvas.width + layer.left + x] = @intCast(i);
         };
     };
     for (0..layers.len) |j| for (0..j) |i| {
@@ -714,7 +737,7 @@ pub fn closest(arena: Allocator, layers: []const Layer, canvas: Canvas) ![]u8 {
     @memset(far, std.math.inf(f32));
     for (layers, 0..) |*layer, i| for (0..layer.height) |y| for (0..layer.width) |x| {
         const cover = layer.cover[y * layer.width + x];
-        if (cover == 0) continue;
+        if (cover <= 0) continue;
         const across = float(x) / float(layer.width) - 0.5;
         const down = float(y) / float(layer.height) - 0.5;
         const at = (layer.top + y) * canvas.width + layer.left + x;
@@ -729,9 +752,11 @@ pub fn closest(arena: Allocator, layers: []const Layer, canvas: Canvas) ![]u8 {
 /// The largest rectangle that some photo covers everywhere: left, top, right, bottom.
 pub fn rectangle(arena: Allocator, labels: []const u8, width: usize) ![4]usize {
     const heights = try arena.alloc(usize, width + 1);
+    defer arena.free(heights);
     @memset(heights, 0);
     const Start = struct { x: usize, height: usize };
     const stack = try arena.alloc(Start, width + 1);
+    defer arena.free(stack);
     var area: usize = 0;
     var box: [4]usize = undefined;
     for (0..labels.len / width) |y| {
@@ -758,10 +783,48 @@ pub fn rectangle(arena: Allocator, labels: []const u8, width: usize) ![4]usize {
     return box;
 }
 
+// At least one photo ends within this cell. If all 32 cover it,
+// testing the rays individually gives the same answer.
+pub const rim = std.math.maxInt(u32);
+
+pub fn holding(sources: []const Source, ray: align_.Vec, small: bool) u32 {
+    var mask: u32 = 0;
+    for (sources, 0..) |*s, i| {
+        const view = if (small) s.view(s.width, s.height) else s.view(s.full[0], s.full[1]);
+        if (view.contains(ray)) mask |= align_.bit(i);
+    }
+    return mask;
+}
+
+/// A neighbouring owner need not cover this pixel. Keep the eligible
+/// photos in one bit per source, only inside the final crop.
+pub fn coverage(arena: Allocator, layers: []const Layer, box: [4]usize) ![]u32 {
+    const left, const top, const right, const bottom = box;
+    const w = right - left;
+    const masks = try arena.alloc(u32, w * (bottom - top));
+    @memset(masks, 0);
+    for (layers, 0..) |layer, i| {
+        const bit = align_.bit(i);
+        for (0..layer.height) |y| {
+            const v = layer.top + y;
+            if (v < top or v >= bottom) continue;
+            for (0..layer.width) |x| {
+                const u = layer.left + x;
+                if (u < left or u >= right) continue;
+                const cover = layer.cover[y * layer.width + x];
+                if (cover != 0) masks[(v - top) * w + u - left] |= if (cover < 0) rim else bit;
+            }
+        }
+    }
+    return masks;
+}
+
 /// How much of a place a photo gives, 0 to 1. The shares of all photos add up
 /// to 1. A smooth curve through the owners rounds their steps, and the change
 /// from one photo to the next is kept to about a proof pixel.
-pub fn share(labels: []const u8, width: usize, height: usize, x: f64, y: f64, index: u8) f32 {
+pub fn share(labels: []const u8, mask: u32, width: usize, height: usize, x: f64, y: f64, index: u8) f32 {
+    if (mask & align_.bit(index) == 0) return 0;
+    if (@popCount(mask) == 1) return 1;
     const fx = @floor(x);
     const fy = @floor(y);
     const cx: isize = @intFromFloat(fx);
@@ -776,12 +839,13 @@ pub fn share(labels: []const u8, width: usize, height: usize, x: f64, y: f64, in
             same = same and around[j * 4 + i] == around[0];
         }
     }
-    if (same) return if (around[0] == index) 1 else 0;
+    if (same and around[0] != nobody and mask & align_.bit(around[0]) != 0) return if (around[0] == index) 1 else 0;
     const wx = spline(@floatCast(x - fx));
     const wy = spline(@floatCast(y - fy));
     var own: f32 = 0;
     var all: f32 = 0;
     for (around, 0..) |label, k| {
+        if (label == nobody or mask & align_.bit(label) == 0) continue;
         const seen = for (around[0..k]) |earlier| {
             if (earlier == label) break true;
         } else false;
@@ -795,12 +859,61 @@ pub fn share(labels: []const u8, width: usize, height: usize, x: f64, y: f64, in
         all += part;
         if (label == index) own = part;
     }
+    // A sliver of a photo can reach this pixel without owning any nearby cell.
+    if (all == 0) return if (index == @ctz(mask)) 1 else 0;
     return own / all;
 }
 
 fn spline(t: f32) [4]f32 {
     const s = 1 - t;
     return .{ s * s * s / 6, (3 * t * t * t - 6 * t * t + 4) / 6, (3 * s * s * s - 6 * s * s + 4) / 6, t * t * t / 6 };
+}
+
+test "the crop and every share of a seam stay inside the photo at both sizes" {
+    const t = std.testing;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const pixels = try a.alloc(RGB, 96 * 65);
+    @memset(pixels, @splat(0.2));
+    var sources: [2]Source = undefined;
+    for (&sources, [_]f64{ -0.44, 0.44 }) |*s, yaw| s.* = .{
+        .width = 96,
+        .height = 65,
+        .small = pixels,
+        .full = .{ 962, 648 },
+        .camera = .{ .focal = 92, .turn = align_.rotation(.{ 0, yaw, yaw * 0.1 }) },
+    };
+    const canvas = Canvas{ .width = 100, .height = 40, .left = -50, .top = -20, .scale = 46 };
+    const layers = try roll(a, &sources, 0, @splat(1), canvas);
+    for ([_]bool{ false, true }) |sketch| {
+        const labels = if (sketch) try closest(a, layers, canvas) else try owners(a, layers, canvas, null);
+        const l, const top, const r, const bottom = try rectangle(a, labels, canvas.width);
+        const w = r - l;
+        const h = bottom - top;
+        try t.expect(w > 70 and h > 20);
+        const covered = try coverage(a, layers, .{ l, top, r, bottom });
+        const cropped = try a.alloc(u8, w * h);
+        for (0..h) |y| @memcpy(cropped[y * w ..][0..w], labels[(top + y) * canvas.width + l ..][0..w]);
+        const scale: usize = if (sketch) 2 else 20;
+        for (0..h * scale) |row| for (0..w * scale) |col| {
+            const x = (number(col) + 0.5) / number(scale) - 0.5;
+            const y = (number(row) + 0.5) / number(scale) - 0.5;
+            const ray = canvas.ray(number(l) + x, number(top) + y);
+            const mask = covered[row / scale * w + col / scale];
+            const held = if (mask == rim) holding(&sources, ray, sketch) else mask;
+            var sum: f32 = 0;
+            for (&sources, 0..) |*s, i| {
+                const part = share(cropped, held, w, h, x, y, @intCast(i));
+                if (part == 0) continue;
+                sum += part;
+                const size = if (sketch) [2]usize{ s.width, s.height } else s.full;
+                const u, const v = s.view(size[0], size[1]).at(ray) orelse return error.Outside;
+                try t.expect(@min(u, v, number(size[0] - 1) - u, number(size[1] - 1) - v) >= -0.5);
+            }
+            try t.expectApproxEqAbs(@as(f32, 1), sum, 1e-5);
+        };
+    }
 }
 
 test "the shares of a cut add up and the largest rectangle avoids the gaps" {
@@ -813,7 +926,7 @@ test "the shares of a cut add up and the largest rectangle avoids the gaps" {
     };
     for ([_][2]f64{ .{ 1.2, 1.4 }, .{ 2, 2.5 }, .{ 0.1, 0 }, .{ 3.9, 3 } }) |p| {
         var sum: f32 = 0;
-        for ([_]u8{ 0, 1, 2, 255 }) |i| sum += share(&labels, 5, 4, p[0], p[1], i);
+        for ([_]u8{ 0, 1, 2 }) |i| sum += share(&labels, 7, 5, 4, p[0], p[1], i);
         try t.expectApproxEqAbs(@as(f32, 1), sum, 1e-5);
     }
     var arena = std.heap.ArenaAllocator.init(t.allocator);
@@ -823,7 +936,7 @@ test "the shares of a cut add up and the largest rectangle avoids the gaps" {
 
 fn plain(a: Allocator, left: usize, value: f32, cut: f32) !Layer {
     const n = 120 * 60;
-    const layer = Layer{ .left = left, .top = 0, .width = 120, .height = 60, .pixels = try a.alloc(RGB, n), .cover = try a.alloc(u8, n), .cut = try a.alloc(RGB, n) };
+    const layer = Layer{ .left = left, .top = 0, .width = 120, .height = 60, .pixels = try a.alloc(RGB, n), .cover = try a.alloc(i8, n), .cut = try a.alloc(RGB, n) };
     @memset(layer.pixels, @splat(value));
     @memset(layer.cover, 2);
     @memset(layer.cut, @splat(cut));

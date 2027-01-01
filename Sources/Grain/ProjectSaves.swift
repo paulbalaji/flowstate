@@ -36,7 +36,7 @@ extension Project {
             paused = changes.count >= limit || age >= .seconds(3)
             if paused || age >= showAfter {
                 let count = changes.count == 1 ? "1 change" : "\(changes.count) changes"
-                notice = "Saving… " + count + (paused ? " · Editing paused" : "")
+                notice = "Saving… " + count + (paused ? " · Editing, Undo and Redo paused" : "")
             } else { notice = nil }
             guard !paused, warning == nil else { return }
             let deadline = first.submitted + (notice == nil ? showAfter : .seconds(3))

@@ -39,6 +39,12 @@ extension Project {
     }
 }
 
+// While the folder watch runs the same item is Stop Checking Originals.
+@MainActor func pressCheckOriginals(_ lib: Library, using press: (String) throws -> Void) throws {
+    try waitFor("Still checking originals") { !lib.checkingOriginals }
+    try press("Check Originals")
+}
+
 @MainActor func result<T: Sendable>(_ name: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
     var result: Result<T, Error>?
     Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
@@ -60,8 +66,8 @@ extension Project {
     try waitFor(failure) { reached }
 }
 
-// CI limits each workspace check to 30 seconds. These journeys need the
-// same running window or the same import history from start to finish.
+// The slowest ordinary panorama checks take 25 seconds in CI and a third more on a slow Mac.
+// Allow 45 seconds. These longer journeys need the same window or import history from start to finish.
 private let longerChecks = [
     "Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows": "Repeated visits test which page still owns the shortcuts.",
     "more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t": "Each hover must reach the next photo and stop at the right time.",
@@ -116,8 +122,8 @@ private let longerChecks = [
                 // These checks drive the run loop themselves. Drain each one's closed windows before the next.
                 guard try autoreleasepool(invoking: body) else { throw Failure("This Mac cannot run it") }
                 let took = start.duration(to: .now) - menuLaunch
-                if took > .seconds(30), ProcessInfo.processInfo.environment["CI"] != nil, longerChecks[name] == nil {
-                    throw Failure("Took \(took.components.seconds) s, over the 30 s limit")
+                if took > .seconds(45), ProcessInfo.processInfo.environment["CI"] != nil, longerChecks[name] == nil {
+                    throw Failure("Took \(took.components.seconds) s, over the 45 s limit")
                 }
                 if took > .seconds(10) { print("SLOW \(took.components.seconds) s · \(name)") }
                 print("PASS " + name)
@@ -326,6 +332,11 @@ private let longerChecks = [
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a queued crop keeps Undo and Redo through refusal and retry") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
+        check("A RAW read resumes after two drive interruptions") { try walks.interruptedRAW(cancelRetry: false) }
+        check("A RAW read resumes after cancelling a retry") { try walks.interruptedRAW(cancelRetry: true) }
+        check("Grid pastes to a restored RAW without opening it") { try walks.restoredRAW(locate: false) }
+        check("Grid pastes after Locate Original returns to a formerly replaced RAW") { try walks.restoredRAW(locate: true) }
+        check("A replaced RAW stops repeated reads and skips Exposure") { try walks.replacedRAW() }
         check("Locate Original leaves another photo’s crop cancellable") { try walks.locateDuring(.cancel) }
         check("Locate Original closes Crop on the Auto Sync source") { try walks.locateDuring(.source) }
         check("Locate Original closes Crop when an Auto Sync recipient moves") { try walks.locateDuring(.recipient) }
@@ -337,6 +348,7 @@ private let longerChecks = [
         check("Locate Original saves the Auto Sync recipient after rubbish replaced the JPEG") { try walks.locateDuring(.recipient, raw: false, junk: true) }
         check("Locate Original keeps the crop targets for later Auto Sync") { try walks.locateDuring(.syncLater) }
         check("Locate Original leaves a number on another photo open") { try walks.locateDuring(.typing) }
+        check("A photo leaving the folder leaves Exposure open on its neighbour") { try walks.locateDuring(.typing, leavingFolder: true) }
         check("Locate Original keeps Crop while RAW white balance is pending") { try walks.locateDuringEdit(crop: true, raw: true) }
         check("Locate Original keeps held Exposure while RAW white balance is pending") { try walks.locateDuringEdit(crop: false, raw: true) }
         check("Locate Original keeps the open crop as one Undo step") { try walks.locateDuringEdit(crop: true) }
@@ -395,14 +407,6 @@ private let longerChecks = [
             print("NOT RUN: pointer hidden by typing")
         }
         check("Export takes the first letters and Escape cancels just the name") { try checkExportName(root) }
-        for appearance in WorkspaceAppearance.allCases {
-            check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
-        }
-        check("Every dialogue with little in it is as large as that") { try checkDialogueSizes(root, much: false) }
-        check("Every dialogue with a lot in it fits the smallest window") { try checkDialogueSizes(root, much: true) }
-        check("Nothing in an open dialogue moves away from the pointer") { try checkDialogueStays(root) }
-        check("A long folder name never cuts off the count beside it") { try checkLongNames(root) }
-        check("Shooting Statistics never shows old rows under a new choice") { try checkStatisticsWait(root) }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
@@ -452,7 +456,8 @@ private let longerChecks = [
     check("Stop and Quit leave no partial panorama") { try checkPanoramas(root, .quitting) }
     check("Cancel and Stop end a panorama at any moment, and other apps don’t") { try checkPanoramas(root, .stops) }
     check("A panorama that is too large is refused before a photo is read, and two can merge at once") { try checkPanoramas(root, .limits) }
-    check("A panorama takes edits like its photos and survives Check Originals and Try Again") { try checkPanoramas(root, .afterwards) }
+    check("A panorama takes edits like its photos") { try checkPanoramas(root, .afterwards) }
+    check("A panorama stays out of its own merge and survives Check Originals and Try Again") { try checkPanoramas(root, .retry) }
     check("A panorama follows turns and counts each photo once with virtual copies") { try checkPanoramas(root, .copies) }
     check("A panorama keeps the time that Library shows for its first photo") { try checkPanoramas(root, .time) }
     check("Merge to Double Exposure lays one photo over another by hand and by key, and the file is what the window showed") { try checkDoubles(root, .window) }
@@ -513,6 +518,10 @@ private let longerChecks = [
     check("Mask names survive alerts and a late field never steals the keyboard") { try checkMaskFocus(root) }
     check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
     check("Exposure after stepping to a RAW appears above its saved preview") { try checkOpeningEdit(root) }
+    check("A drive disconnects while DNG metadata is being checked") { try checkDNGDisconnect(root) }
+    check("Noise on a RAW follows its slider, Undo and a missing original") { try checkNoise(root) }
+    check("JPEG Fit follows Exposure while the drive is silent") { try checkSilentFit(root, tiff: false) }
+    check("TIFF Fit follows Exposure while the drive is silent") { try checkSilentFit(root, tiff: true) }
     try checkReleasedFit(root, check)
     check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
     check("small targets reach into the empty space around them") { try checkTargets() }
@@ -543,6 +552,14 @@ private let longerChecks = [
     check("another appearance keeps a held slider and half a name") { try checkAppearanceSwitch(root) }
     check("a running export finishes across changes of appearance") { try checkAppearanceExport(root) }
     check("a click on the stack count opens and closes the stack, in Grid and the filmstrip and in the smallest window") { try checkStackCount(root) }
+    for appearance in WorkspaceAppearance.allCases {
+        check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
+    }
+    check("Every dialogue with little in it is as large as that") { try checkDialogueSizes(root, much: false) }
+    check("Every dialogue with a lot in it fits the smallest window") { try checkDialogueSizes(root, much: true) }
+    check("Nothing in an open dialogue moves away from the pointer") { try checkDialogueStays(root) }
+    check("A long folder name never cuts off the count beside it") { try checkLongNames(root) }
+    check("Shooting Statistics never shows old rows under a new choice") { try checkStatisticsWait(root) }
 }
 
 /// Read the pixels a photographer would. An edit shows in brightness and fill, never in another handle.

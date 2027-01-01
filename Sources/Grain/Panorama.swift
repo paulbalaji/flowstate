@@ -227,7 +227,7 @@ extension Imaging {
         if saved { return }
         try await withPhoto(photo, .importing) {
             try Task.checkCancellation()
-            let frame = try EngineFrame(await Self.verifiedOriginal(photo)).reduced(edge: 1024)
+            let frame = try EngineFrame(await engine.read(photo)).reduced(edge: 1024)
             try Task.checkCancellation()
             try panorama.add(frame, at: index, focal: focal)
         }

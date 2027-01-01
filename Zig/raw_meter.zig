@@ -47,6 +47,7 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
     // It owns all it holds. A repaired photo borrows from the one before its
     // repairs, which can be gone first.
     dst.source = null;
+    dst.stages = null;
     dst.colour.buffer = null;
     dst.width = w;
     dst.height = h;

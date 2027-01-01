@@ -6,6 +6,7 @@ const RGB = [3]f64;
 const Camera = @import("sample.zig").Camera;
 const Scale = @import("sample.zig").Scale;
 const wrap = @import("sample.zig").wrap;
+const Repairs = @import("mosaic.zig").Repairs;
 const Mosaic = @import("mosaic.zig").Mosaic;
 
 pub const Model = struct {
@@ -260,13 +261,21 @@ const Patch = struct {
         return .{ .signal = middle, .variance = group[3 * group.len / 10].variance / 0.901 };
     }
 
+    /// The quieter patches of a band say how noisy it is, this many percent
+    /// from the bottom. Chi-squared(64) / 64 has `least` there.
+    const Part = struct { percent: usize, least: f64 };
+    const plain = Part{ .percent = 30, .least = 0.901 };
+    const quietest = Part{ .percent = 1, .least = 0.635 };
+
     // Shot and read coefficients. Neither can be negative.
-    fn line(patches: []Patch, clipped: bool) ?[2]f64 {
+    fn line(patches: []Patch, clipped: bool, part: Part) ?[2]f64 {
         const bands = 12;
         if (patches.len < 8 * bands) return null;
+        std.debug.assert(patches.len <= Patches.most);
         std.mem.sortUnstable(Patch, patches, {}, bySignal);
         var a: f64 = 0;
-        var ratios: [512]f64 = undefined;
+        // Room for a whole band, even with all colours of a photo together.
+        var ratios: [std.math.divCeil(usize, Patches.most, bands) catch unreachable]f64 = undefined;
         // Start from read noise alone. Starting from a straight line
         // could settle on none, which no clip can contradict.
         const sample = ratios[0..@min(512, patches.len)];
@@ -292,8 +301,7 @@ const Patch = struct {
                 const stored = band[band.len / 2].signal;
                 const dark = if (clip) |*c| c.at(stored) else null;
                 const x = if (dark) |d| @max(0, d.mean) else stored;
-                // The 30th percentile of chi-squared(64) / 64.
-                const y = ratios[3 * band.len / 10] / 0.901 * (a * x + b);
+                const y = ratios[part.percent * band.len / 100] / part.least * (a * x + b);
                 if (y <= 0) continue;
                 // Bands carry equal relative errors.
                 const weight = 1 / (y * y);
@@ -366,6 +374,7 @@ const Lift = struct {
             const top = 2 * ((2 * row + 1) * (m.height - side) / (4 * grid));
             for (0..grid) |column| {
                 const start = 2 * ((2 * column + 1) * (w - side) / (4 * grid));
+                if (m.repairs) |r| if (r.overlaps(start, top, side)) continue;
                 var signed: [3]i64 = @splat(0);
                 var stored: [3]i64 = @splat(0);
                 var kept: @Vector(3, u32) = @splat(0);
@@ -396,107 +405,188 @@ const Lift = struct {
 /// line, so a band that spans several stops does not favour its darkest
 /// patches, and take the quieter ones to leave out texture.
 pub fn estimateMosaic(m: Mosaic) !?Model {
+    const found = try Patches.of(m);
+    defer found.deinit();
+    return found.model();
+}
+
+/// Cleaning can't do without a model. Where the mosaic has too few plain
+/// parts, take what the file or the camera's table says, then all colours of
+/// this photo together, then what is common. The table is scaled down to
+/// ISO settings where it was never measured, which only cleaning may do.
+pub fn forCleaning(m: Mosaic, body: Body, iso: u32, known: ?Model) !Model {
+    const found = try Patches.of(m);
+    defer found.deinit();
+    const gains = @import("camera_profiles.zig").cameras.get(body).gains;
+    const table = if (iso > 0 and gains.len > 0) measured(body, iso) orelse atGain(gains[0].model(), iso) else null;
+    if (found.model()) |own| {
+        // Below ISO 100 and above the last measurement a camera may write
+        // an ISO its sensor doesn't have.
+        if (iso < 100 or gains.len == 0 or iso > gains[gains.len - 1].iso) return own;
+        return found.limited(own, table.?);
+    }
+    if (known orelse table) |model| return model;
+    if (Patch.line(found.all[0..found.ends[3]], found.clipped, Patch.plain)) |line|
+        return .{ .a = @splat(line[0]), .b = @splat(line[1]) };
+    return atGain(.{ .a = @splat(5e-4), .b = @splat(8e-7) }, @max(100, iso));
+}
+
+/// Plain parts of a mosaic, one colour after the other.
+const Patches = struct {
     const grid = 48;
-    const raw = m.samples;
-    const w = m.width;
-    const h = m.height;
-    const black = m.black;
-    const white = m.white;
-    if (w < 64 or h < 64 or white <= black) return null;
-    const scale = 1 / @as(f64, @floatFromInt(white - black));
+    /// Red and blue, and green twice.
+    const most = 4 * grid * grid;
+    const allocator = std.heap.c_allocator;
     // 150 KB, too much for the stack of a worker.
-    const patches = try std.heap.c_allocator.alloc(Patch, 4 * grid * grid);
-    defer std.heap.c_allocator.free(patches);
-    var ends: [4]usize = @splat(0);
-    var below: usize = 0;
-    var level: usize = 0;
-    for (0..3) |c| {
-        var n = ends[c];
-        for (0..if (c == 1) 2 else 1) |site| {
-            const y0 = if (c == 1) site else c / 2;
-            const x0 = if (c == 1) 1 - site else c / 2;
-            for (0..grid) |row| {
-                const top = 2 * ((2 * row + 1) * (h - 34) / (4 * grid)) + y0;
-                next: for (0..grid) |column| {
-                    const left = 2 * ((2 * column + 1) * (w - 34) / (4 * grid)) + x0;
-                    var total: u64 = 0;
-                    var squares: u64 = 0;
-                    var under: usize = 0;
-                    var at: usize = 0;
-                    for (0..8) |j| {
-                        const upper = raw[(top + 4 * j) * w + left ..][0..31];
-                        const lower = raw[(top + 4 * j + 2) * w + left ..][0..31];
-                        for (0..8) |i| {
-                            const k = 4 * i;
-                            const values: [4]i64 = m.scale.many(4, .{ upper[k], upper[k + 2], lower[k], lower[k + 2] });
-                            if (std.mem.max(i64, &values) >= white) continue :next;
-                            for (values) |v| {
-                                under += @intFromBool(v < black);
-                                at += @intFromBool(v == black);
+    all: []Patch = &.{},
+    ends: [4]usize = @splat(0),
+    clipped: bool = false,
+
+    fn deinit(self: Patches) void {
+        allocator.free(self.all);
+    }
+
+    fn model(self: Patches) ?Model {
+        var result = Model{ .a = undefined, .b = undefined };
+        for (0..3) |c| {
+            const line = Patch.line(self.all[self.ends[c]..self.ends[c + 1]], self.clipped, Patch.plain) orelse return null;
+            result.a[c] = line[0];
+            result.b[c] = line[1];
+        }
+        return result;
+    }
+
+    /// Sand or leaves all over a photo leave no plain patch, and the line
+    /// takes their texture for noise. Green is then held at 1.5 times what
+    /// the table says, and red and blue by the same factor. Even the
+    /// quietest patches hold all of the noise, so that a photo noisier than
+    /// its ISO keeps what it has.
+    fn limited(self: Patches, own: Model, table: Model) Model {
+        const green = self.all[self.ends[1]..self.ends[2]];
+        // Sorted by now.
+        const middle = green[green.len / 2].signal;
+        const quiet = Patch.line(green, self.clipped, Patch.quietest) orelse return own;
+        var share: f64 = 0;
+        // A dark photo says little about a tenth of white, and a table
+        // little about deep shadows, so that both places have to agree.
+        for ([_]f64{ 0.1, @min(0.1, middle) }) |signal| {
+            const found = own.variance(@splat(signal))[1];
+            const limit = 1.5 * 1.5 * table.variance(@splat(signal))[1];
+            const least = quiet[0] * signal + quiet[1];
+            // Real noise is much the same in all patches.
+            share = @max(share, if (least > 0.8 * found) 1 else @max(limit, least) / found);
+        }
+        if (share >= 1) return own;
+        var result = own;
+        for (&result.a, &result.b) |*one, *other| {
+            one.* *= share;
+            other.* *= share;
+        }
+        return result;
+    }
+
+    fn of(m: Mosaic) !Patches {
+        var self = Patches{};
+        const raw = m.samples;
+        const w = m.width;
+        const h = m.height;
+        const black = m.black;
+        const white = m.white;
+        if (w < 64 or h < 64 or white <= black) return self;
+        self.all = try allocator.alloc(Patch, most);
+        const scale = 1 / @as(f64, @floatFromInt(white - black));
+        var below: usize = 0;
+        var level: usize = 0;
+        for (0..3) |c| {
+            var n = self.ends[c];
+            for (0..if (c == 1) 2 else 1) |site| {
+                const y0 = if (c == 1) site else c / 2;
+                const x0 = if (c == 1) 1 - site else c / 2;
+                for (0..grid) |row| {
+                    const top = 2 * ((2 * row + 1) * (h - 34) / (4 * grid)) + y0;
+                    next: for (0..grid) |column| {
+                        const left = 2 * ((2 * column + 1) * (w - 34) / (4 * grid)) + x0;
+                        if (m.repairs) |r| if (r.overlaps(left, top, 31)) continue;
+                        var total: u64 = 0;
+                        var squares: u64 = 0;
+                        var under: usize = 0;
+                        var at: usize = 0;
+                        for (0..8) |j| {
+                            const upper = raw[(top + 4 * j) * w + left ..][0..31];
+                            const lower = raw[(top + 4 * j + 2) * w + left ..][0..31];
+                            for (0..8) |i| {
+                                const k = 4 * i;
+                                const values: [4]i64 = m.scale.many(4, .{ upper[k], upper[k + 2], lower[k], lower[k + 2] });
+                                if (std.mem.max(i64, &values) >= white) continue :next;
+                                for (values) |v| {
+                                    under += @intFromBool(v < black);
+                                    at += @intFromBool(v == black);
+                                }
+                                total += @intCast(values[0] + values[1] + values[2] + values[3]);
+                                const detail = values[0] - values[1] - values[2] + values[3];
+                                squares += @intCast(detail * detail);
                             }
-                            total += @intCast(values[0] + values[1] + values[2] + values[3]);
-                            const detail = values[0] - values[1] - values[2] + values[3];
-                            squares += @intCast(detail * detail);
                         }
+                        const signal = (@as(f64, @floatFromInt(total)) / 256 - @as(f64, @floatFromInt(black))) * scale;
+                        if (signal >= 0.7) continue;
+                        below += under;
+                        level += at;
+                        self.all[n] = .{ .signal = @max(0, signal), .variance = @as(f64, @floatFromInt(squares)) * scale * scale / 256 };
+                        n += 1;
                     }
-                    const signal = (@as(f64, @floatFromInt(total)) / 256 - @as(f64, @floatFromInt(black))) * scale;
-                    if (signal >= 0.7) continue;
-                    below += under;
-                    level += at;
-                    patches[n] = .{ .signal = @max(0, signal), .variance = @as(f64, @floatFromInt(squares)) * scale * scale / 256 };
-                    n += 1;
                 }
             }
+            self.ends[c + 1] = n;
         }
-        ends[c + 1] = n;
+        // A black level of zero, or a camera that cuts off at black itself.
+        // Every sample it cut then sits at black. A dead one may lie below.
+        self.clipped = below <= level;
+        return self;
     }
-    // A black level of zero, or a camera that cuts off at black itself.
-    // Every sample it cut then sits at black. A dead one may lie below.
-    const clipped = below <= level;
-    var model = Model{ .a = undefined, .b = undefined };
-    for (0..3) |c| {
-        const line = Patch.line(patches[ends[c]..ends[c + 1]], clipped) orelse return null;
-        model.a[c] = line[0];
-        model.b[c] = line[1];
-    }
-    return model;
-}
+};
 
 /// For an uncalibrated RGGB sensor, estimate once before interpolation.
 /// Sample same-colour 2x2 squares in a grid of 32x32 patches. Diagonal
 /// differences cancel constant colour and linear gradients. Compare the
 /// quieter patches in two brightness bands, rejecting black and clipping.
 pub fn estimate(m: Mosaic) ?Model {
-    return estimatePatches(u16, m.samples, m.width, m.black, m.white, m.scale);
+    return estimateCrop(m, 0, 0, m.width, m.height);
+}
+
+/// The same RGGB squares as the cropped camera frame, before its measured
+/// greens change. The rectangle starts on red and lies inside the mosaic.
+pub fn estimateCrop(m: Mosaic, x: usize, y: usize, w: usize, h: usize) ?Model {
+    return estimatePatches(u16, m.samples, m.width, .{ x, y }, w, h, m.black, m.white, m.scale, m.repairs);
 }
 
 // With no calibrated gain or noise profile, measure the camera RGB that
 // the preview will actually average. Keep the same two-pixel spacing to
 // reduce correlation between interpolated neighbours.
 pub fn estimateCamera(pixels: []const Camera, w: usize, codes: Scale) ?Model {
-    return estimatePatches(Camera, pixels, w, 0, 65535, codes);
+    if (w == 0) return null;
+    return estimatePatches(Camera, pixels, w, .{ 0, 0 }, w, pixels.len / w, 0, 65535, codes, null);
 }
 
-fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u16, white: u16, codes: Scale) ?Model {
+fn estimatePatches(comptime Pixel: type, raw: []const Pixel, stride: usize, origin: [2]usize, w: usize, h: usize, black: u16, white: u16, codes: Scale, repairs: ?*const Repairs) ?Model {
     const side = 32;
-    if (w < side or raw.len / w < side or white <= black) return null;
-    const h = raw.len / w;
+    if (w < side or h < side or white <= black) return null;
     const scale = 1 / @as(f64, @floatFromInt(white - black));
     var model = Model{ .a = undefined, .b = undefined };
     for (0..3) |c| {
         var samples: [side * side]Patch = undefined;
         var n: usize = 0;
         for (0..side) |row| {
-            const top = 2 * ((2 * row + 1) * (h - side) / (4 * side)) + c / 2;
+            const top = origin[1] + 2 * ((2 * row + 1) * (h - side) / (4 * side)) + c / 2;
             next: for (0..side) |column| {
-                const left = 2 * ((2 * column + 1) * (w - side) / (4 * side)) + @min(1, c);
+                const left = origin[0] + 2 * ((2 * column + 1) * (w - side) / (4 * side)) + @min(1, c);
+                if (repairs) |r| if (r.overlaps(left, top, 31)) continue;
                 var sum: f64 = 0;
                 var ss: f64 = 0;
                 for (0..8) |j| {
                     for (0..8) |i| {
-                        const k = (top + 4 * j) * w + left + 4 * i;
+                        const k = (top + 4 * j) * stride + left + 4 * i;
                         var square: [4]u16 = undefined;
-                        for (&square, [_]usize{ k, k + 2, k + 2 * w, k + 2 * w + 2 }) |*v, at| v.* = if (Pixel == u16) raw[at] else raw[at][c].stored;
+                        for (&square, [_]usize{ k, k + 2, k + 2 * stride, k + 2 * stride + 2 }) |*v, at| v.* = if (Pixel == u16) raw[at] else raw[at][c].stored;
                         const a, const b, const d, const e = @as([4]f64, @as(@Vector(4, f64), @floatFromInt(codes.many(4, square))));
                         if (@max(a, b, d, e) >= @as(f64, @floatFromInt(white))) continue :next;
                         sum += a + b + d + e;
@@ -562,6 +652,87 @@ test "flat sensor patches recover three noise levels across a clipped border and
     try std.testing.expect(estimate(.of(raw, w, raw.len / w, 1008, 16383, @splat(1))) == null);
 }
 
+test "cleaning always finds a noise model, from the mosaic first and then from the camera" {
+    const w = 640;
+    const raw = try std.testing.allocator.alloc(u16, w * w);
+    defer std.testing.allocator.free(raw);
+    const truth = Model{ .a = @splat(0.002), .b = @splat(4e-6) };
+    const known = Model{ .a = @splat(0.5), .b = @splat(0.5) };
+    var gen = std.Random.DefaultPrng.init(27);
+    for (raw, 0..) |*v, i| {
+        const signal = 0.02 + 0.6 * @as(f64, @floatFromInt(i % w)) / w;
+        v.* = @intFromFloat(@round(512 + 14488 * (signal + gen.random().floatNorm(f64) * @sqrt(truth.variance(@splat(signal))[0]))));
+    }
+    const plain = Mosaic.of(raw, w, w, 512, 15000, @splat(1));
+    try std.testing.expectEqual((try estimateMosaic(plain)).?, try forCleaning(plain, .q3, 200, known));
+    // Only the first row of patches is left. That is enough for green, but
+    // not for red and blue.
+    @memset(raw[44 * w ..], 15000);
+    try std.testing.expectEqual(null, try estimateMosaic(plain));
+    try std.testing.expectEqual(known, try forCleaning(plain, .q3, 200, known));
+    // Shot noise follows the gain and read noise its square.
+    const table = measured(.q3, 1600).?;
+    const low = try forCleaning(plain, .q3, 200, null);
+    for (0..3) |c| {
+        try std.testing.expectApproxEqRel(table.a[c] / 8, low.a[c], 1e-9);
+        try std.testing.expectApproxEqRel(table.b[c] / 64, low.b[c], 1e-9);
+    }
+    try std.testing.expect(measured(.q3, 200) == null);
+    // A camera without a table. Its colours share what they have.
+    const pooled = try forCleaning(plain, .raf, 200, null);
+    try std.testing.expectApproxEqRel(truth.variance(@splat(0.3))[0], pooled.variance(@splat(0.3))[0], 0.15);
+    @memset(raw, 15000);
+    const common = try forCleaning(plain, .raf, 6400, null);
+    try std.testing.expectApproxEqRel(1e-3, common.a[0], 1e-9);
+    // One colour at black, far up or blown all over the photo, and every
+    // patch of the other two plain. At any size the grid is the same.
+    for (0..3) |colour| for ([_]u16{ 512, 14000, 15000 }) |code| {
+        for (raw, 0..) |*v, i| {
+            const signal = 0.02 + 0.6 * @as(f64, @floatFromInt(i % w)) / w;
+            const noise = gen.random().floatNorm(f64) * @sqrt(truth.variance(@splat(signal))[0]);
+            v.* = if (i % w % 2 + i / w % 2 == colour) code else @intFromFloat(@round(512 + 14488 * (signal + noise)));
+        }
+        try std.testing.expectEqual(null, try estimateMosaic(plain));
+        const rest = try forCleaning(plain, .raf, 200, null);
+        try std.testing.expectApproxEqRel(truth.variance(@splat(0.3))[0], rest.variance(@splat(0.3))[0], 0.05);
+    };
+}
+
+test "texture all over a photo counts for noise up to the camera's table, and real noise always" {
+    const w = 1024;
+    const raw = try std.testing.allocator.alloc(u16, w * w);
+    defer std.testing.allocator.free(raw);
+    const plain = Mosaic.of(raw, w, w, 512, 15000, @splat(1));
+    const table = atGain(measured(.r6, 3200).?, 200);
+    const signal: RGB = @splat(0.1);
+    // Noise of the table times this, without and with sand of changing
+    // strength on top. One tile in sixteen has none.
+    for ([_]f64{ 1, 1, 2.5, 2.5 }, [_]bool{ false, true, false, true }) |noise, sand| {
+        var gen = std.Random.DefaultPrng.init(74);
+        for (raw, 0..) |*v, i| {
+            const x = i % w;
+            const y = i / w;
+            const light = 0.02 + 0.3 * @as(f64, @floatFromInt(x)) / w;
+            const sigma = @sqrt(table.variance(@splat(light))[0]);
+            const strength: f64 = @floatFromInt((x / 64 * 7 + y / 64 * 5) % 16);
+            const grain = if (sand and strength > 0) (1 + strength / 5) * gen.random().floatNorm(f64) else 0;
+            v.* = @intFromFloat(@round(512 + 14488 * (light + sigma * (grain + noise * gen.random().floatNorm(f64)))));
+        }
+        const own = (try estimateMosaic(plain)).?;
+        const used = try forCleaning(plain, .r6, 200, null);
+        const times = @sqrt(used.variance(signal)[1] / table.variance(signal)[1]);
+        if (!sand) try std.testing.expectEqual(own, used) else if (noise == 1) {
+            try std.testing.expect(own.variance(signal)[1] > 4 * table.variance(signal)[1]);
+            try std.testing.expectApproxEqRel(1.5, times, 1e-3);
+            // The colours keep their proportions.
+            for (0..3) |c| try std.testing.expectApproxEqRel(used.a[1] / own.a[1], used.a[c] / own.a[c], 1e-9);
+        } else try std.testing.expect(times > 0.95 * noise and used.a[1] < own.a[1]);
+        // Settings the sensor doesn't have, and a camera without a table.
+        for ([_]u32{ 0, 50, 6400 }) |iso| try std.testing.expectEqual(own, try forCleaning(plain, .r6, iso, null));
+        try std.testing.expectEqual(own, try forCleaning(plain, .raf, 200, null));
+    }
+}
+
 test "a mosaic gives back its shot and read noise across eight stops, beside texture and clipped lamps" {
     const w = 1536;
     const raw = try std.testing.allocator.alloc(u16, w * w);
@@ -586,6 +757,34 @@ test "a mosaic gives back its shot and read noise across eight stops, beside tex
     }
     @memset(raw, 15000);
     try std.testing.expect(try estimateMosaic(.of(raw, w, raw.len / w, 512, 15000, @splat(1))) == null);
+}
+
+test "shot and read noise use the rebuilt mosaic beside a clipped lamp" {
+    const t = std.testing;
+    const w = 384;
+    const raw = try t.allocator.alloc(u16, w * w);
+    defer t.allocator.free(raw);
+    const frame = try t.allocator.alloc(Camera, raw.len);
+    defer t.allocator.free(frame);
+    // A noisy ISO 6400 exposure. The lamp clips just below sensor white.
+    var gen = std.Random.DefaultPrng.init(6400);
+    for (raw, 0..) |*v, i| {
+        const x = i % w;
+        const y = i / w;
+        const signal = 0.4 * std.math.exp2(-6 * @as(f64, @floatFromInt(x)) / w);
+        const noise = gen.random().floatNorm(f64) * @sqrt(0.001 * signal + 3e-6);
+        v.* = if (x < 96 and y < 96) 14950 else @intFromFloat(@round(512 + 14488 * (signal + noise)));
+    }
+    var grid = @import("raw_shadows.zig").Grid{};
+    defer grid.deinit(t.allocator);
+    const m = try Mosaic.init(t.allocator, raw, w, w, 512, 15000, .{ 0.5, 1, 0.65 }, &grid);
+    try t.expectEqual(Scale.rebuilt, m.scale);
+    try @import("bayer.zig").rggb(m, frame);
+    const rebuilt = (try estimateMosaic(m)).?;
+    try t.expect(!std.meta.eql(m.original.?.noise.?.a, rebuilt.a));
+    const actual = (try measure(m, frame)).?;
+    try t.expectEqual(rebuilt.a, actual.a);
+    try t.expectEqual(rebuilt.b, actual.b);
 }
 
 test "the cut at black is undone for counted and for blurred light" {

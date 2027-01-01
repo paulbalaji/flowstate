@@ -140,6 +140,8 @@ struct ImportBrowser: View {
         }
     }
 
+    private var folderName: String { title == "Folder" ? "folder" : "\(title.lowercased()) folder" }
+
     @ViewBuilder private var currentFolder: some View {
         Button { browse(folder) } label: {
             HStack(spacing: 6) {
@@ -149,7 +151,7 @@ struct ImportBrowser: View {
             }
         }
         .buttonStyle(SidebarRowStyle(notice: true)).padding(.horizontal, Style.edge)
-        .accessibilityLabel("Select current \(title.lowercased()) folder, \(folder.path)")
+        .accessibilityLabel("Select current \(folderName), \(folder.path)")
         .help(folder.path)
 
         pathEntry
@@ -159,11 +161,11 @@ struct ImportBrowser: View {
         HStack(spacing: 2) {
             if importing {
                 StudioField("Go to folder", text: $location, path: true, request: enteringPath, submit: go)
-                    .accessibilityLabel("Go to \(title.lowercased()) folder")
+                    .accessibilityLabel("Go to \(folderName)")
             } else {
                 StudioField("Go to folder", text: $location, path: true)
                     .focused($editingPath)
-                    .accessibilityLabel("Go to \(title.lowercased()) folder")
+                    .accessibilityLabel("Go to \(folderName)")
                     .onSubmit { go() }
                     .submitScope()
             }

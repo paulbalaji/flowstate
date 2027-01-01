@@ -54,14 +54,12 @@ In Zig, the warp projects positions in pairs with the cubic sampler inlined and 
 
 Develop starts immediately. Grid and Try take the next places, then Add and export, then background previews.
 
-The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24 GiB and 12 GB from 36 GiB. Cached planes and partial files count towards it.
+The process budget includes caches and partial files. Below 16 GiB of RAM allow 2.5 GB, from 16 GiB allow 5 GB, from 24 GiB 8 GB and from 36 GiB 12 GB.
+Memory pressure, serious heat or Low Power Mode limit work to one photo. An idle queue admits one despite cached data.
 
-Memory pressure, serious heat or Low Power Mode restrict queued work to one photo at a time. When nothing is running or drawing, one photo can always start, because cached data may stay in memory indefinitely.
+Export queues up to three consecutive deliveries by original size. Charge outputs separately, including mask planes. Count shared RAWs until the last copy finishes. RAW to JPEG reserves 24 bytes/pixel plus 80 MB with mosaic Noise or 64 MB without. With mosaic Noise, allow at least 243 MB for small photos. Unmasked JPEG inputs reserve 44 bytes/pixel plus 128 MB, or 52 plus 224 MB for neighbouring pixels. Check 3% spare above peak physical footprint over idle per process. Release after verification, before serial replacement.
 
-Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
-
-When the destination can hold the original RGB picture, use the same ProPhoto16 pages for both. The last stage writes only after all source reads, including alpha and any Metal retry.
-
+Reuse ProPhoto16 pages only after all reads, including alpha and Metal retries.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
 
 Each queue groups URLs by their first three path components and runs up to ten reads, one per URL. A rename or a symbolic link can put the same volume in more than one queue. Requests for the same stamp or bytes can share a reply.
@@ -80,7 +78,7 @@ Develop keeps the original camera samples for changes to colour noise reduction.
 
 Copy releases the original samples after applying Colour Noise to a private high ISO RAW. Grid keeps them, because releasing them slowed down the first draw.
 
-Consecutive JPEG or TIFF exports of the same RAW with matching Colour Noise and no brush strokes can share the filtered frame.
+Consecutive JPEG or TIFF exports of one RAW without brush strokes can share a filtered frame when Colour Noise, Noise Amount and Noise masks match.
 
 Copies that verify the same digest can render together as soon as the first decode finishes. Reusing the file bytes also requires an unchanged, precise file stamp.
 
@@ -131,21 +129,19 @@ Loupe can decode the camera picture while it checks the same bytes against the o
 
 ### Drawing Grid
 
-Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together. If a reduced JPEG scan or thumbnail is unavailable, decode the original as for Develop. Keep ImageIO’s thumbnail choice, because a smaller embedded JPEG can be a mask. Read the main JPEG scan at one eighth size before checking its status. A thumbnail can survive truncation.
+Grid reuses the original for a settled tile. Three JPEGs can draw together. Use ImageIO’s thumbnail choice because a smaller embedded JPEG can be a mask. Check the main scan at one eighth size for truncation. Without a reduced scan or thumbnail, decode as in Develop.
 
-Count the 600 ms for a tile to stay in view from its request. A photo that waited in the queue can refine as soon as its first picture arrives.
+Count 600 ms from the tile request, including time queued. Grid and the filmstrip share a RAW draw after admission only for matching photos, revisions, edits and quality. Waiters release their reservation and retry if the producer cancels. A reduction that arrives while queued can supply a quick tile, never Fit.
 
-For edited RAWs, Grid uses Develop’s Metal preview to make the 2,048 px picture as soon as the shader library is ready. Until then it uses the CPU so the first tile needn’t wait for compilation. Keep the JPEG for Loupe when the drive is away.
+Grid saves 640 px JPEGs in 4:4:4. Its 24 cached tiles keep the encoded bytes for offline Undo and virtual copies. Only the latest requested edit owns the save. Write its replacement before removing an old tile. The [space limit](zig.md#saved-previews) can evict older tiles.
 
-After scrolling stops on Macs with 16 to under 24 GiB, Grid can decode two RAWs while idle. If editing starts during the second decode, wait for the first before filtering. From 24 GiB, Grid can overlap as many RAW reads as the reduced frame cache holds. The shared photo budget limits Grid to six jobs before choosing a source, because even a saved picture can need an original for an exposure mask or noise reduction.
+Edited RAWs use Develop’s Metal preview for the 2,048 px picture, or the CPU until compilation finishes. Keep the JPEG for offline Loupe.
 
-Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
+Budget six Grid jobs before choosing sources. Even saved previews may need originals for exposure masks or noise reduction. Decode one RAW at a time under memory pressure or below 16 GiB. From 16 to under 24 GiB, decode two while idle. If editing starts, finish the first before filtering the second. From 24 GiB, overlap reads up to the reduced frame cache capacity. Once Metal is ready, later RAWs can use the three JPEG readers. Each holds its reduction through drawing.
 
-From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
+Finish full-size rendering outside the preparation queue. Keep the photo reservation through resizing.
 
-On smaller Macs and under memory pressure, Grid prepares one original at a time.
-
-Export sets the journal snapshot before returning to Grid, so file delivery can start while the side panels redraw. Navigator and the histogram take screen priority while drawing. Develop holds new background starts until 200 ms after the last slider, brush or detail draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle, because a second worker on the same batch can delay the next draw. Grid and Add share one check per pending original.
+Export records its journal snapshot before Grid redraws. Navigator and the histogram take priority. Running jobs continue. Until 200 ms after a slider, brush or detail draw, new jobs share one place. After a draw over 25 ms, starts are at least 700 ms apart while paused. Previews, imports and exports share one queue, oldest first. Thumbnails take turns with that queue while editing and for one second afterwards. Returning to Grid ends both limits and restarts the count. Once alternation ends, up to 16 thumbnails can start before the next waiting job. To avoid redraws, new rows wait up to a second for release, copied RAWs up to ten. Grid and Add share one check per pending original.
 
 When a RAW is open and there is no memory pressure, one cold thumbnail can decode and reduce away from the queue serving zoomed drags.
 

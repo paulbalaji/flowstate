@@ -150,8 +150,11 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
     const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
     defer if (g.corrected) allocator.free(rgb);
-    if (shadows) |grid| grid.stop = try clip.level(allocator, .{ .raw = active, .stride = w, .width = w, .height = h }, levels.black, levels.white);
-    const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, file.cal.neutral, if (file.cal.estimated_white) null else shadows);
+    if (shadows) |grid| {
+        grid.stop = try clip.level(allocator, .{ .raw = active, .stride = w, .width = w, .height = h }, levels.black, levels.white);
+        grid.guessed_white = file.cal.estimated_white;
+    }
+    const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, file.cal.neutral, shadows);
     try @import("bayer.zig").rggb(sensor, rgb);
     const noise = @import("raw_noise.zig");
     if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = try noise.measure(sensor, rgb);
@@ -170,6 +173,7 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     };
     @import("warp_probe.zig").cameraCrop(allocator, rgb, pixels, area.width, projection) catch |err| {
         if (err != error.InvalidWarp) return err;
+        file.cal.lens_warning = true;
         file.geometry = geometry.uncorrected;
         projection.planes = geometry.uncorrected.planes;
         // A bad optional displacement must not discard a complete image.
@@ -196,7 +200,7 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
     var grid = @import("raw_shadows.zig").Grid{};
     defer grid.deinit(std.testing.allocator);
     var pixels: [32 * 32][3]u16 = undefined;
-    try prepareGeneral(std.testing.allocator, &source, .{
+    const area = @import("r6_container.zig").Layout{
         .sensor_width = 80,
         .sensor_height = 64,
         .masked = 24,
@@ -204,11 +208,18 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
         .top = 16,
         .width = 32,
         .height = 32,
-    }, &raw, wrap(&pixels), &grid);
+    };
+    try prepareGeneral(std.testing.allocator, &source, area, &raw, wrap(&pixels), &grid);
     try std.testing.expect(grid.cells.len == 9 and grid.cells[4][0] < 0 and grid.cells[4][3] == 1);
     try std.testing.expectEqual(source.geometry.planes, grid.map.?.planes);
     try std.testing.expect(pixels[0][0] > 0);
     try std.testing.expectEqual(pixels[0], pixels[pixels.len - 1]);
+    try std.testing.expect(!source.cal.lens_warning);
+
+    source.geometry.planes[0][0] = 2;
+    @memset(&raw, 4096);
+    try prepareGeneral(std.testing.allocator, &source, area, &raw, wrap(&pixels), null);
+    try std.testing.expect(!source.geometry.corrected and source.cal.lens_warning);
 }
 
 test "a CR3 that stops below the last code is white there and the same everywhere else" {

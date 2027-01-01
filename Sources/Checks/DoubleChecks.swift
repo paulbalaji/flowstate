@@ -40,7 +40,7 @@ extension Checks {
                    "the first picture of a merged file comes from flowstate’s own engine")
         for memory in [8, 16] as [UInt64] {
             let engine = Imaging(previews: previews, memory: memory << 30)
-            try await engine.engine.prepareOriginal(added)
+            try await engine.engine.prepareOriginal(added, imaging: engine)
             let held = await engine.engine.hasOriginal
             _ = try await engine.lights(lights[0].photo)
             let now = await engine.engine.hasOriginal
