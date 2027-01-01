@@ -1110,7 +1110,7 @@ fn reflect(comptime T: type, pixels: []T, w: usize, red: usize) void {
     if (red & 1 != 0) for (0..h) |y| std.mem.reverse(T, pixels[y * w ..][0..w]);
 }
 
-fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64, found: ?*Grid) ![]Camera {
+fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64, found: ?*Grid, measured: *?noise.Model) ![]Camera {
     const bits = try value(raw, 258, null);
     if (bits < 8 or bits > 16) return error.UnsupportedBitDepth;
     if (try value(raw, 339, 1) != 1) return error.UnsupportedSampleFormat;
@@ -1141,7 +1141,12 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64, found: ?*Grid
         }
         try mosaicCorrections(raw, 51009, g, red, active);
         reflect(u16, active, g.w, red);
-        try @import("bayer.zig").rggb(try .init(allocator, active, g.w, g.h, 0, 65535, neutral, found), camera);
+        const bayer = @import("bayer.zig");
+        const mosaic = try @import("mosaic.zig").Mosaic.init(allocator, active, g.w, g.h, 0, 65535, neutral, found);
+        // Both frames use the same colour calibration. Sample the recorded
+        // greens here if interpolation will change them in the first frame.
+        if (bayer.pullsGreen(mosaic)) measured.* = noise.estimate(mosaic) orelse mosaic.original.?.noise;
+        try bayer.rggb(mosaic, camera);
     }
     reflect(Camera, camera, g.w, red);
     if (found) |grid| {
@@ -1152,8 +1157,7 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64, found: ?*Grid
     return crop(raw, g, camera, if (found) |grid| grid.scale else .{});
 }
 
-fn noiseModel(raw: Ifd, pixels: []const Camera, scale: Scale, g: Geometry) ?noise.Model {
-    const measured = noise.estimateCamera(pixels, g.cols, scale);
+fn noiseModel(raw: Ifd, measured: ?noise.Model, g: Geometry) ?noise.Model {
     const recorded = (noise.fromDng(raw) catch {
         g.estimated.* = true;
         return measured;
@@ -1259,8 +1263,9 @@ pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
         if (@abs(baseline + offset) <= 16) baseline += offset else estimated = true;
     }
     if (found) |grid| grid.guessed_white = !recorded;
-    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral, found);
-    const model = noiseModel(raw, pixels, if (found) |grid| grid.scale else .{}, g);
+    var measured: ?noise.Model = null;
+    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral, found, &measured);
+    const model = noiseModel(raw, measured orelse noise.estimateCamera(pixels, g.cols, if (found) |grid| grid.scale else .{}), g);
     return .{
         .model = .{ .dng = if (linear) .linear else .bayer },
         .estimated_start = estimated,

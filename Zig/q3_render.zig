@@ -205,7 +205,7 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
         const sensor = try @import("mosaic.zig").Mosaic.init(allocator, raw, width, height, 512, 16383, neutral, shadows);
         var settings = noise;
         if (model) |m| {
-            if (original) m.* = sensor.noise;
+            if (sensor.original) |first| m.* = first.noise;
             if (noise.iso == 0 and noise.colour) {
                 settings.iso = raw_noise.q3Iso(m.*);
                 settings.low_iso_colour = settings.iso >= 100 and settings.iso <= 500;

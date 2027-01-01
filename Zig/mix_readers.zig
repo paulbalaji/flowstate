@@ -44,6 +44,20 @@ fn distance(photo: *const Noisy, frame: *const raw.Prepared, samples: []const sa
     return @sqrt(sum / count);
 }
 
+test "the cleaned frame keeps its noise calibration when the original greens change" {
+    const photo = try Noisy.init(false);
+    defer photo.deinit();
+    const frame = try prepare(&photo.bytes);
+    defer raw.sg_raw_release(frame);
+    const pair = try clean(frame, &photo.bytes);
+    defer raw.sg_raw_release(pair);
+    // Without a NoiseProfile the camera estimate samples measured sites.
+    // The reference decode keeps them all, including the noisy greens.
+    const reference = try @import("dng_reader.zig").prepare(try @import("dng_warp.zig").Ifd.root(&photo.bytes), null);
+    defer std.heap.page_allocator.free(reference.colour.storage);
+    try t.expectEqual(reference.noise.?, pair.noise.?);
+}
+
 test "a second decode gives the cleaned frame, in the codes of the first" {
     for ([_]bool{ false, true }) |lamp| {
         const photo = try Noisy.init(lamp);

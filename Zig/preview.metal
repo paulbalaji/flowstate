@@ -2533,7 +2533,8 @@ inline int measuredGreen(device const Sample *raw, int x, int y, int2 vertical, 
     float4 d = float4(v - c);
     float4 variance = 2 * s.readNoise + s.shot * float4(max(int4(0), v + c - 2 * s.black));
     float4 weights = saturate((25 - d * d / variance) / 9);
-    return quant(g + s.weight * dot(d, weights), 65535);
+    float base = c < s.black ? float(c - s.black) * 65535 / (s.white - s.black) : float(g);
+    return quant(base + s.weight * dot(d, weights), 65535);
 }
 }
 

@@ -196,7 +196,7 @@ pub fn restore(m: Mosaic, output: []Camera, black: [4]u16, alternate: ?[]const C
         .clipped = black,
         .limit = m.white,
         .second = alternate,
-        .keep_green = Green.of(m).weight != 0,
+        .keep_green = pullsGreen(m),
         .scale = 65535.0 / @as(f32, @floatFromInt(m.white - common)),
         .light = m.scale,
     };
@@ -266,6 +266,10 @@ fn interpolate(levels: Levels, m: Mosaic, output: []Camera, settings: Settings) 
     runPass(.colour, &frame, parallel);
 }
 
+pub fn pullsGreen(m: Mosaic) bool {
+    return Green.of(m).weight != 0;
+}
+
 // Only original Bayer frames have a measured noise model. At middle grey
 // fade in between one and two 8-bit steps of noise in linear light.
 const Green = extern struct {
@@ -275,7 +279,8 @@ const Green = extern struct {
     near: i32 = 0,
 
     fn of(m: Mosaic) Green {
-        const noise = m.noise orelse return .{};
+        const original = m.original orelse return .{};
+        const noise = original.noise orelse return .{};
         const variance = 0.18 * noise.a[1] + noise.b[1];
         const strength = std.math.clamp((variance * 255 * 255 - 1) / 3, 0, 1);
         if (strength == 0) return .{};
@@ -299,7 +304,12 @@ const Green = extern struct {
             const variance = 2 * self.read + self.shot * signal;
             sum += d * std.math.clamp((25 - d * d / variance) / 9, 0, 1);
         }
-        const value = @as(f32, @floatFromInt(measured)) + self.weight * sum;
+        // A site below black is still signed when we add a signed difference.
+        const base: f32 = if (c < levels.black)
+            @as(f32, @floatFromInt(c - levels.black)) * 65535 / @as(f32, @floatFromInt(levels.white - levels.black))
+        else
+            @floatFromInt(measured);
+        const value = base + self.weight * sum;
         return @intFromFloat(@round(std.math.clamp(value, 0, 65535)));
     }
 };
@@ -1470,6 +1480,9 @@ test "noisy measured green follows nearby greens at Noise zero, except beside cl
     const i = 64 * w + 65;
     var random = std.Random.DefaultPrng.init(12);
     for (raw, 0..) |*v, k| v.* = @intCast(2400 + 12 * (k % w) + random.random().uintLessThan(u16, 900));
+    const dark = 33 * w + 32;
+    raw[dark] = 400;
+    for ([_]usize{ dark - w - 1, dark - w + 1, dark + w - 1, dark + w + 1 }) |j| raw[j] = 500;
     raw[i] = 3512;
     for ([_]usize{ i - w - 1, i - w + 1, i + w - 1, i + w + 1 }) |j| raw[j] = 3712;
     for ([_]bool{ false, true }) |clipped| {
@@ -1493,10 +1506,11 @@ test "noisy measured green follows nearby greens at Noise zero, except beside cl
             } else try rggb(m, rgb);
             restore(m, rgb, @splat(m.black), null);
             try t.expectEqual(@as(u16, if (clipped) 11999 else 12120), rgb[i][1].stored);
+            try t.expectEqual(@as(u16, 0), rgb[dark][1].stored);
         }
         try t.expectEqual(@as(u16, 3512), raw[i]);
         var quiet = m;
-        quiet.noise = .{ .a = @splat(1e-5), .b = @splat(1e-8) };
+        quiet.original.?.noise = .{ .a = @splat(1e-5), .b = @splat(1e-8) };
         try rggb(quiet, rgb);
         restore(quiet, rgb, @splat(m.black), null);
         try t.expectEqual(@as(u16, 11999), rgb[i][1].stored);
