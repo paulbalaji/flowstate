@@ -105,6 +105,7 @@ import UniformTypeIdentifiers
         try await engineChecks(photo, root: root)
         try await savedTileChecks(root)
         try await canvasChecks(root)
+        try await sharedPictureChecks(root)
         try await identityReplayChecks(root: root)
         try await originalAuditChecks(root: root)
         try await discoveryChecks(root: root)

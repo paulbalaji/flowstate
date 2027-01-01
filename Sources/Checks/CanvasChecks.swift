@@ -121,6 +121,22 @@ extension Checks {
         print("PASS Metal canvas colour, orientation, crop, clipping, histogram and retained frames")
     }
 
+    /// Develop and its histogram ask for a photo at the same time.
+    static func sharedPictureChecks(_ root: URL) async throws {
+        let file = root.appending(path: "together.jpg")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try fixture(at: file, stripes: true, width: 3000, height: 2000)
+        let photo = try await Imaging(previews: root).ingest(file)
+        for _ in 0..<4 {
+            let viewer = Imaging(previews: root)
+            async let canvas = viewer.picturePreview(photo)
+            async let histogram = viewer.picturePreview(photo)
+            let (a, b) = try await (canvas, histogram)
+            guard let a, a === b else { throw Failure("Two views decoded the same picture") }
+        }
+        print("PASS views that open a picture together share one decode")
+    }
+
     private static func checkViewport(_ base: CanvasFrame, _ tile: CanvasFrame, _ rect: CGRect) async throws {
         // Pan past all four edges. Outside the section the scaled preview
         // must stay in the same place as it was before the detail arrived.

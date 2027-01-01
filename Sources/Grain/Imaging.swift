@@ -1088,20 +1088,32 @@ package actor Imaging {
 
     func picturePreview(_ photo: Photo) async throws -> CIImage? {
         guard let stamp = try await photo.askStamp() else { return nil }
-        if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
+        func active() -> CIImage? {
+            guard let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url else { return nil }
             return activePicture.frame
         }
+        if let frame = active() { return frame }
         if let activePicture, activePicture.url != photo.url {
             previousPicture = activePicture
             previousPicture?.original = nil
         }
         activePicture = nil
         let data = try await engine.read(photo, limit: Int(memory / 4))
+        // Fit and the histogram ask together. The second takes what the first has decoded.
+        if let frame = active(), try await stamp.recheckOriginal(photo.url, digest: photo.digest) != nil { return frame }
         let (original, orientation) = try decodedPicture(photo.url, data: data, readOrientation: photo.exifOrientation == nil)
         let frame = try reducedPicture(original, edge: 2048)
-        // The file can be swapped after it was hashed.
-        guard let current = try await stamp.recheckOriginal(photo.url, digest: photo.digest) else { throw Failure.changedOriginal }
-        try Task.checkCancellation()
+        activePicture = (photo.digest, stamp, photo.url, frame, original)
+        do {
+            // The file can be swapped after it was hashed.
+            guard let current = try await stamp.recheckOriginal(photo.url, digest: photo.digest) else { throw Failure.changedOriginal }
+            try Task.checkCancellation()
+            if activePicture?.frame === frame { activePicture?.stamp = current }
+        } catch {
+            // Without the frame, the next to ask also saves the preview below.
+            if activePicture?.frame === frame { activePicture = nil }
+            throw error
+        }
         photo.verifiedOrientation(orientation)?.publish()
         if original !== frame, let saved = file(neutralKey(photo, lens: true)),
            !FileManager.default.fileExists(atPath: saved.path) {
@@ -1109,7 +1121,6 @@ package actor Imaging {
             base.edits = photo.initialEdits
             try? savePreview(savedPicture(frame), for: base, to: saved)
         }
-        activePicture = (photo.digest, current, photo.url, frame, original)
         return frame
     }
 
