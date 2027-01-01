@@ -64,7 +64,13 @@
         <p>Choose <strong>File → Back Up Project…</strong> and back up your originals separately. Export any photos you want to keep exactly as they look today.</p>
         <p><span class="backup">Before 0.17.0 updates a project, it saves a dated backup beside it, with <strong>before v11</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
         <p>Your slider values stay the same. 0.17.0 moves projects to rendering version 11. Click <strong>Show photos</strong> in the notice to check the photos that may look different. They stay in <strong>After update</strong> in Library until you close the project.</p>
-        <p>From 0.16.0, check colour photos with Saturation adjustments, RAWs other than RAF with Noise applied and Leica Q3 photos above ISO 8000. Masks and snapshots count too. From earlier versions, the list also includes every RAW except RAF for <a href="/blog/0-16-0/#highlights">the change to bright skies</a>.</p>
+        <p>If you’re updating from 0.16.0, check these photos, including masks and snapshots.</p>
+        <ul>
+          <li>Colour photos with a change to Saturation.</li>
+          <li>RAWs with Noise applied, except RAFs.</li>
+          <li>Leica Q3 RAWs above ISO 8000.</li>
+        </ul>
+        <p>From earlier versions the list also includes every RAW except RAF for <a href="/blog/0-16-0/#highlights">the change to bright skies</a>.</p>
       </div>
     </section>
 
@@ -118,23 +124,23 @@
     </section>
 
     <section class="prose" id="sensor" aria-labelledby="sensor-title">
-      <h2 id="sensor-title">Why a lamp had a rough edge</h2>
+      <h2 id="sensor-title">How we clean a RAW</h2>
       <div>
         <p>On a Bayer sensor, each spot measures red, green or blue. We use its neighbours to work out the missing two colours. That’s called demosaicing. One noisy reading can affect several pixels by the time we have a colour picture.</p>
         <figure class="drag-map">
-          <img src="/blog/0-17-0/noise.svg" data-card="50% 50%" style="max-width: 28rem" width="392" height="302" loading="lazy" alt="In 0.16.0 Noise comes after the profile. In 0.17.0 we clean the sensor readings before demosaicing.">
+          <img src="/blog/0-17-0/noise.svg" data-card="50% 50%" width="696" height="354" loading="lazy" alt="In 0.16.0 Noise comes after the profile. In 0.17.0 we clean the sensor readings before demosaicing.">
           <figcaption>Where we reduce noise on the way to the cleaned picture. We keep the original readings too.</figcaption>
         </figure>
         <p>We now compare blocks of four readings with nearby blocks. We measure the noise in the photo to estimate how much two blocks can differ even if they’re looking at the same flat wall.</p>
-        <p>In our first attempt we left full spots and their neighbours alone to protect highlights. At high ISO, noise can fill a spot anywhere in the glow of a lamp. That left little islands of noise along the rim. We now <a href="/blog/0-16-0/#highlights">rebuild the light</a> first, then clean the whole area.</p>
         <p>Amount mixes the two pictures. At 50 we still keep 35% of the original in the mix. Very dark areas can get darker at high ISO. Noise used to lift them because we cut off the part below black and kept the part above it.</p>
+        <p>We got one thing wrong in an early test. To protect highlights, we left any sensor reading at its maximum alone, along with its neighbours. At high ISO, noise alone can push a reading that far. That left islands of noise around a lamp. We now <a href="/blog/0-16-0/#highlights">rebuild the light</a> first, then clean the whole area.</p>
       </div>
     </section>
 
     <figure class="compare pixels" style="--across: 440">
       <div><p>0.16.0</p><img src="/blog/0-17-0/lamp-before.png" width="440" height="320" loading="lazy" alt="Coloured patches on a wall above a row of lights"></div>
       <div><p>0.17.0</p><img src="/blog/0-17-0/lamp-after.png" width="440" height="320" loading="lazy" alt="Finer grain on the wall above the same lights"></div>
-      <figcaption>The lamps beside the window in the first photo. Look above the lights. Noise 50 and Colour 25 in both. Each crop is 440 by 320 pixels. <cite>Photo by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, rendered and cropped under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.</cite></figcaption>
+      <figcaption>Look at the wall above the lights. Canon EOS R6 Mark III, ISO 12,800. Noise 50 and Colour 25 in both. Each crop is 440 by 320 pixels. <cite>Photo by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, rendered and cropped under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.</cite></figcaption>
     </figure>
 
     <section class="prose" id="export" aria-labelledby="export-title">
@@ -143,7 +149,7 @@
         <p>One large RAW used to make a whole batch run one photo at a time on a Mac with 16&nbsp;GB. We now check which photos fit together. Every time we start one we set aside its share of memory before we check the next.</p>
         <p>A picture you’re editing goes first. Between draws, thumbnails and exports take turns. Return to Grid and the thumbnails get a longer turn, so you see the next row sooner without making the export wait for you to stop scrolling.</p>
         <figure class="drag-map">
-          <img src="/blog/0-17-0/turns.svg" style="max-width: 28rem" width="392" height="220" loading="lazy" alt="With both waiting, one thumbnail takes a turn before an export while editing. Back in Grid, up to 16 thumbnails can start first.">
+          <img src="/blog/0-17-0/turns.svg" width="696" height="250" loading="lazy" alt="With both waiting, one thumbnail takes a turn before an export while editing. Back in Grid, up to 16 thumbnails can start first.">
           <figcaption>Each mark shows which photo starts next when both jobs are waiting and memory allows. Grid gets up to 16 turns when you return to it. The gaps don’t represent time.</figcaption>
         </figure>
       </div>
@@ -194,7 +200,7 @@
             <div><span>0.17.0</span><svg class="new" width="82.800%"><rect width="100%" height="100%"/></svg><span>828 MB</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text class="between" x="25.000%" y="100%" dy="1.4em">250</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">500</text><line x1="75.000%" x2="75.000%" y2="100%"/><text class="between" x="75.000%" y="100%" dy="1.4em">750</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">1,000 MB</text></svg>
           </div>
-          <figcaption>Shorter is better. Peak memory in MB. Peak physical footprint at Fit.</figcaption>
+          <figcaption>Shorter is better. Peak physical footprint at Fit in MB. One 60&nbsp;MP RAW.</figcaption>
         </figure>
         <!-- /times -->
         <!-- times: table -->

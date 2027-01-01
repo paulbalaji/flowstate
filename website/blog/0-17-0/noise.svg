@@ -1,23 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 392 302" width="392" height="302" font-family="system-ui,sans-serif" font-size="16" text-anchor="middle" fill="#eee">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 696 354" width="696" height="354" font-family="system-ui,sans-serif" font-size="16" text-anchor="middle" fill="#eee">
   <title>Noise moves from the finished colours to the sensor readings</title>
+  <style>
+    @media (max-width: 500px) { svg { font-size: 24px } }
+  </style>
   <defs>
-    <path id="down" d="M0 0v16m-5-5 5 5 5-5" stroke="#aaa" fill="none" stroke-width="2"/>
-    <g id="clean"><rect width="184" height="40" rx="6" fill="#ed4639"/><text x="92" y="26" fill="#090909" font-weight="600">Reduce noise</text></g>
-    <g id="colour"><rect width="184" height="40" rx="6" fill="#303030"/><text x="92" y="26">Demosaic</text></g>
-    <g id="profile"><rect width="184" height="40" rx="6" fill="#303030"/><text x="92" y="26">Apply profile</text></g>
+    <path id="down" d="M0 0v18m-6-6 6 6 6-6" stroke="#aaa" fill="none" stroke-width="2"/>
+    <g id="clean"><rect width="332" height="50" rx="7" fill="#ed4639"/><text x="166" y="25" dominant-baseline="central" fill="#090909" font-weight="600">Reduce noise</text></g>
+    <g id="colour"><rect width="332" height="50" rx="7" fill="#303030"/><text x="166" y="25" dominant-baseline="central">Demosaic</text></g>
+    <g id="profile"><rect width="332" height="50" rx="7" fill="#303030"/><text x="166" y="25" dominant-baseline="central">Apply profile</text></g>
   </defs>
-  <text x="92" y="17" font-weight="600">0.16.0</text><text x="300" y="17" font-weight="600">0.17.0</text>
-  <rect y="32" width="392" height="53" rx="6" fill="#292929"/>
-  <g transform="translate(34 43)">
-    <rect width="14" height="14" rx="2" fill="#e36e68"/><rect x="16" width="14" height="14" rx="2" fill="#91be87"/>
-    <rect y="16" width="14" height="14" rx="2" fill="#91be87"/><rect x="16" y="16" width="14" height="14" rx="2" fill="#709ce3"/>
+  <text x="166" y="22" font-weight="600">0.16.0</text><text x="530" y="22" font-weight="600">0.17.0</text>
+  <rect y="40" width="696" height="56" rx="7" fill="#292929"/>
+  <g transform="translate(32 51)">
+    <rect width="16" height="16" rx="2" fill="#e36e68"/><rect x="18" width="16" height="16" rx="2" fill="#91be87"/>
+    <rect y="18" width="16" height="16" rx="2" fill="#91be87"/><rect x="18" y="18" width="16" height="16" rx="2" fill="#709ce3"/>
   </g>
-  <text x="219" y="64">One reading per spot on the sensor</text>
-  <g><use href="#down" x="92" y="91"/><use href="#down" x="300" y="91"/>
-    <use href="#colour" y="114"/><use href="#clean" x="208" y="114"/>
-    <use href="#down" x="92" y="161"/><use href="#down" x="300" y="161"/>
-    <use href="#profile" y="184"/><use href="#colour" x="208" y="184"/>
-    <use href="#down" x="92" y="231"/><use href="#down" x="300" y="231"/>
-    <use href="#clean" y="254"/><use href="#profile" x="208" y="254"/>
-  </g>
+  <text x="348" y="68" dominant-baseline="central">One reading per spot on the sensor</text>
+  <use href="#down" x="166" y="104"/><use href="#down" x="530" y="104"/>
+  <use href="#colour" y="132"/><use href="#clean" x="364" y="132"/>
+  <use href="#down" x="166" y="190"/><use href="#down" x="530" y="190"/>
+  <use href="#profile" y="218"/><use href="#colour" x="364" y="218"/>
+  <use href="#down" x="166" y="276"/><use href="#down" x="530" y="276"/>
+  <use href="#clean" y="304"/><use href="#profile" x="364" y="304"/>
 </svg>

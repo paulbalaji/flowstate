@@ -1,20 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 392 220" width="392" height="220" font-family="system-ui,sans-serif" font-size="16" fill="#eee">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 696 250" width="696" height="250" font-family="system-ui,sans-serif" font-size="16" fill="#eee">
   <title>Which waiting photo starts next when both queues are full</title>
+  <style>
+    @media (max-width: 500px) { svg { font-size: 24px } }
+  </style>
   <defs>
-    <g id="grid"><rect width="18" height="40" rx="3" fill="#555"/><path d="M5 9h8m-8 11h8m-8 11h8" stroke="#eee" stroke-width="5"/></g>
-    <g id="file"><rect width="18" height="40" rx="3" fill="#ed4639"/><path d="M9 8v17m-5-5 5 5 5-5M4 31h10" stroke="#111" fill="none" stroke-width="2"/></g>
-    <g id="four"><use href="#grid"/><use href="#grid" x="23"/><use href="#grid" x="46"/><use href="#grid" x="69"/></g>
-    <g id="pair"><use href="#grid"/><use href="#file" x="23"/></g>
+    <g id="grid"><rect width="32" height="52" rx="5" fill="#555"/><path d="M9 14h14m-14 12h14m-14 12h14" stroke="#eee" stroke-width="5"/></g>
+    <g id="file"><rect width="32" height="52" rx="5" fill="#ed4639"/><path d="M16 11v20m-7-7 7 7 7-7M8 39h16" stroke="#111" fill="none" stroke-width="3"/></g>
+    <g id="four"><use href="#grid"/><use href="#grid" x="41.5"/><use href="#grid" x="83"/><use href="#grid" x="124.5"/></g>
+    <g id="pair"><use href="#grid"/><use href="#file" x="41.5"/></g>
   </defs>
-  <text y="16" font-weight="600">While you edit</text>
-  <g transform="translate(0 29)">
-    <use href="#pair"/><use href="#pair" x="46"/><use href="#pair" x="92"/><use href="#pair" x="138"/>
-    <use href="#pair" x="184"/><use href="#pair" x="230"/><use href="#pair" x="276"/><use href="#pair" x="322"/><use href="#grid" x="368"/>
+  <text y="22" font-weight="600">While you edit</text>
+  <g transform="translate(0 38)">
+    <use href="#pair"/><use href="#pair" x="83"/><use href="#pair" x="166"/><use href="#pair" x="249"/>
+    <use href="#pair" x="332"/><use href="#pair" x="415"/><use href="#pair" x="498"/><use href="#pair" x="581"/><use href="#grid" x="664"/>
   </g>
-  <text y="108" font-weight="600">Back in Grid</text>
-  <g transform="translate(0 121)">
-    <use href="#four"/><use href="#four" x="92"/><use href="#four" x="184"/><use href="#four" x="276"/><use href="#file" x="368"/>
+  <text y="128" font-weight="600">Back in Grid</text>
+  <g transform="translate(0 144)">
+    <use href="#four"/><use href="#four" x="166"/><use href="#four" x="332"/><use href="#four" x="498"/><use href="#file" x="664"/>
   </g>
-  <rect y="190" width="16" height="16" rx="3" fill="#777"/><text x="25" y="204">Thumbnail</text>
-  <rect x="184" y="190" width="16" height="16" rx="3" fill="#ed4639"/><text x="209" y="204">Export</text>
+  <rect y="224" width="20" height="20" rx="3" fill="#777"/><text x="32" y="234" dominant-baseline="central">Thumbnail</text>
+  <rect x="364" y="224" width="20" height="20" rx="3" fill="#ed4639"/><text x="396" y="234" dominant-baseline="central">Export</text>
 </svg>

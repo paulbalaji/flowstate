@@ -31,18 +31,18 @@
     "rows": [
       {
         "name": "First change to Noise",
+        "includes": "One 60 MP RAW.",
         "memory": [
           518,
           828
         ],
-        "includes": "Peak physical footprint at Fit.",
         "why": "Holds the cleaned picture too"
       }
     ],
     "memory": {
       "unit": "MB",
       "step": 250,
-      "how": "Peak memory in MB."
+      "how": "Peak physical footprint at Fit in MB."
     }
   },
   "table": [

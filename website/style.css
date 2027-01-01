@@ -494,6 +494,8 @@ p + .drag-map, .prose p + figure { margin-top: var(--block) }
 #install li + li { margin-top: var(--half) }
 pre { margin: var(--step) 0 0; font: .8125rem/1.7 ui-monospace, Menlo, monospace; color: var(--bright); white-space: pre-wrap; overflow-wrap: anywhere }
 #install pre { padding: 1rem 1.125rem; background: #181818 }
+.release .prose ul { list-style: disc; padding-left: 1.25rem; margin-block: var(--step); font-size: 1.125rem; line-height: 1.6; color: #b4b4b4 }
+.release .drag-map + p, .release .timings .times + table { margin-top: var(--block) }
 .release details { margin-top: var(--step) }
 main { flex: 1; padding-bottom: var(--gap) }
 footer a { white-space: nowrap }
