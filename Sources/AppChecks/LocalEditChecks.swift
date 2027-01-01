@@ -755,14 +755,23 @@ private extension Stage {
     let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
     try window.send(.leftMouseDown, at: from)
     var to = from
-    for step in 1...3 {
-        if step > 1 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
-        to.x += 12
+    var moves = 0, next = ContinuousClock.now
+    // Keep moving while waiting for pixels. A render can miss several input
+    // samples, but waiting for stillness would leave this loop stuck.
+    try waitFor("JPEG close-up stayed still during \(moves) Exposure moves") {
+        guard ContinuousClock.now >= next else { return false }
+        to.x = from.x + (moves.isMultiple(of: 2) ? 24 : 36)
+        let exposure = lib.draft?.edits.exposure
         try window.send(.leftMouseDragged, at: to)
+        guard lib.holdingDrag, let draft = lib.draft, draft.edits.exposure != exposure else {
+            throw Failure("Exposure did not follow the held pointer")
+        }
+        moves += 1
+        next = .now + .milliseconds(50)
+        guard moves >= 3 else { return false }
+        return try stage.closeUpSample(photo) > initial + 8
     }
-    let moving = try stage.closeUpSample(photo)
     try window.send(.leftMouseUp, at: to)
-    guard moving > initial + 8 else { throw Failure("JPEG close-up stayed still for three Exposure moves") }
     return true
 }
 
@@ -992,7 +1001,8 @@ private extension Stage {
     }
     func saved(_ photo: Photo) throws -> Edits? { try project.afterSaves().savedPhotos().first { $0.id == photo.id }?.edits }
     func drag(by x: CGFloat, held: () throws -> Void, down: () throws -> Void = {}) throws {
-        let box = window.convertFromScreen(stage.spoken.frame(slider)), from = CGPoint(x: box.midX, y: box.midY)
+        let box = window.convertFromScreen(stage.spoken.frame(slider)), row = SliderScale.row
+        let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
         try window.send(.leftMouseDown, at: from)
         try down()
         try window.send(.leftMouseDragged, at: CGPoint(x: from.x + x, y: from.y))
@@ -1045,7 +1055,16 @@ private extension Stage {
     // Opened with Noise, and nothing without it is in memory. The slider can't change the photo, so nothing is saved.
     for (photo, distance) in [(photos[4], 20.0), (photos[5], -200)] {
         lib.select(photo)
-        try waitFor("No RAW with Noise") { lib.viewer.hasEngineFrame(photo) }
+        func fit() -> PhotoSurface.Picture? {
+            guard let ready = mainSurface(stage.spoken.host)?.ready, !ready.request.scrubbing,
+                  ready.request.picture.renderID == photo.renderID, ready.request.picture.edits == photo.edits,
+                  ready.request.revision == lib.revision(for: photo) else { return nil }
+            return ready
+        }
+        // A reduced frame can be ready before Fit finishes reopening the original.
+        try waitFor("No settled Fit for \(photo.name)") { fit()?.settled == true && !lib.checkingOriginals }
+        guard let before = fit() else { throw Failure("Fit lost \(photo.name)") }
+        let pixels = try bytes(before.frame.texture)
         try result("Closing the original") {
             await lib.viewer.trimCaches(keeping: photo)
             await lib.viewer.engine.retainOnly(nil)
@@ -1053,12 +1072,21 @@ private extension Stage {
         let steps = UndoManager()
         lib.undo = steps
         try drag(by: distance) {
-            try waitFor("A slider that can't change the photo goes on: \(String(describing: lib.engineState))") { lib.originalOffline }
+            guard let draft = lib.draft, draft.edits.cameraNoise != photo.edits.cameraNoise else {
+                throw Failure("Noise did not move before it could learn the original was missing")
+            }
+            try waitFor("A slider that can't change \(photo.name) goes on: \(String(describing: lib.engineState))") { lib.originalOffline }
             guard lib.draft == nil, try saved(photo) == photo.edits else { throw Failure("Noise nobody has seen was saved during the drag") }
         } down: {
+            // A press off the thumb starts a draw before the original goes away.
+            guard lib.holdingDrag, lib.draft == nil else { throw Failure("Mouse-down moved Noise before removing the original") }
             try FileManager.default.removeItem(at: photo.url)
         }
         guard lib.active?.edits == photo.edits, try saved(photo) == photo.edits, !steps.canUndo else { throw Failure("Noise nobody has seen was saved after the drag") }
+        try waitFor("Fit did not return to the earlier Noise on \(photo.name)") {
+            guard let restored = fit() else { return false }
+            return try bytes(restored.frame.texture) == pixels
+        }
     }
     lib.undo = undo
 
