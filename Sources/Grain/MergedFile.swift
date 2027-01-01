@@ -54,7 +54,7 @@ extension Imaging {
                 if taken.contains(PathKey(url.path)) { continue }
                 do { try Self.publishExclusive(temporary, to: url.lastPathComponent, in: parent.fileDescriptor) }
                 catch let error as POSIXError where error.code == .EEXIST { continue }
-                let file = try PublishedFile(url, in: parent, descriptor: fd)
+                let file = PublishedFile(url, in: parent, descriptor: fd)
                 try? Self.flush(parent.fileDescriptor)
                 return file
             }

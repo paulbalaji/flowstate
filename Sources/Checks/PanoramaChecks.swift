@@ -52,18 +52,24 @@ extension Checks {
         }
         // Stop takes back the finished file, but never what somebody has put in its place.
         for (what, stays) in [("nothing", nil), ("a file", "Panorama.dng"), ("a folder", "Panorama.dng"), ("a link", "Panorama.dng"), ("a longer version", "Panorama.dng"),
-                              ("another folder", "Panorama.dng")] as [(String, String?)] {
+                              ("another version", "Panorama.dng"), ("another folder", "Panorama.dng"), ("the time of a card", nil), ("an earlier time", "Panorama.dng")] as [(String, String?)] {
             let folder = root.appending(path: "Stopped \(what)"), file = folder.appending(path: "Panorama.dng"), manager = FileManager.default
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data("panorama".utf8).write(to: file)
             let handle = try FileHandle(forUpdating: file)
-            let made = try PublishedFile(file, in: DestinationDirectory(folder), descriptor: handle.fileDescriptor)
+            let made = try PublishedFile(file, in: DestinationDirectory(folder), descriptor: handle.fileDescriptor), time = try FileStamp(descriptor: handle.fileDescriptor).seconds
             let aside = root.appending(path: "Aside \(what)")
             switch what {
             case "nothing": break
             case "a longer version":
                 try handle.seekToEnd()
                 try handle.write(contentsOf: Data("+".utf8))
+            case "another version":
+                try handle.seek(toOffset: 0)
+                try handle.write(contentsOf: Data("PANORAMA".utf8))
+            case "the time of a card", "an earlier time":
+                let second = time_t(time / 2 * 2 - (what == "an earlier time" ? 4 : 0)), to = timespec(tv_sec: second, tv_nsec: 0)
+                guard futimens(handle.fileDescriptor, [to, to]) == 0 else { throw Failure("Could not set the time") }
             case "another folder":
                 try manager.moveItem(at: folder, to: aside)
                 try manager.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -74,11 +80,16 @@ extension Checks {
                 if what == "a link" { try manager.createSymbolicLink(at: file, withDestinationURL: aside) }
                 if what == "a folder" { try manager.createDirectory(at: file, withIntermediateDirectories: true) }
             }
-            made.remove()
-            try expect(manager.contentsOfDirectory(atPath: folder.path) == (stays.map { [$0] } ?? []), "Stop with \(what) in the place of its panorama")
+            let gone = made.remove()
+            try expect(manager.contentsOfDirectory(atPath: folder.path) == (stays.map { [$0] } ?? []) && gone == (stays == nil || what == "another folder"), "Stop with \(what) in the place of its panorama")
             if what == "another folder" { try expect(manager.contentsOfDirectory(atPath: aside.path) == [], "Stop finds its panorama in a folder that was moved") }
-            else if stays != nil, what != "a longer version" { try expect(Data(contentsOf: aside) == Data("panorama".utf8), "a panorama that somebody moved stays") }
+            else if manager.fileExists(atPath: aside.path) { try expect(Data(contentsOf: aside) == Data("panorama".utf8), "a panorama that somebody moved stays") }
         }
+
+        let unknown = root.appending(path: "Unknown.dng")
+        try Data("panorama".utf8).write(to: unknown)
+        try expect(!PublishedFile(unknown, in: DestinationDirectory(root), descriptor: -1).remove() && FileManager.default.fileExists(atPath: unknown.path),
+                   "a finished panorama that can’t be checked stays, and that’s no error")
 
         let full = WriteLocation(root).mergeFailure(POSIXError(.ENOSPC))
         try expect(full.hasSuffix(" is full. Free up space and try again. Originals are safe. No partial file was saved."), "a full drive says so")

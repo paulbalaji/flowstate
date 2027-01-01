@@ -50,22 +50,27 @@ final class DestinationDirectory: Sendable {
 package struct PublishedFile: Sendable {
     package let url: URL
     private let folder: DestinationDirectory
-    private let stamp: FileStamp
+    private let stamp: FileStamp?
 
     /// Keep the file open across its rename. FAT only gives it a lasting number then.
-    init(_ url: URL, in folder: DestinationDirectory, descriptor: Int32) throws {
+    /// It's in place already, so if it can't be checked `remove` leaves it there.
+    init(_ url: URL, in folder: DestinationDirectory, descriptor: Int32) {
         (self.url, self.folder) = (url, folder)
-        stamp = try FileStamp(descriptor: descriptor)
+        stamp = try? FileStamp(descriptor: descriptor)
     }
 
-    /// Something else may have taken the place of the file or its folder since. When in
-    /// doubt the file stays. Some cards only keep every other second.
-    package func remove() {
+    /// Something else may have taken the place of the file or its folder since, or
+    /// another app may have changed it. When in doubt the file stays, and this is false.
+    package func remove() -> Bool {
+        let name = url.lastPathComponent
         var info = stat()
-        guard fstatat(folder.fileDescriptor, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG else { return }
+        guard fstatat(folder.fileDescriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return errno == ENOENT }
+        guard info.st_mode & S_IFMT == S_IFREG, let stamp else { return false }
         let found = FileStamp(info)
-        guard found.identity == stamp.identity, found.size == stamp.size, abs(found.seconds - stamp.seconds) <= 2 else { return }
-        unlinkat(folder.fileDescriptor, url.lastPathComponent, 0)
+        // FAT drops the fraction and every other second once it reads the time back.
+        let rounded = found.nanos == 0 && found.seconds % 2 == 0 && abs(found.seconds - stamp.seconds) <= 2
+        guard found.identity == stamp.identity, found.size == stamp.size, rounded || (found.seconds, found.nanos) == (stamp.seconds, stamp.nanos) else { return false }
+        return unlinkat(folder.fileDescriptor, name, 0) == 0
     }
 }
 
