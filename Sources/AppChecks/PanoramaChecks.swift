@@ -167,6 +167,8 @@ enum PanoramaRun: String {
 
     /// Lets the first reads of photos through and holds the next one until `work` signals.
     func holding(_ free: Int, of file: String? = nil, _ work: (DispatchSemaphore, () -> Bool) throws -> Void) throws {
+        // A look that the audit of the originals already takes is shared, and wouldn't count.
+        try waitFor("The originals are still being checked") { !lib.checkingOriginals }
         let gate = DispatchSemaphore(value: 0), asked = OSAllocatedUnfairLock(initialState: 0), names = file.map { [$0] } ?? Set(files.map(\.lastPathComponent))
         PhotoBudget.asking = { url in
             guard names.contains(url.lastPathComponent) else { return }
