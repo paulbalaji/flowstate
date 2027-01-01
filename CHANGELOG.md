@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Black and white films no longer jump in brightness when you move **Strength** up from zero after adjusting B&W Mix and tone.
 - **Profile** says when only the first exposure in a multi-shot DNG is used.
 - Import no longer reports unsupported 16-bit Fujifilm RAF files as damaged.
+- If the list of your projects can’t be read at start, flowstate keeps it in its folder instead of saving a new one over it.
 
 ## [0.17.0] - 2027-01-01
 

@@ -2177,6 +2177,18 @@ let menuCheck = "--check-menu"
     try waitFor("An older project stays without a picture") { projects.list[entry]?.picture != nil }
     guard projects.title == "Start A", projects.list[entry]?.summary?.photos == 1, try Data(contentsOf: older) == bytes,
           FileManager.default.fileExists(atPath: projects.list.picture(entry).path) else { throw Failure("Cannot fill in an older project beside \(projects.title)") }
+
+    // The list can't be read at this start. What is saved from now on goes into a new one.
+    let folder = home.appending(path: "Projects"), file = folder.appending(path: "list.json"), written = try Data(contentsOf: file)
+    guard projects.list.records.count >= 2 else { throw Failure("Only \(projects.list.records.count) on the list") }
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+    projects = try start("A list that can't be read")
+    projects.open(older)
+    try waitFor("A project without a list") { !projects.opening && projects.title == "Start Older" }
+    projects.shown()
+    let lists = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+    for list in lists { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: list.path) }
+    guard try lists.contains(where: { try Data(contentsOf: $0) == written }) else { throw Failure("A list that can't be read is gone. There are \(lists.map(\.lastPathComponent))") }
 }
 
 /// Work that ends after its project was closed. SQLite refuses every change on the closed project's connection,
