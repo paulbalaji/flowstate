@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-30T12:22:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:48:00Z">
+  <meta property="article:section" content="Interface">
+  <meta property="article:tag" content="0.11.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/">
+  <meta property="og:title" content="Return, Backspace, and the mask was gone · flowstate">
+  <meta property="og:description" content="A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Return, Backspace, and the mask was gone, Interface. A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo. The Return key and, right after it in red, the Backspace key, above a row that is only an outline">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Return, Backspace, and the mask was gone · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-30T12:22:00Z">30 December 2026</time>, <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-close-together-did-the-keys-have-to-be">How close together did the keys have to be?</a></li>
+            <li><a href="#who-had-the-keyboard">Who had the keyboard?</a></li>
+            <li><a href="#what-do-we-know-as-soon-as-you-press-return">What do we know as soon as you press Return?</a></li>
+            <li><a href="#how-do-we-stop-the-test-waiting-for-the-field">How do we stop the test waiting for the field?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Return, Backspace, and the mask was gone</h1>
+        <p class="line">A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.</p>
+      </div>
+      <!-- story -->
+  <p>Press Return to rename a mask, then Backspace to start clearing the name. In 0.10.0 you could delete the mask instead.</p>
+  <p>One Undo brought it back with the name field open. How did we manage to forget the mask and remember you wanted to rename it?</p>
+
+  <h2 id="how-close-together-did-the-keys-have-to-be">How close together did the keys have to be?</h2>
+  <p>We built 0.10.0 from the tag and drew a linear gradient on a public domain photo. A test sent the window both keys without giving the app a turn between them.</p>
+  <figure class="walk" id="keys">
+<style>
+@media (max-width: 40rem) {
+  #keys .shot { overflow: hidden; aspect-ratio: 4 / 3 }
+  #keys .shot img { width: 272.7%; max-width: none; margin-left: -69.1% }
+}
+</style>
+    <ol>
+      <li>
+        <div class="shot"><img src="/blog/return-backspace-and-the-mask-was-gone/one.jpg" width="1400" height="700" alt="The Masks list over a photo of a stream between flowers, with one row, Mask 1, and its sliders in the panel beside it"></div>
+        <p><strong>One mask, selected.</strong> Return would rename it, Backspace would delete it.</p>
+      </li>
+      <li>
+        <div class="shot"><img src="/blog/return-backspace-and-the-mask-was-gone/gone.jpg" width="1400" height="700" alt="The same window without the Masks list. The panel offers Linear Gradient, Radial Gradient, Brush and Subject again"></div>
+        <p><strong>Return and Backspace together.</strong> Both went to the photo. The list is empty. The saved photo has lost its mask too.</p>
+      </li>
+      <li>
+        <div class="shot"><img src="/blog/return-backspace-and-the-mask-was-gone/undo.jpg" width="1400" height="700" alt="The Masks list again with Mask 1, its name selected in an open text field" data-card="32% 12% 2.4"></div>
+        <p><strong>One Undo.</strong> The mask is back in the list, in the photo and on disk, with its name field open.</p>
+      </li>
+    </ol>
+    <figcaption>flowstate 0.10.0 itself, cropped, and on a narrow screen cropped further to the Masks list. Keys and clicks were sent to the window as events by a test, one run. The mask had no slider moved, so this shows that the mask returns, not that its edits do. <cite>Photo: Jacob W. Frank, National Park Service, public domain</cite></figcaption>
+  </figure>
+  <p>When we asked the test to wait 600&nbsp;ms between the two, Backspace went to the name and the mask stayed. We didn’t time the actual gap. We’d planned a run with 50&nbsp;ms and it never ran. We don’t know how fast you’d have to type it by hand.</p>
+  <p>Why did the log say “2 named masks” when we’d only drawn one? The test counted every <code>"name"</code> in the saved JSON. The mask has a name field and so does the gradient inside it. That gives us two fields for one mask. After Backspace the count was zero. After Undo it was two again.</p>
+
+  <h2 id="who-had-the-keyboard">Who had the keyboard?</h2>
+  <p>While you’re masking, both keys are <a href="https://github.com/paulbalaji/flowstate/blob/d2c6f23538a0fe1849a25e39571b70bf463539ea/Zig/shortcut.zig#L167-L168">shortcuts</a>. Backspace and Delete remove the selected mask, Return and Enter rename it.</p>
+  <p>Return sets <code>renaming = selected.id</code>. Where’s the name field? It won’t be there until the next time SwiftUI draws that row. And even then it still has to ask for the keyboard.</p>
+  <figure class="code" data-file="Sources/Flowstate/OpeningField.swift" data-lines="47-57" data-commit="d2c6f23538a0fe1849a25e39571b70bf463539ea">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d2c6f23538a0fe1849a25e39571b70bf463539ea/Sources/Flowstate/OpeningField.swift#L47-L57">Sources/Flowstate/OpeningField.swift</a> <span>Lines 47 to 57</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">func</span> <span class="f">takeKeys</span>() {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> window <b>!=</b> <span class="k">nil</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="t">DispatchQueue</span><wbr>.main<wbr>.async { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span></mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, <span class="k">let</span> window, isEnabled, <b>owner?.requested</b> <b>==</b> <span class="k">true</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> currentEditor() <b>==</b> <span class="k">nil</span> {
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">guard</span> !(<wbr>window<wbr>.firstResponder <span class="k">is</span> <span class="t">NSTextView</span>), window<wbr>.makeFirstResponder(<span class="k"><wbr>self</span>) <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> editor = currentEditor() <span class="k">as</span>? <span class="t">NSTextView</span>, editor <b>===</b> window<wbr>.firstResponder <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>owner?.ready?(editor)
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l">}</span></code></pre>
+<figcaption>0.10.0. The field becomes first responder in a block queued on the main thread, after it has a window.</figcaption>
+</figure>
+  <p>That leaves at least one view update and another trip through the main queue between Return and a field you can type into. In the meantime our keyboard monitor asks the window a perfectly reasonable question. Does a text view have the keyboard?</p>
+  <figure class="code" data-file="Sources/Flowstate/WorkspaceKeys.swift" data-lines="131-157" data-commit="d2c6f23538a0fe1849a25e39571b70bf463539ea">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d2c6f23538a0fe1849a25e39571b70bf463539ea/Sources/Flowstate/WorkspaceKeys.swift#L131-L157">Sources/Flowstate/WorkspaceKeys.swift</a> <span>Lines 131 to 157</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">guard</span> <span class="k">let</span> view, <span class="k">let</span> window = view<wbr>.window, view<wbr>.acceptsKeys, event<wbr>.window <b>===</b> window <span class="k">else</span> <b>{ <span class="k">return</span> event }</b>
+</span><span class="l">…
+</span><span class="l"><mark><span class="k">if</span> <span class="k">let</span> editor = window<wbr>.firstResponder <span class="k">as</span>? <span class="t">NSTextView</span> {</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> view<wbr>.presenting, event<wbr>.keyCode <b>==</b> <span class="n">53</span>, <b>!editor.hasMarkedText()</b> <span class="k">else</span> <b>{ <span class="k">return</span> event }</b>
+</span><span class="l">}
+</span><span class="l"><mark><span class="k">return</span> <b>view.handle?(event)</b> <b>==</b> <span class="k">true</span> ? <span class="k">nil</span> : event</mark></span></code></pre>
+<figcaption>0.10.0. If a text view has the keyboard the key is left to it. Otherwise it goes to the photo’s shortcuts.</figcaption>
+</figure>
+  <figure class="diagram">
+    <svg height="152" role="img" aria-label="Return is followed by three steps before the name field has the keyboard. A Backspace that arrives during them goes to the photo and deletes the mask">
+      <line class="wire" x1="0" y1="40" x2="100%" y2="40"/>
+      <line class="wire" x1="0" y1="30" x2="0" y2="50"/><line class="wire" x1="33.529%" y1="30" x2="33.529%" y2="50"/><line class="wire" x1="66.471%" y1="30" x2="66.471%" y2="50"/><line class="wire" x1="100%" y1="30" x2="100%" y2="50"/>
+      <text class="head" x="0" y="20">Return</text>
+      <text class="dim" x="33.529%" y="20" text-anchor="middle">row redrawn</text>
+      <text class="dim" x="66.471%" y="20" text-anchor="middle">block runs</text>
+      <text class="head" x="100%" y="20" text-anchor="end">field</text>
+      <line class="wire on" x1="17.647%" y1="40" x2="17.647%" y2="96"/>
+      <svg x="17.647%" overflow="visible"><path class="tip on" d="M-6 96L0 106L6 96z"/></svg>
+      <rect class="box on" x="0" y="108" width="44.412%" height="40"/>
+      <text class="head" x="22.353%" y="133" text-anchor="middle">photo: delete</text>
+      <line class="wire" x1="97.647%" y1="50" x2="97.647%" y2="96"/>
+      <svg x="97.647%" overflow="visible"><path class="tip" d="M-6 96L0 106L6 96z"/></svg>
+      <rect class="box" x="55.588%" y="108" width="44.412%" height="40"/>
+      <text class="head" x="77.647%" y="133" text-anchor="middle">name: erase</text>
+    </svg>
+    <figcaption>What one Backspace meant in 0.10.0, by when it arrived. A Backspace before the last mark met the photo. The drawing shows the order only, no times.</figcaption>
+  </figure>
+  <p>The window was right. No text view had the keyboard yet. Backspace went to <code>handle</code>, which found <code>delete_mask</code> and removed the mask.</p>
+  <p>Look at what was left. The mask was gone and <code>renaming</code> was still set. We think that’s why Undo brought the mask back with its name field open. The request to rename it had outlived the mask.</p>
+
+  <h2 id="what-do-we-know-as-soon-as-you-press-return">What do we know as soon as you press Return?</h2>
+  <p>We know you want to type. In 0.10.0 the import screen already kept a list of keys for a field that was opening. A slider’s number field caught digits that would otherwise rate the photo. The mask name had neither.</p>
+  <p>In 0.11.0 we gave them all the same way to hold on to the keys. The important bit is who asks for it.</p>
+  <figure class="code" data-file="Sources/Flowstate/WorkspaceKeys.swift" data-lines="21-46" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/WorkspaceKeys.swift#L21-L46">Sources/Flowstate/WorkspaceKeys.swift</a> <span>Lines 21 to 46</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>///</i></b><i> Created by the action that opens a field, before SwiftUI can build it.</i>
+</span><span class="l"><b><i>///</i></b><i> Only the same request can collect its keys, even if another field opens.</i>
+</span><span class="l"><span class="k">@MainActor</span> <span class="k">final</span> <span class="k">class</span> <span class="t">Typing</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">private</span> <span class="k">weak</span> <span class="k">var</span> focus: <span class="t">Focus</span>?
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">fileprivate</span> <span class="k">var</span> keys = [<span class="t"><wbr>NSEvent</span>]()
+</span><span class="l">
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">init</span>(_ focus: <span class="t">Focus</span>) {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">self</span>.focus = focus
+</span><span class="l" style="--in:8"><mark><span class="in">        </span>focus.opening = <span class="k">self</span></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">func</span> <span class="f">deliver</span>(<wbr>to field: <span class="t">NSTextField</span>) {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> pending, <span class="k">let</span> window = field<wbr>.window, <span class="k">let</span> editor = field<wbr>.currentEditor() <span class="k">as</span>? <span class="t">NSTextView</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>cancel()
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">defer</span> <b>{ keys.removeAll() }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">for</span> event <span class="k">in</span> keys {
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">guard</span> window <b>===</b> event<wbr>.window, window<wbr>.firstResponder <b>===</b> editor, field<wbr>.currentEditor() <b>===</b> editor <span class="k">else</span> <b>{ <span class="k">break</span> }</b>
+</span><span class="l" style="--in:12"><span class="in">            </span>…
+</span><span class="l" style="--in:12"><span class="in">            </span>} <span class="k">else</span> <b class="w">{ editor<wbr>.keyDown(<wbr>with: event) }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l">}</span></code></pre>
+<figcaption>0.11.0. A <code>Typing</code> stands for “a field is about to open here”. It holds the original key events and plays them into the field’s editor, in order.</figcaption>
+</figure>
+  <p>For a mask it’s the action that starts the rename. Setting <code>renaming</code> makes the request <a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/MaskSession.swift#L201-L207">in its <code>didSet</code></a>, in the same turn of the main loop as Return. By the time the next key is looked at, the request is already there.</p>
+  <p>Now the monitor checks for a field on the way before it looks up a shortcut.</p>
+  <figure class="code" data-file="Sources/Flowstate/WorkspaceKeys.swift" data-lines="166-170" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/WorkspaceKeys.swift#L166-L170">Sources/Flowstate/WorkspaceKeys.swift</a> <span>Lines 166 to 170</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">if</span> <span class="k">let</span> typing = <b>focus?.opening,</b> <b>!(window.firstResponder</b> <span class="k">is</span> <span class="t">NSTextView</span>) <b>||</b> <b>!typing.keys.isEmpty</b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> event<wbr>.modifierFlags<wbr>.contains(<wbr>.command), event<wbr>.characters(<wbr>byApplyingModifiers: .command) <b>==</b> <span class="s">"q"</span> <b>{ <span class="k">return</span> event }</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>typing.keys.append(event)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="k">nil</span>
+</span><span class="l">}</span></code></pre>
+<figcaption>0.11.0. While a field is opening, keys are kept for it. Only ⌘Q passes.</figcaption>
+</figure>
+  <p>Why check <code>!typing.keys.isEmpty</code> as well? Say we’re holding a Backspace. The field gets the keyboard and you type a letter. If we let the letter through now it could overtake the Backspace. That’s why we think the later key waits too.</p>
+  <p>What if you’ve already opened another field? Each field checks that the pending request is still its own. If the first field turns up late it gets nothing.</p>
+
+  <h2 id="how-do-we-stop-the-test-waiting-for-the-field">How do we stop the test waiting for the field?</h2>
+  <p>Send Return, wait for the name field, then send Backspace and we’d expect the test to pass on the broken build. So we put the whole lot in the application’s queue and take it out before SwiftUI gets a turn.</p>
+  <figure class="code" data-file="Sources/AppChecks/WorkspaceChecks.swift" data-lines="2557-2566" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/AppChecks/WorkspaceChecks.swift#L2557-L2566">Sources/AppChecks/WorkspaceChecks.swift</a> <span>Lines 2557 to 2566</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>///</i></b><i> Deliver the whole burst before SwiftUI gets a turn to put a field in the window.</i>
+</span><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">private</span> <span class="k">func</span> <b><span class="f">queued</span>(_ events: [<span class="t">NSEvent</span>])</b> <span class="k">throws</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> event <span class="k">in</span> events<wbr>.reversed() { <b class="w"><span class="t">NSApp</span><wbr>.postEvent(<wbr>event, atStart: <span class="k">true</span>)</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> burst = <span class="k">try</span> events<wbr>.map { key <span class="k">in</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> event = <span class="t">NSApp</span><wbr>.nextEvent(<wbr>matching: .keyDown, until: <span class="k">nil</span>, inMode: .default, dequeue: <span class="k">true</span>),
+</span><span class="l" style="--in:14"><span class="in">              </span>event<wbr>.window <b>===</b> key<wbr>.window, event<wbr>.keyCode <b>==</b> key<wbr>.keyCode <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s"><wbr>"Lost a queued key"</span>)</b> }
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">return</span> event
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">for</span> event <span class="k">in</span> burst <b>{ <span class="t">NSApp</span>.sendEvent(event) }</b></mark>
+</span><span class="l">}</span></code></pre>
+<figcaption>0.11.0, added with the fix. Key events through the application, with no turn of the run loop between them.</figcaption>
+</figure>
+  <p>The check pairs Return with each of twelve keys. Backspace, X, P, the digits 0 to 5, S, Tab and Escape. Tab and Escape end the rename. For the other ten we follow up with “ab” and Return. Each time we check the project on disk. Is there still one mask? Are the rating and flag the same?</p>
+  <p>We could pass all three by throwing the early key away. So for a letter or digit we check that the name starts with it, followed by “ab”.</p>
+  <p>That covers no gap at all. We haven’t tested the gaps in between.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/three-themes-that-looked-like-one/" rel="prev"><span>Previous</span> <strong>Three appearances that looked like one</strong></a>
+      <a class="next" href="/blog/eight-unsaved-changes/" rel="next"><span>Next</span> <strong>We allowed eight unsaved changes. One of them was 500 photos</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

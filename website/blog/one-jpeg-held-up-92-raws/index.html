@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-30T22:14:00Z">
+  <meta property="article:modified_time" content="2026-12-31T13:13:00Z">
+  <meta property="article:section" content="Speed">
+  <meta property="article:tag" content="0.12.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/one-jpeg-held-up-92-raws/">
+  <meta property="og:title" content="One JPEG held up 92 RAWs · flowstate">
+  <meta property="og:description" content="One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/one-jpeg-held-up-92-raws/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="One JPEG held up 92 RAWs, Speed. One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false. One JPEG standing in a row of 92 RAWs">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>One JPEG held up 92 RAWs · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/one-jpeg-held-up-92-raws/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-30T22:14:00Z">30 December 2026</time>, <a href="/blog/0-12-0/">0.12.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#why-the-second-photo-waits">Why the second photo waits</a></li>
+            <li><a href="#why-did-a-jpeg-get-a-say-in-how-we-read-raws">Why did a JPEG get a say in how we read RAWs?</a></li>
+            <li><a href="#let-jpegs-in-and-check-their-dimensions">Let JPEGs in and check their dimensions</a></li>
+            <li><a href="#where-the-time-went">Where the time went</a></li>
+            <li><a href="#how-many-reads-fit-in-memory">How many reads fit in memory?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>One JPEG held up 92 RAWs</h1>
+        <p class="line">One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false.</p>
+      </div>
+      <!-- story -->
+<p>The JPEG didn’t have to be slow. Just being there after the first RAW made <code>allSatisfy</code> return false, so we opened the whole batch one file at a time. With 92 RAWs and one JPEG on our internal SSD, the median from starting Copy to drawing the last photo went from 28.469&nbsp;s in 0.11.2 to 14.908&nbsp;s in 0.12.0.</p>
+<p>Copy imports photos from a card into one or two folders and verifies them before opening them for Grid. From 0.10.0 we could read two RAWs at once on eligible Macs. We raised that to four while working on 0.12.0. Shoot RAW + JPEG and Copy could go back to reading one file at a time.</p>
+
+<h2 id="why-the-second-photo-waits">Why the second photo waits</h2>
+<p><code>ImportBatch.forOpening</code> hands each verified copy to a <code>visit</code> closure on the main actor. We open the first photo on its own so you can edit it. We read the second alone too, so only one read competes with your first slider drag. From the third onwards a task group can read ahead.</p>
+<p>If file six finishes before five, we keep it in a dictionary keyed by position so Grid gets the photos in order. We only give that reader more work once we’ve published six. Even if five stalls, we can’t build up more than four unpublished reads.</p>
+<figure class="own" id="queue">
+<style>
+#queue fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
+#queue label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.5rem; color: var(--bright) }
+#queue ol { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 2px; margin: var(--step) 0 0; padding: 0; list-style: none; font: .75rem/1 ui-monospace, Menlo, monospace }
+#queue li { display: grid; place-items: center; height: 3rem; border: 1px solid var(--line); color: var(--text) }
+#queue li.done { background: #383838; border-color: #383838; color: var(--bright) }
+#queue li.read { border-color: var(--red); color: var(--red) }
+#queue li.jpeg { border-style: dashed }
+#queue .queue-keys { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; margin-top: var(--step) }
+#queue .queue-say { margin-top: var(--half) }
+</style>
+<fieldset>
+<legend>Example import of 13 files</legend>
+<label><input type="checkbox" id="queue-jpeg" checked disabled> One JPEG beside the fourth RAW</label>
+<label><input type="radio" name="queue-build" value="old" checked disabled> Rule of 0.11.2</label>
+<label><input type="radio" name="queue-build" value="new" disabled> Rule of 0.12.0</label>
+</fieldset>
+<ol aria-hidden="true">
+<li class="done">R</li><li class="done">R</li><li class="done">R</li><li class="read">R</li><li class="jpeg">J</li><li>R</li><li>R</li><li>R</li><li>R</li><li>R</li><li>R</li><li>R</li><li>R</li>
+</ol>
+<div class="queue-keys"><button type="button" id="queue-back" hidden>Back</button><button type="button" id="queue-next" hidden>Publish the next photo</button></div>
+<p data-longest="Rule of 0.12.0, with the JPEG: the guard passes. 1 published, 1 file in the window (the first two are always read alone)." class="queue-say" id="queue-say" role="status">Rule of 0.11.2, with the JPEG: three photos are published, the fourth is being read, nothing is read ahead. That stays so to the end of the card.</p>
+<figcaption>R is a RAW and J is a JPEG, which also has a dashed outline. Grey files have appeared in Grid. Red outlines mark the window, including files waiting for memory or for their turn in Grid. Each step publishes one file. We assume the drive, memory and size checks pass.</figcaption>
+<script>
+{
+  const figure = document.getElementById('queue')
+  const jpeg = document.getElementById('queue-jpeg'), say = document.getElementById('queue-say')
+  const back = document.getElementById('queue-back'), next = document.getElementById('queue-next')
+  const builds = [...figure.querySelectorAll('[name=queue-build]')], cells = [...figure.querySelectorAll('li')]
+  let step = 3
+  const show = () => {
+    const items = Array.from({ length: 13 }, (_, i) => jpeg.checked && i === 4 ? 'jpg' : 'arw')
+    const fresh = builds[1].checked, raw = ext => ext === 'arw'
+    // The guard: before, every file after the first is a RAW. After, at least one is, and the rest may be JPEGs.
+    const rest = items.slice(1)
+    const ahead = fresh ? rest.some(raw) && rest.every(ext => raw(ext) || ext === 'jpg' || ext === 'jpeg') : rest.every(raw)
+    // The window: four readers in 0.12.0, two before. Item i is published once slots up to i + readers have started.
+    const readers = fresh ? Math.min(4, items.length - 2) : 2
+    const started = Math.min(items.length, step + (!ahead || step < 2 ? 1 : readers))
+    cells.forEach((cell, i) => {
+      cell.textContent = items[i] === 'jpg' ? 'J' : 'R'
+      cell.className = (i < step ? 'done' : i < started ? 'read' : '') + (items[i] === 'jpg' ? ' jpeg' : '')
+    })
+    const flying = started - step
+    say.textContent = 'Rule of ' + (fresh ? '0.12.0' : '0.11.2') + (jpeg.checked ? ', with the JPEG: ' : ', RAWs only: ') +
+      (ahead ? 'the guard passes. ' : 'the guard fails, so every file takes the serial loop. ') +
+      step + ' published, ' + flying + (flying === 1 ? ' file' : ' files') + ' in the window' +
+      (ahead && step < 2 ? ' (the first two are always read alone).' : '.')
+    back.setAttribute('aria-disabled', step === 0)
+    next.setAttribute('aria-disabled', step === items.length)
+  }
+  for (const input of [jpeg, ...builds]) { input.disabled = false; input.addEventListener('change', show) }
+  back.hidden = next.hidden = false
+  back.addEventListener('click', () => { if (step > 0) { step--; show() } })
+  next.addEventListener('click', () => { if (step < 13) { step++; show() } })
+  show()
+}
+</script>
+</figure>
+
+<h2 id="why-did-a-jpeg-get-a-say-in-how-we-read-raws">Why did a JPEG get a say in how we read RAWs?</h2>
+<p>We made the decision just after opening the first file. Here’s the four-reader build before the fix.</p>
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1089" data-commit="7b957a2c63fd73aaf849211962d2b28c1fcd8d3c">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7b957a2c63fd73aaf849211962d2b28c1fcd8d3c/Sources/Grain/Import.swift#L1080-L1089">Sources/Grain/Import.swift</a> <span>Lines 1080 to 1089</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">guard</span> destination <b>!=</b> <span class="k">nil</span>, engine<wbr>.memory <b>&gt;=</b> <span class="n">24</span> &lt;&lt; <span class="n">30</span>, items<wbr>.count &gt; <span class="n">2</span>,
+</span><span class="l" style="--in:6"><b><span class="in">      </span>i</b>tems<wbr>.dropFirst()<wbr>.allSatisfy(<wbr>{
+</span><span class="l" style="--in:10"><b><span class="in">          </span>$</b>0<wbr>.stamp<wbr>.identity<wbr>.device <b>==</b> first<wbr>.stamp<wbr>.identity<wbr>.device <b>&amp;&amp;</b> <b>$0.stamp.size</b> &lt;= <span class="n">128</span> &lt;&lt; <span class="n">20</span> <b>&amp;&amp;</b>
+</span><span class="l" style="--in:10"><mark><b><span class="in">          </span><span class="t">I</span></b><span class="t">maging</span><wbr>.raw<wbr>.contains(<wbr>$0<wbr>.url<wbr>.pathExtension<wbr>.lowercased())</mark>
+</span><span class="l" style="--in:6"><span class="in">      </span><b>}),</b> <span class="t">Imaging</span><wbr>.internalDrive(<wbr>first<wbr>.url) <span class="k">else</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> i <span class="k">in</span> items<wbr>.indices<wbr>.dropFirst() {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">try</span> <span class="k">await</span> <b>visit(i, items[i])</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span>
+</span><span class="l">}</span></code></pre>
+<figcaption>This build of Copy only opens files in parallel if you have at least three files and 24&nbsp;GiB of memory. The first copy must be on an internal drive. Every subsequent file must be a RAW of at most 128&nbsp;MiB on that same device. The first file skips the type and size checks.</figcaption>
+</figure>
+<p>Why not just drop the RAW check? Copy reserved 32 bytes per pixel for 64 million pixels, plus the file size. That allows 2.048&nbsp;GB for pixels. A 200 megapixel JPEG panorama, for example, would need a reservation of 6.4&nbsp;GB for those alone.</p>
+<p>We’d been timing this on a set made up entirely of RAWs. When we spotted the problem in <code>allSatisfy</code>, we added the fourth RAW’s matching JPEG straight after it.</p>
+
+<h2 id="let-jpegs-in-and-check-their-dimensions">Let JPEGs in and check their dimensions</h2>
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1087" data-commit="040f260cdc351e73f8138cc6996858289abaf761">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/040f260cdc351e73f8138cc6996858289abaf761/Sources/Grain/Import.swift#L1080-L1087">Sources/Grain/Import.swift</a> <span>Lines 1080 to 1087</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">let</span> remaining = items<wbr>.dropFirst()
+</span><span class="l"><span class="k">guard</span> destination <b>!=</b> <span class="k">nil</span>, engine<wbr>.memory <b>&gt;=</b> <span class="n">24</span> &lt;&lt; <span class="n">30</span>, items<wbr>.count &gt; <span class="n">2</span>,
+</span><span class="l" style="--in:6"><mark><span class="in">      </span>remaining<wbr>.contains(<wbr>where: { <span class="t">Imaging</span><wbr>.raw<wbr>.contains(<wbr>$0<wbr>.url<wbr>.pathExtension<wbr>.lowercased()) <b>}),</b></mark>
+</span><span class="l" style="--in:6"><span class="in">      </span>remaining<wbr>.allSatisfy(<wbr>{ item <span class="k">in</span>
+</span><span class="l" style="--in:10"><span class="in">          </span><span class="k">let</span> ext = item<wbr>.url<wbr>.pathExtension<wbr>.lowercased()
+</span><span class="l" style="--in:10"><span class="in">          </span><span class="k">return</span> item<wbr>.stamp<wbr>.identity<wbr>.device <b>==</b> first<wbr>.stamp<wbr>.identity<wbr>.device <b>&amp;&amp;</b> item<wbr>.stamp<wbr>.size &lt;= <span class="n">128</span> &lt;&lt; <span class="n">20</span> <b>&amp;&amp;</b>
+</span><span class="l" style="--in:14"><mark><b><span class="in">              </span>(</b><span class="t"><wbr>Imaging</span><wbr>.raw<wbr>.contains(<wbr>ext) <b>||</b> ext <b>==</b> <span class="s">"jpg"</span> <b>||</b> ext <b>==</b> <span class="s">"jpeg"</span>)</mark>
+</span><span class="l" style="--in:6"><span class="in">      </span><b>}),</b> <span class="t">Imaging</span><wbr>.internalDrive(<wbr>first<wbr>.url) <span class="k">else</span> {</span></code></pre>
+<figcaption>After the first file, we need at least one RAW and every other file must be a RAW or JPEG. A TIFF later in the batch still sends the remainder through the serial loop.</figcaption>
+</figure>
+<p>Add already reads the header to import a file in place. Copy now reuses that read to get a JPEG’s dimensions before queuing it.</p>
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1119-1123" data-commit="040f260cdc351e73f8138cc6996858289abaf761">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/040f260cdc351e73f8138cc6996858289abaf761/Sources/Grain/Import.swift#L1119-L1123">Sources/Grain/Import.swift</a> <span>Lines 1119 to 1123</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> A JPEG beside a RAW can be larger than the 64 MP RAW allowance.</i>
+</span><span class="l"><span class="k">let</span> raw = <span class="t">Imaging</span><wbr>.raw<wbr>.contains(<wbr>item<wbr>.url<wbr>.pathExtension<wbr>.lowercased())
+</span><span class="l"><mark><span class="k">let</span> pixels = raw ? <span class="n">64e6</span> : max(<span class="n"><wbr>64e6</span>, <span class="k">await</span> <span class="t">Imaging</span><wbr>.headerPixels(<wbr>item<wbr>.url) <b>??</b> <span class="n">0</span>)</mark>
+</span><span class="l"><span class="k">let</span> bytes = <span class="t">UInt64</span>(<wbr>min(<span class="n"><wbr>12e9</span>, pixels * <span class="n">32</span> + <span class="t">Double</span>(<wbr>item<wbr>.stamp<wbr>.size)))
+</span><span class="l"><span class="k">let</span> release = <span class="k">await</span> <span class="t">PhotoBudget</span><wbr>.start(<wbr>.importing, bytes: bytes, memory: engine<wbr>.memory)</span></code></pre>
+<figcaption>RAWs skip the header read. A missing JPEG size leaves the 64 megapixel estimate in place. The reservation, including file size, is capped at 12&nbsp;GB.</figcaption>
+</figure>
+
+<h2 id="where-the-time-went">Where the time went</h2>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>To last photo,&nbsp;s</th><th>Processor,&nbsp;s</th><th>Peak,&nbsp;MB</th></tr></thead>
+<tbody>
+<tr><th>92 RAWs, before</th><td>16.462</td><td>80.816</td><td>2,726</td></tr>
+<tr><th>92 RAWs and one JPEG, before</th><td>30.218</td><td>73.855</td><td>1,297</td></tr>
+<tr><th>92 RAWs and one JPEG, after</th><td>16.171</td><td>78.554</td><td>2,781</td></tr>
+</tbody>
+</table>
+<figcaption>One run per row on an M5 Pro with 48&nbsp;GB. Both builds allowed four readers. We timed Copy through completion of the final Metal draw at Fit (1,920&nbsp;×&nbsp;1,280). The source and both destinations shared one internal SSD. No physical card, no control over the disk cache. The RAWs totalled 4.83&nbsp;GB, or 4.84&nbsp;GB with the JPEG.</figcaption>
+</figure>
+<p>Opening started 6.685&nbsp;s into the RAW run. With the matching JPEG it started at 6.760&nbsp;s before the fix and 6.746&nbsp;s after. So opening all 93 files and drawing the last photo took 23.458&nbsp;s and 9.425&nbsp;s respectively. We used 6.4% more processor time, but the reads could overlap.</p>
+<p>For the release comparison we used the same 92 RAWs with a different JPEG, a <a href="https://www.flickr.com/photos/glaciernps/51420895269/">National Park Service photo</a> placed second. The first photo drew while the rest opened. After one warm-up pair we alternated three pairs in fresh processes. The first draw barely changed. The last took 28.447 to 28.534&nbsp;s in 0.11.2 and 14.765 to 15.156&nbsp;s in 0.12.0.</p>
+<figure class="bars" data-unit="s" data-card>
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
+        <div>
+          <p>First photo at Fit <strong>level</strong></p>
+          <div><span>0.11.2</span><svg class="old" width="23.143%"><rect width="100%" height="100%"/></svg><span>6.943 s</span></div>
+          <div><span>0.12.0</span><svg class="new" width="22.610%"><rect width="100%" height="100%"/></svg><span>6.783 s</span></div>
+          <p>Last photo at Fit <strong>1.9x faster</strong></p>
+          <div><span>0.11.2</span><svg class="old" width="94.897%"><rect width="100%" height="100%"/></svg><span>28.469 s</span></div>
+          <div><span>0.12.0</span><svg class="new" width="49.693%"><rect width="100%" height="100%"/></svg><span>14.908 s</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">10</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">20</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">30 s</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>0.11.2</th><th>0.12.0</th></tr></thead>
+<tbody>
+<tr><th>First photo at Fit</th><td>6.943</td><td>6.783</td></tr>
+<tr><th>Last photo at Fit</th><td>28.469</td><td>14.908</td></tr>
+</tbody>
+</table>
+<figcaption>Median time from starting Copy through the first and last draws. Same M5 Pro and two destinations on the internal SSD. The test machine ran macOS 27.3.1. The timing logs didn’t record the OS build for each run.</figcaption>
+</figure>
+
+<h2 id="how-many-reads-fit-in-memory">How many reads fit in memory?</h2>
+<figure class="bars" data-unit="MB" data-change="no">
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
+        <div>
+          <p>Peak memory of the app during Copy</p>
+          <div><span>0.11.2</span><svg class="old" width="39.250%"><rect width="100%" height="100%"/></svg><span>1,570 MB</span></div>
+          <div><span>0.12.0</span><svg class="new" width="60.925%"><rect width="100%" height="100%"/></svg><span>2,437 MB</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">2,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">4,000 MB</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>0.11.2</th><th>0.12.0</th></tr></thead>
+<tbody>
+<tr><th>Peak memory of the app during Copy</th><td>1,570</td><td>2,437</td></tr>
+</tbody>
+</table>
+<figcaption>Lower is better. Same runs as above, highest process footprint.</figcaption>
+</figure>
+<p>Peak footprint rose 55% in the release comparison. Several photos can now be in memory together. In the single run with the matching JPEG after the fix, the footprint was back down to 444&nbsp;MB two seconds after validation.</p>
+<p>We still have to fit each read into the budget. An ordinary RAW reserves about 2.1&nbsp;GB. The first job can run alone. For the next we take the larger of our current footprint and the reservations plus 400&nbsp;MB of headroom, then add the new reservation.</p>
+<p>Four such reads fit the 12&nbsp;GB budget on Macs with at least 36&nbsp;GB of memory. On a 24&nbsp;GB Mac, three fit the 8&nbsp;GB budget and a fourth would take us to about 8.8&nbsp;GB including headroom. That’s an upper bound from the code. We only measured the 48&nbsp;GB Mac.</p>
+<p>The queue also limits workers to half the active processor count, rounded down with a minimum of one. Under memory pressure, in Low Power Mode or at a thermal state of serious or worse, it allows one. While a screen draw holds its place, new reads wait.</p>
+<p>We haven’t timed a physical card. It’s the drive holding the copies that we check, so a card copied to internal storage can qualify. We still open files one at a time on an external destination.</p>
+<p>The RAW samples came from <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://www.fotopolis.pl/">Fotopolis</a>, <a href="https://www.heise.de/">Heise</a>, <a href="https://froknowsphoto.com/">FroKnowsPhoto</a>, <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Lightcraft</a>, <a href="https://www.photographyblog.com/">Photography Blog</a>, <a href="https://discuss.pixls.us/">PIXLS.US</a>, <a href="https://www.prophotos.ru/">Prophotos</a> and <a href="https://www.dkamera.de/">dkamera</a>. The matching JPEG came from Heise.</p>
+<aside>
+<p><strong>Since then, 31 December, 0.14.0.</strong> Macs with 16&nbsp;GB of memory can read ahead too.</p>
+</aside>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/four-places-for-a-panel/" rel="prev"><span>Previous</span> <strong>Where do six masks go?</strong></a>
+      <a class="next" href="/blog/our-score-was-counting-the-noise/" rel="next"><span>Next</span> <strong>Our score loved the trial. It was counting the noise</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

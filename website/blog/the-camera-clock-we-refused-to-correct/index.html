@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-30T11:40:00Z">
+  <meta property="article:modified_time" content="2026-12-31T13:07:00Z">
+  <meta property="article:section" content="Files and safety">
+  <meta property="article:tag" content="0.11.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/the-camera-clock-we-refused-to-correct/">
+  <meta property="og:title" content="The camera clock we refused to correct · flowstate">
+  <meta property="og:description" content="We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/the-camera-clock-we-refused-to-correct/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The camera clock we refused to correct, Files. We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer. 2021:12:04 14:10:20, the hour marked">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>The camera clock we refused to correct · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/the-camera-clock-we-refused-to-correct/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T11:40:00Z">30 December 2026</time>, <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#finding-the-19-bytes">Finding the 19 bytes</a></li>
+            <li><a href="#swapping-files-with-one-still-open">Swapping files with one still open</a></li>
+            <li><a href="#writing-in-place">Writing in place</a></li>
+            <li><a href="#how-five-stars-moved-the-date">How five stars moved the date</a></li>
+            <li><a href="#why-we-correct-the-export-copy">Why we correct the export copy</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>The camera clock we refused to correct</h1>
+        <p class="line">We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</p>
+      </div>
+      <!-- story -->
+<p>We could recover the original RAW after all 750 forced exits. What we couldn’t do safely was correct the time while another program gave the photo five stars.</p>
+
+<p><a href="/features/import/#time">Adjust Capture Time…</a> fixes the time in your flowstate project. To let other programs see it too, we tried writing it back to a Sony RAW. We checked the date, let ExifTool save the rating and wrote 19 bytes where we’d found the date. By then that was Sony’s maker note, where the camera stores its settings.</p>
+
+<h2 id="finding-the-19-bytes">Finding the 19 bytes</h2>
+
+<figure class="own" id="clock-bytes">
+<style>
+#clock-bytes .stamp {display:grid;grid-template-columns:repeat(19,minmax(0,1fr));gap:2px;color:var(--bright);font:clamp(.95rem,4vw,1.55rem)/2.1 ui-monospace,Menlo,monospace;text-align:center}
+#clock-bytes .stamp span {background:var(--line);border-bottom:3px solid var(--text)}
+#clock-bytes .stamp .hour {border-color:var(--red)}
+</style>
+  <div class="stamp" role="img" aria-label="2021:12:04 14:10:20, one character per box. The hour is marked."><span>2</span><span>0</span><span>2</span><span>1</span><span>:</span><span>1</span><span>2</span><span>:</span><span>0</span><span>4</span><span> </span><span class="hour">1</span><span class="hour">4</span><span>:</span><span>1</span><span>0</span><span>:</span><span>2</span><span>0</span></div>
+  <figcaption>4 December 2021, 14:10:20, from a <a href="https://rawdb.dnglab.org/sets/Sony/ILCE-7M4">Sony α7 IV RAW from RawDB</a>. One byte per box, and a zero byte ends the text. Change 14 to 15 and it still fits.</figcaption>
+</figure>
+
+<p>This Sony file uses the <a href="https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf#page=14">TIFF 6.0 directory layout</a>. Each 12-byte entry gives the tag, type and count. The last four bytes hold the value if it fits, or its offset if it doesn’t. Here’s the entry for the capture time.</p>
+
+<figure class="bytes">
+      <!-- drawn --><div class="dump" aria-hidden="true"><span data-field="0">03<i>·</i></span><span data-field="0">90<i>·</i></span><span data-field="1" class="even">02<i>·</i></span><span data-field="1" class="even">00<i>·</i></span><span data-field="2">14<i>·</i></span><span data-field="2">00<i>·</i></span><span data-field="2">00<i>·</i></span><span data-field="2">00<i>·</i></span><span data-field="3" class="on">7a<i>z</i></span><span data-field="3" class="on">14<i>·</i></span><span data-field="3" class="on">00<i>·</i></span><span data-field="3" class="on">00<i>·</i></span></div><!-- /drawn -->
+  <table>
+    <thead><tr><th>Offset</th><th>Bytes</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>4754</td><td>03 90</td><td>Tag 0x9003, DateTimeOriginal</td></tr>
+      <tr><td>4756</td><td>02 00</td><td>Type 2, ASCII</td></tr>
+      <tr><td>4758</td><td>14 00 00 00</td><td>Count 20: 19 characters and the zero</td></tr>
+      <tr class="on"><td>4762</td><td>7a 14 00 00</td><td>Offset 5,242, where the text is</td></tr>
+    </tbody>
+  </table>
+  <figcaption>One entry of the Exif directory in the same file, little-endian.</figcaption>
+</figure>
+
+<p>The three dates we changed start at 358, 5,242 and 5,262. Each correction fits over the old date, so we can leave all 33,003,520 bytes of image data alone. We just need those offsets to stay put.</p>
+
+<h2 id="swapping-files-with-one-still-open">Swapping files with one still open</h2>
+
+<p>We cloned the RAW with <code>fclonefileat</code>, corrected the clone, flushed it with <code>F_FULLFSYNC</code> and exchanged the two names with <code>RENAME_SWAP</code>. We sent the writer SIGKILL at 14 points, 50 times each. In all 700 runs the original name led to a complete file. We got the old one 500 times and the new one 200 times.</p>
+
+<p>The <a href="https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/rename.2">swap</a> changes which file you open by name. What if you’ve already got it open? We took an exclusive <code>flock</code>, swapped the names and took another exclusive lock at the original path. Both succeeded. The first descriptor still pointed at the displaced file, so that’s where our write went.</p>
+
+<p>We tried unlinking the displaced file first. The write still succeeded, and when we closed the descriptor the edit was gone.</p>
+
+<h2 id="writing-in-place">Writing in place</h2>
+
+<p>A <code>pwrite</code> keeps the inode and changes bytes at a given offset. Can we undo a partial write? We killed a single writer at 15 points, 50 times each. To simulate a short write at each date we wrote just nine bytes before killing it.</p>
+
+<p>The test kept the original in memory. After each kill we read the file, put the old dates back in the buffer and checked its SHA-256 and every byte against the original. In half the runs we finished the correction on disk before undoing it. In the rest we undid it straight away. All 750 files matched the original after recovery.</p>
+
+<p>Would the 19-byte overwrite survive a power cut? We only killed the process. Apple’s <a href="https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html">APFS guide</a> covers crash protection for filesystem metadata. We couldn’t find that guarantee for the bytes we wrote. With <code>F_LOG2PHYS_EXT</code> we could see the device offsets of the first three 4&nbsp;KiB blocks. All three stayed put on an unshared file and changed on a clone. Neither result answers the question.</p>
+
+<h2 id="how-five-stars-moved-the-date">How five stars moved the date</h2>
+
+<p>What if we’re sharing that inode? A separate test program compared the whole file with the original. Before writing each date it checked the inode at the path, the length and the 19 bytes plus 64 either side.</p>
+
+<figure class="code" data-language="c">
+<pre><code><span class="l"><b>C</b>HECK(<wbr>pread(<wbr>base,<wbr>a,<span class="n"><wbr>147</span>,<wbr>here-<span class="n">64</span>)==<span class="n"><wbr>147</span>);
+</span><span class="l">…
+</span><span class="l"><b>CHECK(!fstat(f,&amp;x)</b> <b>&amp;&amp;</b> <b>!stat(path,&amp;y)</b> <b>&amp;&amp;</b> <b>x.st_ino==y.st_ino</b> <b>&amp;&amp;</b> <b>x.st_size==at);</b>
+</span><span class="l"><b>C</b>HECK(<wbr>pread(<wbr>f,<wbr>b,<span class="n"><wbr>147</span>,<wbr>here-<span class="n">64</span>)==<span class="n"><wbr>147</span> <b>&amp;&amp;</b> <b>!memcmp(a,b,<span class="n">147</span>));</b>
+</span><span class="l"><mark><span class="k">if</span>(j==field) {</mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>puts(<span class="s">"checked"</span>);</mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span>(getchar()!=<span class="s">'w'</span>) exit(<span class="n">2</span>);</mark>
+</span><span class="l"><mark>}</mark>
+</span><span class="l"><b>C</b>HECK(<wbr>pwrite(<wbr>f,<wbr>new,<span class="n"><wbr>19</span>,<wbr>here)==<span class="n"><wbr>19</span>);</span></code></pre>
+<figcaption>From the test program. The marked lines let us pause between the last read and the write.</figcaption>
+</figure>
+
+<p>We let the first write finish and paused at the second. ExifTool 13.68 saved five stars with <code class="option">-XMP:Rating=5</code> and <code class="option">-overwrite_<wbr>original_<wbr>in_<wbr>place</code>. This <a href="https://manpages.debian.org/bookworm/libimage-exiftool-perl/exiftool.1p.en.html#overwrite_original_in_place">option</a> copies the contents of a temporary file back into the open file.</p>
+
+<p>The rating lives in the XMP packet, a block of text between the first two dates. The packet shrank from 4,096 to 2,781 bytes. The date moved back 1,314 bytes, one fewer than the packet lost. TIFF values stored at an offset start on an even byte.</p>
+
+<figure class="diagram">
+  <svg data-card height="172" role="img" aria-label="Before, the block for ratings takes 4,096 bytes and the date starts at byte 5,242. After five stars the block takes 2,781 bytes, the date starts at 3,928, and byte 5,242, where we write, lies inside Sony’s maker note.">
+    <text class="head" x="0" y="14">Before</text>
+    <text x="97.353%" y="14" text-anchor="end">Date, 5,242</text>
+    <rect class="fill" x="8.559%" y="22" width="75.294%" height="34"/>
+    <text x="8.559%" y="44" dx="7.9">Room for ratings, 4,096 bytes</text>
+    <rect class="tip" x="96.324%" y="22" width="3" height="34" transform="translate(-1.5)"/>
+    <line class="wire on" x1="96.324%" y1="60" x2="96.324%" y2="103"/>
+    <svg x="96.324%" overflow="visible"><path class="tip on" d="M0 111L-6 101L6 101z"/></svg>
+    <text x="93.235%" y="86" text-anchor="end">We write here</text>
+    <text class="head" x="0" y="102">After five stars</text>
+    <rect class="fill" x="8.559%" y="112" width="51.118%" height="34"/>
+    <text x="8.559%" y="134" dx="7.9">2,781 bytes</text>
+    <rect class="tip" x="72.206%" y="112" width="3" height="34" transform="translate(-1.5)"/>
+    <rect class="box" x="74.118%" y="112.5" width="24.529%" height="33"/>
+    <text x="74.118%" y="134" textLength="73" lengthAdjust="spacingAndGlyphs" dx="4">Maker note</text>
+    <text x="72.647%" y="166" text-anchor="end">Date, 3,928</text>
+  </svg>
+  <figcaption>The first 5,400 bytes of the file, drawn to scale.</figcaption>
+</figure>
+
+<p>So when we resumed, the inode was still right and the offset was wrong. We wrote 19 bytes at 5,242. The capture time at 3,928 still read 14:10:20.</p>
+
+<p>On 31 December we replayed the writes with a one-hour correction to see which bytes we’d hit. We also tried saving the stars after all three writes. The next two figures use those results.</p>
+
+<figure class="own" id="clock-race">
+<style>
+#clock-race {border-block:1px solid var(--line);padding:1.25rem 0}
+#clock-race [hidden] {display:none}
+#clock-race .choices {position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:var(--half) 0 0;padding-bottom:.5rem}
+#clock-race .now {position:absolute;bottom:0;left:0;width:2px;height:.5rem;background:var(--bright);visibility:hidden}
+#clock-race .run {display:grid;grid-template-columns:auto 1fr;gap:1rem;align-items:center;min-height:3.25rem;margin:var(--half) 0 var(--step);font-size:.875rem;line-height:1.35}
+#clock-race .run button {min-width:11.5rem}
+#clock-race table {border-collapse:collapse;table-layout:fixed;width:100%;font-size:clamp(.8125rem,3.4vw,1rem);line-height:1.3}
+#clock-race th, #clock-race td {border:0;padding:.75rem .125rem;text-align:center;font-weight:400;vertical-align:middle;color:var(--text)}
+#clock-race th:first-child {width:26%;text-align:left}
+#clock-race tbody tr {border-top:1px solid var(--line)}
+#clock-race td {font:400 1em/1.3 ui-monospace,Menlo,monospace}
+#clock-race td.time {color:var(--bright);background:var(--line)}
+#clock-race td.ours {color:var(--bright);background:var(--line);box-shadow:inset 0 -3px var(--red)}
+#clock-race td.hit {color:var(--bright);background:var(--line);box-shadow:inset 0 0 0 2px var(--red);font-weight:600}
+#clock-race .result {margin-top:var(--step);color:var(--bright)}
+</style>
+  <div class="play" hidden>
+    <strong id="clock-prompt">You’re the other program. Do you save the stars before our check, in the gap or after our write?</strong>
+    <div role="group" aria-labelledby="clock-prompt" class="choices">
+      <button type="button" aria-pressed="false" aria-label="Before the check">Before</button>
+      <button type="button" aria-pressed="true">In the gap</button>
+      <button type="button" aria-pressed="false" aria-label="After the write">After</button>
+      <span class="now"></span>
+    </div>
+    <p class="run moving"><button type="button">Run it slowly</button><span data-longest="Or run it and save while the mark is under In the gap.">Or run it and save while the mark is under In the gap.</span></p>
+  </div>
+  <table aria-label="What stands at bytes 3,928 and 5,242 after each step">
+    <thead><tr><th scope="col">Step</th><th scope="col">Byte 3,928</th><th scope="col">Byte 5,242</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">We check</th><td>spaces</td><td class="time">14:10:20</td></tr>
+      <tr><th scope="row">You rate</th><td class="time">14:10:20</td><td>cc 4e 00 …</td></tr>
+      <tr><th scope="row">We write</th><td class="time">14:10:20</td><td class="hit">15:10:20</td></tr>
+    </tbody>
+  </table>
+  <p data-longest="We correct the date at 5,242. Your save then moves it to 3,928 with everything else. The stars and the right time are both in the file." class="result" role="status" aria-atomic="true">We wrote to 5,242. The date, now at 3,928, still says 14:10:20, and 19 bytes of Sony’s maker note say 15:10:20.</p>
+  <p class="alternatives">Rate before the check, and our check sees that the file has changed and stops. Rate after the write, and ExifTool moves the corrected date to 3,928 along with the rest.</p>
+  <figcaption>Each column shows bytes starting at that offset, with dates shortened to the time. <code>cc 4e 00 …</code> is part of Sony’s maker note. Before your rating, byte 3,928 lies in the spaces that fill out the block the stars are saved in. <span class="moving">Click “Run it slowly” to move a mark under the three choices. Click “Save the stars now” when it reaches the one you want.</span> We forced the gap. “Before the check” follows from the code. We didn’t run that order.<span class="moving"> The timer just selects an order.</span></figcaption>
+<script>
+{
+  const figure = document.getElementById('clock-race');
+  const choices = [...figure.querySelectorAll('.choices button')];
+  const body = figure.querySelector('tbody');
+  const first = body.rows[0];
+  const result = figure.querySelector('.result');
+  const values = [['spaces', ''], ['14:10:20', 'time'], ['cc 4e 00 …', ''], ['15:10:20', 'hit'], ['15:10:20', 'ours']];
+  const cases = [
+    [[['You rate', 1, 2], ['We check', 1, 2], ['We stop', 1, 2]], 'Our check sees that the file has changed, and we stop. You have your stars. The time is still an hour out, and nothing is damaged.'],
+    [[['We check', 0, 1], ['You rate', 1, 2], ['We write', 1, 3]], result.textContent],
+    [[['We check', 0, 1], ['We write', 0, 4], ['You rate', 4, 2]], 'We correct the date at 5,242. Your save then moves it to 3,928 with everything else. The stars and the right time are both in the file.']
+  ];
+  const choose = index => {
+    choices.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+    body.replaceChildren(...cases[index][0].map(([label, a, b]) => {
+      const row = first.cloneNode(true);
+      row.cells[0].textContent = label;
+      [a, b].forEach((value, i) => { row.cells[i + 1].textContent = values[value][0]; row.cells[i + 1].className = values[value][1]; });
+      return row;
+    }));
+    result.textContent = cases[index][1];
+  };
+  // The slow run. A mark passes under the three choices and the button saves wherever it is.
+  const run = figure.querySelector('.run button');
+  const hint = figure.querySelector('.run span');
+  const now = figure.querySelector('.now');
+  const idle = hint.textContent;
+  const seconds = 6;
+  let frame = 0, at = 0;
+  const stop = text => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    now.style.visibility = 'hidden';
+    run.textContent = 'Run it slowly';
+    hint.textContent = text;
+  };
+  choices.forEach((button, index) => button.addEventListener('click', () => { stop(idle); choose(index); }));
+  run.addEventListener('click', () => {
+    if (frame) {
+      const index = Math.min(2, Math.floor(at * 3));
+      stop(['You saved before the check.', 'You hit the gap.', 'You saved after the write.'][index]);
+      choose(index);
+      return;
+    }
+    at = 0;
+    now.style.left = '0%';
+    const start = performance.now();
+    run.textContent = 'Save the stars now';
+    hint.textContent = 'Choose when to save.';
+    choices.forEach(button => button.setAttribute('aria-pressed', 'false'));
+    for (const row of body.rows) for (const cell of row.cells) { cell.textContent = '\u00a0'; cell.className = ''; }
+    result.textContent = 'Nothing is saved yet.';
+    now.style.visibility = 'visible';
+    const tick = time => {
+      at = Math.max(0, performance.now() - start) / 1000 / seconds;
+      if (at >= 1) { stop('You missed the gap. Showing a save after the write.'); choose(2); return; }
+      now.style.left = at * 100 + '%';
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  });
+  figure.querySelector('.play').hidden = false;
+  figure.querySelector('.alternatives').hidden = true;
+}
+</script>
+</figure>
+
+<p>The 19 bytes crossed three entries in the maker note directory. ExifTool reported an unreadable value for the first and invalid formats for the next two.</p>
+
+<figure class="bytes">
+      <!-- drawn --><div class="dump" aria-hidden="true"><span data-field="0">06<i>·</i></span><span data-field="0">94<i>·</i></span><span data-field="0">07<i>·</i></span><span data-field="0">00<i>·</i></span><span data-field="0">40<i>@</i></span><span data-field="0">00<i>·</i></span><span data-field="0">00<i>·</i></span><span data-field="0">00<i>·</i></span><span data-field="1" class="on">cc<i>·</i></span><span data-field="1" class="on">4e<i>N</i></span><span data-field="1" class="on">00<i>·</i></span><span data-field="1" class="on">00<i>·</i></span><span data-field="2" class="on">08<i>·</i></span><span data-field="2" class="on">94<i>·</i></span><span data-field="2" class="on">07<i>·</i></span><span data-field="2" class="on">00<i>·</i></span><span data-field="2" class="on">dc<i>·</i></span><span data-field="2" class="on">0a<i>·</i></span><span data-field="2" class="on">00<i>·</i></span><span data-field="2" class="on">00<i>·</i></span><span data-field="2" class="on">0c<i>·</i></span><span data-field="2" class="on">4f<i>O</i></span><span data-field="2" class="on">00<i>·</i></span><span data-field="2" class="on">00<i>·</i></span><span data-field="3" class="on">0a<i>·</i></span><span data-field="3" class="on">94<i>·</i></span><span data-field="3" class="on">07<i>·</i></span></div><!-- /drawn -->
+  <table>
+    <thead><tr><th>Offset</th><th>Bytes</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>5234</td><td>06 94 07 00 40 00 00 00</td><td>Tag 0x9406, 64 bytes</td></tr>
+      <tr class="on"><td>5242</td><td>cc 4e 00 00</td><td>Its offset</td></tr>
+      <tr class="on"><td>5246</td><td>08 94 07 00 dc 0a 00 00 0c 4f 00 00</td><td>The whole entry for tag 0x9408</td></tr>
+      <tr class="on"><td>5258</td><td>0a 94 07</td><td>Tag 0x940a and half its type</td></tr>
+    </tbody>
+  </table>
+  <figcaption>After the stars and before our write. The marked 19 bytes became <code>2021:12:04 15:10:20</code>.</figcaption>
+</figure>
+
+<p>The image data still matched byte for byte. We didn’t try a RAW converter. Undoing the correction at the old offset would overwrite the maker note again.</p>
+
+<p>In the original tests, setting the artist’s name instead of a rating moved the first date from 358 to 370. Our first write hit part of the firmware version.</p>
+
+<p>We also tried <code class="option">-overwrite_original</code>. ExifTool renamed a new file into place. Our second write went to the unlinked file. The visible file kept the old capture time.</p>
+
+<p>We ran the race separately under <a href="https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/flock.2.html"><code>flock</code></a>, <code>fcntl</code> with <code>F_SETLK</code> and <code>NSFileCoordinator</code>. Each covered the check and the write.</p>
+
+<figure class="table words">
+  <table>
+    <thead><tr><th>Second program</th><th>Lock</th><th>Coordinator</th></tr></thead>
+    <tbody>
+      <tr><th>wants a lock</th><td>refused</td><td>allowed</td></tr>
+      <tr><th>coordinates</th><td>allowed</td><td>waits</td></tr>
+      <tr><th>just writes</th><td>writes</td><td>writes</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Columns are the guard we held, rows what a second program then tried. Lock is <code>flock</code> or <code>F_SETLK</code>: each also refused the other kind. ExifTool is in the last row.</figcaption>
+</figure>
+
+<p>ExifTool finished its in-place save under all three guards. Both locks are advisory and file coordination only serialised writers that asked for it. We could check again, but what stops a save between that check and the write?</p>
+
+<h2 id="why-we-correct-the-export-copy">Why we correct the export copy</h2>
+
+<p>Another program can already have your RAW open when we check it. With <code>O_CREAT | O_EXCL</code> we get a new temporary file that nobody had open, though another program could still find it in the folder. Since 0.11.0 we correct that copy when you export <strong>Original RAW</strong> or <strong>JPEG + RAW</strong>.</p>
+
+<figure class="code" data-file="Sources/Grain/CaptureTime.swift" data-lines="200-215" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Grain/CaptureTime.swift#L200-L215">Sources/Grain/CaptureTime.swift</a> <span>Lines 200 to 215</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Only called on the exclusive temporary file, never on a source URL.</i>
+</span><span class="l"><b><i>//</i></b><i> Keep the verified original in memory until the copy passes readback.</i>
+</span><span class="l"><span class="k">func</span> <span class="f">writeCorrectedRAW</span>(<span class="k"><wbr>in</span> file: <span class="t">FileHandle</span>, original: <span class="t">Data</span>) <span class="k">throws</span> <b>-></b> <span class="t">Data</span>? {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> target = displayCapture
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> fields = <span class="t">Self</span><wbr>.clockFields(<wbr>original)
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> file<wbr>.write(<wbr>contentsOf: original)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> correction = <span class="t">Data</span>(<wbr>target<wbr>.utf8)
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">for</span> field <span class="k">in</span> fields {</mark>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">try</span> file<wbr>.seek(<wbr>toOffset: <span class="t">UInt64</span>(<wbr>field<wbr>.offset))</mark>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">try</span> file<wbr>.write(<wbr>contentsOf: correction)</mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>}</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> <span class="t">Imaging</span><wbr>.flush(<wbr>file<wbr>.fileDescriptor)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> file.seek(toOffset: <span class="n">0</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> copy = <span class="k">try</span> <span class="t">Imaging</span><wbr>.readFile(<wbr>file, limit: original<wbr>.count)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> copy<wbr>.count <b>==</b> original<wbr>.count <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></span></code></pre>
+<figcaption>We find the offsets in the same buffer we write to the temporary file.</figcaption>
+</figure>
+
+<p>We read it back and check the dates and every byte between them.</p>
+
+<figure class="code" data-file="Zig/capture.zig" data-lines="174-183" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Zig/capture.zig#L174-L183">Zig/capture.zig</a> <span>Lines 174 to 183</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">var</span> start: <span class="t">usize</span> = <span class="n">0</span>;
+</span><span class="l"><span class="k">for</span> <b class="w">((<wbr>fields <span class="k">orelse</span> <span class="k">return</span> <span class="k">false</span>)[<span class="n"><wbr>0</span>..count])</b> <b>|field|</b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> p = field.offset;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> (<wbr>p &lt; start <span class="k">or</span> p &gt; len <span class="k">or</span> len - p &lt; <span class="n">20</span>) <span class="k">return</span> <span class="k">false</span>;
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> original[<wbr>start..p], result[<wbr>start..p]) <span class="k">or</span></mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><b>!std.mem.eql(<span class="t">u8</span>,</b> original[<wbr>p..][<span class="n"><wbr>0</span>..<span class="n">19</span>], <b>&amp;field.old)</b> <span class="k">or</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><b>!std.mem.eql(<span class="t">u8</span>,</b> result[<wbr>p..][<span class="n"><wbr>0</span>..<span class="n">19</span>], time)) <span class="k">return</span> <span class="k">false</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span>start = p + <span class="n">19</span>;
+</span><span class="l">}
+</span><span class="l"><span class="k">if</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> original[<wbr>start..], result[<wbr>start..])) <span class="k">return</span> <span class="k">false</span>;</span></code></pre>
+<figcaption>Every byte outside the dates has to be the original’s, including each closing zero.</figcaption>
+</figure>
+
+<p>For a new name on APFS, we call <code>renameatx_np</code> with <code>RENAME_EXCL</code>. If the name is taken, that call fails. If we can’t find the dates or verify the correction, we write the original bytes instead, check the copy and name the photo in the export warnings.</p>
+
+
+
+<p>We forced the race on one file on macOS 27.3.1, on internal APFS with FileVault on. We don’t know how often it happens in practice. We didn’t test exFAT, HFS+ or SMB. To edit an original we’d need the write itself to fail if the file had changed since the check.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/999-percent-of-the-sky/" rel="prev"><span>Previous</span> <strong>99.9% of the sky was right, and you could see the rest</strong></a>
+      <a class="next" href="/blog/black-hair-that-came-out-purple/" rel="next"><span>Next</span> <strong>Black hair that came out purple</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Three new appearances. Limit a mask by brightness or colour. RAWs from more cameras.">
   <meta property="og:type" content="article">
-  <meta property="article:published_time" content="2026-12-30T12:00:00Z">
+  <meta property="article:published_time" content="2026-12-30T11:12:02Z">
   <meta property="og:url" content="https://flowstate.rocks/blog/0-11-0/">
   <meta property="og:title" content="0.11.0 Release Notes · flowstate">
   <meta property="og:description" content="Three new appearances. Limit a mask by brightness or colour. RAWs from more cameras.">
@@ -24,13 +24,13 @@
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="release">
   <header>
     <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
     <nav aria-label="Site">
       <a href="/features/">Features</a>
-      <a href="/blog/" aria-current="true">Blog</a>
-      <a href="/releases/">Releases</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/" aria-current="true">Releases</a>
       <a href="/roadmap/">Roadmap</a>
       <a href="/install/">Install</a>
       <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
@@ -45,10 +45,10 @@
         <p class="line">Three new appearances. Limit a mask by brightness or colour. RAWs from more cameras.</p>
       </div>
       <div>
-        <p>We saw flowstate quit once while testing the light in Shell and Glow. <a href="/blog/0-11-1/">0.11.1 fixes it.</a></p>
+        <p>We saw flowstate quit once while testing the light in Shell and Glow. <a href="/blog/0-11-1/">0.11.1 fixes it.</a> On a Mac with 8&nbsp;GB, an export of large photos could wait for ever with Masks open and Limit to set. <a href="/blog/0-11-2/">0.11.2 fixes it.</a></p>
         <p>Give the panels a new look, or stay with Dark. Darken a sky and leave the mountain in front of it alone. Open DNGs from other cameras and ARWs from more Sony cameras.</p>
-        <p id="before"><strong>Back up each project before updating.</strong> Choose File → Back Up Project… and back up your originals separately. Before the update, 0.11.0 saves a dated <a href="/features/projects/#restore">before v8 backup</a> beside the project. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.11.0/flowstate-0.11.0.zip">Download 0.11.0</a> <span>Free and open source. <a href="/install/">How to install</a></span></p>
+        <p id="before"><strong>Back up each project before updating.</strong> Choose File → Back Up Project…, or File → Back Up Catalogue… in 0.8.1 and earlier, and back up your originals separately. <span class="backup">Before 0.11.0 updates a project, it saves a dated backup beside it, with <strong>before v8</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.11.0/flowstate-0.11.0.zip">Download 0.11.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.11.0">every change in it</a>. Once 0.15.0 updates your project, versions before 0.13.0 can’t open it. 0.15.0 saves a dated backup first. <a href="/install/#update">How to go&nbsp;back</a></span></p>
       </div>
     </section>
 
@@ -70,37 +70,37 @@
         <a class="four" href="/photos/glow-zoom.avif" tabindex="-1">Full size</a>
       </p>
       <a class="one" href="/photos/dark-zoom.avif" aria-label="Dark, full size">
-        <picture>
+        <picture class="part" style="--zoom: 1.6">
           <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/dark-zoom-tall.avif">
-          <source type="image/avif" srcset="/photos/dark-zoom-1320.avif 1320w, /photos/dark-zoom.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <source type="image/avif" srcset="/photos/dark-zoom-1320.avif 1320w, /photos/dark-zoom.avif 2640w" sizes="(min-width: 40rem) 70rem, 152vw">
           <img src="/photos/dark-zoom.jpg" width="2640" height="1660" loading="lazy" alt="Cliffs at 100% in Develop in Dark. Black panels meet edge to edge">
         </picture>
       </a>
       <a class="two" href="/photos/islands-zoom.avif" aria-label="Islands, full size">
-        <picture>
+        <picture class="part" style="--zoom: 1.6">
           <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/islands-zoom-tall.avif">
-          <source type="image/avif" srcset="/photos/islands-zoom-1320.avif 1320w, /photos/islands-zoom.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <source type="image/avif" srcset="/photos/islands-zoom-1320.avif 1320w, /photos/islands-zoom.avif 2640w" sizes="(min-width: 40rem) 70rem, 152vw">
           <img src="/photos/islands-zoom.jpg" width="2640" height="1660" loading="lazy" alt="The same view in Islands. Dark panels with round corners sit apart on grey">
         </picture>
       </a>
       <a class="three" href="/photos/shell-zoom.avif" aria-label="Shell, full size">
-        <picture>
+        <picture class="part" style="--zoom: 1.6">
           <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/shell-zoom-tall.avif">
-          <source type="image/avif" srcset="/photos/shell-zoom-1320.avif 1320w, /photos/shell-zoom.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <source type="image/avif" srcset="/photos/shell-zoom-1320.avif 1320w, /photos/shell-zoom.avif 2640w" sizes="(min-width: 40rem) 70rem, 152vw">
           <img src="/photos/shell-zoom.jpg" width="2640" height="1660" loading="lazy" alt="The same view in Shell. One dark grey frame runs around the photo">
         </picture>
       </a>
       <a class="four" href="/photos/glow-zoom.avif" aria-label="Glow, full size">
-        <picture>
+        <picture class="part" style="--zoom: 1.6">
           <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/glow-zoom-tall.avif">
-          <source type="image/avif" srcset="/photos/glow-zoom-1320.avif 1320w, /photos/glow-zoom.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <source type="image/avif" srcset="/photos/glow-zoom-1320.avif 1320w, /photos/glow-zoom.avif 2640w" sizes="(min-width: 40rem) 70rem, 152vw">
           <img src="/photos/glow-zoom.jpg" data-card="0% 0% 1.35" width="2640" height="1624" fetchpriority="high" alt="The same view in Glow. Blue from the sky and orange from the cliffs tint the panels beside the photo">
         </picture>
       </a>
-      <p class="under one">The panels meet edge to edge.</p>
-      <p class="under two">Each panel is on its own, with even grey between them at every zoom.</p>
-      <p class="under three">One translucent frame holds all the controls. Zoom in and a soft black and white copy of the photo carries on behind it.</p>
-      <p class="under four">The photo lights the panels. Here it’s blue from the sky and orange from the rock.</p>
+      <p class="under one" data-longest="One translucent frame holds all the controls. Zoom in and a soft black and white copy of the photo carries on behind it.">The panels meet edge to edge.</p>
+      <p class="under two" data-longest="One translucent frame holds all the controls. Zoom in and a soft black and white copy of the photo carries on behind it.">Each panel is on its own, with even grey between them at every zoom.</p>
+      <p class="under three" data-longest="One translucent frame holds all the controls. Zoom in and a soft black and white copy of the photo carries on behind it.">One translucent frame holds all the controls. Zoom in and a soft black and white copy of the photo carries on behind it.</p>
+      <p class="under four" data-longest="One translucent frame holds all the controls. Zoom in and a soft black and white copy of the photo carries on behind it.">The photo lights the panels. Here it’s blue from the sky and orange from the rock.</p>
     </section>
 
     <section class="prose" aria-labelledby="signs-title">
@@ -113,7 +113,7 @@
     </section>
 
     <figure class="row">
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/export-results-tall.avif"><source type="image/avif" srcset="/photos/export-results.avif"><img src="/photos/export-results.jpg" loading="lazy" width="1900" height="180" alt="Seven thumbnails say Exported. The third says Skipped and has a skip symbol. An eye marks the first photo"></picture>
+      <picture class="part" style="--zoom: 1.6; --ratio: 1187 / 180"><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/export-results-tall.avif"><source type="image/avif" srcset="/photos/export-results.avif"><img src="/photos/export-results.jpg" loading="lazy" width="1900" height="180" alt="Thumbnails say Exported. The third says Skipped and has a skip symbol. An eye marks the first photo"></picture>
       <figcaption>After an export in Dark. The third photo was skipped.</figcaption>
     </figure>
 
@@ -133,9 +133,9 @@
           <label for="limit-two">Gradient</label>
           <label for="limit-three">Limit to</label>
         </p>
-        <p>A gradient over a sky also darkens whatever stands in front of it. Select the mask and set <strong>Limit to</strong> to Brightness. Raise <strong>From</strong> until the cliffs drop out. Lower <strong>To</strong> to leave the brightest spots alone.</p>
+        <p>A gradient over a sky also darkens whatever stands in front of it. Select the mask and choose Brightness under <strong>Limit to</strong>. Raise <strong>From</strong> until the cliffs drop out. Lower <strong>To</strong> to leave the brightest spots alone.</p>
         <p>It works on Brush, linear and radial gradients and Subject. <a href="/features/masks/#limit">How to use it</a></p>
-        <p class="note">Many Glacier, National Park Service. A linear gradient at −1.6 EV, with From at 72. We drew these with the code of the demo below.</p>
+        <p class="note">Many Glacier, National Park Service. A linear gradient at −1.6&nbsp;EV, with From at 72. We drew these with the code of the demo below.</p>
       </div>
     </section>
 
@@ -158,70 +158,8 @@
         <p>Until now a RAW only opened if we knew the camera. 0.11.0 reads what the file says about its own sensor, so DNGs from other cameras and ARWs from more Sony cameras can open too.</p>
         <p>For cameras on <a href="/features/raw/#cameras">our list</a>, colour comes from a measured sensor or the calibration in the file. If a file has none we can use, flowstate estimates it, and Develop tells you. Metadata says when we haven’t checked the camera.</p>
       </div>
-      <figure class="raw-map">
-        <svg viewBox="0 0 480 606" role="img" aria-labelledby="map-title map-text">
-          <title id="map-title">How flowstate opens a RAW in 0.11.0</title>
-          <desc id="map-text">A DNG or ARW says what it knows about its sensor: colour pattern, black and white levels, white balance, crop and orientation. Its colour then comes from a measured sensor, from calibration in the file or, new in 0.11.0, from an average of measured sensors. All three lead to one picture in Develop and Export.</desc>
-          <defs>
-            <pattern id="map-sensor" width="28" height="28" patternUnits="userSpaceOnUse" x="26" y="60">
-              <path fill="#777" d="M1 1h12v12H1zM15 15h12v12H15z"/><path fill="#444" d="M15 1h12v12H15z"/><path fill="#aaa" d="M1 15h12v12H1z"/>
-            </pattern>
-            <linearGradient id="map-levels"><stop stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
-          </defs>
-          <path class="card" d="M8 24a8 8 0 0 1 8-8h84l28 28v136a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8z"/>
-          <path class="wire" d="M100 16v28h28"/>
-          <path fill="url(#map-sensor)" d="M26 60h84v84H26z"/>
-          <text class="head mid" x="68" y="173">RAW</text>
-          <text class="mid" x="68" y="212">DNG or ARW</text>
-          <path class="wire" d="M128 102h34"/><path class="tip" d="m170 102-10-6v12z"/>
-
-          <text class="head" x="184" y="34">What the file says</text>
-          <path fill="#777" d="M184 53h11v11h-11zM195 64h11v11h-11zM206 53h11v11h-11zM217 64h11v11h-11z"/>
-          <path fill="#444" d="M195 53h11v11h-11zM217 53h11v11h-11zM184 64h11v11h-11zM206 64h11v11h-11z"/>
-          <text x="242" y="70">Sensor pattern</text>
-          <path fill="url(#map-levels)" stroke="#555" d="M184.500 89.500h43v21h-43z"/>
-          <text x="242" y="106">Black and white levels</text>
-          <circle cx="206" cy="136" r="11.500" fill="#eee"/><path fill="#666" d="M206 124.500a11.500 11.500 0 0 1 0 23z"/>
-          <text x="242" y="142">White balance</text>
-          <path class="frame" d="M184.500 161.500h43v23h-43z"/><path fill="#777" d="m193.500 168 26-3 2 14-26 3z"/>
-          <text x="242" y="178">Crop and orientation</text>
-
-          <path class="wire" d="M240 200v22"/>
-          <text class="head mid" x="240" y="246">Where the colour comes from</text>
-          <path class="wire" d="M240 258v14M75 288v-16h330v16M240 272v16"/>
-
-          <rect class="card" x="1" y="288" width="148" height="112" rx="8"/>
-          <text class="head mid" x="75" y="317">Measured</text>
-          <text class="mid" x="75" y="343">Canon, Nikon</text>
-          <text class="mid" x="75" y="363">and Sony cameras</text>
-          <text class="mid" x="75" y="383">on our list</text>
-          <rect class="card" x="166" y="288" width="148" height="112" rx="8"/>
-          <text class="head mid" x="240" y="317">In the DNG</text>
-          <text class="mid" x="240" y="343">Calibration</text>
-          <text class="mid" x="240" y="363">saved in the file</text>
-          <rect class="new" x="331" y="288" width="148" height="112" rx="8"/>
-          <text class="head mid on" x="405" y="317">Estimated</text>
-          <text class="mid on" x="405" y="343">Average of</text>
-          <text class="mid on" x="405" y="363">measured sensors</text>
-          <text class="mid on" x="405" y="383">New</text>
-
-          <path class="wire" d="M75 400v22h165v14M240 400v36"/>
-          <path class="wire red" d="M405 400v22H242"/>
-          <path class="tip" d="m240 446-6-10h12z"/>
-
-          <path class="frame" d="M158 450h164v110H158z"/>
-          <path fill="#262626" d="M162 454h156v102H162z"/>
-          <path fill="#555" d="m162 530 40-48 24 26 26-38 66 74v12H162z"/>
-          <path fill="#8a8a8a" d="m202 482 12 13-8 10-12-13zM252 470l16 18-14 12-14-12z"/>
-          <path fill="#3a3a3a" d="M162 540q70-18 156 4v12H162z"/>
-          <text class="mid" x="75" y="488">Metadata says</text>
-          <text class="mid" x="75" y="508">if we haven’t</text>
-          <text class="mid" x="75" y="528">checked a camera</text>
-          <text class="mid" x="405" y="488">Develop says</text>
-          <text class="mid" x="405" y="508">when colour is</text>
-          <text class="mid" x="405" y="528">estimated</text>
-          <text class="head mid" x="240" y="592">One picture in Develop and Export</text>
-        </svg>
+      <figure class="drag-map">
+        <picture><source media="(max-width: 40rem)" srcset="/photos/format-map-tall.svg" width="354" height="520"><img src="/photos/format-map.svg" loading="lazy" width="696" height="532" alt="A DNG or ARW says what it knows about its sensor: colour pattern, black and white levels, white balance, crop and orientation. Its colour then comes from a measured sensor, from calibration in the file or, new in 0.11.0, from an average of measured sensors. All three lead to one picture in Develop and Export."></picture>
         <figcaption>In 0.10.0, only RAWs from seven cameras could start down this path. If the pixels are missing or unclear, flowstate doesn’t open the RAW and says why.</figcaption>
       </figure>
     </section>
@@ -274,62 +212,62 @@
       <div>
         <p>Your adjustments stay as you set them, but some photos will look different. <strong>After update</strong> collects them, even if their drive is away.</p>
         <p><strong>Darkened JPEG, HEIC, PNG and TIFF photos.</strong> Lowering Exposure in Basic or a mask deepens the mid-tones and keeps more colour in bright skies.</p>
-        <p><strong>RAWs at very high ISO.</strong> With Colour under Noise Reduction on, skin and cloth have fewer coloured patches and black hair looks less purple. At Fit, the preview takes longer to update as you drag the Colour noise reduction sliders because it also corrects colour casts in deep shadows. The list starts at ISO 6,400 as a guide.</p>
+        <p><strong>RAWs at very high ISO.</strong> With Colour under Noise Reduction on, skin and cloth have fewer coloured patches and black hair looks less purple. At Fit, the preview takes longer to update as you drag Colour under Noise Reduction because it also corrects colour casts in deep shadows. The list starts at ISO 6400 as a guide.</p>
         <p><strong>iPhone ProRAW edited before 0.10.0.</strong> These now start from the same Colour profile as new photos.</p>
         <p><strong>Sony α7 IV RAWs.</strong> See the <a href="#skies">blue skies</a> above.</p>
         <p>To keep a version, export it before you update.</p>
       </div>
     </section>
 
-    <section class="prose" id="small" aria-labelledby="small-title">
+    <section class="facts" id="small" aria-labelledby="small-title">
       <h2 id="small-title">Smaller changes</h2>
-      <div>
-        <p>Drag the Masks panel by its title and let go near a corner of the photo area. It snaps into place.</p>
-        <p>Auto white balance reads the whole photo, even after you crop or straighten it. Photos you’ve already set keep their Temp and Tint.</p>
-        <p>Export can save new files while another drive in the project sleeps.</p>
-        <p>You can type as soon as a name or folder field opens.</p>
-      </div>
+      <ul>
+        <li><strong>Masks panel</strong> Drag it by its title and let go near a corner of the photo area. It snaps into place.</li>
+        <li><strong>Auto white balance</strong> It reads the whole photo, even after you crop or straighten it. Photos you’ve already set keep their Temp and Tint.</li>
+        <li><strong>Export</strong> It can save new files while another drive in the project sleeps.</li>
+        <li><strong>Names and folders</strong> You can type as soon as the field opens.</li>
+      </ul>
     </section>
 
-    <section class="prose" id="fixed" aria-labelledby="fixed-title">
+    <section class="facts" id="fixed" aria-labelledby="fixed-title">
       <h2 id="fixed-title">Fixed</h2>
-      <div>
-        <p>Bright signs and lamps in RAWs show fewer pink specks.</p>
-        <p>Saved presets and pasted settings keep a photo’s framing when Rotate, Scale or an offset would zoom in to fill the corners.</p>
-        <p>The name of a mask stays with its photo when you move on before pressing Return.</p>
-        <p>With Auto Sync on, turning a selection turns each photo by the same amount unless that would change its framing. flowstate tells you which settings it left out.</p>
-        <p>A quick Backspace after Return no longer deletes the mask you’ve just named.</p>
-      </div>
+      <ul>
+        <li><strong>Pink specks</strong> Bright signs and lamps in RAWs show fewer of them.</li>
+        <li><strong>Framing</strong> Saved presets and pasted settings keep a photo’s framing when Rotate, Scale or an offset would zoom in to fill the corners.</li>
+        <li><strong>Mask names</strong> The name of a mask stays with its photo when you move on before pressing Return.</li>
+        <li><strong>Auto Sync</strong> Turning a selection turns each photo by the same amount unless that would change its framing. flowstate tells you which settings it left out.</li>
+        <li><strong>Backspace</strong> Pressing it quickly after Return no longer deletes the mask you’ve just named.</li>
+      </ul>
     </section>
 
     <section class="costs" aria-label="The same jobs in 0.10.0 and 0.11.0">
       <div>
-        <h2>Processor work</h2>
+        <h2>Processor time</h2>
         <p>Several cores can work at once, so their total time can be longer than your wait. This leaves out the graphics chip.</p>
           <!-- times: cpu -->
         <figure class="times bars">
           <div role="img" aria-label="Release Exposure and move to the next photo, 1,397 ms before and 1,145 ms now.">
             <p>Release Exposure and move to the next photo <strong>18% less</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>1,397 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="81.964%"><rect width="100%" height="100%"/></svg><span>1,145 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.803%" x2="35.803%" y2="100%"/><text x="35.803%" y="100%" dy="1.4em">500 ms</text><line x1="71.607%" x2="71.607%" y2="100%"/><text x="71.607%" y="100%" dy="1.4em">1,000 ms</text></svg>
+            <div><span>0.10.0</span><svg class="old" width="93.101%"><rect width="100%" height="100%"/></svg><span>1,397 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="76.309%"><rect width="100%" height="100%"/></svg><span>1,145 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text class="between" x="33.333%" y="100%" dy="1.4em">500</text><line x1="66.667%" x2="66.667%" y2="100%"/><text class="between" x="66.667%" y="100%" dy="1.4em">1,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">1,500 ms</text></svg>
           </div>
-          <figcaption>Shorter is better. Time added across processor cores. Median of three runs on an M5 Pro with 48 GB. From letting go of the slider to seeing the next photo at Fit with the right arrow key.</figcaption>
+          <figcaption>Shorter is better. Time added across processor cores. The middle of three runs. From letting go of the slider to seeing the next photo at Fit with the right arrow key.</figcaption>
         </figure>
           <!-- /times -->
       </div>
       <div>
         <h2>Peak memory</h2>
-        <p>Both versions used the memory limits for an 8 GB Mac while we edited a photo during an export.</p>
+        <p>Both versions used the memory limits for an 8&nbsp;GB Mac while we edited a photo during an export.</p>
           <!-- times: memory -->
         <figure class="times bars">
           <div role="img" aria-label="Edit at 100% during a 20-photo export, 2,540 MB before and 2,002 MB now.">
             <p>Edit at 100% during a 20-photo export <strong>21% less</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>2,540 MB</span></div>
-            <div><span>0.11.0</span><svg class="new" width="78.799%"><rect width="100%" height="100%"/></svg><span>2,002 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="39.364%" x2="39.364%" y2="100%"/><text x="39.364%" y="100%" dy="1.4em">1,000 MB</text><line x1="78.729%" x2="78.729%" y2="100%"/><text x="78.729%" y="100%" dy="1.4em">2,000 MB</text></svg>
+            <div><span>0.10.0</span><svg class="old" width="84.679%"><rect width="100%" height="100%"/></svg><span>2,540 MB</span></div>
+            <div><span>0.11.0</span><svg class="new" width="66.726%"><rect width="100%" height="100%"/></svg><span>2,002 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text class="between" x="33.333%" y="100%" dy="1.4em">1,000</text><line x1="66.667%" x2="66.667%" y2="100%"/><text class="between" x="66.667%" y="100%" dy="1.4em">2,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">3,000 MB</text></svg>
           </div>
-          <figcaption>Shorter is better. Highest memory footprint of the whole app, including setup, over three runs on an M5 Pro with 48 GB. We adjusted Exposure and Colour noise reduction and painted a mask during the export.</figcaption>
+          <figcaption>Shorter is better. Highest memory footprint of the whole app, including setup, over three runs. We adjusted Exposure and Colour under Noise Reduction and painted a mask during the export.</figcaption>
         </figure>
           <!-- /times -->
       </div>
@@ -339,9 +277,10 @@
       <div>
         <h2 id="times-title">How long each job took</h2>
         <!-- times: colourNoise -->
-        <p>On a 60 MP RAW, the slowest steps when dragging Colour noise reduction at Fit took 21.6 ms, up from 15.8 ms.</p>
+        <p>On a 60&nbsp;MP RAW, the slowest steps when dragging Colour under Noise Reduction at Fit took 21.6 ms, up from 15.8 ms.</p>
         <!-- /times -->
-        <p>For the other jobs, we show the middle time of three runs per version after a warm-up. We alternated versions on an M5 Pro with 48 GB.</p>
+        <p>For the other jobs, we show the middle time of three runs per version after a warm-up. We alternated versions on an M5 Pro with 48&nbsp;GB. Differences under 5% count as level. We round gains down and losses up, and show a small gain as a percentage.</p>
+        <p>We measure the older version again for each release, so its figures can differ from the post before.</p>
       </div>
       <div>
         <!-- times: table -->
@@ -350,81 +289,40 @@
           <tbody>
             <tr><th scope="rowgroup" colspan="4">In Develop</th></tr>
             <tr><th scope="row">Release Exposure and move to the next photo<span>From letting go of the slider to seeing the next photo at Fit with the right arrow key.</span></th><td>391 ms</td><td>231 ms</td><td>1.6x faster</td></tr>
-            <tr><th scope="row">Drag Colour noise reduction, slowest steps, 60 MP<span>At Fit on a Leica Q3 RAW at ISO 100,000, we timed each redraw of the 1,920 × 1,280 preview. We left out the first step of each drag. 95% of the 50 remaining steps took this long or less.</span></th><td>15.8 ms</td><td>21.6 ms</td><td>37% more time</td></tr>
-            <tr><th scope="row">Start a Brush stroke<span>From the photo at Fit to the first stroke, with Follow Edges off.</span></th><td>174 ms</td><td>165 ms</td><td>5% less time</td></tr>
+            <tr><th scope="row">Drag Colour under Noise Reduction, slowest steps, 60 MP<span>At Fit on a Leica Q3 RAW at ISO 100,000, we timed each redraw of the 1,920 × 1,280 preview. We left out the first step of each drag. 95% of the 50 remaining steps took this long or less.</span></th><td>15.8 ms</td><td>21.6 ms</td><td>37% more time</td></tr>
+            <tr><th scope="row">Edit at 100% during a 20-photo export<span>We adjusted Exposure and Colour under Noise Reduction and painted a mask during the export.</span></th><td>8.72 s</td><td>9.08 s</td><td>level</td></tr>
+            <tr><th scope="row">Start a Brush stroke<span>From the photo at Fit to the first stroke, with Follow edges off.</span></th><td>174 ms</td><td>165 ms</td><td>5% less time</td></tr>
+            <tr><th scope="row">16 right arrows at 100%<span>Both versions used full-size previews on 15 of 16 steps.</span></th><td>1.98 s</td><td>2.00 s</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Import</th></tr>
+            <tr><th scope="row">Copy 100 RAWs to two folders<span>Both versions checked all 100 copies in each folder. Afterwards, 0.10.0 opened 92 photos and 0.11.0 opened 95.</span></th><td>20.9 s</td><td>21.6 s</td><td>level</td></tr>
+            <tr><th scope="row">Add the same 92 supported RAWs<span>Ends after saving the photo details.</span></th><td>2.39 s</td><td>2.39 s</td><td>level</td></tr>
+            <tr><th scope="row">First edit during Add (1,000 RAWs)<span>We used 100 files at ten paths each.</span></th><td>219 ms</td><td>220 ms</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">In Grid and at Fit</th></tr>
+            <tr><th scope="row">100 JPEGs in Grid<span>Ends at the last thumbnail.</span></th><td>6.79 s</td><td>6.80 s</td><td>level</td></tr>
+            <tr><th scope="row">100 HEICs in Grid<span>One 24&nbsp;MP photo in 100 distinct files.</span></th><td>2.43 s</td><td>2.47 s</td><td>level</td></tr>
+            <tr><th scope="row">Redraw six edited RAWs in Grid<span>Ends at the last thumbnail.</span></th><td>912 ms</td><td>888 ms</td><td>level</td></tr>
+            <tr><th scope="row">24&nbsp;MP JPEG at Fit</th><td>144 ms</td><td>145 ms</td><td>level</td></tr>
+            <tr><th scope="row">60&nbsp;MP JPEG at Fit</th><td>280 ms</td><td>277 ms</td><td>level</td></tr>
+            <tr><th scope="row">Golden Valley, edited JPEG at Fit</th><td>141 ms</td><td>141 ms</td><td>level</td></tr>
           </tbody>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Export</th></tr>
             <tr><th scope="row">Export two RAWs as JPEGs<span>Includes preparing and writing two full-size JPEGs.</span></th><td>567 ms</td><td>538 ms</td><td>5% less time</td></tr>
+            <tr><th scope="row">Export two RAWs and four virtual copies as JPEGs<span>Includes preparing and writing full-size JPEGs.</span></th><td>1,170 ms</td><td>1,138 ms</td><td>level</td></tr>
           </tbody>
         </table>
         <!-- /times -->
       </div>
     </section>
 
-    <section class="measured" aria-labelledby="level-title">
-      <div>
-        <h2 id="level-title">What stayed level</h2>
-        <p>We count differences under 5% as level. The bars share one scale, from copying a shoot down to opening one photo at Fit.</p>
-      </div>
-      <div>
-        <!-- times: level -->
-        <figure class="times bars">
-          <div role="img" aria-label="Copy 100 RAWs to two folders, 20,896 ms before and 21,606 ms now. Edit at 100% during a 20-photo export, 8,720 ms before and 9,084 ms now. 100 JPEGs in Grid, 6,792 ms before and 6,803 ms now. 100 HEICs in Grid, 2,435 ms before and 2,468 ms now. Add the same 92 supported RAWs, 2,390 ms before and 2,394 ms now. 16 right arrows at 100%, 1,982 ms before and 2,000 ms now. Export two RAWs and four virtual copies as JPEGs, 1,170 ms before and 1,138 ms now. Redraw six edited RAWs in Grid, 912 ms before and 888 ms now. 60 MP JPEG at Fit, 280 ms before and 277 ms now. First edit during Add (1,000 RAWs), 219 ms before and 220 ms now. 24 MP JPEG at Fit, 144 ms before and 145 ms now. Golden Valley at Fit, 141 ms before and 141 ms now.">
-            <p>Copy 100 RAWs to two folders <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="96.713%"><rect width="100%" height="100%"/></svg><span>20,896 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>21,606 ms</span></div>
-            <p>Edit at 100% during a 20-photo export <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="40.359%"><rect width="100%" height="100%"/></svg><span>8,720 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="42.045%"><rect width="100%" height="100%"/></svg><span>9,084 ms</span></div>
-            <p>100 JPEGs in Grid <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="31.433%"><rect width="100%" height="100%"/></svg><span>6,792 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="31.488%"><rect width="100%" height="100%"/></svg><span>6,803 ms</span></div>
-            <p>100 HEICs in Grid <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="11.269%"><rect width="100%" height="100%"/></svg><span>2,435 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="11.425%"><rect width="100%" height="100%"/></svg><span>2,468 ms</span></div>
-            <p>Add the same 92 supported RAWs <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="11.063%"><rect width="100%" height="100%"/></svg><span>2,390 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="11.078%"><rect width="100%" height="100%"/></svg><span>2,394 ms</span></div>
-            <p>16 right arrows at 100% <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="9.174%"><rect width="100%" height="100%"/></svg><span>1,982 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="9.258%"><rect width="100%" height="100%"/></svg><span>2,000 ms</span></div>
-            <p>Export two RAWs and four virtual copies as JPEGs <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="5.413%"><rect width="100%" height="100%"/></svg><span>1,170 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="5.265%"><rect width="100%" height="100%"/></svg><span>1,138 ms</span></div>
-            <p>Redraw six edited RAWs in Grid <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="4.219%"><rect width="100%" height="100%"/></svg><span>912 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="4.109%"><rect width="100%" height="100%"/></svg><span>888 ms</span></div>
-            <p>60 MP JPEG at Fit <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="1.296%"><rect width="100%" height="100%"/></svg><span>280 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="1.284%"><rect width="100%" height="100%"/></svg><span>277 ms</span></div>
-            <p>First edit during Add (1,000 RAWs) <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="1.013%"><rect width="100%" height="100%"/></svg><span>219 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="1.017%"><rect width="100%" height="100%"/></svg><span>220 ms</span></div>
-            <p>24 MP JPEG at Fit <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="0.667%"><rect width="100%" height="100%"/></svg><span>144 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="0.671%"><rect width="100%" height="100%"/></svg><span>145 ms</span></div>
-            <p>Golden Valley at Fit <strong>level</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="0.652%"><rect width="100%" height="100%"/></svg><span>141 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="0.651%"><rect width="100%" height="100%"/></svg><span>141 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="46.283%" x2="46.283%" y2="100%"/><text x="46.283%" y="100%" dy="1.4em">10,000 ms</text><line x1="92.566%" x2="92.566%" y2="100%"/><text x="92.566%" y="100%" dy="1.4em">20,000 ms</text></svg>
-          </div>
-          <figcaption>Shorter is better. Elapsed time in milliseconds. Median of three runs on an M5 Pro with 48 GB. Both versions checked all 100 copies in each folder. Afterwards, 0.10.0 opened 92 photos and 0.11.0 opened 95. We adjusted Exposure and Colour noise reduction and painted a mask during the export. Grid ends at the last thumbnail. The HEICs use one 24 MP photo in 100 distinct files. Add ends after saving the photo details. Both versions used full-size previews on 15 of 16 steps. Exports include preparation and writing full-size JPEGs. For the first edit we used 100 files at ten paths each.</figcaption>
-        </figure>
-        <!-- /times -->
-      </div>
-    </section>
-
-    <section class="prose" aria-labelledby="all-title">
-      <h2 id="all-title">Release notes and plans</h2>
-      <div>
-        <p><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.11.0">Full release notes for 0.11.0</a> · <a href="/roadmap/">Roadmap</a></p>
-      </div>
-    </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

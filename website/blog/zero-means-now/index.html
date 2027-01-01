@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A DispatchTime of zero isn’t the distant past. Add 250 ms to it and you get a quarter of a second from now.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-29T16:04:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="Speed">
+  <meta property="article:tag" content="0.10.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/zero-means-now/">
+  <meta property="og:title" content="Zero means now · flowstate">
+  <meta property="og:description" content="A DispatchTime of zero isn’t the distant past. Add 250 ms to it and you get a quarter of a second from now.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/zero-means-now/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Zero means now, Speed. A DispatchTime of zero isn’t the distant past. Add 250 ms to it and you get a quarter of a second from now. Zero plus 250 ms is a quarter of a second from now">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A DispatchTime of zero isn’t the distant past. Add 250 ms to it and you get a quarter of a second from now.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Zero means now · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/zero-means-now/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-29T16:04:00Z">29 December 2026</time>, <a href="/blog/0-10-0/">0.10.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#when-did-we-last-send-an-answer">When did we last send an answer?</a></li>
+            <li><a href="#why-zero-is-now">Why zero is now</a></li>
+            <li><a href="#why-does-one-nanosecond-work">Why does one nanosecond work?</a></li>
+            <li><a href="#how-did-this-last-nine-releases">How did this last nine releases?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Zero means now</h1>
+        <p class="line">A DispatchTime of zero isn’t the distant past. Add 250&nbsp;ms to it and you get a quarter of a second from now.</p>
+      </div>
+      <!-- story -->
+<p>We wanted a timestamp well in the past, so we used <code>DispatchTime(<wbr>uptimeNanoseconds: 0)</code>. Add <code>.milliseconds(250)</code> and you get a quarter of a second from now.</p>
+<p>From 0.4.0 to 0.9.0 we’d put a 250&nbsp;ms delay on the one answer we wanted to send straight away. The fix changes one character.</p>
+
+<h2 id="when-did-we-last-send-an-answer">When did we last send an answer?</h2>
+<p>Projects from before 0.4.0 don’t say which way up their photos are. We read that from the originals in the background. If you have a whole shoot to get through, there’s no need to update the interface after each read. We wanted to send the first answer straight away, then at most four batches a second.</p>
+<figure class="code" data-file="Sources/Flowstate/OrientationReader.swift" data-lines="39-53" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Flowstate/OrientationReader.swift#L39-L53">Sources/Flowstate/OrientationReader.swift</a> <span>Lines 39 to 53</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>///</i></b><i> The first answer goes out at once, the rest at most four times a second. None waits for the next read.</i>
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b><span class="f">send</span>(_ photo: <span class="t">Photo</span>)</b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> due: <span class="t">DispatchTime</span>? = answers<wbr>.withLock { answers <span class="k">in</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">defer</span> { answers<wbr>.ready<wbr>.append(<wbr>photo) }
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">return</span> answers<wbr>.ready<wbr>.isEmpty ? max(<wbr>.now(), answers<wbr>.sent + .milliseconds(<span class="n"><wbr>250</span>)) : <span class="k">nil</span></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> due <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><b><span class="in">    </span><span class="t">D</span></b><span class="t">ispatchQueue</span><wbr>.main<wbr>.asyncAfter(<wbr>deadline: due) { [<span class="k"><wbr>self</span>] <span class="k">in</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> ready = answers<wbr>.withLock { answers <span class="k">in</span>
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">defer</span> { answers = <b>([], .now())</b> }
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">return</span> answers<wbr>.ready
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> <b>!ready.isEmpty</b> { <span class="t">MainActor</span><wbr>.assumeIsolated <b>{ found(ready) }</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l">}</span></code></pre>
+<figcaption>0.9.0. <code>sent</code> is when the last batch went out. The next one is due 250&nbsp;ms after that, or now if that’s already past.</figcaption>
+</figure>
+<p>What should <code>sent</code> be the first time round? Anything at least 250&nbsp;ms ago will do. Add the delay and <code>max</code> still picks <code>.now()</code>. There’s a <code>DispatchTime.distantFuture</code> but no <code>.distantPast</code>, so we used zero.</p>
+<figure class="code" data-file="Sources/Flowstate/OrientationReader.swift" data-lines="10-10" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Flowstate/OrientationReader.swift#L10">Sources/Flowstate/OrientationReader.swift</a> <span>Line 10</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">private</span> <span class="k">let</span> answers = <span class="t">OSAllocatedUnfairLock</span>(<wbr>initialState: (<wbr>ready: [<span class="t"><wbr>Photo</span>](), sent: <mark><b class="w"><span class="t">DispatchTime</span>(<wbr>uptimeNanoseconds: <span class="n">0</span>)</b></mark><b class="w">))</b></span></code></pre>
+<figcaption>0.9.0. The first value of <code>sent</code>.</figcaption>
+</figure>
+
+<h2 id="why-zero-is-now">Why zero is now</h2>
+<p>A <code>DispatchTime</code> wraps a <code>dispatch_time_t</code>, a 64-bit value. For an ordinary uptime it counts ticks of the Mac’s uptime clock. Look up <code>DISPATCH_TIME_NOW</code> in <a href="https://github.com/swiftlang/swift-corelibs-libdispatch/blob/main/dispatch/time.h#L68-L84"><code>dispatch/time.h</code></a> and it’s <code>(0ull)</code>. Pass that to <code>dispatch_time(<wbr>DISPATCH_TIME_NOW, delta)</code> and it reads the clock for you before adding <code>delta</code>. The <a href="https://github.com/swiftlang/swift-corelibs-libdispatch/blob/main/src/swift/Time.swift#L182-L185">open source Swift implementation of <code>+</code></a> passes the raw value straight to that call.</p>
+<p>What happens if you do the addition in Swift? We checked again on 31 December on an M5 Pro running macOS 27.3.1.</p>
+<figure class="table">
+<table>
+<thead><tr><th>uptimeNanoseconds</th><th>Raw value</th><th>Plus 250&nbsp;ms is</th></tr></thead>
+<tbody>
+<tr><th>0</th><td>0</td><td>250.04&nbsp;ms after now</td></tr>
+<tr><th>1</th><td>1</td><td>days before now</td></tr>
+<tr><th>41</th><td>1</td><td>days before now</td></tr>
+<tr><th>42</th><td>2</td><td>days before now</td></tr>
+</tbody>
+</table>
+<figcaption>One run of a four-line script. “Days” is however long the Mac has been up. The raw value counts ticks of 125/3&nbsp;ns on this Mac, and the <a href="https://github.com/swiftlang/swift-corelibs-libdispatch/blob/main/src/swift/Time.swift#L59-L65">initialiser rounds up</a>, so 1&nbsp;ns becomes one tick and reads back as 41.</figcaption>
+</figure>
+<p>With zero, <code>answers.sent + .milliseconds(250)</code> put the deadline 250&nbsp;ms ahead. So <code>max</code> picked the later time and the first answer sat in <code>ready</code>. Any others that arrived in the meantime joined it. Once we’d sent that batch, <code>sent</code> held a real timestamp and the same addition did what we wanted.</p>
+<figure class="diagram">
+<svg data-card height="120" role="img" aria-label="Two time lines. With zero, the first answer is due 250 milliseconds after it’s ready. With one, it’s due at once.">
+<text class="head" x="0" y="22" dx="10">sent: 0</text>
+<line class="wire" x1="26.471%" y1="18" x2="97.059%" y2="18"/>
+<circle class="fill" cx="27.647%" cy="18" r="4"/>
+<line class="wire on" x1="27.647%" y1="18" x2="84.118%" y2="18"/>
+<svg x="86.471%" overflow="visible"><path class="tip on" d="M0 18L-10 12L-10 24z"/></svg>
+<text x="86.471%" y="42" text-anchor="middle">250&nbsp;ms</text>
+<text class="head" x="0" y="88" dx="10">sent: 1</text>
+<line class="wire" x1="26.471%" y1="84" x2="97.059%" y2="84"/>
+<svg x="30.588%" overflow="visible"><path class="tip" d="M0 84L-10 78L-10 90z"/></svg>
+<text x="27.647%" y="108">at once</text>
+</svg>
+<figcaption>The deadline we set for the first answer, counted from the moment it’s ready. Red is the wait we didn’t mean to add.</figcaption>
+</figure>
+
+<h2 id="why-does-one-nanosecond-work">Why does one nanosecond work?</h2>
+<figure class="code" data-file="Sources/Flowstate/OrientationReader.swift" data-lines="10-11" data-commit="704b5d6e8f4e87b9dfb1af3d1871e42df7c0d435">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/704b5d6e8f4e87b9dfb1af3d1871e42df7c0d435/Sources/Flowstate/OrientationReader.swift#L10-L11">Sources/Flowstate/OrientationReader.swift</a> <span>Lines 10 to 11</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Dispatch treats zero as now when adding the delay. The first answer can go straight out.</i>
+</span><span class="l"><span class="k">private</span> <span class="k">let</span> answers = <span class="t">OSAllocatedUnfairLock</span>(<wbr>initialState: (<wbr>ready: [<span class="t"><wbr>Photo</span>](), sent: <mark><b class="w"><span class="t">DispatchTime</span>(<wbr>uptimeNanoseconds: <span class="n">1</span>)</b></mark><b class="w">))</b></span></code></pre>
+<figcaption>0.10.0. One tick after the Mac started is a real time, long past.</figcaption>
+</figure>
+<p>One nanosecond gets us past the special value. The deadline is now so far in the past that <code>max</code> picks <code>.now()</code>. The 250&nbsp;ms we took out is the delay we’d set. We haven’t timed delivery before and after.</p>
+
+<h2 id="how-did-this-last-nine-releases">How did this last nine releases?</h2>
+<p>Our test asked for one photo’s orientation, ran the event loop for 0.4&nbsp;s and checked the answer. If the read was quick enough, there was room in those 0.4&nbsp;s for the entire 0.25&nbsp;s delay. The photo would still be the right way up when we looked.</p>
+<p>We caught the delay in review, on line 10. In the same commit we changed the test to wait for the answer when we expect one. That still doesn’t check how soon it arrives. The only case where we wait the full 0.4&nbsp;s now is the unreadable original, where we expect nothing back.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/half-of-apples-recipe/" rel="prev"><span>Previous</span> <strong>Why we used half the iPhone’s brightness map</strong></a>
+      <a class="next" href="/blog/2-ms-after-the-scan/" rel="next"><span>Next</span> <strong>Track Folder missed a write we started 2 ms after the scan</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

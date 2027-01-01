@@ -867,7 +867,7 @@ package actor EngineQueue {
                 if let held = decoded(photo.digest) {
                     frame = try held.applying(photo.edits, .init(data: data, imaging: imaging))
                 } else {
-                    frame = try await openForGrid(photo, imaging, refine: true)
+                    frame = try await openForGrid(photo, imaging, data: Self.read(photo), refine: true)
                 }
             } else {
                 let data = decoded(photo.digest)?.needsBytes(photo.edits) != false ? try await Self.read(photo) : nil
@@ -960,6 +960,10 @@ package actor EngineQueue {
         }
     }
 
+    nonisolated func recordFailure(_ reason: String?, for photo: Photo) {
+        cache.withLock { $0.failures[photo.digest] = reason }
+    }
+
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
@@ -1001,8 +1005,7 @@ package actor EngineQueue {
     // while the shader library starts and on smaller Macs.
     private var unpacking = 0
 
-    private func openForGrid(_ photo: Photo, _ imaging: Imaging, refine: Bool) async throws -> EngineFrame {
-        let data = try await Self.read(photo)
+    private func openForGrid(_ photo: Photo, _ imaging: Imaging, data: Data, refine: Bool) async throws -> EngineFrame {
         let pair = imaging.memory >= 16 << 30 && imaging.memory < 24 << 30
         while unpacking > 0 && (!refine || underPressure || imaging.memory < 16 << 30 ||
             pair && (unpacking >= 2 || !PhotoBudget.idle)) {
@@ -1049,6 +1052,7 @@ package actor EngineQueue {
         let lacking = decoded(photo.digest)?.needsBytes(photo.edits) == true, away = stamp == nil && lacking
         if away, let plain = held(photo.digest, where: { $0.colour == photo.edits.rawColour && $0.noise.mix == nil }) { return (.offline, nil, plain.frame) }
         let moving = moving && photo.edits.cameraNoise.mix != nil
+        var verified = false
         do {
             let full: EngineFrame?
             let frame: EngineFrame
@@ -1069,6 +1073,7 @@ package actor EngineQueue {
             } else if retain == .none, !refine, held == nil, original != nil, !underPressure, unpacking == 0 {
                 full = nil
                 let data = try await Self.read(photo)
+                verified = true
                 if let frame = ready() { return (.ready, nil, frame) }
                 unpacking += 1
                 defer { unpacking -= 1 }
@@ -1081,23 +1086,34 @@ package actor EngineQueue {
                 plain.repairs = nil
                 let source: EngineFrame
                 if let held {
+                    verified = true
                     source = refine && !quick ? try held.applying(photo.edits, .init(data: data, imaging: grid)) : held
                 } else if let grid {
-                    source = try await openForGrid(photo, grid, refine: refine)
+                    let data = try await Self.read(photo)
+                    verified = true
+                    source = try await openForGrid(photo, grid, data: data, refine: refine)
                     // The canvas may have prepared the same RAW during the read.
                     if let frame = ready() { return (.ready, refine ? source : nil, frame) }
-                } else if retain != .native {
-                    let bytes = try await Self.read(photo)
-                    if let frame = ready() { return (.ready, nil, frame) }
-                    data = bytes
-                    source = try EngineFrame(bytes)
-                    if retain == .fit, !underPressure, source.width * source.height <= 65_000_000 {
-                        try Task.checkCancellation()
-                        original = Original(digest: photo.digest, frame: source, fitOnly: true)
-                    }
                 } else {
-                    data = try await Self.read(photo)
-                    source = try native(photo, .init(data: data, imaging: imaging))
+                    let bytes = try await Imaging.originalBytes(photo, limit: Imaging.originalLimit)
+                    if let frame = ready() { return (.ready, nil, frame) }
+                    // The original on screen before goes first, so there are never two at full size.
+                    if retain == .native { retainOnly(photo.digest) }
+                    // Decode the same immutable bytes while checking the original.
+                    // Publish neither a frame nor a decode error before verification.
+                    async let verification: Void = Imaging.verifyOriginal(photo, bytes)
+                    let opened = Result { try EngineFrame(bytes) }
+                    try await verification
+                    verified = true
+                    try Task.checkCancellation()
+                    if let frame = ready() { return (.ready, nil, frame) }
+                    let camera = try opened.get()
+                    data = bytes
+                    source = retain == .native ? try camera.applying(photo.edits, .init(data: bytes, imaging: imaging)) : camera
+                    if retain != .none, !underPressure, source.width * source.height <= 65_000_000 {
+                        retainOnly(photo.digest)
+                        original = Original(digest: photo.digest, frame: source, fitOnly: retain == .fit)
+                    }
                 }
                 full = refine && !quick ? source : nil
                 if quick { frame = try source.quickPreview(plain) }
@@ -1121,9 +1137,12 @@ package actor EngineQueue {
         catch let error as Unfinished { return (.failed(error.localizedDescription), nil, nil) }
         catch {
             try Task.checkCancellation()
-            cache.withLock {
-                $0.failures[photo.digest] = error.localizedDescription
-                if error is UnsupportedByEngine { $0.unsupported.insert(photo.digest) }
+            // A read or verification error describes this path, not the RAW at its new location.
+            if verified {
+                cache.withLock {
+                    $0.failures[photo.digest] = error.localizedDescription
+                    if error is UnsupportedByEngine { $0.unsupported.insert(photo.digest) }
+                }
             }
             return (.failed(error.localizedDescription), nil, nil)
         }

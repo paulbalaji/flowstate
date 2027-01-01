@@ -24,13 +24,13 @@
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="release">
   <header>
     <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
     <nav aria-label="Site">
       <a href="/features/">Features</a>
-      <a href="/blog/" aria-current="true">Blog</a>
-      <a href="/releases/">Releases</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/" aria-current="true">Releases</a>
       <a href="/roadmap/">Roadmap</a>
       <a href="/install/">Install</a>
       <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
@@ -45,8 +45,8 @@
         <p class="line">Import from a card, pick and edit your photos, and export JPEGs.</p>
       </div>
       <div>
-        <p>The first release was still called Silvergrain. On a Mac with Apple Silicon and macOS 14 or later, you could import a card, pick your photos and edit them through to the final JPEG.</p>
-        <p class="get"><a id="all-title" href="https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0">Release notes and download for 0.1.0</a></p>
+        <p>The first release was still called Silvergrain. On a Mac with Apple silicon and macOS 14 or later, you could import a card, pick your photos and edit them through to the final JPEG.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.1.0/flowstate-0.1.0.zip">Download 0.1.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0">every change in it</a>. 0.15.0 can’t open a Silvergrain catalogue or project. Keep 0.1.0 for those.</span></p>
       </div>
     </section>
 
@@ -58,13 +58,13 @@
       </div>
     </section>
 
-    <section class="beside small" aria-labelledby="sort-title">
+    <section class="prose" aria-labelledby="sort-title">
+      <h2 id="sort-title">Rate a photo and move on</h2>
       <div>
-        <h2 id="sort-title">Rate a photo and move on</h2>
         <p>Hold Shift while you rate or flag a photo and you’re on to the next one. Use 1 to 5 for stars, P to pick and X to reject.</p>
         <p>You can then filter by rating, camera, lens, exposure or time, drag photos into collections, or save the search as a smart collection.</p>
+        <figure><picture><source type="image/avif" srcset="/photos/flags.avif"><img src="/photos/flags.jpg" data-card="50% 0%" loading="lazy" width="792" height="330" alt="Golden Valley with a pick flag and five stars beside Oldman Lake with three stars"></picture></figure>
       </div>
-      <picture><source type="image/avif" srcset="/photos/flags.avif"><img src="/photos/flags.jpg" data-card="50% 0%" loading="lazy" width="792" height="330" alt="Golden Valley with a pick flag and five stars beside Oldman Lake with three stars"></picture>
     </section>
 
     <section class="prose" aria-labelledby="batch-title">
@@ -100,7 +100,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

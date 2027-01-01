@@ -4,145 +4,693 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T06:26:30Z</updated>
+  <updated>2026-12-31T18:35:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
-    <title>0.14.0 Release Notes</title>
-    <link href="https://flowstate.rocks/blog/0-14-0/"/>
-    <id>https://flowstate.rocks/blog/0-14-0/</id>
-    <updated>2026-12-31T06:26:30Z</updated>
-    <summary>Rate photos while Copy runs. Zoom to the focus area on Canon EOS photos.</summary>
+    <title>We thought we were missing five tests</title>
+    <link href="https://flowstate.rocks/blog/five-safeguards-no-test-noticed/"/>
+    <id>https://flowstate.rocks/blog/five-safeguards-no-test-noticed/</id>
+    <published>2026-12-31T14:50:00Z</published>
+    <updated>2026-12-31T15:11:00Z</updated>
+    <summary>Five changes went unnoticed. To make the test for faint edges fail we had to change a second line.</summary>
+  </entry>
+  <entry>
+    <title>I said one sentence. It was still working three days later</title>
+    <link href="https://flowstate.rocks/blog/one-sentence-three-days-later/"/>
+    <id>https://flowstate.rocks/blog/one-sentence-three-days-later/</id>
+    <published>2026-12-31T12:50:00Z</published>
+    <updated>2026-12-31T15:18:00Z</updated>
+    <summary>A remark about invisible differences became a limit, a refusal, a relapse and a tool. Two more did the same.</summary>
+  </entry>
+  <entry>
+    <title>The rules that stopped us were there to protect something</title>
+    <link href="https://flowstate.rocks/blog/the-rules-that-stopped-us/"/>
+    <id>https://flowstate.rocks/blog/the-rules-that-stopped-us/</id>
+    <published>2026-12-31T12:40:00Z</published>
+    <updated>2026-12-31T15:18:00Z</updated>
+    <summary>Five limits that held up good work, who made each one up, and four questions to put to any rule.</summary>
+  </entry>
+  <entry>
+    <title>I couldn’t have made this without AI, and it couldn’t have made this without me</title>
+    <link href="https://flowstate.rocks/blog/not-without-ai-not-without-me/"/>
+    <id>https://flowstate.rocks/blog/not-without-ai-not-without-me/</id>
+    <published>2026-12-31T12:30:00Z</published>
+    <updated>2026-12-31T14:55:00Z</updated>
+    <summary>Under eight days from first commit to 0.15.0. What I said, what the agents found, and where each was wrong.</summary>
+  </entry>
+  <entry>
+    <title>We held the export back for a drag nobody made</title>
+    <link href="https://flowstate.rocks/blog/a-drag-nobody-made/"/>
+    <id>https://flowstate.rocks/blog/a-drag-nobody-made/</id>
+    <published>2026-12-31T12:06:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>After every draw we kept 200 ms free for the next pointer sample. Pressing Return in Export isn’t a drag.</summary>
+  </entry>
+  <entry>
+    <title>Three RAW decoders, one impossible number</title>
+    <link href="https://flowstate.rocks/blog/three-decoders-one-impossible-number/"/>
+    <id>https://flowstate.rocks/blog/three-decoders-one-impossible-number/</id>
+    <published>2026-12-31T12:00:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>What do you do with a sensor value of −131,071? We read three RAW decoders and got three answers.</summary>
   </entry>
   <entry>
     <title>0.15.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-15-0/"/>
     <id>https://flowstate.rocks/blog/0-15-0/</id>
-    <updated>2026-12-31T06:26:30Z</updated>
+    <published>2026-12-31T11:54:19Z</published>
+    <updated>2026-12-31T11:54:19Z</updated>
     <summary>RAW exports finish sooner and use less memory, especially with masks and effects.</summary>
+  </entry>
+  <entry>
+    <title>Two reds become one before the JPEG</title>
+    <link href="https://flowstate.rocks/blog/two-reds-become-one/"/>
+    <id>https://flowstate.rocks/blog/two-reds-become-one/</id>
+    <published>2026-12-31T08:00:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>Two different reds in an edit both leave as 255, 0, 79. The JPEG encoder never sees the difference.</summary>
+  </entry>
+  <entry>
+    <title>Three memory leaks, and what they really were</title>
+    <link href="https://flowstate.rocks/blog/three-memory-leaks/"/>
+    <id>https://flowstate.rocks/blog/three-memory-leaks/</id>
+    <published>2026-12-31T07:59:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>We cut resident memory by half and raised the app’s physical footprint by 120 MB. We reverted the fix.</summary>
+  </entry>
+  <entry>
+    <title>A hundred JPEGs, and the Mac had nothing to do</title>
+    <link href="https://flowstate.rocks/blog/a-hundred-jpegs-and-nothing-to-do/"/>
+    <id>https://flowstate.rocks/blog/a-hundred-jpegs-and-nothing-to-do/</id>
+    <published>2026-12-31T07:45:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>Our eager JPEG checks appeared to take turns. Asking lazily lets Grid check several JPEGs at once.</summary>
+  </entry>
+  <entry>
+    <title>0.14.0 Release Notes</title>
+    <link href="https://flowstate.rocks/blog/0-14-0/"/>
+    <id>https://flowstate.rocks/blog/0-14-0/</id>
+    <published>2026-12-31T07:33:30Z</published>
+    <updated>2026-12-31T07:33:30Z</updated>
+    <summary>Rate photos while Copy runs. Zoom to the focus area on Canon EOS photos.</summary>
+  </entry>
+  <entry>
+    <title>The blue fringe was already in the Fujifilm RAW</title>
+    <link href="https://flowstate.rocks/blog/it-was-the-lens/"/>
+    <id>https://flowstate.rocks/blog/it-was-the-lens/</id>
+    <published>2026-12-31T06:52:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>After five attempts at X-Trans reconstruction we measured the blue shift before the reconstruction ran.</summary>
+  </entry>
+  <entry>
+    <title>A damaged photo that opens is worse than one that doesn’t</title>
+    <link href="https://flowstate.rocks/blog/a-damaged-photo-that-opens/"/>
+    <id>https://flowstate.rocks/blog/a-damaged-photo-that-opens/</id>
+    <published>2026-12-31T06:38:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>Two blocks of pixels shared one byte and the photo opened torn. What we check now, and where we overdid it.</summary>
+  </entry>
+  <entry>
+    <title>223 instead of 224</title>
+    <link href="https://flowstate.rocks/blog/223-instead-of-224/"/>
+    <id>https://flowstate.rocks/blog/223-instead-of-224/</id>
+    <published>2026-12-31T06:24:00Z</published>
+    <updated>2026-12-31T13:13:00Z</updated>
+    <summary>The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.</summary>
   </entry>
   <entry>
     <title>0.13.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-13-0/"/>
     <id>https://flowstate.rocks/blog/0-13-0/</id>
-    <updated>2026-12-31T00:00:00Z</updated>
+    <published>2026-12-31T06:14:42Z</published>
+    <updated>2026-12-31T06:14:42Z</updated>
     <summary>More Nikon and Canon RAWs open, plus Fujifilm X-Trans. Fewer coloured specks at 100%.</summary>
+  </entry>
+  <entry>
+    <title>Our score loved the trial. It was counting the noise</title>
+    <link href="https://flowstate.rocks/blog/our-score-was-counting-the-noise/"/>
+    <id>https://flowstate.rocks/blog/our-score-was-counting-the-noise/</id>
+    <published>2026-12-31T00:10:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>A detail score gave the noisiest picture 100 and the clean one about a quarter of that. One control shows why.</summary>
+  </entry>
+  <entry>
+    <title>One JPEG held up 92 RAWs</title>
+    <link href="https://flowstate.rocks/blog/one-jpeg-held-up-92-raws/"/>
+    <id>https://flowstate.rocks/blog/one-jpeg-held-up-92-raws/</id>
+    <published>2026-12-30T22:14:00Z</published>
+    <updated>2026-12-31T13:13:00Z</updated>
+    <summary>One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false.</summary>
+  </entry>
+  <entry>
+    <title>Where do six masks go?</title>
+    <link href="https://flowstate.rocks/blog/four-places-for-a-panel/"/>
+    <id>https://flowstate.rocks/blog/four-places-for-a-panel/</id>
+    <published>2026-12-30T22:00:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>A list of masks grows with every mask, and ours grew over the photo. A row of thumbnails stays 44 points.</summary>
   </entry>
   <entry>
     <title>0.12.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-12-0/"/>
     <id>https://flowstate.rocks/blog/0-12-0/</id>
-    <updated>2026-12-30T20:57:12Z</updated>
+    <published>2026-12-30T21:46:59Z</published>
+    <updated>2026-12-30T21:46:59Z</updated>
     <summary>Masks leave the photo clear. One tick imports a RAW and its JPEG.</summary>
+  </entry>
+  <entry>
+    <title>The double-click that undid itself</title>
+    <link href="https://flowstate.rocks/blog/the-double-click-that-undid-itself/"/>
+    <id>https://flowstate.rocks/blog/the-double-click-that-undid-itself/</id>
+    <published>2026-12-30T16:48:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>Our title bar asked for a zoom on the press. AppKit asked for another on the release.</summary>
+  </entry>
+  <entry>
+    <title>A small mask stood in the way of every large photo</title>
+    <link href="https://flowstate.rocks/blog/a-small-mask-in-the-way/"/>
+    <id>https://flowstate.rocks/blog/a-small-mask-in-the-way/</id>
+    <published>2026-12-30T16:34:00Z</published>
+    <updated>2026-12-31T13:35:00Z</updated>
+    <summary>A photo too big for the memory limit may run alone. With 24 MB kept for a brightness limit, it never could.</summary>
   </entry>
   <entry>
     <title>0.11.2 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-11-2/"/>
     <id>https://flowstate.rocks/blog/0-11-2/</id>
-    <updated>2026-12-30T16:30:00Z</updated>
-    <summary>Export, Try and Grid could get stuck on large photos.</summary>
+    <published>2026-12-30T16:20:19Z</published>
+    <updated>2026-12-30T16:20:19Z</updated>
+    <summary>A fix for Export, Try and Grid getting stuck on large photos.</summary>
   </entry>
   <entry>
     <title>0.11.1 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-11-1/"/>
     <id>https://flowstate.rocks/blog/0-11-1/</id>
-    <updated>2026-12-30T12:10:00Z</updated>
+    <published>2026-12-30T12:38:03Z</published>
+    <updated>2026-12-30T12:38:03Z</updated>
     <summary>A fix for a rare crash in Shell and Glow.</summary>
+  </entry>
+  <entry>
+    <title>We allowed eight unsaved changes. One of them was 500 photos</title>
+    <link href="https://flowstate.rocks/blog/eight-unsaved-changes/"/>
+    <id>https://flowstate.rocks/blog/eight-unsaved-changes/</id>
+    <published>2026-12-30T12:30:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?</summary>
+  </entry>
+  <entry>
+    <title>Return, Backspace, and the mask was gone</title>
+    <link href="https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/"/>
+    <id>https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/</id>
+    <published>2026-12-30T12:22:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.</summary>
+  </entry>
+  <entry>
+    <title>Three appearances that looked like one</title>
+    <link href="https://flowstate.rocks/blog/three-themes-that-looked-like-one/"/>
+    <id>https://flowstate.rocks/blog/three-themes-that-looked-like-one/</id>
+    <published>2026-12-30T12:08:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>Three glass appearances needed one idea each. The grey around the photo was the part none of them could have.</summary>
+  </entry>
+  <entry>
+    <title>Black hair that came out purple</title>
+    <link href="https://flowstate.rocks/blog/black-hair-that-came-out-purple/"/>
+    <id>https://flowstate.rocks/blog/black-hair-that-came-out-purple/</id>
+    <published>2026-12-30T11:54:00Z</published>
+    <updated>2026-12-31T15:29:00Z</updated>
+    <summary>At ISO 102,400 black hair turned purple. The cause was clipping the noise before averaging it.</summary>
+  </entry>
+  <entry>
+    <title>The camera clock we refused to correct</title>
+    <link href="https://flowstate.rocks/blog/the-camera-clock-we-refused-to-correct/"/>
+    <id>https://flowstate.rocks/blog/the-camera-clock-we-refused-to-correct/</id>
+    <published>2026-12-30T11:40:00Z</published>
+    <updated>2026-12-31T13:07:00Z</updated>
+    <summary>We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</summary>
+  </entry>
+  <entry>
+    <title>99.9% of the sky was right, and you could see the rest</title>
+    <link href="https://flowstate.rocks/blog/999-percent-of-the-sky/"/>
+    <id>https://flowstate.rocks/blog/999-percent-of-the-sky/</id>
+    <published>2026-12-30T11:25:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>A sky mask that misses one pixel row scores 0.99875 and leaves a bright line along the horizon.</summary>
   </entry>
   <entry>
     <title>0.11.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-11-0/"/>
     <id>https://flowstate.rocks/blog/0-11-0/</id>
-    <updated>2026-12-30T12:00:00Z</updated>
+    <published>2026-12-30T11:12:02Z</published>
+    <updated>2026-12-30T11:12:02Z</updated>
     <summary>Three new appearances. Limit a mask by brightness or colour. RAWs from more cameras.</summary>
+  </entry>
+  <entry>
+    <title>Track Folder missed a write we started 2 ms after the scan</title>
+    <link href="https://flowstate.rocks/blog/2-ms-after-the-scan/"/>
+    <id>https://flowstate.rocks/blog/2-ms-after-the-scan/</id>
+    <published>2026-12-30T03:30:00Z</published>
+    <updated>2026-12-31T15:11:00Z</updated>
+    <summary>A file slipped into the 15 ms between a scan and a watch. Why 60 passes in a row didn’t settle it.</summary>
+  </entry>
+  <entry>
+    <title>Zero means now</title>
+    <link href="https://flowstate.rocks/blog/zero-means-now/"/>
+    <id>https://flowstate.rocks/blog/zero-means-now/</id>
+    <published>2026-12-29T16:04:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>A DispatchTime of zero isn’t the distant past. Add 250 ms to it and you get a quarter of a second from now.</summary>
+  </entry>
+  <entry>
+    <title>Why we used half the iPhone’s brightness map</title>
+    <link href="https://flowstate.rocks/blog/half-of-apples-recipe/"/>
+    <id>https://flowstate.rocks/blog/half-of-apples-recipe/</id>
+    <published>2026-12-29T15:36:00Z</published>
+    <updated>2026-12-31T15:29:00Z</updated>
+    <summary>We lifted the same midtones twice. Apple’s map and our curve took us three times as far from Lightroom.</summary>
   </entry>
   <entry>
     <title>0.10.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-10-0/"/>
     <id>https://flowstate.rocks/blog/0-10-0/</id>
-    <updated>2026-12-29T12:10:00Z</updated>
+    <published>2026-12-29T15:22:54Z</published>
+    <updated>2026-12-29T15:22:54Z</updated>
     <summary>Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.</summary>
+  </entry>
+  <entry>
+    <title>Every sample was right and the photo was magenta</title>
+    <link href="https://flowstate.rocks/blog/one-row-too-late/"/>
+    <id>https://flowstate.rocks/blog/one-row-too-late/</id>
+    <published>2026-12-29T15:11:00Z</published>
+    <updated>2026-12-31T16:36:00Z</updated>
+    <summary>Our Canon RAW decoder agreed with LibRaw on every sensor value in both files.</summary>
+  </entry>
+  <entry>
+    <title>We checked the memory of small Macs and forgot their speed</title>
+    <link href="https://flowstate.rocks/blog/we-forgot-their-speed/"/>
+    <id>https://flowstate.rocks/blog/we-forgot-their-speed/</id>
+    <published>2026-12-29T06:36:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>A Colour Noise step took three times as long when we applied the limits for 8 GB.</summary>
+  </entry>
+  <entry>
+    <title>Quit brought back the old crop</title>
+    <link href="https://flowstate.rocks/blog/quit-brought-back-the-old-crop/"/>
+    <id>https://flowstate.rocks/blog/quit-brought-back-the-old-crop/</id>
+    <published>2026-12-29T06:22:00Z</published>
+    <updated>2026-12-31T13:13:00Z</updated>
+    <summary>A retry queue that keeps the edit but not what happened since will write an old value over a new one.</summary>
+  </entry>
+  <entry>
+    <title>We asked the keyboard too late</title>
+    <link href="https://flowstate.rocks/blog/we-asked-the-keyboard-too-late/"/>
+    <id>https://flowstate.rocks/blog/we-asked-the-keyboard-too-late/</id>
+    <published>2026-12-29T06:08:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>A click carries the modifier keys that were down when it happened. We read the keyboard instead, later.</summary>
+  </entry>
+  <entry>
+    <title>Six bits turned iPhone photos black</title>
+    <link href="https://flowstate.rocks/blog/six-bits-turned-iphone-photos-black/"/>
+    <id>https://flowstate.rocks/blog/six-bits-turned-iphone-photos-black/</id>
+    <published>2026-12-29T05:54:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>A JPEG XL tile that says 16 bits and holds ten. We shifted it down by six, and our own test agreed.</summary>
+  </entry>
+  <entry>
+    <title>“24 photos exported”. It hadn’t written one</title>
+    <link href="https://flowstate.rocks/blog/24-photos-exported/"/>
+    <id>https://flowstate.rocks/blog/24-photos-exported/</id>
+    <published>2026-12-29T05:40:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>A success message kept for later was shown as the answer to a new export. The folder said otherwise.</summary>
   </entry>
   <entry>
     <title>0.9.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-9-0/"/>
     <id>https://flowstate.rocks/blog/0-9-0/</id>
-    <updated>2026-12-29T12:00:00Z</updated>
+    <published>2026-12-29T05:19:24Z</published>
+    <updated>2026-12-29T05:19:24Z</updated>
     <summary>Four views in one bar, a project for every shoot, and JPEGs with full colour detail.</summary>
+  </entry>
+  <entry>
+    <title>What did two calls to pow per pixel cost us?</title>
+    <link href="https://flowstate.rocks/blog/core-image-wasnt-clever/"/>
+    <id>https://flowstate.rocks/blog/core-image-wasnt-clever/</id>
+    <published>2026-12-28T23:15:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>We matched Core Image on one conversion and still lost time drawing the photo.</summary>
+  </entry>
+  <entry>
+    <title>Why did 102 slider checks fail and then pass?</title>
+    <link href="https://flowstate.rocks/blog/the-stopwatch-was-timing-the-mac/"/>
+    <id>https://flowstate.rocks/blog/the-stopwatch-was-timing-the-mac/</id>
+    <published>2026-12-28T22:45:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>102 of 580 slider timings were over the limit. With old and new taking turns, none were.</summary>
+  </entry>
+  <entry>
+    <title>One question at 09:04, a release at 20:16</title>
+    <link href="https://flowstate.rocks/blog/one-question-at-0904/"/>
+    <id>https://flowstate.rocks/blog/one-question-at-0904/</id>
+    <published>2026-12-28T21:20:00Z</published>
+    <updated>2026-12-31T14:55:00Z</updated>
+    <summary>0.8.0 was ready at 08:59. It shipped that evening with a new RAW engine and a way to freeze.</summary>
+  </entry>
+  <entry>
+    <title>We resumed a continuation while holding a lock</title>
+    <link href="https://flowstate.rocks/blog/two-locks/"/>
+    <id>https://flowstate.rocks/blog/two-locks/</id>
+    <published>2026-12-28T21:05:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>Cancelling a Swift task and waking it took two locks in opposite orders, and 0.8.0 could freeze for good.</summary>
   </entry>
   <entry>
     <title>0.8.1 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-8-1/"/>
     <id>https://flowstate.rocks/blog/0-8-1/</id>
-    <updated>2026-12-28T21:30:00Z</updated>
-    <summary>A fix for a freeze while photos load. Update if you use 0.8.0. 0.8.1 uses the same projects, so you can go back.</summary>
+    <published>2026-12-28T20:56:43Z</published>
+    <updated>2026-12-28T20:56:43Z</updated>
+    <summary>A fix for a freeze while photos load. Update if you use 0.8.0. 0.8.1 uses the same projects, so you can go from 0.8.1 back to 0.8.0.</summary>
+  </entry>
+  <entry>
+    <title>The next photo got 21 times faster. Zooming in took twice as long</title>
+    <link href="https://flowstate.rocks/blog/21-times-faster-twice-as-long/"/>
+    <id>https://flowstate.rocks/blog/21-times-faster-twice-as-long/</id>
+    <published>2026-12-28T20:35:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it.</summary>
+  </entry>
+  <entry>
+    <title>What we kept just outside the frame</title>
+    <link href="https://flowstate.rocks/blog/moving-around-at-100/"/>
+    <id>https://flowstate.rocks/blog/moving-around-at-100/</id>
+    <published>2026-12-28T20:28:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>A move at 100% developed all 60 megapixels again. Keeping a quarter helped, but a slider got slower.</summary>
+  </entry>
+  <entry>
+    <title>One star, 100 megabytes</title>
+    <link href="https://flowstate.rocks/blog/one-star-100-megabytes/"/>
+    <id>https://flowstate.rocks/blog/one-star-100-megabytes/</id>
+    <published>2026-12-28T20:21:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>A rating changed one record and copied 50,000. Sharing the records halved the time for a rating key.</summary>
   </entry>
   <entry>
     <title>0.8.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-8-0/"/>
     <id>https://flowstate.rocks/blog/0-8-0/</id>
-    <updated>2026-12-28T12:00:00Z</updated>
-    <summary>Open, zoom, edit and export with far less waiting. Your photos look the same. You can go back to 0.7.0 whenever you like.</summary>
+    <published>2026-12-28T20:16:41Z</published>
+    <updated>2026-12-28T20:16:41Z</updated>
+    <summary>Open, zoom, edit and export with far less waiting. Your photos look the same. You can go from 0.8.0 back to 0.7.0 whenever you like.</summary>
+  </entry>
+  <entry>
+    <title>We built the grid again, and threw it away</title>
+    <link href="https://flowstate.rocks/blog/we-built-the-grid-again/"/>
+    <id>https://flowstate.rocks/blog/we-built-the-grid-again/</id>
+    <published>2026-12-28T13:20:00Z</published>
+    <updated>2026-12-31T13:35:00Z</updated>
+    <summary>An AppKit grid was 1.24 ms faster per arrow key. The SwiftUI one varied by 3.72 ms between its own runs.</summary>
+  </entry>
+  <entry>
+    <title>We guessed your next photo right, 54 times too late</title>
+    <link href="https://flowstate.rocks/blog/we-tried-to-guess-your-next-photo/"/>
+    <id>https://flowstate.rocks/blog/we-tried-to-guess-your-next-photo/</id>
+    <published>2026-12-28T12:30:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>Preparing the next RAW in advance was right on 80 of 100 steps and ready on 26. It paid on one camera only.</summary>
+  </entry>
+  <entry>
+    <title>Which highlights did we actually save?</title>
+    <link href="https://flowstate.rocks/blog/we-saved-the-highlights/"/>
+    <id>https://flowstate.rocks/blog/we-saved-the-highlights/</id>
+    <published>2026-12-28T10:55:00Z</published>
+    <updated>2026-12-31T14:31:00Z</updated>
+    <summary>We got rid of every pure white pixel in a photo of clouds. The difference showed up under lamps.</summary>
+  </entry>
+  <entry>
+    <title>The docs folder reached 200,000 words</title>
+    <link href="https://flowstate.rocks/blog/200000-words/"/>
+    <id>https://flowstate.rocks/blog/200000-words/</id>
+    <published>2026-12-28T10:40:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>What went, what came back fifteen minutes later, and the five lines that now stop a page at 4,000 words.</summary>
+  </entry>
+  <entry>
+    <title>Nothing got faster, only the order changed</title>
+    <link href="https://flowstate.rocks/blog/only-the-order-changed/"/>
+    <id>https://flowstate.rocks/blog/only-the-order-changed/</id>
+    <published>2026-12-28T09:20:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.</summary>
+  </entry>
+  <entry>
+    <title>A project is a picture, not a name</title>
+    <link href="https://flowstate.rocks/blog/a-project-is-a-picture-not-a-name/"/>
+    <id>https://flowstate.rocks/blog/a-project-is-a-picture-not-a-name/</id>
+    <published>2026-12-28T09:06:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none.</summary>
+  </entry>
+  <entry>
+    <title>Five stars, a flag and a number walk into a filmstrip</title>
+    <link href="https://flowstate.rocks/blog/five-stars-a-flag-and-a-number/"/>
+    <id>https://flowstate.rocks/blog/five-stars-a-flag-and-a-number/</id>
+    <published>2026-12-28T08:52:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>The smallest thumbnail leaves 44 points under a photo. Five stars take all 44, so two marks had to move.</summary>
+  </entry>
+  <entry>
+    <title>The sky we burnt</title>
+    <link href="https://flowstate.rocks/blog/the-sky-we-burnt/"/>
+    <id>https://flowstate.rocks/blog/the-sky-we-burnt/</id>
+    <published>2026-12-28T08:38:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>At +2 in a gradient, 58.5% of the sky was white in 0.6.0, 34.7% in Lightroom Classic and 0.0% in 0.7.0.</summary>
+  </entry>
+  <entry>
+    <title>We sent Lightroom a black and white photo. It came back in colour</title>
+    <link href="https://flowstate.rocks/blog/black-and-white-came-back-in-colour/"/>
+    <id>https://flowstate.rocks/blog/black-and-white-came-back-in-colour/</id>
+    <published>2026-12-28T08:24:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>Our file said black and white in two places. We’d left out a flag inside the profile.</summary>
+  </entry>
+  <entry>
+    <title>128 checks passed. Then we clicked for real</title>
+    <link href="https://flowstate.rocks/blog/128-checks-passed-then-we-clicked/"/>
+    <id>https://flowstate.rocks/blog/128-checks-passed-then-we-clicked/</id>
+    <published>2026-12-28T08:16:00Z</published>
+    <updated>2026-12-31T13:35:00Z</updated>
+    <summary>Our checks read the frame we rendered. A covered test window never put it on screen, and the photo went blank.</summary>
   </entry>
   <entry>
     <title>0.7.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-7-0/"/>
     <id>https://flowstate.rocks/blog/0-7-0/</id>
-    <updated>2026-12-28T07:08:00Z</updated>
+    <published>2026-12-28T08:09:29Z</published>
+    <updated>2026-12-28T08:09:29Z</updated>
     <summary>A wall for your projects, clearer flags and stars, and edits you can take to Lightroom. Check which RAWs can look different after the update.</summary>
+  </entry>
+  <entry>
+    <title>A burst is shorter than you think</title>
+    <link href="https://flowstate.rocks/blog/a-burst-is-shorter-than-you-think/"/>
+    <id>https://flowstate.rocks/blog/a-burst-is-shorter-than-you-think/</id>
+    <published>2026-12-28T03:45:00Z</published>
+    <updated>2026-12-31T13:13:00Z</updated>
+    <summary>Exif stores capture time in two tags. We replayed 1,143 public timestamps to find the gap that ends a burst.</summary>
+  </entry>
+  <entry>
+    <title>The rule that was wrong</title>
+    <link href="https://flowstate.rocks/blog/the-rule-that-was-wrong/"/>
+    <id>https://flowstate.rocks/blog/the-rule-that-was-wrong/</id>
+    <published>2026-12-28T03:31:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>A noise filter that returns the exact noise-free picture scores 1.86 to 2.06 on a rule whose limit is 2.</summary>
+  </entry>
+  <entry>
+    <title>Why blue stage lights turned black</title>
+    <link href="https://flowstate.rocks/blog/why-stage-lights-turned-black/"/>
+    <id>https://flowstate.rocks/blog/why-stage-lights-turned-black/</id>
+    <published>2026-12-28T03:17:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>For a lamp of 400 to 460 nm our colour matrices compute less light than none. We drew that as black.</summary>
   </entry>
   <entry>
     <title>0.6.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-6-0/"/>
     <id>https://flowstate.rocks/blog/0-6-0/</id>
-    <updated>2026-12-28T02:09:00Z</updated>
+    <published>2026-12-28T03:03:58Z</published>
+    <updated>2026-12-28T03:03:58Z</updated>
     <summary>Stacks for bursts, presets you can try in Grid, and a folder for each photographer. See which RAWs will look different after the update.</summary>
+  </entry>
+  <entry>
+    <title>Why you can’t edit without your drive</title>
+    <link href="https://flowstate.rocks/blog/why-you-cant-edit-without-your-drive/"/>
+    <id>https://flowstate.rocks/blog/why-you-cant-edit-without-your-drive/</id>
+    <published>2026-12-27T21:45:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>A 2,048 pixel editable copy matched the original for everyday edits on 7 of 7 photos, and for sharpening on 1.</summary>
   </entry>
   <entry>
     <title>0.5.2 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-5-2/"/>
     <id>https://flowstate.rocks/blog/0-5-2/</id>
+    <published>2026-12-27T21:32:57Z</published>
     <updated>2026-12-27T21:32:57Z</updated>
-    <summary>Edits you can see while the drive is away, and fixes for two crashes. 0.5.2 uses the same catalogue as 0.5.0, so you can go back.</summary>
+    <summary>Edits you can see while the drive is away, and fixes for two crashes. 0.5.2 uses the same catalogue as 0.5.0, so you can go from 0.5.2 back to it.</summary>
   </entry>
   <entry>
     <title>0.5.1 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-5-1/"/>
     <id>https://flowstate.rocks/blog/0-5-1/</id>
+    <published>2026-12-27T19:32:35Z</published>
     <updated>2026-12-27T19:32:35Z</updated>
     <summary>Keys that work while you drag on macOS 27, and a fix for a hang in tall windows. Press Esc to cancel a drag without letting go.</summary>
+  </entry>
+  <entry>
+    <title>The 8.4° rotation we were right to ignore</title>
+    <link href="https://flowstate.rocks/blog/missing-edits-none-missing/"/>
+    <id>https://flowstate.rocks/blog/missing-edits-none-missing/</id>
+    <published>2026-12-27T17:20:00Z</published>
+    <updated>2026-12-31T14:31:00Z</updated>
+    <summary>We almost reported a lost edit because we’d checked which corrections were stored and missed the mode.</summary>
+  </entry>
+  <entry>
+    <title>The empty pixels in a Leica file</title>
+    <link href="https://flowstate.rocks/blog/the-empty-pixels-in-a-leica-file/"/>
+    <id>https://flowstate.rocks/blog/the-empty-pixels-in-a-leica-file/</id>
+    <published>2026-12-27T17:10:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>Seven of nine Leica Q3 photos were refused because of zeros in columns outside the picture.</summary>
   </entry>
   <entry>
     <title>0.5.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-5-0/"/>
     <id>https://flowstate.rocks/blog/0-5-0/</id>
+    <published>2026-12-27T16:55:34Z</published>
     <updated>2026-12-27T16:55:34Z</updated>
     <summary>Masks, Heal and Glow, and import for Lightroom Classic catalogues. Straighten buildings with Auto or your own guides, and check your crops before you update.</summary>
+  </entry>
+  <entry>
+    <title>Dehaze was stronger in a Lightroom mask</title>
+    <link href="https://flowstate.rocks/blog/dehaze-in-a-lightroom-mask/"/>
+    <id>https://flowstate.rocks/blog/dehaze-in-a-lightroom-mask/</id>
+    <published>2026-12-27T16:39:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>Dehaze +50 on the whole photo made 75.5% of the change we measured at +50 in a mask covering it all.</summary>
+  </entry>
+  <entry>
+    <title>Film grain with a weave in it</title>
+    <link href="https://flowstate.rocks/blog/film-grain-with-a-weave-in-it/"/>
+    <id>https://flowstate.rocks/blog/film-grain-with-a-weave-in-it/</id>
+    <published>2026-12-27T12:34:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>We cancelled grain along rows and columns. That left positive weights in the corners.</summary>
+  </entry>
+  <entry>
+    <title>Your crop was drawn from 205 pixels</title>
+    <link href="https://flowstate.rocks/blog/your-crop-was-drawn-from-205-pixels/"/>
+    <id>https://flowstate.rocks/blog/your-crop-was-drawn-from-205-pixels/</id>
+    <published>2026-12-27T12:20:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952.</summary>
   </entry>
   <entry>
     <title>0.4.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-4-0/"/>
     <id>https://flowstate.rocks/blog/0-4-0/</id>
+    <published>2026-12-27T12:06:37Z</published>
     <updated>2026-12-27T12:06:37Z</updated>
     <summary>Compare up to six photos at 100%, crop freely, and find the edit behind an export. Check which edits can look different before you update.</summary>
+  </entry>
+  <entry>
+    <title>We only wanted the date</title>
+    <link href="https://flowstate.rocks/blog/we-only-wanted-the-date/"/>
+    <id>https://flowstate.rocks/blog/we-only-wanted-the-date/</id>
+    <published>2026-12-27T11:40:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>A photo’s capture time was read in the wrong place twice. Where it is read now, and what that gave up.</summary>
+  </entry>
+  <entry>
+    <title>The same photo, exported twice, wasn’t the same file</title>
+    <link href="https://flowstate.rocks/blog/exported-twice-not-the-same-file/"/>
+    <id>https://flowstate.rocks/blog/exported-twice-not-the-same-file/</id>
+    <published>2026-12-27T10:31:00Z</published>
+    <updated>2026-12-31T15:11:00Z</updated>
+    <summary>Two JPEGs from one photo, 13 bytes apart. We took both to pieces to find the 31 numbers that moved.</summary>
+  </entry>
+  <entry>
+    <title>Contrast +50 pulled every camera pair further apart</title>
+    <link href="https://flowstate.rocks/blog/one-preset-pulls-your-cameras-apart/"/>
+    <id>https://flowstate.rocks/blog/one-preset-pulls-your-cameras-apart/</id>
+    <published>2026-12-27T09:45:00Z</published>
+    <updated>2026-12-31T14:31:00Z</updated>
+    <summary>Contrast alone widened the colour difference between two cameras in 14 of 14 pairs, by 9% on average at +50.</summary>
+  </entry>
+  <entry>
+    <title>80,000 random edits and 3,616 sudden deaths</title>
+    <link href="https://flowstate.rocks/blog/80000-random-edits/"/>
+    <id>https://flowstate.rocks/blog/80000-random-edits/</id>
+    <published>2026-12-27T09:20:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>2,000 random runs against a project. Five failed at first, none was the app. A review found the bug.</summary>
+  </entry>
+  <entry>
+    <title>Your memory card can’t tell the time</title>
+    <link href="https://flowstate.rocks/blog/your-memory-card-cant-tell-the-time/"/>
+    <id>https://flowstate.rocks/blog/your-memory-card-cant-tell-the-time/</id>
+    <published>2026-12-27T08:25:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>Rounding the time could make an import refuse a copy it had just verified. A tolerance would be worse.</summary>
   </entry>
   <entry>
     <title>0.3.1 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-3-1/"/>
     <id>https://flowstate.rocks/blog/0-3-1/</id>
+    <published>2026-12-27T08:11:06Z</published>
     <updated>2026-12-27T08:11:06Z</updated>
     <summary>RAWs that open after other apps change them, and Nikon ZR portraits the right way up. See which files the fixes cover.</summary>
+  </entry>
+  <entry>
+    <title>Cancel missed 19 runs of 20 and the test passed</title>
+    <link href="https://flowstate.rocks/blog/the-test-for-cancel-missed-the-job/"/>
+    <id>https://flowstate.rocks/blog/the-test-for-cancel-missed-the-job/</id>
+    <published>2026-12-27T06:40:00Z</published>
+    <updated>2026-12-31T13:13:00Z</updated>
+    <summary>The export finished before the test could cancel it. One missing original made the assertion pass.</summary>
+  </entry>
+  <entry>
+    <title>We were closer on hue. Lightroom was closer on colour</title>
+    <link href="https://flowstate.rocks/blog/whose-blue-sky-is-right/"/>
+    <id>https://flowstate.rocks/blog/whose-blue-sky-is-right/</id>
+    <published>2026-12-27T06:30:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?</summary>
   </entry>
   <entry>
     <title>0.3.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-3-0/"/>
     <id>https://flowstate.rocks/blog/0-3-0/</id>
+    <published>2026-12-27T06:13:42Z</published>
     <updated>2026-12-27T06:13:42Z</updated>
     <summary>Colour and Monochrome without Lightroom, TIFFs with your edits, and a grey workspace. Check your camera first. Only RAWs from seven models open.</summary>
+  </entry>
+  <entry>
+    <title>Fifteen logos before the tone curve bent into an f</title>
+    <link href="https://flowstate.rocks/blog/fifteen-logos/"/>
+    <id>https://flowstate.rocks/blog/fifteen-logos/</id>
+    <published>2026-12-27T03:05:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>Three rounds of marks shrunk to the smallest icon size, and the one that only had to get thicker.</summary>
   </entry>
   <entry>
     <title>0.2.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-2-0/"/>
     <id>https://flowstate.rocks/blog/0-2-0/</id>
+    <published>2026-12-27T02:48:00Z</published>
     <updated>2026-12-27T02:48:00Z</updated>
     <summary>A new name, profiles you can see while you edit, and white balance in Kelvin. flowstate starts with a new catalogue. The old one still opens in Silvergrain.</summary>
   </entry>
@@ -150,7 +698,40 @@
     <title>0.1.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-1-0/"/>
     <id>https://flowstate.rocks/blog/0-1-0/</id>
+    <published>2026-12-26T22:25:45Z</published>
     <updated>2026-12-26T22:25:45Z</updated>
     <summary>Import from a card, pick and edit your photos, and export JPEGs. The first release was called Silvergrain and couldn’t show you what Match Lightroom did until you exported.</summary>
+  </entry>
+  <entry>
+    <title>One app for every Apple silicon Mac</title>
+    <link href="https://flowstate.rocks/blog/one-app-for-every-apple-silicon-mac/"/>
+    <id>https://flowstate.rocks/blog/one-app-for-every-apple-silicon-mac/</id>
+    <published>2026-12-26T22:10:00Z</published>
+    <updated>2026-12-31T14:13:00Z</updated>
+    <summary>Five compiler targets, a hand-written loop for Arm’s matrix extension, a hardware JPEG encoder and one M5 Pro.</summary>
+  </entry>
+  <entry>
+    <title>One grey patch, two answers at Shadows +50</title>
+    <link href="https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/"/>
+    <id>https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/</id>
+    <published>2026-12-26T22:00:00Z</published>
+    <updated>2026-12-31T14:31:00Z</updated>
+    <summary>At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.</summary>
+  </entry>
+  <entry>
+    <title>2,442 edges from one shade of grey</title>
+    <link href="https://flowstate.rocks/blog/edges-too-small-to-see/"/>
+    <id>https://flowstate.rocks/blog/edges-too-small-to-see/</id>
+    <published>2026-12-26T21:50:00Z</published>
+    <updated>2026-12-31T14:48:00Z</updated>
+    <summary>We tried a rule for blown highlights again. Every new edge on the plate was grey 254 beside 255.</summary>
+  </entry>
+  <entry>
+    <title>Why we compare Lightroom with itself first</title>
+    <link href="https://flowstate.rocks/blog/lightroom-against-itself/"/>
+    <id>https://flowstate.rocks/blog/lightroom-against-itself/</id>
+    <published>2026-12-26T21:40:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>Two exports of one RAW looked identical. They differed in 171 pixels. Would we use either as a reference?</summary>
   </entry>
 </feed>

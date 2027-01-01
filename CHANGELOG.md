@@ -8,17 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Lamps, sunsets and bright skies keep their colour in RAW photos where one or two of the sensor’s three colours were clipped. Before, those areas turned grey or pink, most visibly with a lower **Exposure** or **Highlights**. Where all three are clipped, the photo stays white.
-- **Noise Reduction** and **Noise** in masks leave finer grain and fewer blotches, and keep more texture in fur, foliage and fabric. They now work on what the sensor recorded, before flowstate works out colour. At the same value they clean more than in 0.15.0. With **Colour** at 0, **Amount** now takes out colour noise too, so those edits change most. RAF, ProRAW, linear DNG, smaller RAWs, JPEG, HEIC, PNG and TIFF photos keep the earlier noise reduction.
+- Lamps, sunsets and bright skies keep their colour in RAW photos where one or two of the sensor’s three colours were clipped. Before, those areas turned grey or pink, most visibly with a lower **Exposure** or **Highlights**. Where all three are clipped, the photo stays white at **As Shot**. Another white balance tints it like the area around it.
+- Projects move to rendering version 10. **After update** lists every RAW except RAF, because a project can’t tell which photos have clipped highlights. Your adjustments stay the same.
+- **Copy** finishes sooner because RAWs start with their camera preview. On a 48 GB Mac, 100 RAWs took about 6 seconds instead of 12. flowstate then reads the RAWs themselves, so the last full preview arrives later, after about 22 seconds instead of 12. With the memory limit of a 16 GB Mac it was 32 seconds instead of 18. You can rate, edit, export or import again in the meantime. If you quit, open another project or disconnect the drive, reading goes on when you’re back. If a RAW can’t be read, the report names it, its thumbnail keeps a warning and the photo keeps its rating.
+- Develop opens a RAW sooner when it has no saved preview. It checks the original while preparing the photo.
+- On a RAW with a gradient mask, **Texture** at 100% draws 2.1x faster as you drag it, or 1.2x faster with sharpening on.
+- Dragging **Vignette** on a RAW with a gradient mask, Texture, Clarity, Dehaze, noise reduction and Glow draws 3.7x to 4.3x faster.
+- **Noise Reduction** and **Noise** in masks leave finer grain and fewer blotches, and keep more texture in fur, foliage and fabric. They now work on what the sensor recorded, before flowstate works out colour. At the same value they clean more than before. With **Colour** at 0, **Amount** now takes out colour noise too, so those edits change most. RAF, ProRAW, linear DNG, smaller RAWs, JPEG, HEIC, PNG and TIFF photos keep the earlier noise reduction.
 - At the highest ISOs of the Leica Q3, such as 100,000, yellow and green keep more of their colour, and blacks get darker and less violet. flowstate used to take part of the noise for dead pixels and put brighter ones in their place.
 - Very dark areas at high ISO can get darker once you use Noise Reduction, because noise no longer lifts them.
+- Dark greens can look less strong than before with Noise Reduction. flowstate drew them too strong on some cameras, such as the Canon EOS 90D.
+- Projects move to rendering version 11. **After update** lists RAWs with Noise Reduction or with Noise in a mask, and Leica Q3 photos above ISO 25,000. RAF photos aren’t listed. Your adjustments stay the same.
 - **Detail** and **Contrast** no longer show under Noise Reduction for RAW photos that use the new one. Their values stay in your photos, presets and copied settings.
 - The first time you use Noise on a photo, flowstate reads the original again. If its drive is away, the photo stays on screen and a label says that Noise is approximate or still the earlier one. If the photo can’t follow the slider at all, the slider goes back and nothing is saved.
-- Projects move to rendering version 11. **After update** lists every RAW except RAF, because a project can’t tell which photos have clipped highlights. Your adjustments stay the same.
 
 ### Fixed
 
-- Blown lamps, skies and windows no longer turn pink in photos from many Canon EOS cameras at certain ISOs, such as ISO 2,500 on the 5D Mark IV or ISO 100 on the 70D.
+- Blown lamps, skies and windows no longer turn pink in photos from many Canon EOS cameras at certain ISOs, such as ISO 2,500 on the 5D Mark IV or ISO 100 on the 760D.
+- When yesterday’s photos are still on the card but their drive isn’t connected, **Import** marks them **Offline** and leaves them unticked. Before, copying the card again added them to the project a second time. If the drive is away and the camera leaves out its serial number, Import reads the whole file first, so another photo with the same name and time keeps its tick. So does a photo with an XMP file on the card.
+- Copying a card again no longer adds a second entry for a RAW or JPEG that the project already has on a connected drive, even if the other file of the pair has changed or is missing there.
+- **Import** says **Up to** when it can’t tell how many photos it will copy, for example because the camera leaves out its serial number or an original in the project has changed. Before, it could leave such a photo out of the estimate and copy it anyway. Every number stays an estimate until **Copy** has compared the files.
+- Locate Original finishes an edit only if it affects the photo being reconnected or one of its virtual copies, including through Auto Sync. Your crop or slider adjustment is saved even if another file has taken the original’s place. Crop then closes. Undo removes the edit and keeps the new path.
+- Reconnecting a photo keeps a number you’re typing on another photo open, as long as both stay selected. Turning on Auto Sync before saving a crop includes the reconnected photo.
+- In Develop, editing shortcuts leave all selected photos unchanged when the photo on screen is offline.
+- Grid retries a failed JPEG preview on the next check and again if the file changes.
+- On a RAW photo with a repair, each click with the eyedropper no longer leaves 34 MB of memory in use until you quit.
 
 ## [0.15.0] - 2026-12-31
 
@@ -118,7 +132,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Masks** sit in a row above their sliders, leaving the photo clear. The smallest window shows five whole sliders. Point at a thumbnail to see the area it covers. At **Fit**, drag on the photo to draw your first linear gradient.
-- On Macs with at least 24 GB of memory, **Copy** can open up to four files at once from the internal drive. This uses more memory. In our test with 92 RAWs and one JPEG, the first photo took about as long to open in Develop and the last took about half the time.
+- On Macs with at least 24 GB of memory, **Copy** can open up to three files at once from the internal drive, or four with 36 GB or more. This uses more memory. In our test with 92 RAWs and one JPEG, the first photo took about as long to open in Develop and the last took about half the time.
 - **Import** and **Library** count a RAW and JPEG pair as one photo and two files. One tick selects both in Import. If the project already has one file, **Add** brings in the other.
 - Photos in **Import** and **Try** grow to fill each row, with more room for filenames.
 - **Import** shows **Choose files or folders…** once and names the drive you’re waiting for.
@@ -275,7 +289,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Offline iPhone 18 Pro RAWs show their saved edits, including in Projects. For unedited photos, the camera thumbnail replaces a black preview from 0.8.1.
 - With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.
 - If Show Spots can’t load a preview, the old spots disappear. Moving Threshold tries again.
-- Loading a nearby thumbnail or checking another photo’s white balance keeps the open RAW available at 100%, even offline. Dragging a slider on another photo no longer shows the previous photo’s detail.
+- Checking another photo’s white balance keeps the open RAW available at 100%, even offline.
 - Develop stays responsive while Grid opens RAWs on a slow drive. Returning to Grid ends the pause between slider movements. Grid, import and export keep working while you drag a slider or paint a mask.
 - Crop uses the Auto Sync switch when you save. Changing collections or clicking **Try Again** keeps the photos you chose.
 - Repeating a rating or flag, or leaving Crop by marking a photo, no longer adds an empty Undo step.
@@ -354,7 +368,7 @@ The times below are medians on an M5 Pro with 48 GB of memory. Expect less from 
 ### Known issues
 
 - **flowstate can freeze:** this can happen when you scroll or open Projects while photos are still loading, most likely while adding. 0.7.0 doesn’t have this problem. Fixed in 0.8.1.
-- **Colour Noise on Macs with 8 GB:** just after you open a RAW, dragging this slider can be slower than in 0.7.0. We ran an M5 Pro with the limits flowstate uses for 8 GB. Each step took 392 ms instead of 132 with a Leica Q3 RAW, and 269 instead of 86 with a Canon EOS R6 Mark III RAW. A fix is planned for 0.9.0.
+- **Colour Noise on Macs with 8 GB:** just after you open a RAW, dragging this slider can be slower than in 0.7.0. We ran an M5 Pro with the limits flowstate uses for 8 GB. After the first step, the median went from 132 to 392 ms with a Leica Q3 RAW, and from 86 to 269 ms with a Canon EOS R6 Mark III RAW. A fix is planned for 0.9.0.
 
 ## [0.7.0] - 2026-12-28
 

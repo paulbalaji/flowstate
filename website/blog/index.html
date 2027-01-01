@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Why flowstate changed, with photos from each release and advice on updating your catalogue.">
+  <meta name="description" content="Stories from the work on flowstate, with the measurements, the code and the mistakes.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/blog/">
   <meta property="og:title" content="Blog · flowstate">
-  <meta property="og:description" content="Why flowstate changed, with photos from each release and advice on updating your catalogue.">
+  <meta property="og:description" content="Stories from the work on flowstate, with the measurements, the code and the mistakes.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -15,7 +15,7 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Blog, flowstate">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="Why flowstate changed, with photos from each release and advice on updating your catalogue.">
+  <meta name="twitter:description" content="Stories from the work on flowstate, with the measurements, the code and the mistakes.">
   <meta name="theme-color" content="#0e0e0e">
   <title>Blog · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/">
@@ -37,118 +37,591 @@
   </header>
 
   <main>
-    <section class="list" aria-labelledby="title">
+    <section class="list stories" aria-labelledby="title">
       <div class="head">
         <h1 id="title">Blog</h1>
-        <p>What changed, why and what to check before you update.</p>
-        <p class="more"><a href="/feed.xml">Atom feed</a></p>
+        <p class="more"><a href="/releases/">All releases</a> <a href="/feed.xml">Atom feed</a></p>
       </div>
-      <ol class="releases posts">
-        <li>
-          <h2><a href="/blog/0-15-0/">0.15.0 Release Notes</a> <span class="when">31 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/export.avif"><img src="/photos/export.jpg" fetchpriority="high" width="2160" height="1350" alt="A sunlit cliff in Export with six photos in the filmstrip"></picture>
-          <p>RAW exports finish sooner and use less memory, especially with masks and effects.</p>
+      <!-- stories -->
+      <style>.stories:has(#speed:target) li:not(.speed) { display: none } .stories:has(#colour:target) li:not(.colour) { display: none } .stories:has(#files:target) li:not(.files) { display: none } .stories:has(#interface:target) li:not(.interface) { display: none } .stories:has(#tests:target) li:not(.tests) { display: none } .stories:has(#made:target) li:not(.made) { display: none }</style>
+      <nav class="topics" aria-label="Topics">
+        <a href="#all"><span id="all">All</span> <small>70</small></a>
+        <a href="#speed"><span id="speed">Speed</span> <small>16</small></a>
+        <a href="#colour"><span id="colour">Colour</span> <small>13</small></a>
+        <a href="#files"><span id="files">Files</span> <small>15</small></a>
+        <a href="#interface"><span id="interface">Interface</span> <small>9</small></a>
+        <a href="#tests"><span id="tests">Testing</span> <small>13</small></a>
+        <a href="#made"><span id="made">How it’s made</span> <small>4</small></a>
+      </nav>
+      <ol>
+        <li class="tests">
+          <img src="/blog/five-safeguards-no-test-noticed/cover.svg" fetchpriority="high" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T14:50:00Z">31 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/five-safeguards-no-test-noticed/">We thought we were missing five tests</a></h2>
+            <p>Five changes went unnoticed. To make the test for faint edges fail we had to change a second line.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-14-0/">0.14.0 Release Notes</a> <span class="when">31 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/import.avif"><img src="/photos/import.jpg" loading="lazy" width="2160" height="1350" alt="Choosing photos from a card in Import"></picture>
-          <p>Rate photos while Copy runs. Zoom to the focus area on Canon EOS photos.</p>
+        <li class="made">
+          <img src="/blog/one-sentence-three-days-later/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T12:50:00Z">31 December 2026</time> <span>How it’s made</span></p>
+            <h2><a href="/blog/one-sentence-three-days-later/">I said one sentence. It was still working three days later</a></h2>
+            <p>A remark about invisible differences became a limit, a refusal, a relapse and a tool. Two more did the same.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-13-0/">0.13.0 Release Notes</a> <span class="when">31 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/blog/0-13-0/garden.avif"><img src="/blog/0-13-0/garden.jpg" loading="lazy" width="1320" height="550" alt="Clipped hedges in bright sun, from a Fujifilm X-S20 RAF"></picture>
-          <p>More Nikon and Canon RAWs open, plus Fujifilm X-Trans. Fewer coloured specks at 100%.</p>
+        <li class="made">
+          <img src="/blog/the-rules-that-stopped-us/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T12:40:00Z">31 December 2026</time> <span>How it’s made</span></p>
+            <h2><a href="/blog/the-rules-that-stopped-us/">The rules that stopped us were there to protect something</a></h2>
+            <p>Five limits that held up good work, who made each one up, and four questions to put to any rule.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-12-0/">0.12.0 Release Notes</a> <span class="when">30 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/masks-row.avif"><img src="/photos/masks-row.jpg" loading="lazy" width="1320" height="550" alt="Six masks above the sliders, leaving the cliffs in view"></picture>
-          <p>Masks leave the photo clear. One tick imports a RAW and its JPEG.</p>
+        <li class="made">
+          <img src="/blog/not-without-ai-not-without-me/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T12:30:00Z">31 December 2026</time> <span>How it’s made</span></p>
+            <h2><a href="/blog/not-without-ai-not-without-me/">I couldn’t have made this without AI, and it couldn’t have made this without me</a></h2>
+            <p>Under eight days from first commit to 0.15.0. What I said, what the agents found, and where each was wrong.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-11-2/">0.11.2 Release Notes</a> <span class="when">30 December 2026</span></h2>
-          <p>Export, Try and Grid could get stuck on large photos.</p>
+        <li class="speed">
+          <img src="/blog/a-drag-nobody-made/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T12:06:00Z">31 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/a-drag-nobody-made/">We held the export back for a drag nobody made</a></h2>
+            <p>After every draw we kept 200 ms free for the next pointer sample. Pressing Return in Export isn’t a drag.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-11-1/">0.11.1 Release Notes</a> <span class="when">30 December 2026</span></h2>
-          <p>A fix for a rare crash in Shell and Glow.</p>
+        <li class="files">
+          <img src="/blog/three-decoders-one-impossible-number/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T12:00:00Z">31 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/three-decoders-one-impossible-number/">Three RAW decoders, one impossible number</a></h2>
+            <p>What do you do with a sensor value of −131,071? We read three RAW decoders and got three answers.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-11-0/">0.11.0 Release Notes</a> <span class="when">30 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/looks-row.avif"><img src="/photos/looks-row.jpg" loading="lazy" width="1320" height="550" alt="The edge of a cliff photo in Dark, Islands, Shell and Glow"></picture>
-          <p>Three new appearances. Limit a mask by brightness or colour. RAWs from more cameras.</p>
+        <li class="colour">
+          <img src="/blog/two-reds-become-one/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T08:00:00Z">31 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/two-reds-become-one/">Two reds become one before the JPEG</a></h2>
+            <p>Two different reds in an edit both leave as 255, 0, 79. The JPEG encoder never sees the difference.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-10-0/">0.10.0 Release Notes</a> <span class="when">29 December 2026</span></h2>
-          <p>Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.</p>
+        <li class="tests">
+          <img src="/blog/three-memory-leaks/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T07:59:00Z">31 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/three-memory-leaks/">Three memory leaks, and what they really were</a></h2>
+            <p>We cut resident memory by half and raised the app’s physical footprint by 120 MB. We reverted the fix.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-9-0/">0.9.0 Release Notes</a> <span class="when">29 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/export-row.avif"><img src="/photos/export-row.jpg" loading="lazy" width="1320" height="550" alt="Export with a photo, its settings on the right and one bar for the project and all four views above"></picture>
-          <p>Four views in one bar, a project for every shoot, and JPEGs with full colour detail.</p>
+        <li class="speed">
+          <img src="/blog/a-hundred-jpegs-and-nothing-to-do/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T07:45:00Z">31 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/a-hundred-jpegs-and-nothing-to-do/">A hundred JPEGs, and the Mac had nothing to do</a></h2>
+            <p>Our eager JPEG checks appeared to take turns. Asking lazily lets Grid check several JPEGs at once.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-8-1/">0.8.1 Release Notes</a> <span class="when">28 December 2026</span></h2>
-          <p>A fix for a freeze while photos load.</p>
+        <li class="colour">
+          <img src="/blog/it-was-the-lens/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T06:52:00Z">31 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/it-was-the-lens/">The blue fringe was already in the Fujifilm RAW</a></h2>
+            <p>After five attempts at X-Trans reconstruction we measured the blue shift before the reconstruction ran.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-8-0/">0.8.0 Release Notes</a> <span class="when">28 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/move-row.avif"><img src="/photos/move-row.jpg" loading="lazy" width="1320" height="550" alt="A cliff at 100% just after a move. The left half, from 0.7.0, is still blurred. The right half, from 0.8.0, is sharp"></picture>
-          <p>Open, zoom, edit and export with far less waiting. Your photos look the same.</p>
+        <li class="files">
+          <img src="/blog/a-damaged-photo-that-opens/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T06:38:00Z">31 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/a-damaged-photo-that-opens/">A damaged photo that opens is worse than one that doesn’t</a></h2>
+            <p>Two blocks of pixels shared one byte and the photo opened torn. What we check now, and where we overdid it.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-7-0/">0.7.0 Release Notes</a> <span class="when">28 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/projects-row.avif"><img src="/photos/projects-row.jpg" loading="lazy" width="1320" height="550" alt="Projects side by side, with a selection of photos from each shoot"></picture>
-          <p>A wall for your projects, clearer flags and stars, and edits you can take to Lightroom.</p>
+        <li class="files">
+          <img src="/blog/223-instead-of-224/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T06:24:00Z">31 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/223-instead-of-224/">223 instead of 224</a></h2>
+            <p>The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-6-0/">0.6.0 Release Notes</a> <span class="when">28 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/stacks-row.avif"><img src="/photos/stacks-row.jpg" loading="lazy" width="1320" height="550" alt="A stack marked 4 beside single photos in Library"></picture>
-          <p>Stacks for bursts, presets you can try in Grid, and a folder for each photographer.</p>
+        <li class="tests">
+          <img src="/blog/our-score-was-counting-the-noise/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T00:10:00Z">31 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/our-score-was-counting-the-noise/">Our score loved the trial. It was counting the noise</a></h2>
+            <p>A detail score gave the noisiest picture 100 and the clean one about a quarter of that. One control shows why.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-5-2/">0.5.2 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <p>Edits you can see while the drive is away, and fixes for two crashes.</p>
+        <li class="speed">
+          <img src="/blog/one-jpeg-held-up-92-raws/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T22:14:00Z">30 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/one-jpeg-held-up-92-raws/">One JPEG held up 92 RAWs</a></h2>
+            <p>One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-5-1/">0.5.1 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <p>Keys that work while you drag on macOS 27, and a fix for a hang in tall windows.</p>
+        <li class="interface">
+          <img src="/blog/four-places-for-a-panel/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T22:00:00Z">30 December 2026</time> <span>Interface</span></p>
+            <h2><a href="/blog/four-places-for-a-panel/">Where do six masks go?</a></h2>
+            <p>A list of masks grows with every mask, and ours grew over the photo. A row of thumbnails stays 44 points.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-5-0/">0.5.0 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/gradient.avif"><img src="/photos/gradient.jpg" loading="lazy" width="1320" height="550" alt="A red linear gradient mask fades from the sky towards the shore of Oldman Lake"></picture>
-          <p>Masks, Heal and Glow, and import for Lightroom Classic catalogues.</p>
+        <li class="interface">
+          <img src="/blog/the-double-click-that-undid-itself/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T16:48:00Z">30 December 2026</time> <span>Interface</span></p>
+            <h2><a href="/blog/the-double-click-that-undid-itself/">The double-click that undid itself</a></h2>
+            <p>Our title bar asked for a zoom on the press. AppKit asked for another on the release.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-4-0/">0.4.0 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/crop.avif"><img src="/photos/crop.jpg" loading="lazy" width="1320" height="550" alt="The shoreline of Lake McDonald runs level across the crop grid at sunrise"></picture>
-          <p>Compare up to six photos at 100%, crop freely, and find the edit behind an export.</p>
+        <li class="speed">
+          <img src="/blog/a-small-mask-in-the-way/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T16:34:00Z">30 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/a-small-mask-in-the-way/">A small mask stood in the way of every large photo</a></h2>
+            <p>A photo too big for the memory limit may run alone. With 24 MB kept for a brightness limit, it never could.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-3-1/">0.3.1 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/orientation.avif"><img src="/photos/orientation.jpg" loading="lazy" width="1008" height="420" alt="A portrait photo stands upright between two landscapes in Library"></picture>
-          <p>RAWs that open after other apps change them, and Nikon ZR portraits the right way up.</p>
+        <li class="files">
+          <img src="/blog/eight-unsaved-changes/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T12:30:00Z">30 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/eight-unsaved-changes/">We allowed eight unsaved changes. One of them was 500 photos</a></h2>
+            <p>Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-3-0/">0.3.0 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/profiles.avif"><img src="/photos/profiles.jpg" loading="lazy" width="960" height="400" alt="Grinnell Glacier in Colour on the left and Monochrome on the right"></picture>
-          <p>Colour and Monochrome without Lightroom, TIFFs with your edits, and a grey workspace.</p>
+        <li class="interface">
+          <img src="/blog/return-backspace-and-the-mask-was-gone/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T12:22:00Z">30 December 2026</time> <span>Interface</span></p>
+            <h2><a href="/blog/return-backspace-and-the-mask-was-gone/">Return, Backspace, and the mask was gone</a></h2>
+            <p>A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-2-0/">0.2.0 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/balance.avif"><img src="/photos/balance.jpg" loading="lazy" width="600" height="250" alt="White balance set to As Shot, with Temp at 6,500 and Tint at zero"></picture>
-          <p>A new name, profiles you can see while you edit, and white balance in Kelvin.</p>
+        <li class="interface">
+          <img src="/blog/three-themes-that-looked-like-one/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T12:08:00Z">30 December 2026</time> <span>Interface</span></p>
+            <h2><a href="/blog/three-themes-that-looked-like-one/">Three appearances that looked like one</a></h2>
+            <p>Three glass appearances needed one idea each. The grey around the photo was the part none of them could have.</p>
+          </div>
         </li>
-        <li>
-          <h2><a href="/blog/0-1-0/">0.1.0 Release Notes</a> <span class="when">26 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/flags.avif"><img src="/photos/flags.jpg" loading="lazy" width="792" height="330" alt="Golden Valley with a pick flag and five stars beside Oldman Lake with three stars"></picture>
-          <p>Import from a card, pick and edit your photos, and export JPEGs.</p>
+        <li class="colour">
+          <img src="/blog/black-hair-that-came-out-purple/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T11:54:00Z">30 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/black-hair-that-came-out-purple/">Black hair that came out purple</a></h2>
+            <p>At ISO 102,400 black hair turned purple. The cause was clipping the noise before averaging it.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/the-camera-clock-we-refused-to-correct/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T11:40:00Z">30 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/the-camera-clock-we-refused-to-correct/">The camera clock we refused to correct</a></h2>
+            <p>We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/999-percent-of-the-sky/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T11:25:00Z">30 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/999-percent-of-the-sky/">99.9% of the sky was right, and you could see the rest</a></h2>
+            <p>A sky mask that misses one pixel row scores 0.99875 and leaves a bright line along the horizon.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/2-ms-after-the-scan/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T03:30:00Z">30 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/2-ms-after-the-scan/">Track Folder missed a write we started 2 ms after the scan</a></h2>
+            <p>A file slipped into the 15 ms between a scan and a watch. Why 60 passes in a row didn’t settle it.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/zero-means-now/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-29T16:04:00Z">29 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/zero-means-now/">Zero means now</a></h2>
+            <p>A DispatchTime of zero isn’t the distant past. Add 250 ms to it and you get a quarter of a second from now.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/half-of-apples-recipe/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-29T15:36:00Z">29 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/half-of-apples-recipe/">Why we used half the iPhone’s brightness map</a></h2>
+            <p>We lifted the same midtones twice. Apple’s map and our curve took us three times as far from Lightroom.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/one-row-too-late/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-29T15:11:00Z">29 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/one-row-too-late/">Every sample was right and the photo was magenta</a></h2>
+            <p>Our Canon RAW decoder agreed with LibRaw on every sensor value in both files.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/we-forgot-their-speed/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-29T06:36:00Z">29 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/we-forgot-their-speed/">We checked the memory of small Macs and forgot their speed</a></h2>
+            <p>A Colour Noise step took three times as long when we applied the limits for 8 GB.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/quit-brought-back-the-old-crop/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-29T06:22:00Z">29 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/quit-brought-back-the-old-crop/">Quit brought back the old crop</a></h2>
+            <p>A retry queue that keeps the edit but not what happened since will write an old value over a new one.</p>
+          </div>
+        </li>
+        <li class="interface">
+          <img src="/blog/we-asked-the-keyboard-too-late/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-29T06:08:00Z">29 December 2026</time> <span>Interface</span></p>
+            <h2><a href="/blog/we-asked-the-keyboard-too-late/">We asked the keyboard too late</a></h2>
+            <p>A click carries the modifier keys that were down when it happened. We read the keyboard instead, later.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/six-bits-turned-iphone-photos-black/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-29T05:54:00Z">29 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/six-bits-turned-iphone-photos-black/">Six bits turned iPhone photos black</a></h2>
+            <p>A JPEG XL tile that says 16 bits and holds ten. We shifted it down by six, and our own test agreed.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/24-photos-exported/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-29T05:40:00Z">29 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/24-photos-exported/">“24 photos exported”. It hadn’t written one</a></h2>
+            <p>A success message kept for later was shown as the answer to a new export. The folder said otherwise.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/core-image-wasnt-clever/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T23:15:00Z">28 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/core-image-wasnt-clever/">What did two calls to pow per pixel cost us?</a></h2>
+            <p>We matched Core Image on one conversion and still lost time drawing the photo.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/the-stopwatch-was-timing-the-mac/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T22:45:00Z">28 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/the-stopwatch-was-timing-the-mac/">Why did 102 slider checks fail and then pass?</a></h2>
+            <p>102 of 580 slider timings were over the limit. With old and new taking turns, none were.</p>
+          </div>
+        </li>
+        <li class="made">
+          <img src="/blog/one-question-at-0904/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T21:20:00Z">28 December 2026</time> <span>How it’s made</span></p>
+            <h2><a href="/blog/one-question-at-0904/">One question at 09:04, a release at 20:16</a></h2>
+            <p>0.8.0 was ready at 08:59. It shipped that evening with a new RAW engine and a way to freeze.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/two-locks/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T21:05:00Z">28 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/two-locks/">We resumed a continuation while holding a lock</a></h2>
+            <p>Cancelling a Swift task and waking it took two locks in opposite orders, and 0.8.0 could freeze for good.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/21-times-faster-twice-as-long/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T20:35:00Z">28 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/21-times-faster-twice-as-long/">The next photo got 21 times faster. Zooming in took twice as long</a></h2>
+            <p>We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/moving-around-at-100/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T20:28:00Z">28 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/moving-around-at-100/">What we kept just outside the frame</a></h2>
+            <p>A move at 100% developed all 60 megapixels again. Keeping a quarter helped, but a slider got slower.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/one-star-100-megabytes/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T20:21:00Z">28 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/one-star-100-megabytes/">One star, 100 megabytes</a></h2>
+            <p>A rating changed one record and copied 50,000. Sharing the records halved the time for a rating key.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/we-built-the-grid-again/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T13:20:00Z">28 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/we-built-the-grid-again/">We built the grid again, and threw it away</a></h2>
+            <p>An AppKit grid was 1.24 ms faster per arrow key. The SwiftUI one varied by 3.72 ms between its own runs.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/we-tried-to-guess-your-next-photo/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T12:30:00Z">28 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/we-tried-to-guess-your-next-photo/">We guessed your next photo right, 54 times too late</a></h2>
+            <p>Preparing the next RAW in advance was right on 80 of 100 steps and ready on 26. It paid on one camera only.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/we-saved-the-highlights/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T10:55:00Z">28 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/we-saved-the-highlights/">Which highlights did we actually save?</a></h2>
+            <p>We got rid of every pure white pixel in a photo of clouds. The difference showed up under lamps.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/200000-words/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T10:40:00Z">28 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/200000-words/">The docs folder reached 200,000 words</a></h2>
+            <p>What went, what came back fifteen minutes later, and the five lines that now stop a page at 4,000 words.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/only-the-order-changed/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T09:20:00Z">28 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/only-the-order-changed/">Nothing got faster, only the order changed</a></h2>
+            <p>Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.</p>
+          </div>
+        </li>
+        <li class="interface">
+          <img src="/blog/a-project-is-a-picture-not-a-name/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T09:06:00Z">28 December 2026</time> <span>Interface</span></p>
+            <h2><a href="/blog/a-project-is-a-picture-not-a-name/">A project is a picture, not a name</a></h2>
+            <p>A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none.</p>
+          </div>
+        </li>
+        <li class="interface">
+          <img src="/blog/five-stars-a-flag-and-a-number/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T08:52:00Z">28 December 2026</time> <span>Interface</span></p>
+            <h2><a href="/blog/five-stars-a-flag-and-a-number/">Five stars, a flag and a number walk into a filmstrip</a></h2>
+            <p>The smallest thumbnail leaves 44 points under a photo. Five stars take all 44, so two marks had to move.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/the-sky-we-burnt/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T08:38:00Z">28 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/the-sky-we-burnt/">The sky we burnt</a></h2>
+            <p>At +2 in a gradient, 58.5% of the sky was white in 0.6.0, 34.7% in Lightroom Classic and 0.0% in 0.7.0.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/black-and-white-came-back-in-colour/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T08:24:00Z">28 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/black-and-white-came-back-in-colour/">We sent Lightroom a black and white photo. It came back in colour</a></h2>
+            <p>Our file said black and white in two places. We’d left out a flag inside the profile.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/128-checks-passed-then-we-clicked/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T08:16:00Z">28 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/128-checks-passed-then-we-clicked/">128 checks passed. Then we clicked for real</a></h2>
+            <p>Our checks read the frame we rendered. A covered test window never put it on screen, and the photo went blank.</p>
+          </div>
+        </li>
+        <li class="interface">
+          <img src="/blog/a-burst-is-shorter-than-you-think/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T03:45:00Z">28 December 2026</time> <span>Interface</span></p>
+            <h2><a href="/blog/a-burst-is-shorter-than-you-think/">A burst is shorter than you think</a></h2>
+            <p>Exif stores capture time in two tags. We replayed 1,143 public timestamps to find the gap that ends a burst.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/the-rule-that-was-wrong/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T03:31:00Z">28 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/the-rule-that-was-wrong/">The rule that was wrong</a></h2>
+            <p>A noise filter that returns the exact noise-free picture scores 1.86 to 2.06 on a rule whose limit is 2.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/why-stage-lights-turned-black/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T03:17:00Z">28 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/why-stage-lights-turned-black/">Why blue stage lights turned black</a></h2>
+            <p>For a lamp of 400 to 460 nm our colour matrices compute less light than none. We drew that as black.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/why-you-cant-edit-without-your-drive/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T21:45:00Z">27 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/why-you-cant-edit-without-your-drive/">Why you can’t edit without your drive</a></h2>
+            <p>A 2,048 pixel editable copy matched the original for everyday edits on 7 of 7 photos, and for sharpening on 1.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/missing-edits-none-missing/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T17:20:00Z">27 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/missing-edits-none-missing/">The 8.4° rotation we were right to ignore</a></h2>
+            <p>We almost reported a lost edit because we’d checked which corrections were stored and missed the mode.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/the-empty-pixels-in-a-leica-file/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T17:10:00Z">27 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/the-empty-pixels-in-a-leica-file/">The empty pixels in a Leica file</a></h2>
+            <p>Seven of nine Leica Q3 photos were refused because of zeros in columns outside the picture.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/dehaze-in-a-lightroom-mask/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T16:39:00Z">27 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/dehaze-in-a-lightroom-mask/">Dehaze was stronger in a Lightroom mask</a></h2>
+            <p>Dehaze +50 on the whole photo made 75.5% of the change we measured at +50 in a mask covering it all.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/film-grain-with-a-weave-in-it/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T12:34:00Z">27 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/film-grain-with-a-weave-in-it/">Film grain with a weave in it</a></h2>
+            <p>We cancelled grain along rows and columns. That left positive weights in the corners.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/your-crop-was-drawn-from-205-pixels/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T12:20:00Z">27 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/your-crop-was-drawn-from-205-pixels/">Your crop was drawn from 205 pixels</a></h2>
+            <p>Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/we-only-wanted-the-date/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T11:40:00Z">27 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/we-only-wanted-the-date/">We only wanted the date</a></h2>
+            <p>A photo’s capture time was read in the wrong place twice. Where it is read now, and what that gave up.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/exported-twice-not-the-same-file/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T10:31:00Z">27 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/exported-twice-not-the-same-file/">The same photo, exported twice, wasn’t the same file</a></h2>
+            <p>Two JPEGs from one photo, 13 bytes apart. We took both to pieces to find the 31 numbers that moved.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/one-preset-pulls-your-cameras-apart/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T09:45:00Z">27 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/one-preset-pulls-your-cameras-apart/">Contrast +50 pulled every camera pair further apart</a></h2>
+            <p>Contrast alone widened the colour difference between two cameras in 14 of 14 pairs, by 9% on average at +50.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/80000-random-edits/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T09:20:00Z">27 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/80000-random-edits/">80,000 random edits and 3,616 sudden deaths</a></h2>
+            <p>2,000 random runs against a project. Five failed at first, none was the app. A review found the bug.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/your-memory-card-cant-tell-the-time/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T08:25:00Z">27 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/your-memory-card-cant-tell-the-time/">Your memory card can’t tell the time</a></h2>
+            <p>Rounding the time could make an import refuse a copy it had just verified. A tolerance would be worse.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/the-test-for-cancel-missed-the-job/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T06:40:00Z">27 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/the-test-for-cancel-missed-the-job/">Cancel missed 19 runs of 20 and the test passed</a></h2>
+            <p>The export finished before the test could cancel it. One missing original made the assertion pass.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/whose-blue-sky-is-right/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T06:30:00Z">27 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/whose-blue-sky-is-right/">We were closer on hue. Lightroom was closer on colour</a></h2>
+            <p>On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?</p>
+          </div>
+        </li>
+        <li class="interface">
+          <img src="/blog/fifteen-logos/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T03:05:00Z">27 December 2026</time> <span>Interface</span></p>
+            <h2><a href="/blog/fifteen-logos/">Fifteen logos before the tone curve bent into an f</a></h2>
+            <p>Three rounds of marks shrunk to the smallest icon size, and the one that only had to get thicker.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/one-app-for-every-apple-silicon-mac/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-26T22:10:00Z">26 December 2026</time> <span>Speed</span></p>
+            <h2><a href="/blog/one-app-for-every-apple-silicon-mac/">One app for every Apple silicon Mac</a></h2>
+            <p>Five compiler targets, a hand-written loop for Arm’s matrix extension, a hardware JPEG encoder and one M5 Pro.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/shadows-slider-looks-at-the-whole-photo/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-26T22:00:00Z">26 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/shadows-slider-looks-at-the-whole-photo/">One grey patch, two answers at Shadows +50</a></h2>
+            <p>At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/edges-too-small-to-see/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-26T21:50:00Z">26 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/edges-too-small-to-see/">2,442 edges from one shade of grey</a></h2>
+            <p>We tried a rule for blown highlights again. Every new edge on the plate was grey 254 beside 255.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/lightroom-against-itself/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-26T21:40:00Z">26 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/lightroom-against-itself/">Why we compare Lightroom with itself first</a></h2>
+            <p>Two exports of one RAW looked identical. They differed in 171 pixels. Would we use either as a reference?</p>
+          </div>
         </li>
       </ol>
+      <p class="more end"><a href="/releases/">All releases</a> <a href="/feed.xml">Atom feed</a></p>
+      <!-- /stories -->
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

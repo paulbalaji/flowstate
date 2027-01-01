@@ -19,6 +19,9 @@ extension Checks {
         }
         var failures = [String: String]()
         try await checkEstimateReads(root, engine: engine, jpeg: jpeg)
+        try await checkEstimateUnknown(root, engine: engine, jpeg: jpeg)
+        try checkSettled()
+        try await checkEstimateAfterListing(root, engine: engine, jpeg: jpeg)
         for trial in 0..<240 {
             let base = root.appending(path: "Copies \(trial)")
             defer { try? manager.removeItem(at: base) }
@@ -46,19 +49,19 @@ extension Checks {
                 for index in 0..<copies {
                     let old = drives[side].appending(path: index > 0 ? "Again" : other ? "Old" : "Day1")
                     let missing = pair && draw(3) == 0 ? draw(3) : -1
-                    let changed = draw(5) == 0
+                    let changed = draw(5) == 0, edited = pair && draw(4) == 0
                     let lost = (trial + index + side) % 5 == 1 ? 0 : -1
-                    if !changed && missing < 0 && lost < 0 {
+                    if !changed && !edited && missing < 0 && lost < 0 {
                         complete[side] = true
                         if side == order[0] { mirrored.insert(old.lastPathComponent) }
                     }
                     for i in files.indices where i != missing {
                         let target = old.appending(path: files[i].lastPathComponent)
                         var data = bytes[i]
-                        if changed { data[data.count - 1] ^= 1 }
+                        if changed || edited && i == 2 { data[data.count - 1] ^= 1 }
                         try write(target, data)
                         if i == 0, dated, changed, i != lost, let original = ImportEstimate.readHeader(files[i]),
-                           original == ImportEstimate.readHeader(target) { sameHeader[side] = true }
+                           let copy = ImportEstimate.readHeader(target), original.compared(to: copy) == .same { sameHeader[side] = true }
                         if i == 2 { continue }
                         let hash = try Imaging.digest(target)
                         if i == lost { try manager.removeItem(at: target) }
@@ -91,6 +94,9 @@ extension Checks {
                 for item in plan.items {
                     let result = try await first.copy(item, second: second)
                     guard result.failures.isEmpty else { throw Failure("Seed \(seed), trial \(trial): \(result.failures)") }
+                    if let digest = result.item?.digest, project.contains(where: { $0.digest == digest && (try? Imaging.digest($0.url)) == digest }) {
+                        failures["second entry"] = "trial \(trial)"
+                    }
                 }
                 for side in drives.indices {
                     let after = try contents(drives[side])
@@ -143,6 +149,146 @@ extension Checks {
         print("PASS 240 two-drive imports, seed \(seed): preflight covers every byte and complete shots are never copied twice")
     }
 
+    /// The estimate never says less than Copy then writes. Where the card and the folder don't both know a detail, it says "Up to".
+    private static func checkEstimateUnknown(_ root: URL, engine: Imaging, jpeg: Data) async throws {
+        var twin = jpeg
+        twin[twin.count - 1] ^= 1
+        let note = Data("<x a='1'/>".utf8), other = Data("<x a='2'/>".utf8)
+        // Serial number and fraction of the second on the card and in the folder, whether the photo and its XMP are the same.
+        let cases: [(name: String, card: (String?, String?), folder: (String?, String?), photo: Data, note: Data?, upper: Bool, count: Int)] = [
+            ("everything known", ("7", "100"), ("7", "100"), jpeg, nil, false, 0),
+            ("the next photo of a burst", ("7", "500"), ("7", "100"), twin, nil, false, 1),
+            ("only the card has the fraction", ("7", "100"), ("7", nil), twin, nil, true, 1),
+            ("only the folder has the fraction", ("7", nil), ("7", "100"), twin, nil, true, 1),
+            ("no serial number, another photo", (nil, nil), (nil, nil), twin, nil, true, 1),
+            ("no serial number, the same photo", (nil, nil), (nil, nil), jpeg, nil, true, 1),
+            ("the same XMP", ("7", nil), ("7", nil), jpeg, note, false, 0),
+            ("another XMP of the same size", ("7", nil), ("7", nil), jpeg, other, false, 1),
+        ]
+        var failures = [String]()
+        for (index, test) in cases.enumerated() {
+            let base = root.appending(path: "Unknown \(index)"), card = base.appending(path: "Card"), shoot = base.appending(path: "Shoot")
+            defer { try? FileManager.default.removeItem(at: base) }
+            for folder in [card, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+            let file = card.appending(path: "A.jpg")
+            try test.photo.write(to: file)
+            try jpeg.write(to: shoot.appending(path: "A.jpg"))
+            if let sidecar = test.note {
+                try sidecar.write(to: card.appending(path: "A.xmp"))
+                try note.write(to: shoot.appending(path: "A.xmp"))
+            }
+            let estimate = ImportEstimate { url in
+                guard let data = try? Data(contentsOf: url), var photo = Imaging.details(url, bytes: data) else { return nil }
+                let (serial, fraction) = url.deletingLastPathComponent().path == card.path ? test.card : test.folder
+                photo.exif = CameraSettings(serial: serial, focalLength: nil, aperture: nil, iso: nil, shutter: nil)
+                photo.exif?.subsecond = fraction
+                return ImportEstimate.Header(photo)
+            }
+            guard let space = await estimate.space([file], selected: [file], first: shoot, second: nil, photographer: nil, known: [:], library: [],
+                                                   engine: engine)[shoot] else { throw Failure("No estimate for \(test.name)") }
+            let batch = try await ImportBatch(engine: engine, destination: shoot, photographer: "", library: [])
+            let written = try await batch.plan([file]).first.count
+            if space.count != test.count || space.upper != test.upper || written > space.count || written < space.count && !space.upper {
+                failures.append("\(test.name): \(space.upper ? "up to " : "")\(space.count), Copy writes \(written)")
+            }
+        }
+        guard failures.isEmpty else { throw Failure("Import estimates: \(failures.joined(separator: "; "))") }
+        print("PASS the estimate never says less than Copy writes, in \(cases.count) ways to know too little")
+    }
+
+    /// Every answer of the headers with every answer of the listing.
+    private static func checkSettled() throws {
+        typealias Answer = ImportEstimate.Header.Answer
+        let rows: [(headers: Answer, listing: [(Answer?, Answer)])] = [
+            (.same, [(nil, .same), (.same, .same), (.different, .different), (.unknown, .unknown)]),
+            (.different, [(nil, .different), (.same, .different), (.different, .different), (.unknown, .different)]),
+            (.unknown, [(nil, .unknown), (.same, .same), (.different, .different), (.unknown, .unknown)]),
+        ]
+        for row in rows {
+            for (listing, expected) in row.listing {
+                let answer = ImportEstimate.Header.settle(headers: row.headers, listing: listing)
+                guard answer == expected else {
+                    throw Failure("Headers \(row.headers), listing \(listing.map { "\($0)" } ?? "silent"): \(answer), not \(expected)")
+                }
+            }
+        }
+        print("PASS a contradiction wins in the estimate, in 12 combinations")
+    }
+
+    /// Somebody changes a photo in place and with the same size, on the card or in the project, before Import lists the card or after it.
+    private static func checkEstimateAfterListing(_ root: URL, engine: Imaging, jpeg: Data) async throws {
+        enum Change: String, CaseIterable { case nothing, timeOnCard = "the time on the card", timeInProject = "the time in the project", pixels = "pixels on the card",
+                                                touched = "pixels in the project before the listing", checked = "the same, and flowstate has checked the project since",
+                                                other = "pixels on the card before the listing" }
+        let numbered = NSMutableData()
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let target = CGImageDestinationCreateWithData(numbered, "public.jpeg" as CFString, 1, nil) else { throw Failure("No JPEG") }
+        CGImageDestinationAddImageFromSource(target, source, 0, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifBodySerialNumber: "7"]] as CFDictionary)
+        guard CGImageDestinationFinalize(target) else { throw Failure("No JPEG with a serial number") }
+        let time = Data("2026:04:20 05:12:09".utf8), later = Data("2026:04:20 05:12:08".utf8)
+        var failures = [String](), count = 0
+        // The project, its drive and the card can spell one name differently. Most Macs take them for the same file.
+        var spellings = [(project: "Snap.jpg", drive: "Snap.jpg", card: "Snap.jpg")]
+        if try root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames == false {
+            for (small, large) in [("jpg", "JPG"), ("arw", "ARW")] {
+                spellings += [("Snap." + small, "Snap." + small, "Snap." + large), ("Snap." + large, "Snap." + large, "Snap." + small),
+                              ("Snap." + large, "Snap." + large, "SNAP." + large), ("snap." + large, "Snap." + large, "Snap." + large)]
+            }
+        }
+        for (serial, bytes) in [(nil, jpeg), ("7", numbered as Data)] {
+            // With everything known and equal nobody reads the pixels, so a change there goes unnoticed.
+            let changes = Change.allCases.filter { serial == nil || $0 != .pixels && $0 != .other }
+            for (name, what) in spellings.flatMap({ name in changes.map { (name, $0) } }) {
+                count += 1
+                let base = root.appending(path: "Listed \(count)"), card = base.appending(path: "Card"), shoot = base.appending(path: "Shoot")
+                defer { try? FileManager.default.removeItem(at: base) }
+                for folder in [card, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+                let file = card.appending(path: name.card), original = shoot.appending(path: name.project)
+                for url in [file, shoot.appending(path: name.drive)] { try bytes.write(to: url) }
+                var photo = Photo(url: original, digest: try Imaging.digest(original), width: 900, height: 600, camera: "Test Camera", lens: "",
+                                  capture: "2026:04:20 05:12:09", settings: "", correctable: false)
+                photo.exif = CameraSettings(serial: serial, focalLength: nil, aperture: nil, iso: nil, shutter: nil)
+                var receipts = try [original: (stamp: FileStamp(original)!, hash: photo.digest)]
+                let estimate = ImportEstimate()
+                func change(_ url: URL, _ edit: (inout Data) -> Void) throws {
+                    var next = bytes
+                    edit(&next)
+                    let handle = try FileHandle(forWritingTo: url)
+                    try handle.write(contentsOf: next)
+                    try handle.close()
+                }
+                func pixel(_ data: inout Data) { data[data.count - 1] ^= 1 }
+                func clock(_ data: inout Data) { while let place = data.range(of: time) { data.replaceSubrange(place, with: later) } }
+                switch what {
+                case .touched: try change(original, pixel)
+                case .checked:
+                    try change(original, pixel)
+                    receipts = try [original: (stamp: FileStamp(original)!, hash: Imaging.digest(original))]
+                case .other: try change(file, pixel)
+                case .nothing, .timeOnCard, .timeInProject, .pixels: break
+                }
+                let before = [.touched, .checked, .other].contains(what)
+                let known = try await ImportedPhotos.find([file], in: [photo], audit: OriginalAudit(cache: base, receipts: receipts), estimate: estimate,
+                                                          onCard: { _ in false }) { _, _ in }.known
+                guard (known[file] == nil) == before else { throw Failure("The listing: \(what.rawValue), serial number \(serial ?? "none"), \(name)") }
+                switch what {
+                case .nothing, .touched, .checked, .other: break
+                case .timeOnCard: try change(file, clock)
+                case .timeInProject: try change(original, clock)
+                case .pixels: try change(file, pixel)
+                }
+                guard let space = await estimate.space([file], selected: [file], first: shoot, second: nil, photographer: nil, known: known, library: [photo],
+                                                       engine: engine)[shoot] else { throw Failure("No estimate: \(what.rawValue)") }
+                let written = try await ImportBatch(engine: engine, destination: shoot, photographer: "", library: [photo]).plan([file]).first.count
+                if space.count != written || space.upper != (what == .pixels || what == .touched) || written != (what == .nothing ? 0 : 1) {
+                    failures.append("\(name.project), \(name.drive), \(name.card), \(what.rawValue), serial number \(serial ?? "none"): \(space.upper ? "up to " : "")\(space.count), Copy writes \(written)")
+                }
+            }
+        }
+        guard failures.isEmpty else { throw Failure("Import estimates after the listing: \(failures.joined(separator: "; "))") }
+        print("PASS the estimate notices what changed before or after the listing, in \(count) cases and \(spellings.count) spellings")
+    }
+
     private static func checkEstimateReads(_ root: URL, engine: Imaging, jpeg: Data) async throws {
         let base = root.appending(path: "Estimate"), card = base.appending(path: "Card"), shoot = base.appending(path: "Shoot")
         defer { try? FileManager.default.removeItem(at: base) }
@@ -161,12 +307,10 @@ extension Checks {
         }
         let bytes = OSAllocatedUnfairLock(initialState: 0)
         let estimate = ImportEstimate { url in
-            if url.deletingLastPathComponent().path == card.path {
-                guard let data = try? Data(contentsOf: url), let photo = Imaging.details(url, bytes: data) else { return nil }
-                bytes.withLock { $0 += data.count }
-                return ImportEstimate.Header(photo)
-            }
-            return ImportEstimate.readHeader(url)
+            guard let data = try? Data(contentsOf: url), var photo = Imaging.details(url, bytes: data) else { return nil }
+            photo.exif = CameraSettings(serial: "7", focalLength: nil, aperture: nil, iso: nil, shutter: nil)
+            if url.deletingLastPathComponent().path == card.path { bytes.withLock { $0 += data.count } }
+            return ImportEstimate.Header(photo)
         }
         func preview(_ selected: [URL]) async -> CardImport.Space? {
             await estimate.space(files, selected: selected, first: shoot, second: nil, photographer: nil, known: [:], library: [], engine: engine)[shoot]

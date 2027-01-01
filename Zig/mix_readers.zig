@@ -119,7 +119,7 @@ const Pair = struct {
         for ([_]*raw.Prepared{ frame, quiet }) |one| {
             one.rotation = rotation;
             one.width, one.height = rotation.size(w, h);
-            if (metal) _ = try gpu.meterCamera(&one.colour.buffer, one.colour.storage, one.colour.scale, w);
+            if (metal) _ = try gpu.meterCamera(&one.colour.buffer, one.colour.storage, one.colour.scale, w, 65535);
         }
         return .{ .photo = photo, .frame = frame, .quiet = quiet };
     }
@@ -168,7 +168,7 @@ test "Colour Noise keeps dark colours of the cleaned frame at a very high ISO" {
         @memset(pair.quiet.colour.storage, dark);
         @memset(pair.frame.colour.storage, @splat(.{ .stored = 0 }));
         if (metal) for ([_]*raw.Prepared{ pair.frame, pair.quiet }) |one| {
-            _ = try gpu.meterCamera(&one.colour.buffer, one.colour.storage, one.colour.scale, w);
+            _ = try gpu.meterCamera(&one.colour.buffer, one.colour.storage, one.colour.scale, w, 65535);
         };
         const mixed = try pair.whole(.{ .clean = pair.quiet, .amount = 100, .colour = 25 });
         defer raw.sg_raw_release(mixed);

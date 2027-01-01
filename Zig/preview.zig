@@ -1,6 +1,7 @@
 //! Synchronous, single-owner Develop previews. Zig builds the same tables
 //! as the export path. The native boundary only dispatches Metal commands.
 const std = @import("std");
+const rebuilt = @import("rebuilt_area.zig");
 const d = @import("develop.zig");
 const rgb_source = @import("rgb_develop.zig");
 const raw = @import("raw_develop.zig");
@@ -12,7 +13,7 @@ const curves = @import("tone_curves.zig");
 const mixer = @import("mixer.zig");
 const grading = @import("colour_grading.zig");
 const restart = @import("develop_cache.zig");
-const allocator = std.heap.page_allocator;
+const allocator = @import("pages.zig").heap;
 const Camera = @import("sample.zig").Camera;
 const Scale = @import("sample.zig").Scale;
 const wrap = @import("sample.zig").wrap;
@@ -134,6 +135,9 @@ const Plan = struct {
     passes: [224]Pass = undefined,
     count: usize = 0,
 
+    // Slot 6 can still hold the horizontal Texture means of slot 4.
+    // The radius is fixed by the preview size. Amount only enters down.
+    texture_rows: bool = false,
     dirty: ?Region = null,
     reuse: ?*Region = null,
 
@@ -454,12 +458,14 @@ const Plan = struct {
             }
         }
         self.sizes[6] = @max(self.sizes[6], w * h * stride);
+        const reuse_rows = self.texture_rows and kind == 0 and self.dirty == null;
+        self.texture_rows = false;
         if (kind == 3) {
             self.add("soften", 0, w, h, .{ src, 6, 0, 0 }, data);
             self.add("soften", 1, w, h, .{ 6, dst, 0, 0 }, data);
             return;
         }
-        self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, noise }, data);
+        if (!reuse_rows) self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, noise }, data);
         self.add("down", mode, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
         if (self.dirty) |rgn| {
             // Running sums restart every eight pixels. Include the rest
@@ -606,6 +612,9 @@ const Plan = struct {
         const stages = Stages.init(s, &self.masks, false, 0);
         if (stages.has(.texture)) {
             self.window(src, w, h, 0, @import("texture.zig").radius * scale, @import("texture.zig").strength(s.texture), 0, 0);
+            // Only the preview owns a stable colour plane. Export reuses
+            // the same plan and slot numbers for different strips.
+            self.texture_rows = src == 4 and self.section == null and self.dirty == null;
             src = next(src);
         }
         src = self.surrounds(src, w, h, s, stages, null, .output);
@@ -640,6 +649,7 @@ const Plan = struct {
             self.sizes[6] = @max(self.sizes[6], w * h * 12);
             const radius: u32 = @intFromFloat(@ceil(2 * data.parameters.spacing));
             if (self.dirty) |r| self.dirty = r.grow(radius);
+            self.texture_rows = false;
             self.add("sharpenRows", 0, w, h, .{ src, 6, 0, 0 }, data);
             if (self.dirty) |r| self.passes[self.count - 1].limit(r.grow(radius), 1, 1);
             self.add("sharpenColumns", 0, w, h, .{ src, 6, dst, 0 }, data);
@@ -725,7 +735,8 @@ pub fn bayerColour(pixels: []Camera, w: usize, sensor: @import("bayer_colour.zig
     _ = try bufferPasses(null, &plan, std.mem.sliceAsBytes(pixels), null, &.{});
 }
 
-pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale, width: usize) !tone.Meter {
+/// Read the light of a frame, green up to `most`.
+pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale, width: usize, most: u32) !tone.Meter {
     const cols = width / 8;
     const rows = source.len / width / 8;
     if (cols * rows == 0) return .{};
@@ -740,7 +751,7 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale
     const lines = (source.len / width + 7) / 8;
     plan.sizes[7] = stride * lines * 12;
     plan.add("clearMeter", 0, bins, 1, .{ 3, 0, 0, 0 }, @as(u32, 0));
-    plan.add("cameraMeans", 1 | unbent(scale.knee), stride, lines, .{ 0, 7, 3, 0 }, CameraCells{ .width = @intCast(width), .height = @intCast(source.len / width), .stride = @intCast(width), .first = 0, .knee = scale.knee });
+    plan.add("cameraMeans", 1 | unbent(scale.knee), stride, lines, .{ 0, 7, 3, 0 }, CameraCells{ .width = @intCast(width), .height = @intCast(source.len / width), .stride = @intCast(width), .first = 0, .knee = scale.knee, .most = most });
     plan.add("sumMeter", 0, blocks, 1, .{ 3, 4, 0, 0 }, @as(u32, 0));
     plan.add("groupMeter", 0, groups, 1, .{ 4, 5, 0, 0 }, @as(u32, 0));
     plan.add("finishMeter", 0, 1, 1, .{ 3, 4, 5, 1 }, @as(u32, 0));
@@ -838,7 +849,7 @@ pub fn mixStages(held: *const clean_mix.Stages, frame: raw.Prepared, amount: f32
     _ = try bufferPasses(null, &plan, std.mem.sliceAsBytes(held.averages), std.mem.sliceAsBytes(out), &.{});
 }
 
-const CameraCells = extern struct { width: u32, height: u32, stride: u32, first: u32, knee: u32 };
+const CameraCells = extern struct { width: u32, height: u32, stride: u32, first: u32, knee: u32, most: u32 = 65535 };
 
 fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, high: bool) u32 {
     const w = settings.width;
@@ -1016,6 +1027,7 @@ const Tables = extern struct {
     grade: grading.Table,
     density: [2049]f32,
     spans: [16384][2]Span,
+    rebuilt: [rebuilt.side * rebuilt.side]u8,
     map: GainMap,
 };
 
@@ -1034,7 +1046,7 @@ const Colour = extern struct {
     sensor: [3]i32 = @splat(0),
 };
 
-const Source = extern struct {
+pub const Source = extern struct {
     frame: ?*const raw.Prepared = null,
     matrix: ?*const gamut.Matrix = null,
 };
@@ -1056,6 +1068,7 @@ pub const Preview = struct {
     rgb_profile: ?[2]f32 = null,
     grain_key: ?FieldKey = null,
     spatial_slot: u32 = 4,
+    texture_rows: bool = false,
     lent: ?GlowMix = null,
     edits: restart.Cache = .{},
     // Only for a section of the original: the part of the edited photo on
@@ -1071,11 +1084,21 @@ pub const Preview = struct {
         if (!options.valid()) return error.InvalidSettings;
         var response: raw.ProfileTables = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{}, &t.camera_matrix);
+        const first, const dx, const dy = sensorSteps(frame);
         t.map.rows = 0;
+        const part = frame.colour.part orelse rebuilt.Part.whole(job.width, frame.width * frame.height / job.width);
+        t.map.stride = @intCast(job.width);
+        t.map.left = @intCast(part.left);
+        t.map.top = @intCast(part.top);
+        t.map.width = @intCast(part.width);
+        t.map.height = @intCast(part.height);
+        t.map.first = first;
+        t.map.dx = dx;
+        t.map.dy = dy;
+        if (job.codes.headroom() != 1) t.rebuilt = frame.colour.area.cells;
         if (job.start) |start| {
             const field = start.field;
             const p = start.placement;
-            const first, const dx, const dy = sensorSteps(frame);
             t.map = .{
                 .rows = @intCast(field.row_count),
                 .columns = @intCast(field.column_count),
@@ -1143,7 +1166,7 @@ pub const Preview = struct {
                 sensor = .{ .meter = frame.meter };
                 if (frame.reduced and frame.rotation == .half) flags |= 1 << 26;
                 try camera(t, frame, options);
-                if (t.map.rows != 0) t.map.first = @intCast(frame.sensorIndex(self.source.x, self.source.y));
+                t.map.first = @intCast(frame.sensorIndex(self.source.x, self.source.y));
             }
         } else if (options.custom_white) {
             const light = try rgb_source.lighting(.{ .temperature = options.temperature, .tint = options.tint });
@@ -1453,9 +1476,10 @@ pub const Preview = struct {
             plan.masks.list.items[0].origin = .{ @intCast(self.source.x), @intCast(self.source.y) };
         const bytes = plan.masks.bytes();
         if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, seconds, target)) return error.Metal;
+        self.texture_rows = plan.texture_rows;
     }
 
-    fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque, reuse: ?*Region) !void {
+    pub fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque, reuse: ?*Region) !void {
         if (!(@abs(options.exposure_ev) <= 5)) return error.InvalidAmount;
         var s = if (options.develop) |settings| settings.* else d.Settings{};
         if (options.monochrome) s.black_and_white = true;
@@ -1492,7 +1516,9 @@ pub const Preview = struct {
             return;
         }
         plan.sizes[4] = w * h * 12;
-        if (@backingInt(first) < @backingInt(restart.Stage.texture)) try self.colour(&plan, options, s, 4, false);
+        if (@backingInt(first) < @backingInt(restart.Stage.texture)) {
+            try self.colour(&plan, options, s, 4, false);
+        } else plan.texture_rows = self.texture_rows;
         if (@backingInt(first) < @backingInt(restart.Stage.distortion)) self.spatial_slot = try plan.spatial(w, h, self.edge, s);
         try self.finish(&plan, s, self.spatial_slot, first);
         try self.submit(&plan, seconds, target);
@@ -1538,7 +1564,7 @@ pub const Preview = struct {
         if (!loaded or s.glow.on() or @backingInt(first) < @backingInt(restart.Stage.texture)) {
             try self.borrow(options, s, canvas);
             try self.colour(&plan, options, s, 4, false);
-        }
+        } else plan.texture_rows = self.texture_rows;
         var input = lens(&plan, s, try plan.spatial(self.width, self.height, self.edge, s), self.source, canvas, false);
         if (moved) {
             project(&plan, g, canvas, self.source, target_rect, input);
@@ -1697,11 +1723,9 @@ pub fn piece(shown: *const raw.Prepared, noise: ?*const clean_mix.Mix, source: r
     if (frame.spread != null or tableBytes(frame) != @sizeOf(Tables)) return error.Invalidated;
     const mix = if (noise) |value| value.* else null;
     const tile = try Tile.init(frame, source, if (mix) |value| value.filter(frame) else null, mix);
-    var result = Piece{ .frame = frame.*, .origin = undefined };
-    result.frame.colour = .{ .storage = tile.pixels, .scale = frame.colour.scale };
-    result.frame.width, result.frame.height = frame.rotation.size(tile.cols, tile.rows);
-    // The tile's own corner in the upright photo.
     const size = frame.rotation.size(frame.width, frame.height);
+    var result = Piece{ .frame = frame.section(tile.pixels, .{ .left = tile.left, .top = tile.top, .cols = tile.cols, .rows = tile.rows, .width = size[0], .height = size[1] }), .origin = undefined };
+    // The tile's own corner in the upright photo.
     const a = frame.rotation.point(tile.left, tile.top, size[0], size[1]);
     const b = frame.rotation.point(tile.left + tile.cols - 1, tile.top + tile.rows - 1, size[0], size[1]);
     result.origin = .{ source.x - @min(a[0], b[0]), source.y - @min(a[1], b[1]) };

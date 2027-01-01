@@ -559,10 +559,20 @@ private let drawingSize = CGSize(width: 480, height: 320)
             try waitFor("Save Preset does not name the late subject: \(picker.texts)") { picker.texts.contains("Exposure, Masks changed but not included") }
             try picker.press("Include changes")
             try waitFor("Include changes left something out: \(picker.texts)") { picker.texts.contains("All changes included") }
-        } else { _ = picker.labels }
+        } else {
+            try waitFor("Copy did not tick Contrast") {
+                picker.all().contains { picker.label($0) == "Contrast" && picker.read($0, "accessibilityValue") as? Int == 1 }
+            }
+        }
         try picker.press(sheet == .savePreset ? "Save" : "Copy")
-        let saved = lib.personal.presets.compactMap(\.saved).first { $0.edits.masks != nil && $0.groups.contains(.contrast) }
-        if sheet == .savePreset ? saved == nil : lib.copied?.groups.contains(.contrast) != true { stale.append("picker for \(sheet)") }
+        // Wait for the press to finish, even if it saved the wrong groups.
+        try waitFor("No result from \(sheet)") { lib.sheet == nil || lib.error != nil }
+        let saved = lib.personal.presets.first { $0.name == "Late picker" }?.saved
+        let groups = sheet == .savePreset ? saved?.groups : lib.copied?.groups
+        let expected: Set<EditGroup> = sheet == .savePreset ? [.contrast, .exposure, .masks] : [.contrast, .exposure]
+        if groups != expected || sheet == .savePreset && saved?.edits.masks?.hasSubject != true || lib.error != nil {
+            stale.append("\(sheet) saved \(groups?.map(\.title).sorted() ?? []), \(lib.error ?? "no error")")
+        }
     }
 
     // Export asks once more before it replaces a file. Undo and a late subject both count there.

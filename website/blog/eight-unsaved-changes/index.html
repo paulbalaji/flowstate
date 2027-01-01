@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-30T12:30:00Z">
+  <meta property="article:modified_time" content="2026-12-31T13:34:00Z">
+  <meta property="article:section" content="Files and safety">
+  <meta property="article:tag" content="0.11.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/eight-unsaved-changes/">
+  <meta property="og:title" content="We allowed eight unsaved changes. One of them was 500 photos · flowstate">
+  <meta property="og:description" content="Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/eight-unsaved-changes/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="We allowed eight unsaved changes. One of them was 500 photos, Files. Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?. Eight changes, one of them 500 photos">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>We allowed eight unsaved changes. One of them was 500 photos · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/eight-unsaved-changes/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T12:30:00Z">30 December 2026</time>, <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-if-the-drive-never-answers">What if the drive never answers?</a></li>
+            <li><a href="#why-eight-changes-or-three-seconds">Why eight changes or three seconds?</a></li>
+            <li><a href="#should-we-count-each-photo-separately">Should we count each photo separately?</a></li>
+            <li><a href="#when-does-0-11-0-stop-accepting-edits">When does 0.11.0 stop accepting edits?</a></li>
+            <li><a href="#how-much-can-we-still-lose">How much can we still lose?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>We allowed eight unsaved changes. One of them was 500 photos</h1>
+        <p class="line">Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?</p>
+      </div>
+      <!-- story -->
+  <p>We limited the queue to eight unsaved changes and lost 500 ratings with one keypress. In our second attempt at background saves we held up a commit, rated the whole selection and killed the app. At 204&nbsp;ms, just before the kill, the notice hadn’t appeared yet.</p>
+  <p>A change carries a submission time, a name and a closure, <code>write: @Sendable (Project) throws -&gt; Void</code>. Nothing in that type limits the number of rows we can write.</p>
+  <p>In an earlier synchronous build, rating 500 photos at once took a median of 3.56&nbsp;ms because we waited for SQLite to save before returning. With the first limit on the background queue we returned in 0.20&nbsp;ms. Both are medians, of 42 changes the first way and 28 the second, on a quiet Mac. The project was generated, with JPEGs of 320 by 200 pixels. The timing notes don’t give the Mac model or macOS version. If the drive stalls you can keep working, but you can now see edits that aren’t on disk.</p>
+
+  <h2 id="what-if-the-drive-never-answers">What if the drive never answers?</h2>
+  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-31" data-commit="783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275/Sources/Grain/ProjectSaves.swift#L26-L31">Sources/Grain/ProjectSaves.swift</a> <span>Lines 26 to 31</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">package</span> <span class="k">func</span> <span class="f">submit</span>(<wbr>_ name: <span class="t">String</span>, _ write: <b><span class="k">@escaping</span></b> <b><span class="k">@Sendable</span></b> (<span class="t"><wbr>Catalogue</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">Void</span>) <span class="k">throws</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <b>!sealed</b> <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s"><wbr>"The project is closing."</span>)</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span>revision &amp;+= <span class="n">1</span>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>changes<wbr>.append(<span class="t"><wbr>Change</span>(<wbr>name: name, write: write))</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> !running { advance() }
+</span><span class="l">}</span></code></pre>
+<figcaption>The first version, when <code>Project</code> was still called <code>Catalogue</code>. Every edit is accepted, and one writer works through the list in order.</figcaption>
+  </figure>
+  <p>The workspace calls <code>submit</code>, updates the photo on screen and registers Undo. A serial queue takes the changes one at a time. If a write fails, the queue stops with the failed change at its head and everything behind it kept, and Try Again resumes from there.</p>
+  <p>We’d tested a full disk, a disconnected drive, a 900&nbsp;ms commit and 20 kills. What we’d missed was a drive that neither fails nor answers. A hook held up SQLite’s first commit for up to ten seconds while we rated 1,000 photos one at a time. The model accepted all 1,000 ratings. After <code>SIGKILL</code> at 250&nbsp;ms the database was intact and held none of the 1,000 ratings. The synchronous build was still waiting for the first commit. It hadn’t accepted a single rating.</p>
+  <p>The stall and the kill were both forced.</p>
+
+  <h2 id="why-eight-changes-or-three-seconds">Why eight changes or three seconds?</h2>
+  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="30-59" data-commit="5f0f90a6fcc318aec790392d219781c40a325c2f">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/5f0f90a6fcc318aec790392d219781c40a325c2f/Sources/Grain/ProjectSaves.swift#L30-L59">Sources/Grain/ProjectSaves.swift</a> <span>Lines 30 to 59</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">let</span> age = first<wbr>.submitted<wbr>.duration(<wbr>to: .now)
+</span><span class="l"><mark>paused = changes<wbr>.count <b>&gt;=</b> <span class="n">8</span> <b>||</b> age <b>&gt;=</b> .seconds(<span class="n"><wbr>3</span>)</mark>
+</span><span class="l"><span class="k">if</span> paused <b>||</b> age <b>&gt;=</b> .seconds(<span class="n"><wbr>1</span>) {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> count = changes<wbr>.count <b>==</b> <span class="n">1</span> ? <span class="s">"1 change"</span> : <b><span class="s">"\(</span>changes.count<span class="s">)</span></b><span class="s"> changes"</span>
+</span><span class="l" style="--in:4"><span class="in">    </span>notice = <span class="s">"Saving… "</span> + count + (<wbr>paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
+</span><span class="l">} <span class="k">else</span> { notice = <span class="k">nil</span> }
+</span><span class="l">…
+</span><span class="l"><span class="k">guard</span> <b>!paused</b> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Wait for the project to finish saving."</span>) }</span></code></pre>
+<figcaption>The first limit. <code>first</code> is the oldest change still waiting.</figcaption>
+  </figure>
+  <p>The numbers came from measuring healthy saves. Across ratings, slider drags, adding 1,000 photos and exporting 500, the longest save took 18.77&nbsp;ms and there was never more than one change waiting. Eight leaves room for a burst of keys. One second is over 50 times the longest save we saw, so the notice shouldn’t flicker on a working drive. Three seconds stops editing even if only one change is stuck.</p>
+  <p>Run the same test and we now accepted 8 of 1,000 attempts and lost eight ratings. Going from 1,000 to 8 looked pretty convincing.</p>
+  <p>Then we changed just the test. Stop at seven ratings and kill the app and we lose seven without a notice. We’re under eight and a second hasn’t passed. What happens if we select 500 photos and press one key?</p>
+  <figure class="table">
+    <table>
+      <thead><tr><td></td><th>Changes waiting</th><th>Ratings lost</th><th>Notice shown</th></tr></thead>
+      <tbody>
+        <tr><th>7 keys, 1 photo each</th><td>7</td><td>7</td><td>no</td></tr>
+        <tr><th>50 keys, 1 photo each</th><td>8</td><td>8</td><td>yes</td></tr>
+        <tr><th>1 key, 500 photos</th><td>1</td><td>500</td><td>no</td></tr>
+      </tbody>
+    </table>
+    <figcaption>Rating keys pressed, with the first limit and the commit held. We checked the notice within a third of a second, then killed the app. 1,000 generated photos, events sent to the real window. On restart none of the ratings were in the project.</figcaption>
+  </figure>
+
+  <h2 id="should-we-count-each-photo-separately">Should we count each photo separately?</h2>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1837-1842" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/Library.swift#L1837-L1842">Sources/Flowstate/Library.swift</a> <span>Lines 1837 to 1842</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">saveMarks</span>(<wbr>_ marks: [<span class="t"><wbr>Photo</span><wbr>.<span class="t">Mark</span>], at slots: [<span class="t"><wbr>Int</span>]) {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> <b>(slots, marks)</b> = changes(<wbr>at: slots, marks, same: <b>{ $0.mark == $1 })</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>burstOffer = <span class="k">nil</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">do</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> records = slots<wbr>.map <b>{ photos[$0] }</b>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">try</span> project<wbr>.saves<wbr>.submit(<wbr>records[<span class="n"><wbr>0</span>]<wbr>.name) { <span class="k">try</span> <b class="w"><b>$0.saveMarks(marks,</b> in: records)</b> }</mark></span></code></pre>
+<figcaption>Stars and flags in 0.11.0. <code>marks</code> and <code>records</code> include only photos whose marks change.</figcaption>
+  </figure>
+  <p>Undo needs to reverse one keypress. If the save fails we name the first photo and retry the lot together. All 500 rows go into one transaction. Count the keypress as 500 changes and the first eight photos fill the queue. What do we do with the other 492?</p>
+  <p>We’d sized the queue around how many changes we saw waiting on a healthy drive. We hadn’t asked how big one change could be.</p>
+
+  <h2 id="when-does-0-11-0-stop-accepting-edits">When does 0.11.0 stop accepting edits?</h2>
+  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-68" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Grain/ProjectSaves.swift#L26-L68">Sources/Grain/ProjectSaves.swift</a> <span>Lines 26 to 68</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Date both deadlines from the oldest change, even when it arrived</i>
+</span><span class="l"><b><i>//</i></b><i> during a read. Further edits must not restart the clock.</i>
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">updateProgress</span>() {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> first = changes<wbr>.first, failure <b>==</b> <span class="k">nil</span> <span class="k">else</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span>notice = <span class="k">nil</span>
+</span><span class="l" style="--in:8"><span class="in">        </span>paused = <span class="k">false</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">return</span>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> showAfter = <span class="t">Duration</span><wbr>.milliseconds(<span class="n"><wbr>500</span>)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> age = first<wbr>.submitted<wbr>.duration(<wbr>to: .now)
+</span><span class="l" style="--in:4"><span class="in">    </span>paused = changes<wbr>.count <b>&gt;=</b> limit <b>||</b> age <b>&gt;=</b> .seconds(<span class="n"><wbr>3</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> paused <b>||</b> age <b>&gt;=</b> showAfter {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> count = changes<wbr>.count <b>==</b> <span class="n">1</span> ? <span class="s">"1 change"</span> : <b><span class="s">"\(</span>changes.count<span class="s">)</span></b><span class="s"> changes"</span>
+</span><span class="l" style="--in:8"><span class="in">        </span>notice = <span class="s">"Saving… "</span> + count + (<wbr>paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span>} <span class="k">else</span> { notice = <span class="k">nil</span> }
+</span><span class="l">…
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> A pause stops new edits. Leave room for the release of a gesture</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> already on screen, even if the batch ahead of it just failed.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <b>!paused</b> <b>||</b> finishingGesture <b>&amp;&amp;</b> changes<wbr>.count &lt;= limit <span class="k">else</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Wait for the project to finish saving."</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span>}</span></code></pre>
+<figcaption>The released version. <code>limit</code> is 8.</figcaption>
+  </figure>
+  <figure class="diagram">
+    <svg data-card height="94" role="img" aria-label="A time line from the oldest waiting change: no notice until half a second, then Saving, and editing paused from three seconds. Eight waiting changes pause editing at once">
+      <text class="head" x="0" y="14">Since the oldest waiting change</text>
+      <rect class="fill" x="0" y="30" width="15.152%" height="30"/>
+      <rect class="box" x="15.152%" y="30" width="75.757%" height="30"/>
+      <rect class="box on" x="90.909%" y="30" width="9.091%" height="30"/>
+      <text x="53.03%" y="50" text-anchor="middle">Saving… 1 change</text>
+      <line class="wire" x1="0" y1="60" x2="0" y2="70"/><line class="wire" x1="15.152%" y1="60" x2="15.152%" y2="70"/><line class="wire" x1="90.909%" y1="60" x2="90.909%" y2="70"/>
+      <text class="dim" x="0" y="86">0</text>
+      <text class="dim" x="15.152%" y="86" text-anchor="middle">0.5 s</text>
+      <text class="dim" x="90.909%" y="86" text-anchor="middle">3 s</text>
+    </svg>
+    <figcaption>The two limits in 0.11.0, to scale. Grey: nothing on screen yet. Red: Saving… 1 change · Editing paused. With eight changes waiting we pause at once, whatever the clock says. Drawn from the code above, not a picture of the app.</figcaption>
+  </figure>
+  <p>The notice now appears after half a second, or straight away if we pause editing. Editing still pauses at eight changes or three seconds. You can carry on browsing and zooming.</p>
+  <ul>
+    <li><strong>The clock belongs to the oldest change.</strong> Both deadlines are dated from <code>changes.first.submitted</code>. Typing faster can’t push the notice back.</li>
+    <li><strong>A held slider gets to land.</strong> Letting go of a control that’s already moving is passed as <code>finishingGesture</code> and may take one place beyond the pause. Refusing it would throw away something the screen is showing.</li>
+    <li><strong>Everything waiting goes in one transaction.</strong> For a fresh batch the writer takes the list as it stands and stores a token with it. If the drive vanishes during the commit, the token tells the retry whether that batch had already arrived, so Try Again can’t write it twice.</li>
+    <li><strong>A failure stops the line.</strong> We refuse new edits until Try Again. A gesture already on screen can still finish. We retry the failed batch before anything behind it.</li>
+  </ul>
+  <p>Even with the shorter wait we found a way to get the message “Your edits are saved” before the commit. We saw it with a missing original. Killing the app then lost 500 of 500 edits. In 0.11.0 that message ends in “Saving…” while a change is waiting.</p>
+  
+
+  <figure class="own" id="stall">
+    <style>
+      #stall fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
+      #stall legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
+      #stall label { display: block; margin-top: var(--half) }
+      #stall label span { color: var(--bright); font-variant-numeric: tabular-nums }
+      #stall .size { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: var(--half) }
+      #stall .size label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; margin: 0; cursor: pointer }
+      #stall dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
+      #stall dt { color: var(--bright) }
+      #stall dd { margin: 0 }
+      #stall dd.bad { color: var(--red) }
+      #stall table { width: 100%; border-collapse: collapse; font-size: .875rem }
+      #stall :is(th, td) { padding: .5rem .75rem .5rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); font-weight: 400 }
+      #stall thead th { border-top: 0; color: var(--bright); font-weight: 600 }
+      #stall [hidden] { display: none }
+    </style>
+    <div hidden>
+      <fieldset>
+        <legend>The drive has stopped answering</legend>
+        <label>Changes waiting: <span data-out="count"></span><input type="range" name="count" min="1" max="8" step="1" value="1"></label>
+        <label>Since the oldest one: <span data-out="age"></span><input type="range" name="age" min="0" max="3.5" step="0.1" value="0.2"></label>
+        <div class="size">
+          <label><input type="radio" name="stall-size" value="1" checked>1 photo in each change</label>
+          <label><input type="radio" name="stall-size" value="500">500 photos in each</label>
+        </div>
+      </fieldset>
+      <dl role="status">
+        <dt>Notice</dt><dd data-longest="Saving… 8 changes · Editing paused" data-out="notice"></dd>
+        <dt>Editing</dt><dd data-longest="paused, browsing still works" data-out="paused"></dd>
+        <dt>Only in memory</dt><dd data-longest="4,000 photos’ edits" data-out="risk"></dd>
+      </dl>
+    </div>
+    <table>
+      <thead><tr><th>Waiting</th><th>Oldest</th><th>Notice</th><th>Editing</th></tr></thead>
+      <tbody>
+        <tr><td>1 change</td><td>0.2&nbsp;s</td><td>none</td><td>goes on</td></tr>
+        <tr><td>1 change</td><td>0.5&nbsp;s</td><td>Saving… 1 change</td><td>goes on</td></tr>
+        <tr><td>7 changes</td><td>0.2&nbsp;s</td><td>none</td><td>goes on</td></tr>
+        <tr><td>8 changes</td><td>0.2&nbsp;s</td><td>Saving… 8 changes · Editing paused</td><td>paused</td></tr>
+        <tr><td>1 change</td><td>3&nbsp;s</td><td>Saving… 1 change · Editing paused</td><td>paused</td></tr>
+      </tbody>
+    </table>
+    <figcaption>The 0.11.0 notice and pause rules while a commit is stalled, assuming no failure and a different selection each time. The notice is the text the app would show, not a picture of it. “Only in memory” is what a kill at that moment takes with it. It’s the number of changes times their size, nothing measured.</figcaption>
+    <script>
+      {
+        const figure = document.getElementById('stall'), live = figure.querySelector('div')
+        const say = name => figure.querySelector('[data-out=' + name + ']')
+        const limit = 8, showAfter = 0.5
+        // Project.Saves.updateProgress
+        const progress = (count, age) => {
+          const paused = count >= limit || age >= 3
+          const notice = paused || age >= showAfter ? 'Saving… ' + (count === 1 ? '1 change' : count + ' changes') + (paused ? ' ·\u00a0Editing\u00a0paused' : '') : null
+          return { paused, notice }
+        }
+        const show = () => {
+          const count = +live.querySelector('[name=count]').value, age = +live.querySelector('[name=age]').value
+          const size = +live.querySelector('[name=stall-size]:checked').value
+          const { paused, notice } = progress(count, age)
+          say('count').textContent = count
+          say('age').textContent = age.toFixed(1) + ' s'
+          say('notice').textContent = notice ?? 'none yet'
+          say('notice').className = notice ? '' : 'bad'
+          say('paused').textContent = paused ? 'paused, browsing still works' : 'goes on'
+          say('risk').textContent = (count * size).toLocaleString('en-GB') + (count * size === 1 ? ' photo’s edit' : ' photos’ edits')
+        }
+        live.hidden = false
+        figure.querySelector('table').hidden = true
+        live.addEventListener('input', show)
+        show()
+      }
+    </script>
+  </figure>
+
+  <h2 id="how-much-can-we-still-lose">How much can we still lose?</h2>
+  <p>Quit, closing the window and switching projects all waited when we held a save for 0.8&nbsp;s. If the save fails, Quit asks before giving up. A crash, a force quit or a power cut can skip that wait.</p>
+  <p>You can lose everything accepted since the last commit. That’s up to eight changes plus the release of a held control, each of any size. Below eight changes there’s no saving notice for the first half second. Even on a healthy drive, killing the build with the first limit just after it accepted its 50th rating left 49 in the project. SQLite’s <code>integrity_check</code> passed after that kill and the stalled one.</p>
+  <p>Waiting the extra 3.4&nbsp;ms for a rating across 500 photos used to mean we only accepted edits we’d saved. To keep the window responsive we gave that up. We limit how long you can keep editing and how many changes can wait. There’s still no limit in photos. We simulated every stall. We haven’t pulled a drive mid-commit or tested logging out beyond reading the code.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/return-backspace-and-the-mask-was-gone/" rel="prev"><span>Previous</span> <strong>Return, Backspace, and the mask was gone</strong></a>
+      <a class="next" href="/blog/a-small-mask-in-the-way/" rel="next"><span>Next</span> <strong>A small mask stood in the way of every large photo</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

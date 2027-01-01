@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A remark about invisible differences became a limit, a refusal, a relapse and a tool. Two more did the same.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-31T12:50:00Z">
+  <meta property="article:modified_time" content="2026-12-31T15:18:00Z">
+  <meta property="article:section" content="How it’s made">
+  <meta property="article:tag" content="0.15.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/one-sentence-three-days-later/">
+  <meta property="og:title" content="I said one sentence. It was still working three days later · flowstate">
+  <meta property="og:description" content="A remark about invisible differences became a limit, a refusal, a relapse and a tool. Two more did the same.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/one-sentence-three-days-later/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="I said one sentence. It was still working three days later, How it’s made. A remark about invisible differences became a limit, a refusal, a relapse and a tool. Two more did the same. Five dominoes, the first one red and fallen furthest, each pushing the next">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A remark about invisible differences became a limit, a refusal, a relapse and a tool. Two more did the same.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>I said one sentence. It was still working three days later · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/one-sentence-three-days-later/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#made">How it’s made</a> <span><time datetime="2026-12-31T12:50:00Z">31 December 2026</time>, <a href="/blog/0-15-0/">0.15.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-do-you-put-a-number-on-you-cant-see-it">How do you put a number on “you can’t see it”?</a></li>
+            <li><a href="#so-how-did-we-lose-the-six-divisions">So how did we lose the six divisions?</a></li>
+            <li><a href="#could-i-have-my-laptop-back">Could I have my laptop back?</a></li>
+            <li><a href="#were-we-actually-keeping-the-pictures">Were we actually keeping the pictures?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>I said one sentence. It was still working three days later</h1>
+        <p class="line">A remark about invisible differences became a limit, a refusal, a relapse and a tool. Two more did the same.</p>
+      </div>
+      <!-- story -->
+<p>I said a difference you can’t see is fine. Two days later an agent removed six fast divisions from a branch. Its brief said the pictures had to be identical down to the last bit. We shipped 0.12.0 that evening with all six still in place. What got the divisions put back in? The same sentence I’d said two days earlier.</p>
+
+<p>I build flowstate with AI agents. One Claude Code session writes the briefs, merges and releases. Codex agents do most of the engine work. Something I say to Claude can end up in the rules every agent reads before it starts. Days later it turns up in a brief. An agent drafts these posts from the logs, another checks them and I fill in what only I can know.</p>
+
+<h2 id="how-do-you-put-a-number-on-you-cant-see-it">How do you put a number on “you can’t see it”?</h2>
+
+<p><a href="/blog/one-question-at-0904/">I said it on 28 December</a> about speed ideas we’d dropped because they changed pixels. Within the hour we had a rule. Compare at 100% on all seven cameras, as opened and after strong edits. Keep p99.9 ΔE00 below 1. ΔE00 measures how far apart two colours are. About 1 is the smallest difference you can pick out. The p99.9 part means we wanted 999 pixels in 1,000 closer than that. Then look at the worst crops at 200%. When the number and the eye disagree, the eye decides.</p>
+
+<figure class="diagram">
+    <svg data-card height="490" role="img" aria-label="One sentence of mine on 28 December, then seven things the agents did with it over three days: wrote it down with a limit, kept old previews valid, held back an export change, shipped RAW development on the graphics chip, asked for bit-identical pictures again, gave the check three answers and judged exports in strips by the same limit">
+      <text class="dim" x="0" y="12">Me, 28 December</text>
+      <rect class="box" x="0" y="20" width="100%" height="34"/>
+      <text class="head" x="0" y="42" dx="16">A difference you can’t see is fine</text>
+      <text class="dim" x="0" y="74">Agents, the same hour</text>
+      <rect class="box" x="0" y="82" width="100%" height="34"/>
+      <text class="head" x="0" y="104" dx="16">Written down, with a number: below 1</text>
+      <text class="dim" x="0" y="136">Agents, 11:59</text>
+      <rect class="box" x="0" y="144" width="100%" height="34"/>
+      <text class="head" x="0" y="166" dx="16">No old previews to draw again</text>
+      <text class="dim" x="0" y="198">Agents, 17:14</text>
+      <rect class="box" x="0" y="206" width="100%" height="34"/>
+      <text class="head" x="0" y="228" dx="16">An export change is over the limit</text>
+      <text class="dim" x="0" y="260">Agents, that evening</text>
+      <rect class="box" x="0" y="268" width="100%" height="34"/>
+      <text class="head" x="0" y="290" dx="16">RAW on the graphics chip, in 0.8.0</text>
+      <text class="dim" x="0" y="322">Agents, 30 December</text>
+      <rect class="box on" x="0" y="330" width="100%" height="34"/>
+      <text class="head" x="0" y="352" dx="16">Bit-identical is asked for again</text>
+      <text class="dim" x="0" y="384">Agents, the next brief</text>
+      <rect class="box" x="0" y="392" width="100%" height="34"/>
+      <text class="head" x="0" y="414" dx="16">The check gets three answers</text>
+      <text class="dim" x="0" y="446">Agents, 31 December</text>
+      <rect class="box" x="0" y="454" width="100%" height="34"/>
+      <text class="head" x="0" y="476" dx="16">Exports in strips, by the same limit</text>
+    </svg>
+  <figcaption>Three days around one remark, from the briefs and logs. The red step is the relapse.</figcaption>
+</figure>
+
+<p>Did that get us <a href="/blog/one-question-at-0904/">the RAW engine on the graphics chip that shipped that evening</a>? We’d already started work on it again. The rule gave us a limit to check it against. Three hours after I’d said it, the brief took it a step further. If the picture looks the same, why change the rendering version? We could keep the saved previews. Nothing to redraw on first launch, no list of photos to check after the update.</p>
+
+<p>That same afternoon the rule held up an export change. We’d replaced the export step that still used Apple’s Core Image and got within one 8-bit step. Then macOS made the JPEG at 92% and p99.9 ΔE00 came out at 1.4 to 2.0. Over the limit. It waited for our own JPEG encoder in 0.9.0.</p>
+
+<p>Did I only mean speed? I was talking visually, which I believe the agents understood at the time. But big changes that make no difference to the user and unlock other things are also worth doing.</p>
+
+<h2 id="so-how-did-we-lose-the-six-divisions">So how did we lose the six divisions?</h2>
+
+<p>On 30 December Claude put “bit-identical” in a brief about opening more RAW formats. The builder found six places where 0.12.0 used a faster division that could differ in the last bits. It put the ordinary divisions back.</p>
+
+<p>In the next brief Claude put that down as its own mistake and cited my rule. We measured both versions. We got 251 renders that differed. None of the differences was visible. We kept the fast divisions in 0.13.0.</p>
+
+<p>How do we avoid having to make that call again? The same brief asked for three answers when we open every test RAW with two builds. Identical, different but below the limit of 1 on p99.9 ΔE00, or visible.</p>
+
+<p>On the 31st the same limit went into a brief for exporting in strips. Be exact where it’s free. Don’t slow down to be exact. The combined test export went from 2,397 to 1,718&nbsp;ms and peak memory from 2,692 to 1,563&nbsp;MB on an M5 Pro with 48&nbsp;GB, under the limits for 16&nbsp;GB. One case went from 490 to 710&nbsp;ms. The next round got it to 453. The change shipped in 0.15.0. My sentence didn’t start that work either. It set the limit.</p>
+
+<p>And <a href="/blog/the-rules-that-stopped-us/">it’s gone the other way too</a>. An agent called a grid invisible. You could see it at 600%.</p>
+
+<h2 id="could-i-have-my-laptop-back">Could I have my laptop back?</h2>
+
+<p>On 26 December I asked if the tests could run behind my other windows. They kept getting in my way. I added that it was fine if they couldn’t. Four minutes later there was a commit. Since then the tests start flowstate behind whatever else is open.</p>
+
+<p>A window at the back can be covered. On 28 December an agent looking into a blank photo in Develop lost the picture on 3 of 24 slider drags with the window covered. After the fix in 0.7.0 it was 0 of 24. On the 30th a reviewer clicking through a build off screen found Develop showing the old picture over the new one, in 0.12.0 too. With the window visible we got the right picture 20 times out of 20.</p>
+
+<figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="142-156" data-commit="89451e2192760c61a4e0473c8bd3f304b4892067" data-before="ff996748a69d2a4664426d20dd9d379b940ee659">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/89451e2192760c61a4e0473c8bd3f304b4892067/Sources/Flowstate/FrameView.swift#L142-L156">Sources/Flowstate/FrameView.swift</a> <span>Lines 142 to 156</span></p><!-- /drawn -->
+<pre><code><span class="l"><del><b><span class="k">@ViewState</span></b> <span class="k">private</span> <span class="k">var</span> opening: <b>(image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>)?</b></del>
+</span><span class="l"><ins><b><span class="k">@ViewState</span></b> <span class="k">private</span> <span class="k">var</span> savedOpening: (<wbr>edits: <span class="t">Edits</span>, preview: <b class="w">(<wbr>image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>))?</b></ins>
+</span><span class="l">…
+</span><span class="l"><ins><b><i>//</i></b><i> Only a preview of this photo's current edits may cover its canvas.</i></ins>
+</span><span class="l"><ins><b><i>//</i></b><i> A hidden window can finish rendering without ever presenting a drawable.</i></ins>
+</span><span class="l"><ins><span class="k">private</span> <span class="k">var</span> opening: <b>(image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>)?</b> {</ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> savedOpening, savedOpening<wbr>.edits <b>==</b> photo<wbr>.edits <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">return</span> savedOpening.preview</ins>
+</span><span class="l"><ins>}</ins></span></code></pre>
+<figcaption>The fix in 0.13.0. The saved picture now remembers which edits it shows, and covers the canvas only while those are the current ones.</figcaption>
+</figure>
+
+<p>What did we miss by keeping it at the back? Native full screen. One click-through had to leave it unchecked.</p>
+
+<h2 id="were-we-actually-keeping-the-pictures">Were we actually keeping the pictures?</h2>
+
+<p>Also on the 26th I’d said in passing that the comparison sheets might be worth keeping in case there was a blog post in them. Two days later I asked them to make sure we were keeping them. We hadn’t been, not every time. Everything from 0.6.0 and 0.7.0 was missing. Now a check of the archive has to pass before every release. That evening we added a last line to every report, <code>Story:</code>, for what surprised us.</p>
+
+<p>On the 31st I asked for the posts. To write them we had to run things again. The missing 5 dB in <a href="/blog/one-app-for-every-apple-silicon-mac/">a test of the Mac’s JPEG chip</a>? We’d had the test wrong since the 26th. One of the faults in the release notes for 0.10.0 never made it into a release. It lasted less than three hours on a branch.</p>
+
+<p>Did I expect any of the three to outlast the day? I hoped but didn’t expect it. Happily surprised!</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/the-rules-that-stopped-us/" rel="prev"><span>Previous</span> <strong>The rules that stopped us were there to protect something</strong></a>
+      <a class="next" href="/blog/five-safeguards-no-test-noticed/" rel="next"><span>Next</span> <strong>We thought we were missing five tests</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

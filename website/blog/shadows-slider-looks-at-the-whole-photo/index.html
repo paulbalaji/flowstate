@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-26T22:00:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:31:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.1.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/">
+  <meta property="og:title" content="One grey patch, two answers at Shadows +50 · flowstate">
+  <meta property="og:description" content="At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="One grey patch, two answers at Shadows +50, Colour. At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white. The same grey patch after Shadows +50: lighter on a dark field, darker on a light one">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>One grey patch, two answers at Shadows +50 · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-26T22:00:00Z">26 December 2026</time>, <a href="/blog/0-1-0/">0.1.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-do-you-change-the-background-without-changing-the-histogram">How do you change the background without changing the histogram?</a></li>
+            <li><a href="#how-much-lighter-did-the-patch-get">How much lighter did the patch get?</a></li>
+            <li><a href="#how-far-from-the-patch-does-shadows-look">How far from the patch does Shadows look?</a></li>
+            <li><a href="#could-a-curve-still-be-useful">Could a curve still be useful?</a></li>
+            <li><a href="#what-else-would-we-need-to-check">What else would we need to check?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>One grey patch, two answers at Shadows +50</h1>
+        <p class="line">At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.</p>
+      </div>
+      <!-- story -->
+<p>In Lightroom Classic we took a grey patch at 0.0722 and set Shadows to +50. It came out at 0.3747. Swap the black around it for white, keep the histogram the same and it came out at 0.2256. We got 0.0926 both times in flowstate.</p>
+<p>We could make our slider stronger. Which of those two numbers should we aim for?</p>
+
+<h2 id="how-do-you-change-the-background-without-changing-the-histogram">How do you change the background without changing the histogram?</h2>
+<p>We made a RAW file with a grey ramp along the top and six patches in a row at 0%, 1%, 5%, 18%, 50% and 100% of full brightness. We made half the background black and half white. Then we swapped the two halves under the same patches.</p>
+<p>That puts the 5% patch on black in one chart and white in the other. Count how often each value occurs and the two charts are identical. So even if we picked a different curve for each histogram we’d still have to give that patch the same answer twice.</p>
+<figure>
+<img data-card="42% 60% 1.6" src="/blog/shadows-slider-looks-at-the-whole-photo/chart-dark-left.png" width="1532" height="1020" alt="A test chart with a grey ramp along the top and six grey patches in a row, the three darkest on a black field, the three brightest on a white field">
+<figcaption>One of the two charts, shown without the border of black tiles around it. It is a render of the RAW file, so some of its hard edges carry a thin coloured fringe. The other one has the black and the white field swapped under the same patches. The 5% patch is the brightest one on the black field. The 0% patch can’t be told from the black around it, nor the 100% one from the white, so you see four of the six.</figcaption>
+</figure>
+<figure class="code" data-language="shell">
+<pre><code><span class="l">python <b>Scripts/synthetic_dng.py</b> Left<wbr>.dng <b>--surround</b> <b>left-dark</b>
+</span><span class="l">python <b>Scripts/synthetic_dng.py</b> Right<wbr>.dng <b>--surround</b> <b>right-dark</b></span></code></pre>
+<figcaption>The script is in the repository, and so is the recipe for the exports. Anyone with Lightroom can repeat this.</figcaption>
+</figure>
+<p>In Lightroom Classic we used process version 15.4, the embedded profile and As Shot white balance. We set all six tone controls to zero and turned off sharpening, noise reduction and lens corrections. Each change got its own full-size 16-bit TIFF. We exported the unchanged chart before and after each set of seven changes. Every pixel matched.</p>
+
+<h2 id="how-much-lighter-did-the-patch-get">How much lighter did the patch get?</h2>
+<p>We’re measuring linear brightness. White is 1 and we take 0.18 as middle grey. Double the number and you’ve added a stop of light.</p>
+<figure class="own" id="patch">
+<style>
+#patch table { width: 100% }
+#patch td:last-child { color: inherit }
+#patch fieldset { min-width: 0; margin: 0 0 .25rem; padding: 0; border: 0 }
+#patch label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.25rem; color: var(--bright) }
+#patch .fields { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin: .5rem 0 }
+#patch .fields span { aspect-ratio: 3 / 2; display: grid; place-items: center; border: 1px solid var(--line, #444) }
+#patch .fields i { display: block; width: 38%; aspect-ratio: 1 }
+#patch .fields p { margin: 0 }
+#patch p[role=status] { font-variant-numeric: tabular-nums; }
+#patch [hidden] { display: none !important }
+</style>
+<fieldset aria-label="Field around the patch" hidden>
+<label><input type="radio" name="patch-field" value="black" checked> On black</label>
+<label><input type="radio" name="patch-field" value="white"> On white</label>
+</fieldset>
+<fieldset aria-label="Shadows" hidden>
+<label><input type="radio" name="patch-shadows" value="0"> Shadows 0</label>
+<label><input type="radio" name="patch-shadows" value="50" checked> Shadows +50</label>
+</fieldset>
+<div class="fields" hidden>
+<div><p>Lightroom Classic</p><span id="patch-theirs"><i></i></span></div>
+<div><p>Ours, 23 December</p><span id="patch-ours"><i></i></span></div>
+</div>
+<p data-longest="On black, Shadows +50: Lightroom Classic 0.3747, ours 0.0926. That is 2.38 stops up in Lightroom Classic and 0.52 in ours." role="status" id="patch-say" hidden></p>
+<table>
+<thead><tr><td></td><th>Shadows 0</th><th>+50 on black</th><th>+50 on white</th></tr></thead>
+<tbody>
+<tr><th>Lightroom Classic</th><td>0.0722</td><td>0.3747</td><td>0.2256</td></tr>
+<tr><th>Ours, 23 December</th><td>0.0644</td><td>0.0926</td><td>0.0926</td></tr>
+</tbody>
+</table>
+<figcaption>The 5% patch, linear brightness, from 16-bit exports. <span class="play">Switch the field and the slider. The patches are drawn from the measured numbers, they aren’t the exports.</span> Only 0 and +50 were measured, so there’s nothing between them to show. A grey looks darker on white to the eye anyway: read the numbers.</figcaption>
+<script>
+{
+  const measured = { theirs: { 0: { black: .0722, white: .0722 }, 50: { black: .3747, white: .2256 } }, ours: { 0: { black: .0644, white: .0644 }, 50: { black: .0926, white: .0926 } } }
+  const figure = document.getElementById('patch'), say = document.getElementById('patch-say')
+  const grey = value => { const level = Math.round(255 * (value <= .0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - .055)); return `rgb(${level} ${level} ${level})` }
+  const stops = (to, from) => Math.log2(to / from).toFixed(2)
+  const show = () => {
+    const field = figure.querySelector('[name=patch-field]:checked').value, shadows = figure.querySelector('[name=patch-shadows]:checked').value
+    for (const who of ['theirs', 'ours']) {
+      const box = document.getElementById('patch-' + who)
+      box.style.background = field; box.firstElementChild.style.background = grey(measured[who][shadows][field])
+    }
+    const theirs = measured.theirs[shadows][field], ours = measured.ours[shadows][field]
+    say.textContent = 'On ' + field + ', Shadows ' + (shadows === '50' ? '+50' : '0') + ': Lightroom Classic ' + theirs.toFixed(4) + ', ours ' + ours.toFixed(4) + '.' + (shadows === '50' ? ' That is ' + stops(theirs, .0722) + ' stops up in Lightroom Classic and ' + stops(ours, .0644) + ' in ours.' : '')
+  }
+  figure.addEventListener('change', show)
+  for (const hidden of figure.querySelectorAll('[hidden]')) hidden.hidden = false
+  show()
+}
+</script>
+</figure>
+<p>Lightroom Classic lifted the patch 2.38 stops on black and 1.64 on white. We lifted it 0.52 stops on both. How far we moved it was only part of the problem.</p>
+
+<h2 id="how-far-from-the-patch-does-shadows-look">How far from the patch does Shadows look?</h2>
+<p>Whatever shape you give a tone curve, put 0.0722 in and you get one number out. We needed 0.3747 in one place and 0.2256 in another. Something outside the patch mattered. With fields that big the chart can’t tell us whether it was the nearest pixels or the other side of the picture.</p>
+<p>Two days later we tried changing just the outside of the sensor data in two RAW files. We left a rectangle in the middle alone. Make the outside two stops brighter and the shadows inside that rectangle came out darker. All 18 pairs of exports matched.</p>
+<p>Does that settle it? We hadn’t moved a slider. We’d shown that distant pixels could affect the rendering before we touched Shadows. We still didn’t know how far Shadows itself looked. That run used Classic 16.1, process version 15.4. For the chart we only recorded the process version.</p>
+
+<h2 id="could-a-curve-still-be-useful">Could a curve still be useful?</h2>
+<p>One reason to look outside the patch is that you might want to lift a shadow more than a dark object in good light. The same grey could be either. Our chart can’t tell us whether that’s how Lightroom makes the distinction.</p>
+<p>With a curve you know what Shadows +50 will do to a given tone before you’ve seen the rest of the picture. It can’t put a halo beside an edge by picking up the light on the other side. It never reads the other side.</p>
+<p>We haven’t compared the two on photographs here. We can rule out fitting a single curve to both charts.</p>
+
+<h2 id="what-else-would-we-need-to-check">What else would we need to check?</h2>
+<ul>
+<li>Only +50. There are two points for each field, so nothing here says how the effect grows along the slider.</li>
+<li>The untouched chart was exported before and after each set of seven changes, not between the single ones.</li>
+<li>We used flat fields with hard edges and as much contrast as we could give them.</li>
+</ul>
+<aside>
+<p><strong>Since then, 27 December, 0.2.0.</strong> flowstate’s Shadows uses a guide built from smaller copies of the photo. We keep strong edges in the guide to limit how much light crosses them. So what happens if we run the same chart again?</p>
+<p>In 0.15.0 the 5% patch goes from 0.0717 to 0.1482 on both backgrounds, a lift of 1.05 stops. On the 1% patch we get 0.0193 on black and 0.0187 on white.</p>
+</aside>
+<figure class="code" data-file="Zig/develop_local.zig" data-lines="17-23" data-commit="63aee6bf95617f3a3e74a46cecbb952769b022e5">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/63aee6bf95617f3a3e74a46cecbb952769b022e5/Zig/develop_local.zig#L17-L23">Zig/develop_local.zig</a> <span>Lines 17 to 23</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Pass small differences to the next scale. Retain large steps in the</i>
+</span><span class="l"><b><i>//</i></b><i> guide so a contrasting field cannot pull detail across a strong edge.</i>
+</span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <b><span class="f">remap</span>(value: <span class="t">f32</span>, parent: <span class="t">f32</span>)</b> <span class="t">f32</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> delta = parent - value;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> t = delta / <span class="n">0.28</span>;
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">return</span> value + delta / <b>(<span class="n">1</span> + t * t);</b></mark>
+</span><span class="l">}</span></code></pre>
+<figcaption>From 0.15.0. Past a certain distance, the further a pixel is from its coarser surroundings, the less of them it takes on. A step from black to white is as far as it goes, so we think this chart now says little about our own slider. We haven’t tried it on softer edges.</figcaption>
+</figure>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/edges-too-small-to-see/" rel="prev"><span>Previous</span> <strong>2,442 edges from one shade of grey</strong></a>
+      <a class="next" href="/blog/one-app-for-every-apple-silicon-mac/" rel="next"><span>Next</span> <strong>One app for every Apple silicon Mac</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

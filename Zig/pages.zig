@@ -1,7 +1,39 @@
 //! Large buffers that cost only the pages written.
 const std = @import("std");
-const allocator = std.heap.page_allocator;
-const darwin = @import("builtin").os.tag.isDarwin();
+const builtin = @import("builtin");
+const allocator = heap;
+const darwin = builtin.os.tag.isDarwin();
+
+/// Photos and everything they hold live here. Tests count the bytes in use.
+pub const heap: std.mem.Allocator = if (builtin.is_test) .{ .ptr = undefined, .vtable = &.{ .alloc = Count.alloc, .resize = Count.resize, .remap = Count.remap, .free = Count.free } } else std.heap.page_allocator;
+pub var used: std.atomic.Value(isize) = .init(0);
+
+const Count = struct {
+    const page = std.heap.page_allocator;
+
+    fn change(after: usize, before: usize) void {
+        _ = used.fetchAdd(@as(isize, @intCast(after)) - @as(isize, @intCast(before)), .monotonic);
+    }
+    fn alloc(_: *anyopaque, len: usize, alignment: std.mem.Alignment, from: usize) ?[*]u8 {
+        const memory = page.rawAlloc(len, alignment, from) orelse return null;
+        change(len, 0);
+        return memory;
+    }
+    fn resize(_: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, from: usize) bool {
+        if (!page.rawResize(memory, alignment, len, from)) return false;
+        change(len, memory.len);
+        return true;
+    }
+    fn remap(_: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, from: usize) ?[*]u8 {
+        const moved = page.rawRemap(memory, alignment, len, from) orelse return null;
+        change(len, memory.len);
+        return moved;
+    }
+    fn free(_: *anyopaque, memory: []u8, alignment: std.mem.Alignment, from: usize) void {
+        page.rawFree(memory, alignment, from);
+        change(0, memory.len);
+    }
+};
 
 extern "c" const mach_task_self_: u32;
 extern "c" fn mach_vm_remap(target: u32, address: *u64, size: u64, mask: u64, flags: c_int, source: u32, from: u64, copy: c_int, current: *c_int, maximum: *c_int, inheritance: c_uint) c_int;
@@ -29,8 +61,10 @@ pub fn copy(comptime T: type, source: []const T) ![]T {
         var address: u64 = 0;
         var protection: [2]c_int = undefined;
         // The kernel shares both copies' pages until one of them is written.
-        if (mach_vm_remap(mach_task_self_, &address, offset + bytes.len, 0, 1, mach_task_self_, @intFromPtr(bytes.ptr) - offset, 1, &protection[0], &protection[1], 1) == 0)
+        if (mach_vm_remap(mach_task_self_, &address, offset + bytes.len, 0, 1, mach_task_self_, @intFromPtr(bytes.ptr) - offset, 1, &protection[0], &protection[1], 1) == 0) {
+            if (builtin.is_test) Count.change(offset + bytes.len, 0);
             return @as([*]T, @ptrFromInt(@as(usize, @intCast(address)) + offset))[0..source.len];
+        }
     }
     const result = try buffer(allocator, T, source.len);
     @memcpy(result, source);

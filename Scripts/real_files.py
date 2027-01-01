@@ -36,6 +36,8 @@ def numbers(log):
 
 
 def matches(reading, measured):
+    if isinstance(reading, dict):
+        return measured is not None and any(matches(row, measured) for row in reading.values())
     return len(reading) == len(measured) and all(
         abs(a - b) <= max(NOISE, abs(a) / 100) for a, b in zip(reading, measured))
 
@@ -47,7 +49,7 @@ def compare(before, now):
         old, new = before.get(name), now.get(name)
         # The eyedropper can read a fresh frame or a saved 13-bit one. Match a complete reading.
         if isinstance(old, dict):
-            if new is None or not any(matches(row, new) for row in old.values()):
+            if not matches(old, new):
                 other.append(f"{name}: {old} before, {new} now")
         elif old is None or new is None or len(old) != len(new):
             other.append(f"{name}: {old} before, {new} now")
@@ -75,6 +77,20 @@ def measure(program, number, path):
         said = re.findall(r"FAIL (.*)", text)
         return None, (said[-1] if said else f"stopped with code {code}").replace(Path(path).name, "the photo")
     return numbers(text), None
+
+
+def save(release, before, now):
+    if None in now.values() or before.keys() - now.keys():
+        sys.exit("Nothing saved. Every camera has to run first.")
+    photos = {label: readings.copy() for label, readings in now.items()}
+    for label, readings in before.items():
+        for name, pair in readings.items():
+            if isinstance(pair, dict):
+                if not matches(pair, now[label].get(name)):
+                    sys.exit(f"Nothing saved. {label}: {name} matches neither reference.")
+                photos[label][name] = pair
+    text = json.dumps({"release": release, "photos": photos}, indent=1, ensure_ascii=False)
+    SAVED.write_text(re.sub(r"\[[^]]*\]", lambda found: " ".join(found[0].split()), text) + "\n")  # One line each.
 
 
 def main():
@@ -111,10 +127,7 @@ def main():
         if not any(photo and f"As Shot {model}" in photo for photo in now.values()):
             sys.exit(f"No completed check for {model}")
     if "--save" in sys.argv:
-        if None in now.values() or before.keys() - now.keys():
-            sys.exit("Nothing saved. Every camera has to run first.")
-        text = json.dumps({"release": sys.argv[sys.argv.index("--save") + 1], "photos": now}, indent=1, ensure_ascii=False)
-        SAVED.write_text(re.sub(r"\[[^]]*\]", lambda found: " ".join(found[0].split()), text) + "\n")  # One line each.
+        save(sys.argv[sys.argv.index("--save") + 1], before, now)
         return
     sys.exit(failed)
 

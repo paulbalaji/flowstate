@@ -32,7 +32,7 @@ const Input = extern struct {
 };
 const Pixel = [4]u16;
 const Linear = sdr.Linear;
-const allocator = std.heap.page_allocator;
+const allocator = @import("pages.zig").heap;
 
 const wb = @import("dcp_neutral.zig");
 const bayer = @import("bayer.zig");
@@ -45,11 +45,23 @@ const Plane = struct {
     // The reduced handle owns just one plane, including fractional samples.
     storage: []Camera = &.{},
     scale: Scale = .{},
+    // Where the storage holds rebuilt light.
+    area: *const rebuilt.Area = &rebuilt.none,
+    // Set on a section, whose storage is only a part of what `area` covers.
+    part: ?rebuilt.Part = null,
     // Owned with storage. Derived frames sharing the pages borrow both.
     buffer: ?*@import("preview.zig").CameraBuffer = null,
     averages: []Linear = &.{},
     floor: f64 = 0,
     pooled: f64 = 0,
+
+    /// The same plane with other samples. All it knows about the light comes along.
+    fn with(self: Plane, storage: []Camera) Plane {
+        var out = self;
+        out.storage = storage;
+        out.buffer = null;
+        return out;
+    }
 
     // Gives back what this plane doesn't share with the one it came from.
     fn release(self: Plane, kept: Plane) void {
@@ -63,6 +75,7 @@ const signed = @import("raw_shadows.zig");
 const chroma = @import("raw_chroma.zig");
 const raw_noise = @import("raw_noise.zig");
 const pages = @import("pages.zig");
+const rebuilt = @import("rebuilt_area.zig");
 const measured = @import("camera_profiles.zig");
 const Model = union(measured.Body) {
     r6: struct { cal: @import("r6_mosaic.zig").Calibration, geometry: @import("r6_geometry.zig").Geometry },
@@ -102,8 +115,6 @@ pub const Prepared = struct {
     iso: u32 = 0,
     black: u16 = 0,
     white: u16 = 0,
-    /// See raw_clip.exposure.
-    clip_ev: f64 = 0,
     rotation: Rotation = .none,
     reduced: bool = false,
     source: ?*const Prepared = null,
@@ -128,6 +139,16 @@ pub const Prepared = struct {
         const copy = try allocator.create(preview.Curve);
         copy.* = curve.*;
         return copy;
+    }
+
+    /// A section of the photo as a small photo of its own, in `samples` the caller
+    /// keeps. Only the samples and the size are its own, everything else is this frame's.
+    pub fn section(self: *const Prepared, samples: []Camera, part: rebuilt.Part) Prepared {
+        var out = self.*;
+        out.colour = self.colour.with(samples);
+        out.colour.part = part;
+        out.width, out.height = self.rotation.size(part.cols, part.rows);
+        return out;
     }
 
     pub fn sensorWidth(self: *const Prepared) usize {
@@ -316,7 +337,6 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
                     .rotation = (Rotation.fromTag(input.orientation) catch unreachable).afterPortrait(),
                     .iso = input.iso,
                     .noise = source.noise,
-                    .clip_ev = source.clip_ev,
                     .colour = .{ .storage = source.pixels },
                 };
                 // Lifted high-pedestal Monochrome also reads the masked sensor.
@@ -340,12 +360,10 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
                     .baseline = input.baseline,
                 };
                 frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
-                const reading = canon.general(allocator, input, frame.neutral, frame.colour.storage, sensor) catch |err| {
+                frame.noise = canon.general(allocator, input, frame.neutral, frame.colour.storage, sensor) catch |err| {
                     if (err == error.UnsupportedJpeg and input.mosaic == null) return 16;
                     return cameraFailure(err, 5);
                 };
-                frame.noise = reading.noise;
-                frame.clip_ev = reading.clip_ev;
                 const valid = @import("canon_illumination.zig").correct(allocator, input.illumination, frame.colour.storage, input.w, sensor, .cr2) catch |err| return cameraFailure(err, 5);
                 if (!valid) frame.lens_warning = true;
                 return 0;
@@ -401,7 +419,6 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             return if (err == error.UnsupportedLens) 1 else cameraFailure(err, 5);
         };
         frame.noise = file.cal.noise;
-        frame.clip_ev = file.cal.clip_ev;
         frame.lens_warning = file.cal.lens_warning;
         return 0;
     } else |cr3_err| if (cr3_err == error.BurstRoll) {
@@ -613,7 +630,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         return 10;
     }
     var grid = signed.Grid{};
-    defer allocator.free(grid.cells);
+    defer grid.deinit(allocator);
     // Reference reconstructions read the mosaic their own way. They get
     // neither shadow corrections nor rebuilt highlights.
     const use_grid = input.built_in and !(input.imported or input.lens or input.srgb or input.detail or input.signed_noise);
@@ -649,10 +666,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         };
         if (frame.iso == 0 and calibration.noise_curve) {
             frame.noise = raw_noise.estimateCamera(frame.pixels(frame.colour), frame.sensorWidth(), frame.colour.scale);
-        } else if (calibrated) {
-            // The curves refer to the last code of the format.
-            if (raw_noise.measured(frame.model, frame.iso)) |curve| frame.noise = curve.scaled(@splat(@exp2(-frame.clip_ev)), 1);
-        }
+        } else if (calibrated) frame.noise = raw_noise.measured(frame.model, frame.iso);
     }
     if (calibration.matrices) |p| {
         frame.camera_profile = p;
@@ -683,7 +697,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
             return 6;
         };
     }
-    return publish(frame, out.?, w.?, h.?, grid);
+    return publish(frame, out.?, w.?, h.?, &grid);
 }
 
 pub fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
@@ -693,14 +707,6 @@ pub fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
     var weights: [3]f32 = undefined;
     for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
     var cal = chroma.Calibration.init(model, weights, t.neutral, frame.iso) orelse return null;
-    if (frame.clip_ev != 0) {
-        // Whether noise shows depends on its size in the picture. A lower white
-        // makes every signal larger in units of white, but not in the picture.
-        const shown = model.scaled(@splat(@exp2(frame.clip_ev)), 1);
-        const same = chroma.Calibration.init(shown, weights, t.neutral, frame.iso) orelse return null;
-        cal.visible = same.visible;
-        cal.read_strength = same.read_strength;
-    }
     // Sparse red and blue sites leave colour speckles even when the
     // interpolated frame measures below the Bayer shot-noise threshold.
     if (frame.model == .raf) cal.visible = 1;
@@ -718,7 +724,7 @@ fn finishColour(frame: *const Prepared, cal: *const chroma.Calibration, plane: P
     });
 }
 
-fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signed.Grid) c_int {
+fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: *signed.Grid) c_int {
     if (frame.input.built_in and !frame.input.imported) {
         frame.chroma_calibration = colourCalibration(frame) catch {
             sg_raw_release(frame);
@@ -732,17 +738,19 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
                 sg_raw_release(frame);
                 return cameraFailure(err, 5);
             };
-            signed.finish(allocator, grid, cal, width, height) catch {
+            signed.finish(allocator, grid.*, cal, width, height) catch {
                 sg_raw_release(frame);
                 return 5;
             };
         }
     }
+    frame.colour.area = grid.area;
+    grid.area = &rebuilt.none;
     const pixels = frame.pixels(frame.colour);
     const reading = if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
-        @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, frame.colour.scale, frame.sensorWidth())
+        @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, frame.colour.scale, frame.sensorWidth(), grid.most)
     else
-        tone.estimate(allocator, pixels, frame.colour.scale, frame.sensorWidth());
+        tone.estimate(allocator, pixels, frame.colour.scale, frame.sensorWidth(), grid.most);
     frame.meter = reading catch |err| {
         sg_raw_release(frame);
         return cameraFailure(err, 6);
@@ -761,6 +769,7 @@ pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize,
     if (src.reduced or src.source != null) return 2;
     var request = @import("clean.zig").Request{ .body = src.model, .iso = src.iso, .noise = src.noise, .cancelled = cancelled };
     var grid = signed.Grid{ .cleaning = &request };
+    defer grid.deinit(allocator);
     const twin = blank() catch return 5;
     defer sg_raw_release(twin);
     const status = decode(bytes[0..len], twin, src.input, &grid);
@@ -776,11 +785,11 @@ pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize,
         allocator.destroy(dst);
         return 5;
     };
-    dst.colour = .{ .storage = twin.colour.storage, .scale = src.colour.scale };
+    dst.colour = src.colour.with(twin.colour.storage);
     twin.colour.storage = &.{};
     if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test) {
         // Colour Noise starts from the means that come with the reading.
-        _ = @import("preview.zig").meterCamera(&dst.colour.buffer, dst.pixels(dst.colour), dst.colour.scale, dst.sensorWidth()) catch |err| {
+        _ = @import("preview.zig").meterCamera(&dst.colour.buffer, dst.pixels(dst.colour), dst.colour.scale, dst.sensorWidth(), grid.most) catch |err| {
             sg_raw_release(dst);
             return cameraFailure(err, 6);
         };
@@ -1070,6 +1079,7 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
         allocator.destroy(cache);
     }
     if (f.chroma_calibration) |cal| allocator.free(cal.shadows);
+    f.colour.area.free(allocator);
     allocator.free(f.raw);
     allocator.free(f.mosaic);
     allocator.destroy(f);
@@ -1205,6 +1215,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     if (dst.model == .canon5d4) dst.model.canon5d4.shadows.storage = null;
     dst.colour.storage = &.{};
     dst.colour.buffer = null;
+    dst.colour.area = &rebuilt.none;
     dst.colour.averages = pages.buffer(allocator, Linear, w * h) catch {
         allocator.destroy(dst);
         return 5;
@@ -1225,6 +1236,10 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         dst.cache = allocator.create(PreviewCache) catch null;
         if (dst.cache) |cache| cache.* = .{};
     }
+    dst.colour.area = src.colour.area.turned(allocator, if (src.rotation == .half) .none else src.rotation) catch {
+        sg_raw_release(dst);
+        return 5;
+    };
     if (src.colour.averages.len != 0) {
         dst.noise_curve = src.copyNoiseCurve() catch {
             sg_raw_release(dst);
@@ -1392,7 +1407,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     // the existing response for other sensor ranges.
     const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
     const lift_shadows = estimated_arw or (frame.model == .nef and frame.model.nef.lift_shadows);
-    profileTone(calibration.exposure_ev + offset + frame.clip_ev, lift_shadows, response);
+    profileTone(calibration.exposure_ev + offset, lift_shadows, response);
     // Keep comparison profiles' exposure assumptions out of our calibration.
     // Highlight Tone Priority is a capture adjustment, like an exposure edit.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -1400,6 +1415,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     var job = sdr.Render{
         .camera = frame.colour.storage,
         .codes = frame.colour.scale,
+        .area = frame.colour.area,
+        .part = frame.colour.part,
         .averages = frame.colour.averages,
         .rgba = &.{},
         .pixels = output,
@@ -1454,7 +1471,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     const settings = edits.develop orelse &stages.Settings{};
     if (matrix == null) {
         if (settings.masks) |set| {
-            try set.prepare(frame.width, frame.height, null);
+            try set.prepare(frame.width, frame.height);
             if (set.frame.has("exposure")) {
                 job.local = &set.frame;
                 job.rotation = frame.rotation;
@@ -2026,7 +2043,8 @@ pub export fn sg_raw_prepare_zr_he(raw: [*]const u16, count: usize, neutral: *co
         sg_raw_release(frame);
         return 6;
     });
-    return publish(frame, out, w, h, .{});
+    var grid = signed.Grid{};
+    return publish(frame, out, w, h, &grid);
 }
 
 test "ZR HE star refuses a partial plane and unsupported sensitivity before reading pixels" {
@@ -2558,6 +2576,32 @@ test "Sony missing gains are reported as estimated white balance" {
     try std.testing.expect(sg_raw_estimated_white(frame.?));
 }
 
+test "photos open on a worker thread with half the stack macOS gives it" {
+    // This checks macOS's 512 KiB worker stack. Linux uses another stack
+    // contract, and pthread_join cannot diagnose a macOS guard overflow.
+    if (comptime !@import("builtin").os.tag.isDarwin()) return;
+    const fixtures = @import("raw_fixtures.zig");
+    const Open = struct {
+        fn run(data: []const u8, status: *c_int) void {
+            var frame: ?*Prepared = null;
+            var w: usize = 0;
+            var h: usize = 0;
+            status.* = sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &frame, &w, &h);
+            sg_raw_release(frame);
+        }
+    };
+    const files = [_][]u8{ try fixtures.mosaicDng(false), try fixtures.mosaicDng(true), try fixtures.arw(), try fixtures.nef(), try fixtures.linearDng() };
+    defer for (files) |data| std.testing.allocator.free(data);
+    for (files) |data| {
+        var status: c_int = -1;
+        const thread = try std.Thread.spawn(.{ .stack_size = 256 * 1024 }, Open.run, .{ data, &status });
+        thread.join();
+        // The made-up GR III file has no colour matrices. Nobody asks for
+        // them before its pixels are ready.
+        try std.testing.expect(status == 0 or status == 4);
+    }
+}
+
 test "GR III reports damage when the JPEG scan breaks inside a complete strip" {
     const data = try @import("raw_fixtures.zig").mosaicDng(false);
     defer std.testing.allocator.free(data);
@@ -2994,34 +3038,6 @@ test "profile tone deepens shadows and lifts midtones without clipping" {
     }
 }
 
-test "a lower white changes neither the tones nor the colour noise of a photo beside it" {
-    const share: f64 = 13422.0 / 16383.0;
-    var samples: [4][3]u16 = @splat(@splat(20000));
-    for ([_]Model{ .cr2, .{ .cr3 = .{ .headroom_ev = 0.4 } }, .{ .canon5d4 = .{ .high_pedestal = true, .orientation = 1, .shadows = .{} } } }) |model| {
-        var frame = testFrame(model, &samples, 2);
-        frame.camera_profile = measured.all_sensors;
-        frame.iso = 100;
-        frame.noise = .{ .a = @splat(2.2e-4), .b = @splat(1e-8) };
-        var plain: ProfileTables = undefined;
-        _ = try profileJob(&frame, .{}, &plain, &.{}, null);
-        const before = (try colourCalibration(&frame)).?;
-        frame.noise = frame.noise.?.scaled(@splat(1 / share), 1);
-        frame.clip_ev = @log2(share);
-        var lower: ProfileTables = undefined;
-        _ = try profileJob(&frame, .{}, &lower, &.{}, null);
-        const after = (try colourCalibration(&frame)).?;
-        for (0..1024) |i| {
-            const x: usize = @intFromFloat(@round(@as(f64, @floatFromInt(i)) / share));
-            try std.testing.expectApproxEqAbs(plain.tone[i], lower.tone[x], 0.03);
-        }
-        // Its blown areas are white, not grey.
-        try std.testing.expectEqual(1, lower.tone[4096]);
-        try std.testing.expect(before.visible > 0 and before.visible < 1);
-        try std.testing.expectApproxEqAbs(before.visible, after.visible, 1e-5);
-        try std.testing.expectApproxEqAbs(before.read_strength, after.read_strength, 1e-5);
-    }
-}
-
 test "R6 specular headroom lifts grey and keeps bright steps distinct" {
     var pixels = [_][3]u16{ @splat(12000), @splat(62000), @splat(65535) };
     var frame = testFrame(.{ .r6 = .{
@@ -3431,7 +3447,7 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
         src.noise = raw_noise.measured(.q3, iso) orelse .{ .a = @splat(0.0004), .b = @splat(1e-7) };
         src.input.built_in = true;
         src.chroma_calibration = try colourCalibration(&src);
-        src.meter = try gpu.meterCamera(&src.colour.buffer, wrap(pixels), .{}, src.sensorWidth());
+        src.meter = try gpu.meterCamera(&src.colour.buffer, wrap(pixels), .{}, src.sensorWidth(), 65535);
         defer src.colour.buffer.?.release();
         for ([_]f32{ 0, 1, 12, 25, 50, 100 }) |amount| {
             var filtered: ?*Prepared = null;
@@ -3542,7 +3558,7 @@ test "changing RAW colour noise never accumulates and a reduced frame owns its r
     const gpu = @import("preview.zig");
     if (comptime @import("builtin").os.tag == .macos) {
         if (gpu.sg_metal_available()) {
-            owned.meter = try gpu.meterCamera(&owned.colour.buffer, owned.colour.storage, .{}, w);
+            owned.meter = try gpu.meterCamera(&owned.colour.buffer, owned.colour.storage, .{}, w, 65535);
         }
     }
     defer if (owned.colour.buffer) |buffer| buffer.release();
@@ -3746,6 +3762,78 @@ test "a repair fixes the same upright spot on every camera rotation, in the orig
         try std.testing.expectEqual(0, sg_raw_reduce(fixed.?, w / 4, h / 4, &after));
         defer sg_raw_release(after);
         for (small.?.colour.averages, after.?.colour.averages) |a, b| for (a, b) |u, v| try std.testing.expectApproxEqAbs(v, u, 90);
+    }
+}
+
+test "repairs, reductions, colour and readings give back all memory in every order" {
+    const t = std.testing;
+    const record = @import("spot_record.zig");
+    const w = 128;
+    const h = 96;
+    const json =
+        \\{"version":1,"orientation":1,"original":[128,96],"spots":[
+        \\{"id":"a","mode":"clone","target":[0.3,0.4],"source":[0.7,0.6],"size":0.06}]}
+    ;
+    const Walk = struct {
+        set: *const record.Set,
+        mix: *const clean_mix.Mix,
+
+        fn run(self: @This(), frame: *const Prepared, steps: usize) anyerror!void {
+            if (steps == 0) return;
+            for ([_]enum { repair, reduce, colour, noise, stages, stage, meter }{ .repair, .reduce, .colour, .noise, .stages, .stage, .meter }) |step| {
+                errdefer std.debug.print("{t} with {d} steps to go\n", .{ step, steps - 1 });
+                const before = pages.used.load(.monotonic);
+                var next: ?*Prepared = null;
+                var size: [2]usize = undefined;
+                const status = switch (step) {
+                    .repair => sg_raw_repair(frame, self.set, null, &next),
+                    .reduce => sg_raw_reduce(frame, frame.width / 2, frame.height / 2, &next),
+                    .colour => sg_raw_colour(frame, 60, 50, 50, &next),
+                    .noise => noise: {
+                        const status = sg_raw_colour(frame, 60, 50, 50, &next);
+                        break :noise if (status == 0) sg_raw_mix(next.?, self.mix) else status;
+                    },
+                    .stages => sg_raw_reduce_stages(frame, frame.width / 2, frame.height / 2, self.mix, &next),
+                    .stage => sg_raw_stage(frame, 30, null, &next),
+                    .meter => @import("raw_meter.zig").sg_raw_meter_area(frame, &.{}, &.{ 0.25, 0.25, 0.75, 0.75 }, &next, &size),
+                };
+                const allowed = switch (step) {
+                    .repair, .reduce => true,
+                    .colour, .noise, .stages => !frame.reduced and frame.source == null,
+                    .stage => frame.stages != null,
+                    .meter => frame.reduced,
+                };
+                try t.expectEqual(@as(c_int, if (allowed) 0 else 2), status);
+                const source = if (next) |f| f.source else null;
+                if (next) |f| try self.run(f, steps - 1);
+                sg_raw_release(next);
+                try t.expectEqual(before, pages.used.load(.monotonic));
+                // The app lets go of the larger picture first.
+                try t.expectEqual(@as(?*const Prepared, if (allowed and (step == .repair or step == .colour or step == .noise or step == .stage)) frame else null), source);
+            }
+        }
+    };
+    var set: ?*record.Set = null;
+    try t.expectEqual(0, record.sg_spots_read(json, json.len, null, 0, &set));
+    defer record.sg_spots_release(set);
+    const codes = try t.allocator.alloc([3]u16, w * h);
+    defer t.allocator.free(codes);
+    for (codes, 0..) |*p, i| p.* = .{ @intCast(9000 + i % 97), @intCast(18000 + i % 89), @intCast(11000 + i % 83) };
+    var area = rebuilt.Area{};
+    area.cells[0] = 255;
+    const site = [_][3]u16{@splat(1)};
+    const identity = [9]f64{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    for ([_]Model{ .gr3, .{ .iphone = .{ .model = wb.iphone_models[0], .analog = @splat(1), .first = identity, .second = identity, .sites = &site, .embedded = null } } }) |model| {
+        var src = testFrame(model, codes, w);
+        src.camera_profile = measured.eos5d4;
+        src.neutral = .{ 0.5, 1, 0.625 };
+        src.iso = 3200;
+        src.noise = .{ .a = @splat(0.001), .b = @splat(1e-6) };
+        src.input.built_in = true;
+        src.chroma_calibration = try colourCalibration(&src);
+        src.colour.area = &area;
+        var quiet = src;
+        try (Walk{ .set = set.?, .mix = &.{ .clean = &quiet, .amount = 50, .colour = 60, .detail = 50, .smoothness = 50 } }).run(&src, 4);
     }
 }
 

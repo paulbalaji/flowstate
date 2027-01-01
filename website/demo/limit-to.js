@@ -13,13 +13,15 @@ const CONTROLS = `
       <label><input type="radio" name="limit" value="1">Brightness</label>
       <label><input type="radio" name="limit" value="2" checked>Colour</label>
     </fieldset>
-    <div data-for="1">
-      <label><span>From</span><input type="range" name="low" value="40"><output></output></label>
-      <label><span>To</span><input type="range" name="high" value="100"><output></output></label>
-    </div>
-    <div data-for="2">
-      <p class="picks"></p>
-      <label><span>Width</span><input type="range" name="width" value="40"><output></output></label>
+    <div class="either">
+      <div data-for="1">
+        <label><span>From</span><input type="range" name="low" value="40"><output></output></label>
+        <label><span>To</span><input type="range" name="high" value="100"><output></output></label>
+      </div>
+      <div data-for="2">
+        <p class="picks"></p>
+        <label><span>Width</span><input type="range" name="width" value="40"><output></output></label>
+      </div>
     </div>
     <label><span>Exposure</span><input type="range" name="exposure" min="-3" max="0" step="0.05" value="-2"><output></output></label>
     <p class="ends"><label><input type="checkbox" name="overlay">Show overlay</label><button type="reset">Reset</button></p>
@@ -30,6 +32,7 @@ const HINTS = [
   'Raise From to leave out the dark rock. The sunlit rock is nearly as bright as the sky, so some of it still gets darker.',
   'Click or drag on the photo to add a colour. Click a sample to remove it.',
 ]
+const REST = 'At Exposure 0 the photo stays as it is. Lower Exposure to darken it.'
 
 async function start(demo) {
   const [reply, photo] = await Promise.all([fetch('/demo/limit-to.wasm'), load('/photos/limit-demo-original.jpg')])
@@ -45,6 +48,8 @@ async function start(demo) {
   panel.querySelector('.still').outerHTML = CONTROLS
   const form = panel.querySelector('form'), { limit, low, high, width, exposure, overlay } = form.elements
   const swatches = form.querySelector('.picks'), hint = form.querySelector('.hint')
+  hint.dataset.longest = HINTS[1]
+  hint.id = 'limit-hint'
   const point = stage.appendChild(Object.assign(document.createElement('span'), { className: 'point', hidden: true }))
   let picks, drag, at = [.5, .15], waiting
 
@@ -61,7 +66,7 @@ async function start(demo) {
   }
   function show() {
     const mode = +limit.value, colour = mode === 2
-    for (const part of form.querySelectorAll('[data-for]')) part.hidden = +part.dataset.for !== mode
+    for (const part of form.querySelectorAll('[data-for]')) part.classList.toggle('off', +part.dataset.for !== mode)
     for (const slider of form.querySelectorAll('[type=range]')) {
       const value = slider === exposure ? (+slider.value).toFixed(2).replace('-', '−') : slider.value
       slider.nextElementSibling.value = value
@@ -84,7 +89,7 @@ async function start(demo) {
     canvas.tabIndex = colour ? 0 : -1
     demo.classList.toggle('picking', colour)
     if (!colour) point.hidden = true
-    hint.textContent = colour && picks.length === 5 ? 'That’s all five. Click a sample to remove it.' : HINTS[mode]
+    hint.textContent = colour && picks.length === 5 ? 'That’s all five. Click a sample to remove it.' : colour || +exposure.value ? HINTS[mode] : REST
     waiting ??= requestAnimationFrame(draw)
   }
   function pick(from, to) {
@@ -144,6 +149,7 @@ async function start(demo) {
   }
   picks = SKY.map(sample)
   canvas.setAttribute('role', 'application')
+  canvas.setAttribute('aria-describedby', hint.id)
   canvas.setAttribute('aria-label', 'Golden Valley with a gradient over the sky. In Colour, move with the arrow keys and press Return to add a sample.')
   show()
   cancelAnimationFrame(waiting)
@@ -164,6 +170,9 @@ if (demo && window.WebAssembly) {
   new IntersectionObserver(([entry], observer) => {
     if (!entry.isIntersecting) return
     observer.disconnect()
-    start(demo).catch(error => console.warn('The demo stays a picture.', error))
+    start(demo).catch(error => {
+      demo.querySelector('.still')?.style.setProperty('min-height', 0)
+      console.warn('The demo stays a picture.', error)
+    })
   }, { rootMargin: '600px' }).observe(demo)
 }

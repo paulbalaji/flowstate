@@ -76,8 +76,6 @@ fn noiseProfile(root: Ifd, raw: Ifd) ?raw_noise.Model {
 pub const Calibration = struct {
     noise: ?raw_noise.Model = null,
     levels: Levels,
-    /// See raw_clip.exposure.
-    clip_ev: f64 = 0,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     neutral: [3]f64,
     lens_warning: bool = false,
@@ -252,7 +250,10 @@ pub const Five = struct {
         const mosaic = try @import("mosaic.zig").Mosaic.init(allocator, raw[0..rgb.len], cr2.active_width, cr2.active_height, self.black, self.white, self.neutral, shadows);
         try bayer.rggb(mosaic, rgb);
         bayer.restore(mosaic, rgb, @splat(self.black), null);
-        if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) self.noise = raw_noise.measure(mosaic, rgb);
+        if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) self.noise = try raw_noise.measure(mosaic, rgb);
+        if (shadows) |grid| if (self.rotation.sideways()) {
+            grid.setArea(allocator, try grid.area.turned(allocator, .left));
+        };
         const out = try allocator.alloc(Camera, cr2.width * cr2.height);
         @import("canon_frame.zig").crop(rgb, cr2.active_width, out, cr2.width, cr2.height, if (self.rotation.sideways()) 8 else 1);
         return out;

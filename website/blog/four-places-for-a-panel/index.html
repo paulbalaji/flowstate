@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A list of masks grows with every mask, and ours grew over the photo. A row of thumbnails stays 44 points.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-30T22:00:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="Interface">
+  <meta property="article:tag" content="0.12.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/four-places-for-a-panel/">
+  <meta property="og:title" content="Where do six masks go? · flowstate">
+  <meta property="og:description" content="A list of masks grows with every mask, and ours grew over the photo. A row of thumbnails stays 44 points.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/four-places-for-a-panel/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Where do six masks go?, Interface. A list of masks grows with every mask, and ours grew over the photo. A row of thumbnails stays 44 points. A list of six masks over the top right quarter of the photo">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A list of masks grows with every mask, and ours grew over the photo. A row of thumbnails stays 44 points.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Where do six masks go? · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/four-places-for-a-panel/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-30T22:00:00Z">30 December 2026</time>, <a href="/blog/0-12-0/">0.12.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-did-each-layout-cover">What did each layout cover?</a></li>
+            <li><a href="#what-happens-when-you-add-a-seventh-mask">What happens when you add a seventh mask?</a></li>
+            <li><a href="#where-did-we-save-a-click">Where did we save a click?</a></li>
+            <li><a href="#where-did-we-add-a-click">Where did we add a click?</a></li>
+            <li><a href="#what-if-you-know-the-mask-by-name">What if you know the mask by name?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Where do six masks go?</h1>
+        <p class="line">A list of masks grows with every mask, and ours grew over the photo. A row of thumbnails stays 44 points.</p>
+      </div>
+      <!-- story -->
+  <p>With six masks in a small window our floating list left 74% of the photo clear. Move the list above the sliders and you get the whole photo back. By the second mask you’re already pushing Exposure to the bottom of the window.</p>
+  <p>In 0.12.0 we turned the list sideways. Two masks or twenty, the row takes 44 points and leaves 100% of the photo clear. You can’t read all the names at once and it now takes an extra click to switch off another visible mask.</p>
+
+  <h2 id="what-did-each-layout-cover">What did each layout cover?</h2>
+  <figure class="toggle">
+    <div><p>List</p><img src="/blog/four-places-for-a-panel/two-list.jpg" width="1040" height="662" alt="Develop with two gradient masks. A list of the masks above the sliders pushes Exposure to the bottom of the window"></div>
+    <div><p>Floating title</p><img src="/blog/four-places-for-a-panel/two-title.jpg" width="1040" height="662" alt="The same window with a small floating title and a plus above the photo"></div>
+    <div><p>Floating list</p><img src="/blog/four-places-for-a-panel/two-floating.jpg" width="1040" height="662" alt="The same window with a floating list over the top right of the photo"></div>
+    <div><p>Row</p><img src="/blog/four-places-for-a-panel/two-row.jpg" width="1040" height="662" alt="The same window with a row of two thumbnails above the sliders and nothing over the photo"></div>
+    <figcaption>The same photo and the same two gradients in four prototypes: the list above the sliders, a floating title that opens the list, the floating list of 0.11, and the row. <cite>Photos: National Park Service, including Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
+  </figure>
+  <p>We put all four layouts in one build. In each we opened Masks, drew a gradient down over the sky, lowered Exposure and drew a second gradient up from the ground. How much of the photo could you still see? We took its rectangle at Fit and subtracted the part inside the box around the mask controls.</p>
+  <figure class="table">
+    <table>
+      <thead><tr><th>Photo left clear, two gradients</th><th>1,100&nbsp;×&nbsp;700</th><th>1,440&nbsp;×&nbsp;900</th><th>1,900&nbsp;×&nbsp;1,100</th></tr></thead>
+      <tbody>
+        <tr><th>List above the sliders</th><td>100%</td><td>100%</td><td>100%</td></tr>
+        <tr><th>Floating title</th><td>100%</td><td>100%</td><td>99.87%</td></tr>
+        <tr><th>Floating list</th><td>88.30%</td><td>94.45%</td><td>96.43%</td></tr>
+        <tr><th>Row above the sliders</th><td>100%</td><td>100%</td><td>100%</td></tr>
+      </tbody>
+    </table>
+    <figcaption>Window sizes in points. Pins and the overlay on the photo aren’t counted.</figcaption>
+  </figure>
+  <p>In the smallest window three layouts give you the whole photo. You’d have to look elsewhere to see the difference.</p>
+  <p>The list above the sliders shows you every name and every eye button. Each new mask takes another row away from the sliders. At 700 points high the second mask put Exposure right on the scroll boundary. The floating title leaves room for the sliders but you have to open it to see which masks you’ve got.</p>
+  <p>Could we leave the masks in view without moving the sliders every time you add one?</p>
+
+  <h2 id="what-happens-when-you-add-a-seventh-mask">What happens when you add a seventh mask?</h2>
+  <figure class="code" data-file="Sources/Flowstate/MaskStrip.swift" data-lines="9-28" data-commit="b4b3a54558e35800eb3a211ceb3d09e3ebf9506c">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b4b3a54558e35800eb3a211ceb3d09e3ebf9506c/Sources/Flowstate/MaskStrip.swift#L9-L28">Sources/Flowstate/MaskStrip.swift</a> <span>Lines 9 to 28</span></p><!-- /drawn -->
+<pre><code><span class="l"><mark><span class="k">private</span> <span class="k">static</span> <span class="k">let</span> page = <span class="n">6</span></mark>
+</span><span class="l">…
+</span><span class="l"><b><i>//</i></b><i> Keep the other thumbnails still until the selection crosses an edge.</i>
+</span><span class="l"><span class="k">let</span> lastStart = <b>max(<span class="n">0</span>, items.count - <span class="t">Self</span>.page)</b>
+</span><span class="l"><span class="k">let</span> start = min(<wbr>lastStart, index, <b class="w">max(<wbr>first, index + <span class="n">1</span> - <span class="t">Self</span><wbr>.page))</b>
+</span><span class="l"><span class="t">HStack</span>(spacing: <span class="n">6</span>) {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">GeometryReader</span> { space <span class="k">in</span>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">let</span> width = max(<span class="n"><wbr>8</span>, min(<span class="n"><wbr>48</span>, <b class="w">floor((<wbr>space<wbr>.size<wbr>.width + <span class="n">2</span>)</b> / <b class="w"><span class="t">CGFloat</span>(<wbr>min(<wbr>items<wbr>.count, <span class="t">Self</span><wbr>.page)))</b> - <span class="n">2</span>))</mark>
+</span><span class="l">…
+</span><span class="l"><mark>}.frame(height: <span class="n">44</span>)</mark></span></code></pre>
+<figcaption>0.12.0. Six thumbnails at most, each up to 48 points wide including padding, in a row that is always 44 high.</figcaption>
+  </figure>
+  <p>We stop at six thumbnails across. To show the seventh we move the row along by one. That’s what <code>start</code> works out. Pick any of the masks you can see and the others stay put. The row only moves when the selection would fall off the end.</p>
+  <p>Scroll down to the last slider and you can still see the masks. The row sits outside the inspector’s scroll view.</p>
+  <p>Six thumbnails and the + fitted in all 24 layouts we checked across four appearances, from 820 to 1,900 points wide. Exposure was visible without scrolling in all 16 windows 700 points high. With twenty masks we found Exposure at y = 358 points, and at 389 with a brush.</p>
+  <figure class="compare">
+    <div><p>Floating list</p><img src="/blog/four-places-for-a-panel/list.jpg" width="1344" height="854" alt="Develop with six masks in a floating list that covers the top right quarter of the photo, including most of the sky"></div>
+    <div><p>Row</p><img src="/blog/four-places-for-a-panel/row.jpg" width="1344" height="854" alt="The same photo with six small thumbnails in a row above the sliders and nothing on the photo but the masks’ pins" data-card="100% 30% 2"></div>
+    <figcaption><span class="play">Drag the line, or use the arrow keys.</span> Six masks in a window of 1,100 by 700 points. The row is from the development build that became 0.12.0. <cite>Photos: National Park Service, including Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
+  </figure>
+  <figure class="bars" data-unit="%" data-change="no">
+      <!-- drawn --><div class="times wordy" style="--version: 7.25rem; --label: 4.5rem" aria-hidden="true">
+        <div>
+          <p>Photo left clear, six masks</p>
+          <div><span>Floating list</span><svg class="old" width="74.040%"><rect width="100%" height="100%"/></svg><span>74.04%</span></div>
+          <div><span>Row</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>100%</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">50</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">100%</text></svg>
+        </div>
+      </div><!-- /drawn -->
+    <table>
+      <thead><tr><td></td><th>Floating list</th><th>Row</th></tr></thead>
+      <tbody>
+        <tr><th>Photo left clear, six masks</th><td>74.04</td><td>100</td></tr>
+      </tbody>
+    </table>
+    <figcaption>Higher is better. Dark, 1,100&nbsp;×&nbsp;700 points, a photo of 615 by 410 points at Fit in both. This is the released list against the built row. The other two prototypes were never measured with six masks.</figcaption>
+  </figure>
+
+  <h2 id="where-did-we-save-a-click">Where did we save a click?</h2>
+  <p>We wanted the task we’d tried in all four layouts to take fewer actions and nothing else to take more than one extra. We counted a drag as one action. Opening a menu and choosing an item took two.</p>
+  <figure class="table">
+    <table>
+      <thead><tr><th>Task</th><th>Floating list</th><th>Row</th></tr></thead>
+      <tbody>
+        <tr><th>Open Masks, draw a gradient, lower Exposure, draw a second gradient</th><td>7</td><td>6</td></tr>
+        <tr><th>See a mask’s name and the area it covers</th><td>1</td><td>0</td></tr>
+        <tr><th>Switch the current mask off</th><td>1</td><td>1</td></tr>
+        <tr><th>Switch another visible mask off</th><td>1</td><td>2</td></tr>
+      </tbody>
+    </table>
+    <figcaption>Four of nineteen tasks we counted. Only three changed, the first, second and fourth here. In the row you point at a mask to see its name, which we counted as 0. The rest came out the same, among them a first brush or radial gradient at 3 and rename, duplicate and delete at 2.</figcaption>
+  </figure>
+  <p>Why make you choose Linear Gradient before you’ve drawn anything? Open Masks on a photo at Fit with no masks and you can draw the first gradient straight on the photo. Zoom in and that first drag still pans, so you save nothing there.</p>
+  <p>Our prototype saved the same click with a second button next to +. That gave you two buttons for making a mask, one just for gradients. We took it out and kept the menu on +.</p>
+
+  <h2 id="where-did-we-add-a-click">Where did we add a click?</h2>
+  <p>In the list you could click the eye beside any mask to switch it off. Our first attempt at the row had no visible way to do that. Where would you put an eye on a thumbnail 28 points high?</p>
+  <figure class="code" data-file="Sources/Flowstate/MaskStrip.swift" data-lines="135-142" data-commit="b4b3a54558e35800eb3a211ceb3d09e3ebf9506c">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b4b3a54558e35800eb3a211ceb3d09e3ebf9506c/Sources/Flowstate/MaskStrip.swift#L135-L142">Sources/Flowstate/MaskStrip.swift</a> <span>Lines 135 to 142</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">eye</span>(<wbr>_ item: <span class="t">MaskItem</span>, _ index: <span class="t">Int</span>)</b> <b>-&gt;</b> <span class="k">some</span> <span class="t">View</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">Button</span> { <b class="w">session<wbr>.send(<wbr>.enable(<wbr>mask: index))</b> } label: {
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="t">Image</span>(<wbr>systemName: item<wbr>.enabled ? <span class="s">"eye"</span> : <b class="w"><span class="s">"eye<wbr>.slash"</span>)<wbr>.font(<wbr>.system(<wbr>size: <span class="n">12</span>))</b></mark>
+</span><span class="l" style="--in:12"><b><span class="in">            </span>.</b>foregroundStyle(<wbr>item<wbr>.enabled ? appearance<wbr>.caption : .ink)
+</span><span class="l" style="--in:4"><b><span class="in">    </span>}</b>.buttonStyle(<span class="t"><wbr>MaskKeyStyle</span>())
+</span><span class="l" style="--in:8"><span class="in">        </span>.help(<wbr>item<wbr>.enabled ? <span class="s">"Hide the effect of this mask"</span> : <span class="s">"Show the effect of this mask"</span>)
+</span><span class="l" style="--in:8"><b><span class="in">        </span>.</b>accessibilityLabel(<wbr>item<wbr>.enabled ? <span class="s">"Turn off </span><b><span class="s">\(</span>item.name<span class="s">)"</span></b> : <span class="s">"Turn on </span><b><span class="s">\(</span>item.name<span class="s">)"</span>)</b>
+</span><span class="l">}</span></code></pre>
+<figcaption>One eye, beside the name of the current mask.</figcaption>
+  </figure>
+  <p>We put one eye beside the current mask’s name. A mask that’s off shows at 35% opacity in the row. To switch off another visible mask you have to select it first, then click the eye. That’s the one task that got longer.</p>
+
+  <h2 id="what-if-you-know-the-mask-by-name">What if you know the mask by name?</h2>
+  <p>The list had an advantage here. You could read the names together. Now you get the current one and the one under the pointer. Two gradients can be easy to tell apart by shape. With six brush strokes over similar ground you might have to point at each thumbnail to see where you painted.</p>
+  <p>Past six you can hold either arrow to step through the masks. In our check a single press of 1.8 seconds took us from Mask 20 to Mask 1. We haven’t tried more than twenty.</p>
+  <p>We removed the floating list, the choice of corner and the option to fold it away. We’ve checked the accessible names on the new controls. We haven’t listened to VoiceOver read them out.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/the-double-click-that-undid-itself/" rel="prev"><span>Previous</span> <strong>The double-click that undid itself</strong></a>
+      <a class="next" href="/blog/one-jpeg-held-up-92-raws/" rel="next"><span>Next</span> <strong>One JPEG held up 92 RAWs</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

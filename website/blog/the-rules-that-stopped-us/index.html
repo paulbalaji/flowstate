@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Five limits that held up good work, who made each one up, and four questions to put to any rule.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-31T12:40:00Z">
+  <meta property="article:modified_time" content="2026-12-31T15:18:00Z">
+  <meta property="article:section" content="How it’s made">
+  <meta property="article:tag" content="0.15.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/the-rules-that-stopped-us/">
+  <meta property="og:title" content="The rules that stopped us were there to protect something · flowstate">
+  <meta property="og:description" content="Five limits that held up good work, who made each one up, and four questions to put to any rule.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/the-rules-that-stopped-us/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The rules that stopped us were there to protect something, How it’s made. Five limits that held up good work, who made each one up, and four questions to put to any rule. An arrow stopped by a low red fence. Behind the fence stands a seedling">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Five limits that held up good work, who made each one up, and four questions to put to any rule.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>The rules that stopped us were there to protect something · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/the-rules-that-stopped-us/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#made">How it’s made</a> <span><time datetime="2026-12-31T12:40:00Z">31 December 2026</time>, <a href="/blog/0-15-0/">0.15.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#would-the-app-we-already-have-pass">Would the app we already have pass?</a></li>
+            <li><a href="#can-we-improve-the-score-without-improving-the-app">Can we improve the score without improving the app?</a></li>
+            <li><a href="#havent-we-dropped-this-one-before">Haven’t we dropped this one before?</a></li>
+            <li><a href="#what-happens-if-you-follow-it-to-the-letter">What happens if you follow it to the letter?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>The rules that stopped us were there to protect something</h1>
+        <p class="line">Five limits that held up good work, who made each one up, and four questions to put to any rule.</p>
+      </div>
+      <!-- story -->
+<p>We got the graphics chip’s memory down from 1,607 to 955&nbsp;MB on an export change. We held the change. Why? With the memory limits for a 16&nbsp;GB Mac, the app peaked at 904&nbsp;MB during a slider drag before the change and 922&nbsp;MB after it. In the next brief we decided that was too strict and lifted the hold.</p>
+
+<p>I build flowstate with AI agents. Claude Code coordinates the work, writes the briefs, merges and releases. Codex agents build most of the engine. A reviewer gets the commit without the story of how we got there. Most of the rules that cost us time were Claude’s, there to protect something. Some came from me. An agent drafts these posts from the logs, another checks them and I fill in what only I can know.</p>
+
+<figure class="toggle words">
+  <div><p>The rule</p>
+    <table>
+      <thead><tr><th>Rule</th><th>Who made it up</th></tr></thead>
+      <tbody>
+        <tr><td>At most 5% more memory, later 1,200&nbsp;MB a photo</td><td>The coordinating agent</td></tr>
+        <tr><td>Take brightness from the camera’s own picture</td><td>The coordinating agent</td></tr>
+        <tr><td>Pictures stay byte for byte the same</td><td>The coordinating agent</td></tr>
+        <tr><td>Stop when another window is in front</td><td>Me, as a request. The agent wrote the rule</td></tr>
+        <tr><td>A difference you can’t see is fine</td><td>Me</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div><p>What it stopped</p>
+    <table>
+      <thead><tr><th>Rule</th><th>What it stopped</th></tr></thead>
+      <tbody>
+        <tr><td>Memory</td><td>Three JPEGs at once in Grid, a third export worker, the new RAW engine at its first gate</td></tr>
+        <tr><td>The camera’s picture</td><td>One round on Canon’s CR3 files, lost</td></tr>
+        <tr><td>Byte for byte</td><td>At least ten speed ideas, then six fast divisions</td></tr>
+        <tr><td>Another window</td><td>A click-through, with nobody at the Mac</td></tr>
+        <tr><td>You can’t see it</td><td>An export change until 0.9.0 and a commit for 18 minutes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div><p>The rule today</p>
+    <table>
+      <thead><tr><th>Rule</th><th>What it says now</th></tr></thead>
+      <tbody>
+        <tr><td>Memory</td><td>A limit for the whole app, from 2.5&nbsp;GB on an 8&nbsp;GB Mac to 12&nbsp;GB from 36&nbsp;GB. A rise at the 8&nbsp;GB limits is logged and holds nothing up</td></tr>
+        <tr><td>The camera’s picture</td><td>Evidence for colour and framing, not a target for brightness</td></tr>
+        <tr><td>Byte for byte</td><td>Identical, not visible or visible: three answers</td></tr>
+        <tr><td>Another window</td><td>No input but your own for five minutes means nobody’s there</td></tr>
+        <tr><td>You can’t see it</td><td>The eye still decides over the numbers. We compare JPEGs by the 16-bit pictures behind them</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <figcaption>Five rules, shortened: what each said, what it held up and what it says now.</figcaption>
+</figure>
+
+<h2 id="would-the-app-we-already-have-pass">Would the app we already have pass?</h2>
+
+<p>The first memory rule was “at most 5% more”. The second was 1,200&nbsp;MB for one 60&nbsp;MP photo. <a href="/blog/one-question-at-0904/">The app we already had took 2,607&nbsp;MB above idle to write one TIFF</a>. We hadn’t checked that limit against what we had. Claude put both down as its own mistakes. By its count that second limit was the fourth number it had picked that stopped good work. For that engine it became “at most 10% above today’s peak for the same job”.</p>
+
+<p>On 29 December we had a faster RAW export that used less memory on its own. It passed its checks. Why hadn’t we merged it? Zoom a 60&nbsp;MP photo to 100% during export with the 8&nbsp;GB limits and we peaked at 2,834&nbsp;MB. In 0.10.0 it was 2,496. Claude’s rule that day was that nothing could use more memory than the last release in any case. I said to log the regression and look into it, not to hold the change for it. It went in that minute. Five hours later another change took the same case, measured again, from 2.79 to 2.06&nbsp;GB.</p>
+
+<p>Does flowstate have to run well on an 8&nbsp;GB Mac? It just needs to run. I imagine most people aren’t going to handicap themselves with 8&nbsp;GB.</p>
+
+<p>On the 31st, with the slider at 904 to 922&nbsp;MB, Claude lifted the hold itself and cited what I’d said on the 29th.</p>
+
+<p>Where did we run all this? On an M5 Pro with 48&nbsp;GB. We set the limits for 8 and 16&nbsp;GB. We didn’t have an 8&nbsp;GB Mac in these tests.</p>
+
+<h2 id="can-we-improve-the-score-without-improving-the-app">Can we improve the score without improving the app?</h2>
+
+<p>I had four sessions working on matching Lightroom’s picture. On 26 December I asked how we were doing. I got a table. On the photos we’d tuned for we passed 51 of 52 checks. That hadn’t moved in two days. How many did we pass in flowstate? 0 of 11 when we’d last run them. The renderer ran outside Develop and JPEG export. We hadn’t wired it in.</p>
+
+<p>On 30 December we had Canon RAWs coming out too dark on cameras we hadn’t tuned for. Claude told the builder to take the exposure from the small picture the camera puts in the file. What if it’s night? Change the camera settings and you can change the curve too. In the next round we put Lightroom’s colour into our picture. We still lost 13 of 25 when two agents compared the pairs without knowing which was ours. Our limit was 8. The next brief named seven photos where we were darker than Lightroom over the whole range and five where we were brighter. Ten of those twelve had lost. One paragraph starts “My mistake in brief 5”.</p>
+
+<h2 id="havent-we-dropped-this-one-before">Haven’t we dropped this one before?</h2>
+
+<p>It’s easy to check that two pictures are identical byte for byte. By 27 December Claude had that rule in every speed trial. <a href="/blog/one-question-at-0904/">It went on the 28th</a>, came back on the 30th and <a href="/blog/one-sentence-three-days-later/">went again</a>.</p>
+
+<p>What replaced it can stop good work too. On the 31st a reviewer held a commit for two reasons. One was that JPEGs from the two builds went over our limit for a visible difference. The other reviewer compared 345 pairs and couldn’t see a difference at 200%. Asked again, the first agreed 18 minutes after its hold that it was the JPEG’s own quantisation. At quality 80 a single 16-bit step in the input can take p99.9 ΔE00, the colour distance that 999 pixels in 1,000 stay under, to 2.4 without a code change. So we now compare the 16-bit pictures we gave the encoder.</p>
+
+<h2 id="what-happens-if-you-follow-it-to-the-letter">What happens if you follow it to the letter?</h2>
+
+<p><a href="/blog/one-sentence-three-days-later/">I’d asked for tests to run behind my other windows</a>. That became a rule to stop if another app was in front. On the 28th an agent clicking through a build did exactly that. Its tool had restarted and macOS had put a browser in front. It had been open all along. Nobody was at the Mac.</p>
+
+<p>Now we check for input other than the agent’s own. After five minutes without any, the test app can come forward.</p>
+
+<p>One of mine let too much through. “A difference you can’t see is fine” leaves one question. Who’s looking? On the 31st an agent found a grid, measured it, called it invisible and put the picture in three comparisons. Claude opened the sheet at 600% and saw a 2&nbsp;px grid, 16.9 times as strong as its surroundings. We had to throw out all three comparisons.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/not-without-ai-not-without-me/" rel="prev"><span>Previous</span> <strong>I couldn’t have made this without AI, and it couldn’t have made this without me</strong></a>
+      <a class="next" href="/blog/one-sentence-three-days-later/" rel="next"><span>Next</span> <strong>I said one sentence. It was still working three days later</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

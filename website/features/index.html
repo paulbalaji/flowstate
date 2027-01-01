@@ -60,7 +60,7 @@
           <picture>
             <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/export-tall.avif">
             <source type="image/avif" srcset="/photos/export.avif">
-            <img src="/photos/export.jpg" fetchpriority="high" width="2160" height="1350" alt="A sunlit cliff in Export with six photos in the filmstrip. Import, Library, Develop and Export are in the bar above">
+            <img src="/photos/export.jpg" fetchpriority="high" width="2160" height="1350" alt="A sunlit cliff in Export beside the file settings. Import, Library, Develop and Export are in the bar above">
           </picture>
           <div class="panel">
             <h2 id="views-title">Four views in one bar</h2>
@@ -72,7 +72,7 @@
           <picture>
             <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/glow-library-tall.avif">
             <source type="image/avif" srcset="/photos/glow-library.avif">
-            <img src="/photos/glow-library.jpg" loading="lazy" width="2640" height="1660" alt="Twelve photos in Library in Glow. Blue light from the selected photo of ice falls on the panels">
+            <img src="/photos/glow-library.jpg" loading="lazy" width="2640" height="1660" alt="Photos in Library in Glow. Blue light from the selected photo of ice falls on the panels">
           </picture>
           <div class="panel">
             <h2 id="appearance-title">Four looks for the window</h2>
@@ -84,7 +84,7 @@
           <picture>
             <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/wall-tall.avif">
             <source type="image/avif" srcset="/photos/wall.avif">
-            <img src="/photos/wall.jpg" loading="lazy" width="2160" height="1350" alt="Nine projects side by side, each with photos from the shoot and its name, photo count and dates below">
+            <img src="/photos/wall.jpg" loading="lazy" width="2640" height="1660" alt="Projects side by side, each with photos from the shoot and its name, photo count and dates below">
           </picture>
           <div class="panel">
             <h2 id="projects-title">A project for every shoot</h2>
@@ -125,8 +125,8 @@
           <input id="heal-before" name="heal-version" type="radio">
           <input id="heal-after" name="heal-version" type="radio" checked>
           <div class="view">
-            <picture class="one"><source type="image/avif" srcset="/photos/heal-before.avif"><img src="/photos/heal-before.jpg" loading="lazy" width="1800" height="1200" alt="Glacier ice with dark stones scattered on it"></picture>
-            <picture class="two"><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" loading="lazy" width="1800" height="1200" alt="Fine grit remains on the ice where the larger stones have gone"></picture>
+            <picture class="one"><source type="image/avif" srcset="/photos/heal-before.avif"><img src="/photos/heal-before.jpg" loading="lazy" width="1500" height="1000" alt="Glacier ice with dark stones scattered on it"></picture>
+            <picture class="two"><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" loading="lazy" width="1500" height="1000" alt="Fine grit remains on the ice where the larger stones have gone"></picture>
           </div>
           <div class="panel">
             <h2 id="heal-title">Remove small spots</h2>
@@ -183,7 +183,7 @@
           <picture>
             <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/lightroom-tall.avif">
             <source type="image/avif" srcset="/photos/lightroom.avif">
-            <img src="/photos/lightroom.jpg" loading="lazy" width="2160" height="1440" alt="Twelve photos with stars and flags in Library. Folders and a collection appear on the left">
+            <img src="/photos/lightroom.jpg" loading="lazy" width="2160" height="1440" alt="Photos with stars and flags in Library. Folders and a collection appear on the left">
           </picture>
           <div class="panel">
             <h2 id="lightroom-title">Move from Lightroom Classic</h2>
@@ -213,25 +213,69 @@
       const track = document.querySelector('.slides'), slides = [...track.children]
       const names = document.querySelectorAll('.tour nav a'), step = document.querySelector('.step')
       const [back, next] = step.children
-      let now, aim, rest
+      let now, aim, rest, loaded
       const start = slide => slide.offsetLeft - slides[0].offsetLeft
       function mark() {
         const gaps = slides.map(slide => Math.abs(start(slide) - track.scrollLeft))
         now = gaps.indexOf(Math.min(...gaps))
+        slides.forEach((slide, i) => slide.classList.toggle('now', i === now))
         names.forEach((name, i) => i === now ? name.setAttribute('aria-current', 'true') : name.removeAttribute('aria-current'))
         back.setAttribute('aria-disabled', now === 0)
         next.setAttribute('aria-disabled', now === slides.length - 1)
       }
+      // Once the track rests, the page follows: as high as the slide, its name in view, its place in the address.
+      function settle() {
+        track.style.height = ''
+        if (track.scrollWidth > track.clientWidth) track.style.height = `${slides[now].offsetHeight + track.offsetHeight - track.clientHeight + parseFloat(getComputedStyle(track).paddingBottom)}px`
+        centre(names[now])
+      }
+      function centre(name) {
+        const row = name.parentElement
+        row.scrollTo({ left: name.offsetLeft - row.offsetLeft - (row.clientWidth - name.offsetWidth) / 2, behavior: 'smooth' })
+      }
+      for (const name of names) name.addEventListener('focus', () => centre(name))
+      // The focus goes where the window goes, in the slides and in the names above them. Else Return opens a link nobody sees,
+      // and Tab starts at the first slide again.
+      function follow(slide) {
+        const chosen = document.activeElement
+        if (chosen.matches('.tour nav a')) names[slides.indexOf(slide)].focus({ preventScroll: true })
+        if (!track.contains(chosen) || slide.contains(chosen)) return
+        // Only as long as it has the focus. Else Safari draws a ring round the slide after a click on its name.
+        slide.tabIndex = -1
+        slide.addEventListener('blur', () => slide.removeAttribute('tabindex'), { once: true })
+        slide.focus({ preventScroll: true })
+      }
       function move(by) {
         aim = Math.max(0, Math.min(slides.length - 1, (aim ?? now) + by))
+        follow(slides[aim])
         track.scrollTo({ left: start(slides[aim]) })
       }
       track.addEventListener('scroll', () => {
         mark()
         clearTimeout(rest)
-        rest = setTimeout(() => aim = undefined, 150)
+        rest = setTimeout(() => {
+          aim = undefined
+          settle()
+          if (loaded && location.hash !== '#' + slides[now].id) history.replaceState(null, '', '#' + slides[now].id)
+          // Tab may have chosen something before the slide had its height. The browser then moved the slide, not the page.
+          track.scrollTo({ top: 0, behavior: 'instant' })
+          follow(slides[now])
+          const chosen = document.activeElement
+          if (!slides[now].contains(chosen) || !chosen.matches(':focus-visible')) return
+          const { top, bottom } = (chosen.labels?.[0] ?? chosen).getBoundingClientRect()
+          if (top < 0 || bottom > innerHeight) scrollBy({ top: (top + bottom - innerHeight) / 2 })
+        }, 150)
       }, { passive: true })
       addEventListener('resize', mark)
+      // Room around a switch would move the slide too.
+      for (const input of track.querySelectorAll('input')) input.style.scrollMargin = 0
+      // Tab goes on into the next slide, so that slide comes along.
+      track.addEventListener('focusin', event => {
+        const at = slides.findIndex(slide => slide.contains(event.target))
+        if (at < 0 || at === now) return
+        aim = at
+        requestAnimationFrame(() => track.scrollTo({ left: start(slides[at]) }))
+      })
       back.onclick = () => move(-1)
       next.onclick = () => move(1)
       addEventListener('keydown', event => {
@@ -245,13 +289,20 @@
       const linked = slides.find(slide => '#' + slide.id === location.hash)
       if (linked) track.scrollLeft = start(linked)
       step.hidden = false
+      track.classList.add('live')
       mark()
-      addEventListener('load', () => requestAnimationFrame(() => track.classList.add('loaded')))
+      // A picture that arrives and a window that changes both change a slide.
+      const sizes = new ResizeObserver(settle)
+      for (const slide of slides) sizes.observe(slide)
+      addEventListener('load', () => requestAnimationFrame(() => {
+        track.classList.add('loaded')
+        loaded = true
+      }))
     </script>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

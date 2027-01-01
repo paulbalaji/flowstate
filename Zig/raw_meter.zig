@@ -4,7 +4,7 @@ const raw = @import("raw_develop.zig");
 const geometry = @import("geometry.zig");
 const Settings = @import("develop.zig").Settings;
 const Linear = @import("sdr_profile.zig").Linear;
-const allocator = std.heap.page_allocator; // sg_raw_release frees it
+const allocator = @import("pages.zig").heap; // sg_raw_release frees it
 
 pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const Settings, sides: ?*const [4]f64, out: ?*?*raw.Prepared, size: ?*[2]usize) c_int {
     const src = source orelse return 1;
@@ -34,6 +34,9 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
     const y: usize = @intFromFloat(low[1]);
     const w = @as(usize, @intFromFloat(high[0])) - x;
     const h = @as(usize, @intFromFloat(high[1])) - y;
+    // Where it starts in the stored pixels. The picture of a reversed frame
+    // is turned after it is drawn.
+    const from = if (src.rotation == .half) [2]usize{ src.width - x - w, src.height - y - h } else [2]usize{ x, y };
 
     const pixels = allocator.alloc(Linear, w * h) catch return 5;
     const dst = allocator.create(raw.Prepared) catch {
@@ -41,6 +44,11 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
         return 5;
     };
     dst.* = src.*;
+    // It owns all it holds. A repaired photo borrows from the one before its
+    // repairs, which can be gone first.
+    dst.source = null;
+    dst.stages = null;
+    dst.colour.buffer = null;
     dst.width = w;
     dst.height = h;
     // The area must use the response of the entire picture.
@@ -59,18 +67,18 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
         allocator.destroy(dst);
         return 5;
     };
+    dst.colour.area = src.colour.area.part(allocator, .{ src.width, src.height }, from, .{ w, h }) catch {
+        dst.colour.area = &@import("rebuilt_area.zig").none;
+        raw.sg_raw_release(dst);
+        return 5;
+    };
     if (dst.model == .iphone) {
         const p = &dst.model.iphone.placement;
         p.width = src.width;
         p.height = src.height;
-        p.left = if (src.rotation == .half) src.width - x - w else x;
-        p.top = if (src.rotation == .half) src.height - y - h else y;
+        p.left, p.top = from;
     }
-    // The picture of a reversed frame is turned after it is drawn.
-    for (0..h) |row| {
-        const from = if (src.rotation == .half) (src.height - y - h + row) * src.width + src.width - x - w else (y + row) * src.width + x;
-        @memcpy(pixels[row * w ..][0..w], src.colour.averages[from..][0..w]);
-    }
+    for (0..h) |row| @memcpy(pixels[row * w ..][0..w], src.colour.averages[(from[1] + row) * src.width + from[0] ..][0..w]);
     // One table serves every step of a search. A new one is blank, so skip
     // the first render's clearing of 34 MB.
     dst.cube = @import("raw_preview.zig").Cube.create() catch null;

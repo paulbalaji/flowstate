@@ -80,7 +80,8 @@
         <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move the outline</dd></div>
         <div><dt><kbd>Return</kbd></dt><dd>Swap with the first</dd></div>
         <div><dt><kbd>K</kbd></dt><dd>Move one photo alone</dd></div>
-        <div><dt><kbd>⇧</kbd> <kbd>←</kbd></dt><dd>Pan with the arrows</dd></div>
+        <div><dt><kbd>⇧</kbd> and an arrow</dt><dd>Pan when zoomed in</dd></div>
+        <div><dt><kbd>B</kbd></dt><dd>Add to target collection</dd></div>
         <div><dt><kbd>G</kbd></dt><dd>Back to Grid</dd></div>
       </dl>
     </section>
@@ -88,18 +89,26 @@
     <section class="prose" id="loupe" aria-labelledby="loupe-title">
       <h2 id="loupe-title">Go through the shoot in Loupe</h2>
       <div>
-        <p>Press E to see one photo at a time. At Fit, Loupe prepares the next two photos and the previous one while you browse. At 100% or 200%, it can prepare two ahead on Macs with at least 16 GB of memory.</p>
-        <p>From 0.8.0, the next part of an edited photo is usually sharp at once when you move around at 100%. This needs 16 GB of memory, and a gradient is fine. With Brush or Subject masks it needs 24 GB.</p>
+        <p>Press E to see one photo at a time. At Fit, Loupe prepares the next two photos and the previous one while you browse. At 100% or 200%, it can prepare two ahead on Macs with at least 16&nbsp;GB of memory.</p>
+        <p>When you move around at 100%, the next part of an edited photo is usually sharp at once. This needs 16&nbsp;GB of memory if the photo has no masks or only gradient masks. With Brush or Subject masks it needs 24&nbsp;GB.</p>
         <p>On an unedited RAW, <strong>Camera preview</strong> means you’re seeing the camera’s own picture and colours.</p>
         <p>During Add or Copy, you can compare photos as soon as they’re ready.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="target" aria-labelledby="target-title">
+      <h2 id="target-title">Collect your favourites</h2>
+      <div>
+        <p>Right-click the collection you want to use and choose <strong>Set as Target Collection</strong> (B). Select your favourites in any folder and press B to add them.</p>
+        <p>Pressing B again won’t remove them.</p>
       </div>
     </section>
 
     <section class="prose" id="limits" aria-labelledby="limits-title">
       <h2 id="limits-title">No sharpness score</h2>
       <div>
-        <p>We removed the sharpness score in 0.3.0. flowstate doesn’t rank frames or mark the sharpest one.</p>
-        <p>You can <a href="/features/stacks/">stack a burst</a> and compare the shots to pick your favourite. To compare two edits of the same photo, press Y in Develop.</p>
+        <p>flowstate doesn’t score sharpness, rank frames or mark the sharpest one.</p>
+        <p>You can <a href="/features/stacks/">stack a burst</a> and compare the shots to pick your favourite. To compare two finished edits of one photo, press ⌘' to make a virtual copy and edit the copy. Then select both in Grid and press C. Y in Develop shows the photo before and after your current edit.</p>
       </div>
     </section>
 
@@ -108,13 +117,13 @@
       <ul>
         <li><strong><a href="/features/stacks/">Stack bursts</a></strong> Pick your favourite frame.</li>
         <li><strong><a href="/features/import/">Import a shoot</a></strong> From the card to the first rating.</li>
-        <li><strong><a href="/shortcuts/">All shortcuts</a></strong> Every key in Library and Develop.</li>
+        <li><strong><a href="/shortcuts/">All shortcuts</a></strong> Keys for Library and Develop.</li>
       </ul>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

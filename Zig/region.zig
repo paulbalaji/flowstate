@@ -11,7 +11,7 @@ const preview = @import("preview.zig");
 const noise = @import("noise.zig");
 const allocator = std.heap.page_allocator;
 const Pixel = [4]u16;
-const Size = [2]usize;
+pub const Size = [2]usize;
 
 pub const Rect = extern struct {
     x: usize = 0,
@@ -108,7 +108,7 @@ pub const Rect = extern struct {
 // Keep at most one developed original. No borrowed settings, curve
 // points or camera pointers survive a call. Keep the whole-photo noise
 // estimate too, since the next section may lie far from the sample grid.
-const Scene = extern struct {
+pub const Scene = extern struct {
     pixels: ?[*]f32 = null,
     rect: Rect = .{ .width = 0, .height = 0 },
     floor: f32 = 0,
@@ -205,7 +205,7 @@ pub const Original = union(enum) {
                 // A spatial response needs the sensor index, even for a
                 // narrow section or the sparse noise grid. Repacking the
                 // samples first would restart the map at every section.
-                if (job.start != null) {
+                if (job.start != null or job.codes.headroom() != 1) {
                     for (0..pic.height) |j| {
                         const y = coordinate(j, size[1], pic.origin[1], grid);
                         for (pic.rows(j, j + 1), 0..) |*pixel, i| {

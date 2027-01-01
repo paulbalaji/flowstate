@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>The same +50 twice, as two bars of different length: the mask's is longer</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+<text x="20" y="170" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-weight="600" font-size="190" letter-spacing="-9" fill="#cfcfcf">+50</text>
+
+<rect x="24" y="226" width="417" height="62" fill="#8f8f8f"/>
+<rect x="24" y="312" width="552" height="62" fill="#f01d10"/>
+</svg>

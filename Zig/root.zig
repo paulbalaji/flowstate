@@ -40,4 +40,5 @@ test {
     _ = @import("clean.zig");
     _ = @import("clean_mix.zig");
     _ = @import("colour_difference.zig");
+    _ = @import("stale.zig");
 }

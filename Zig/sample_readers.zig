@@ -12,6 +12,7 @@ const raw = @import("raw_develop.zig");
 const bayer = @import("bayer.zig");
 const Mosaic = @import("mosaic.zig").Mosaic;
 const Grid = @import("raw_shadows.zig").Grid;
+const rebuilt = @import("rebuilt_area.zig");
 const measured = @import("camera_profiles.zig");
 const noise = @import("raw_noise.zig");
 const sdr = @import("sdr_profile.zig");
@@ -267,14 +268,14 @@ test "the meter counts rebuilt light as sensor white, green by green" {
         a[1] = .{ .stored = 65535 };
         b[1] = Scale.rebuilt.close(240000);
     };
-    const a = try tone.estimate(allocator, pair.plain, .{}, w);
-    const b = try tone.estimate(allocator, pair.bent, .rebuilt, w);
+    const a = try tone.estimate(allocator, pair.plain, .{}, w, 65535);
+    const b = try tone.estimate(allocator, pair.bent, .rebuilt, w, 65535);
     try t.expectApproxEqAbs(a.pivot_ev, b.pivot_ev, 1e-3);
     try t.expectApproxEqAbs(a.bright, b.bright, 1e-4);
     try t.expectApproxEqAbs(a.dark, b.dark, 1e-4);
     if (metal and gpu.sg_metal_available()) for ([_][]const Camera{ pair.plain, pair.bent }, [_]Scale{ .{}, .rebuilt }) |pixels, scale| {
         var buffer: ?*gpu.CameraBuffer = null;
-        const c = try gpu.meterCamera(&buffer, pixels, scale, w);
+        const c = try gpu.meterCamera(&buffer, pixels, scale, w, 65535);
         defer buffer.?.release();
         try t.expectApproxEqAbs(a.pivot_ev, c.pivot_ev, 1e-3);
         try t.expectApproxEqAbs(a.bright, c.bright, 1e-4);
@@ -302,8 +303,8 @@ test "noise is measured on light" {
     try bayer.demosaic(b, pair.bent);
     for ([_][2]?noise.Model{
         .{ noise.estimate(a), noise.estimate(b) },
-        .{ noise.estimateMosaic(a), noise.estimateMosaic(b) },
-        .{ noise.measure(a, pair.plain), noise.measure(b, pair.bent) },
+        .{ try noise.estimateMosaic(a), try noise.estimateMosaic(b) },
+        .{ try noise.measure(a, pair.plain), try noise.measure(b, pair.bent) },
         .{ noise.estimateCamera(pair.plain, w, .{}), noise.estimateCamera(pair.bent, w, .rebuilt) },
     }) |models| {
         const plain = models[0].?.variance(@splat(0.7));
@@ -324,7 +325,7 @@ test "Colour Noise reads and writes light, on the processor and in Metal" {
         frame.chroma_calibration = try raw.colourCalibration(&frame);
         if (i >= 2) {
             if (!metal or !gpu.sg_metal_available()) break;
-            frame.meter = try gpu.meterCamera(&frame.colour.buffer, frame.colour.storage, frame.colour.scale, w);
+            frame.meter = try gpu.meterCamera(&frame.colour.buffer, frame.colour.storage, frame.colour.scale, w, 65535);
         }
         defer if (frame.colour.buffer) |buffer| buffer.release();
         try t.expectEqual(0, raw.sg_raw_colour(&frame, 60, 50, 50, &results[i]));
@@ -353,7 +354,7 @@ test "Fit averages light and leaves the noise of rebuilt sites out" {
             defer for (small) |result| raw.sg_raw_release(result);
             for (&small, 0..) |*out, i| {
                 var frame = pair.frame(i == 1);
-                if (device == 1) frame.meter = try gpu.meterCamera(&frame.colour.buffer, frame.colour.storage, frame.colour.scale, w);
+                if (device == 1) frame.meter = try gpu.meterCamera(&frame.colour.buffer, frame.colour.storage, frame.colour.scale, w, 65535);
                 defer if (frame.colour.buffer) |buffer| buffer.release();
                 try t.expectEqual(0, raw.sg_raw_reduce(&frame, w / 3, h / 3, out));
                 try t.expectEqual(i == 1, out.*.?.colour.scale.headroom() == 4);
@@ -469,14 +470,21 @@ test "rebuilt highlights keep their colour where cut off ones fade to grey" {
     // A warm lamp at twice sensor white and white paper beside it.
     const lamp = @Vector(3, u32){ 78642, 131070, 57344 };
     const paper = @Vector(3, u32){ 52428, 104856, 65535 };
+    // Clipped warm light far from both, which interpolation lifted a little.
+    const warm = @Vector(3, u32){ 65535, 69000, 40960 };
+    var sites: rebuilt.Sites = undefined;
+    for (&sites, 0..) |*site, i| site.* = i % rebuilt.side < rebuilt.side / 2;
+    var area: rebuilt.Area = undefined;
+    area.around(&sites);
+    var faded: [2][3]f32 = undefined;
     for ([_]Scale{ .{}, .rebuilt }) |scale| {
         const samples = try allocator.alloc(Camera, w * h);
         defer allocator.free(samples);
-        for (samples, 0..) |*p, i| p.* = scale.closeRgb(@min(if (i % w < w / 2) lamp else paper, @as(@Vector(3, u32), @splat(scale.limit()))));
+        for (samples, 0..) |*p, i| p.* = scale.closeRgb(@min(if (i / w < 4 and i % w >= w - 4) warm else if (i % w < w / 2) lamp else paper, @as(@Vector(3, u32), @splat(scale.limit()))));
         const frame = raw.Prepared{
             .model = .{ .a7iv = .compressed },
             .camera_profile = measured.a7iv,
-            .colour = .{ .storage = samples, .scale = scale },
+            .colour = .{ .storage = samples, .scale = scale, .area = &area },
             .width = w,
             .height = h,
             .neutral = neutral,
@@ -494,17 +502,128 @@ test "rebuilt highlights keep their colour where cut off ones fade to grey" {
             const b = picture[h / 2 * w + w - 8];
             const colour = 1 - @min(a[0], a[1], a[2]) / @max(a[0], a[1], a[2]);
             if (scale.headroom() == 1) try t.expect(colour < 0.01) else try t.expect(colour > 0.1);
+            // It looks as it does in a photo without the lamp.
+            const c = picture[2 * w + w - 2];
+            if (scale.headroom() == 1) faded[i] = c else for (c, faded[i]) |v, before| try t.expectApproxEqAbs(before, v, 1e-4);
             try t.expectApproxEqAbs(1, @min(b[0], b[1], b[2]) / @max(b[0], b[1], b[2]), 0.01);
         }
     }
 }
 
-test "a saved preview keeps light above white and its scale" {
+test "the eyedropper cuts and fades light where the whole photo does" {
+    const w = 128;
+    const h = 96;
+    const size = 16;
+    // A rebuilt lamp in one corner, clipped warm light nobody rebuilt in the
+    // opposite one and grey light below white between them.
+    const lamp = sdr.Linear{ 78642, 131070, 57344 };
+    const grey = sdr.Linear{ 12000, 24000, 15000 };
+    const warm = sdr.Linear{ 65535, 69000, 40960 };
+    var sites: rebuilt.Sites = undefined;
+    for (&sites, 0..) |*site, i| site.* = i % rebuilt.side < rebuilt.side / 4 and i / rebuilt.side < rebuilt.side / 4;
+    var corner: rebuilt.Area = undefined;
+    corner.around(&sites);
+    const everywhere = rebuilt.Area{ .cells = @splat(255) };
+    var light: [w * h]sdr.Linear = undefined;
+    for (&light, 0..) |*p, i| p.* = if (i % w < w / 4 and i / w < h / 4) lamp else if (i % w >= 3 * w / 4 and i / w >= 3 * h / 4) warm else grey;
+    const settings = raw.Settings{ .exposure_ev = -1.5 };
+    // Where the same is true of the whole photo, its part needs no map.
+    for ([_]*const rebuilt.Area{ &rebuilt.none, &everywhere, &corner }, 0..) |area, map| for ([_]@import("raw_rotation.zig").Rotation{ .none, .half }) |rotation| {
+        const src = raw.Prepared{ .model = .{ .a7iv = .compressed }, .camera_profile = measured.a7iv, .input = .{ .built_in = true }, .reduced = true, .rotation = rotation, .width = w, .height = h, .neutral = neutral, .baseline = 0, .colour = .{ .averages = &light, .scale = .rebuilt, .area = area } };
+        var whole: [w * h]sdr.Linear = undefined;
+        try t.expectEqual(0, raw.sg_raw_profile_linear(&src, 1, &whole, 3 * w * h, &settings));
+        for ([_][2]usize{ .{ 4, 4 }, .{ 50, 30 }, .{ 108, 76 } }) |place| {
+            const x, const y = place;
+            const sides = [4]f64{ @as(f64, @floatFromInt(x)) / w, @as(f64, @floatFromInt(y)) / h, @as(f64, @floatFromInt(x + size)) / w, @as(f64, @floatFromInt(y + size)) / h };
+            var spot: ?*raw.Prepared = null;
+            var got: [2]usize = undefined;
+            try t.expectEqual(0, @import("raw_meter.zig").sg_raw_meter_area(&src, &.{}, &sides, &spot, &got));
+            defer raw.sg_raw_release(spot);
+            try t.expectEqual([2]usize{ size, size }, got);
+            var picture: [size * size]sdr.Linear = undefined;
+            try t.expectEqual(0, raw.sg_raw_profile_linear(spot.?, 1, &picture, 3 * picture.len, &settings));
+            for (picture, 0..) |p, i| for (whole[(y + i / size) * w + x + i % size], p) |a, b| {
+                errdefer std.debug.print("map {d}, {t}, at {d},{d}: {any} in the photo, {any} under the eyedropper\n", .{ map, rotation, x, y, whole[(y + i / size) * w + x + i % size], p });
+                try t.expectApproxEqAbs(a, b, 1e-4);
+            };
+        }
+    };
+}
+
+test "a rebuilt lamp keeps its light at Exposure -2 in Fit, a section and export" {
+    if (!metal or !gpu.sg_metal_available()) return error.SkipZigTest;
+    const region = @import("region.zig");
+    const w = 128;
+    const h = 384;
+    const samples = try allocator.alloc(Camera, w * h + 1);
+    defer allocator.free(samples);
+    // The same codes on both sides. Only the map says where light above
+    // white is real. Turn the lamp into the second export band.
+    @memset(samples, Scale.rebuilt.closeRgb(.{ 78642, 131070, 57344 }));
+    var area = rebuilt.Area{};
+    for (&area.cells, 0..) |*cell, i| {
+        if (i % rebuilt.side >= 96 and i / rebuilt.side >= 64) cell.* = 255;
+    }
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = measured.a7iv,
+        .colour = .{ .storage = samples[0 .. w * h], .scale = .rebuilt, .area = &area },
+        .width = w,
+        .height = h,
+        .rotation = .right,
+        .neutral = neutral,
+        .baseline = 0,
+        .input = .{ .built_in = true },
+    };
+    const settings = raw.Settings{ .exposure_ev = -2 };
+    const cpu = try allocator.alloc(sdr.Linear, w * h);
+    defer allocator.free(cpu);
+    try t.expectEqual(0, raw.sg_raw_profile_linear(&frame, 1, cpu.ptr, cpu.len * 3, &settings));
+    var reduced: ?*raw.Prepared = null;
+    try t.expectEqual(0, raw.sg_raw_reduce(&frame, w, h, &reduced));
+    defer raw.sg_raw_release(reduced);
+    var input: [*]f32 = undefined;
+    const fit = gpu.sg_preview_prepare(w, h, h, &.{ .frame = reduced }, &input) orelse return error.Metal;
+    defer gpu.sg_preview_release(fit);
+    var seconds: f64 = undefined;
+    const whole = gpu.sg_preview_render(fit, &settings, &seconds) orelse return error.Metal;
+    const output = try allocator.alloc([4]u16, w * h);
+    defer allocator.free(output);
+    try t.expect(gpu.nativeAvailable(&frame));
+    try t.expectEqual(0, raw.sg_raw_profile(&frame, 1, output.ptr, w, h, &settings));
+    const rect = region.Rect{ .x = 24, .y = 272, .width = 64, .height = 48 };
+    var patch: [rect.width * rect.height][4]u16 = undefined;
+    // Shift by one identical sample to exercise the CPU section on a Mac.
+    var offset = frame;
+    offset.colour.storage = samples[1..];
+    var portable: @TypeOf(patch) = undefined;
+    try t.expect(!gpu.nativeAvailable(&offset));
+    try t.expectEqual(0, region.sg_native_region(&offset, &settings, null, null, w, h, rect, &portable, null, null));
+    try t.expectEqual(0, region.sg_native_region(&frame, &settings, null, null, w, h, rect, &patch, null, null));
+    const live = gpu.sg_preview_region(&frame, rect) orelse return error.Metal;
+    defer gpu.sg_preview_release(live);
+    const drag = gpu.sg_preview_render(live, &settings, &seconds) orelse return error.Metal;
+    const full = region.Rect{ .width = w, .height = h };
+    const views = [_][]const [4]u16{ whole[0 .. w * h], output, &patch, drag[0..patch.len], &portable };
+    var most: [views.len]u16 = @splat(0);
+    for (views, [_]region.Rect{ full, full, rect, rect, rect }, &most) |view, r, *diff| {
+        for (view, 0..) |pixel, i| {
+            const expected = cpu[(r.y + i / r.width) * w + r.x + i % r.width];
+            for (pixel, sdr.deliveryCodes(expected, true)) |a, b| diff.* = @max(diff.*, @max(a, b) - @min(a, b));
+        }
+    }
+    std.debug.print("maximum 16-bit error (Fit, export, section, drag, CPU section) {any} ", .{most});
+    for (most) |diff| try t.expect(diff <= 1);
+}
+
+test "a saved preview keeps light above white, its scale and where it was rebuilt" {
     const file = @import("raw_preview_file.zig");
     const averages = try allocator.alloc(sdr.Linear, 2048 * 2);
     defer allocator.free(averages);
     for (averages, 0..) |*pixel, i| pixel.* = .{ @floatFromInt(64 * i), @floatFromInt(4 * 65535 - 64 * i), 0 };
-    var frame = raw.Prepared{ .model = .zr, .input = .{ .built_in = true }, .reduced = true, .width = 2048, .height = 2, .neutral = neutral, .baseline = 0, .colour = .{ .averages = averages, .scale = .rebuilt } };
+    var area = rebuilt.Area{};
+    for (&area.cells, 0..) |*v, i| v.* = @truncate(7 * i);
+    var frame = raw.Prepared{ .model = .zr, .input = .{ .built_in = true }, .reduced = true, .width = 2048, .height = 2, .neutral = neutral, .baseline = 0, .colour = .{ .averages = averages, .scale = .rebuilt, .area = &area } };
     const bytes = try allocator.alloc(u8, file.sg_raw_store(&frame, 4096, 4, null, 0));
     defer allocator.free(bytes);
     try t.expectEqual(bytes.len, file.sg_raw_store(&frame, 4096, 4, bytes.ptr, bytes.len));
@@ -512,6 +631,7 @@ test "a saved preview keeps light above white and its scale" {
     const stored = file.sg_raw_restore(bytes.ptr, bytes.len, &dims) orelse return error.InvalidFrame;
     defer raw.sg_raw_release(stored);
     try t.expectEqual(Scale.rebuilt, stored.colour.scale);
+    try t.expectEqual(area, stored.colour.area.*);
     for (averages, stored.colour.averages) |a, b| for (a, b) |x, y| try t.expectApproxEqAbs(x, y, 16);
 }
 

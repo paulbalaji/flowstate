@@ -8,7 +8,7 @@ const apple = @import("iphone_import.zig");
 const sdr = @import("sdr_profile.zig");
 const wb = @import("dcp_neutral.zig");
 const Camera = [3]u16;
-const allocator = std.heap.page_allocator;
+const allocator = @import("pages.zig").heap;
 
 pub const Calibration = struct {
     model: []const u8,

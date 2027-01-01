@@ -33,7 +33,8 @@ extension Checks {
 
         guard let stamp = try FileStamp(source) else { throw Failure("Missing original after Add") }
         let fresh = OriginalAudit(cache: cache, receipts: [source: (stamp, master.digest)])
-        try expect(await fresh.intact(rows) == [source: stamp],
+        let checked = await fresh.checked(rows)
+        try expect(checked[source]?.stamp == stamp && checked[source]?.intact == true && checked[twin]?.intact == nil,
                    "Import recognises a just-added original before the first audit finishes")
 
         try expect(try await OriginalAudit(cache: cache).review(rows).issues.isEmpty,
@@ -44,7 +45,7 @@ extension Checks {
         try expect(!contents.contains(source.lastPathComponent) && !contents.contains(twin.lastPathComponent),
                    "persistent verification cache omits original filenames")
         try changed.write(to: source, options: .atomic)
-        try expect(await fresh.intact([master]).isEmpty, "a receipt cannot hide a replaced original")
+        try expect(await fresh.checked([master])[source]?.intact == nil, "a receipt cannot hide a replaced original")
         let expected: [URL: OriginalIssue] = [source: .changed]
         try expect(try await OriginalAudit(cache: cache).review(rows).issues == expected,
                    "reopened audit detects a same-length replacement once for master and version")
@@ -275,12 +276,15 @@ extension Checks {
         }
         let recovered = try await FolderRecovery.scan([family[0]], candidates: [target], project: db.load())
         try expect(recovered.first?.canReconnect == true, "Locate recognises a new time after a DNG metadata edit")
+        // Nobody has read this RAW’s pixels yet, and the new metadata doesn’t change that.
+        try db.save([family[0]], unread: family[0].digest)
         let rejoined = try await db.relink(family[0], to: target)
         let reopened = try db.load().filter { $0.url == target }
         let accepted = SHA256.hash(data: noon).map { String(format: "%02x", $0) }.joined()
         try expect(rejoined.count == 2 && reopened.count == 2 && (rejoined + reopened).allSatisfy {
             $0.digest == accepted && $0.capture == photo.capture
         }, "Locate accepts the verified DNG rewrite for both versions without changing Reset")
+        try expect(try db.unreadOriginals() == [accepted: ""], "a RAW that nobody has read yet stays unread after Locate")
         // Remove DateTimeOriginal from the fixture's four-entry EXIF directory.
         var undated = noon
         guard let tag = undated.range(of: Data([3, 0x90, 2, 0, 20, 0, 0, 0])) else { throw Failure("Missing EXIF date") }

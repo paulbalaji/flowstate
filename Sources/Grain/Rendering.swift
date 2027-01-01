@@ -54,7 +54,7 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 10, in 0.16.0. Clipped colours are rebuilt on every Bayer mosaic.
         // A project cannot tell offline whether anything in a photo clipped.
         { photo, _ in photo.isRaw && photo.format != "RAF" },
-        // 11, in 0.16.0. Noise works on the mosaic, before the profile.
+        // 11, in 0.17.0. Noise works on the mosaic, before the profile.
         // The Leica Q3 cuts noise off at zero at its highest ISOs, which no longer counts as dead pixels.
         { photo, _ in
             guard photo.isRaw, photo.format != "RAF" else { return false }

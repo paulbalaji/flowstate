@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A detail score gave the noisiest picture 100 and the clean one about a quarter of that. One control shows why.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-31T00:10:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:21:00Z">
+  <meta property="article:section" content="How we test">
+  <meta property="article:tag" content="0.12.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/our-score-was-counting-the-noise/">
+  <meta property="og:title" content="Our score loved the trial. It was counting the noise · flowstate">
+  <meta property="og:description" content="A detail score gave the noisiest picture 100 and the clean one about a quarter of that. One control shows why.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/our-score-was-counting-the-noise/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Our score loved the trial. It was counting the noise, Testing. A detail score gave the noisiest picture 100 and the clean one about a quarter of that. One control shows why. A clean picture with a score of 24 and a noisy one with a score of 100">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A detail score gave the noisiest picture 100 and the clean one about a quarter of that. One control shows why.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Our score loved the trial. It was counting the noise · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/our-score-was-counting-the-noise/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-31T00:10:00Z">31 December 2026</time>, <a href="/blog/0-12-0/">0.12.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#where-should-we-look-for-detail">Where should we look for detail?</a></li>
+            <li><a href="#which-edges-get-picked">Which edges get picked?</a></li>
+            <li><a href="#what-if-we-pick-the-edges-in-a-different-picture">What if we pick the edges in a different picture?</a></li>
+            <li><a href="#would-that-change-which-filter-won">Would that change which filter won?</a></li>
+            <li><a href="#what-would-make-us-try-it-again">What would make us try it again?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Our score loved the trial. It was counting the noise</h1>
+        <p class="line">A detail score gave the noisiest picture 100 and the clean one about a quarter of that. One control shows why.</p>
+      </div>
+      <!-- story -->
+<p>We gave our detail score a patch of flat grey. Leave all the noise in and you get 100. Take it all out and you get 0. There wasn’t any detail to lose.</p>
+<p>We’d used that score to compare two noise filters: the one in the app and one we were trying out, the trial. An automated blind comparison of the two came to a clear decision 67 times, and the score preferred the trial in every one of them. The comparison went against the trial 39 times and for it 28 times, with another 65 ties. We didn’t ship it.</p>
+
+<h2 id="where-should-we-look-for-detail">Where should we look for detail?</h2>
+<p>We wanted to know how much contrast an edge lost when we took noise out of a photo. We only needed the picture before and after filtering. Here’s the calculation we used on brightness values in 8-bit steps.</p>
+<ol>
+<li>Take the picture before filtering. Leave out eight rows at the top and bottom and five columns on either side. At each remaining pixel, subtract its left neighbour from its right.</li>
+<li>Call it an edge if that difference is more than 28 steps, keeps its sign and stays above 10 over the three rows above and below, and has a standard deviation over those seven rows of less than 32% of the size of the central difference. That’s meant to find lines and reject single specks.</li>
+<li>At those places, add up the same difference in the filtered picture, signed the way the edge goes.</li>
+<li>Turn the picture on its side and repeat. Add the two directions together, divide the total by the same total from the unfiltered picture, and report it as a percentage.</li>
+</ol>
+<p>A score of 100 means the edges have as much contrast in total as they did before filtering. At 60 we’ve lost 40%. We can do that on any photo without ever seeing a clean copy.</p>
+
+<h2 id="which-edges-get-picked">Which edges get picked?</h2>
+<p>Take an edge just short of 28 steps. If the noise happens to push the difference up it can get through the first cut. Push it down and it can’t. We’ve given ourselves a set of edges where the noise tends to help the contrast.</p>
+<p>Now take just the noise out. We’ve removed some of the contrast that got those pixels picked in the first place. Leave some noise behind and we get credit for keeping detail.</p>
+<figure class="own" id="noisy">
+<style>
+#noisy canvas { display: block; width: 100%; max-width: 24rem; height: auto; image-rendering: pixelated }
+#noisy .noisy-pair > div > button { margin-block: .5rem }
+#noisy label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.5rem; color: var(--bright) }
+#noisy label.noisy-wide { display: block; min-height: 0; margin: var(--half) 0 0 }
+#noisy fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
+#noisy p { font-variant-numeric: tabular-nums; }
+#noisy [hidden] { display: none !important }
+@media (min-width: 48rem) {
+  #noisy .noisy-pair { display: grid; grid-template-columns: 18rem minmax(0, 1fr); gap: 0 1.5rem; align-items: start }
+  #noisy canvas { max-width: 18rem; margin-top: .375rem }
+  #noisy .noisy-pair label.noisy-wide { margin-top: 0 }
+}
+</style>
+<div class="noisy-pair">
+<canvas id="noisy-picture" width="96" height="96" role="img" aria-label="The chosen scene with the noise that is left. Strands is five dark lines on a grey ramp" aria-describedby="noisy-say" hidden></canvas>
+<div>
+<label class="noisy-wide" for="noisy-left" hidden>Noise left in the picture: <output id="noisy-out" for="noisy-left">50%</output></label>
+<input id="noisy-left" type="range" min="0" max="100" step="5" value="50" hidden>
+<fieldset aria-label="Scene" hidden>
+<label><input type="radio" name="noisy-scene" value="strands" checked> Strands</label>
+<label><input type="radio" name="noisy-scene" value="flat"> Flat grey</label>
+</fieldset>
+<label hidden><input type="checkbox" id="noisy-other"> Pick the edges in a second picture with other noise</label>
+<button type="button" id="noisy-new" hidden>New noise</button>
+<p data-longest="Strands, edges picked under other noise, with 65% of the noise left: score 62 of 100. The clean picture scores 62, the one with all the noise 61. Distance from the clean picture: 10.4 steps." id="noisy-say" role="status">Strands, with 50% of the noise left: score 82 of 100. The clean picture scores 63, the one with all the noise 100. Distance from the clean picture: 8 steps.</p>
+</div>
+</div>
+<figcaption>A made-up patch of 96 by 96 pixels with made-up noise of 16 steps, and the score computed in your browser by the four steps above. <span class="play">Take the noise out and watch the score fall. Then pick the edges in a second picture and do it again.</span></figcaption>
+<script>
+{
+  const size = 96
+  const random = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
+  const mirror = i => i < 0 ? -i : i >= size ? 2 * size - 2 - i : i
+  // Noise as in our rebuild: white noise plus its 3 by 3 average, scaled to the strength asked for.
+  const noise = (seed, strength) => {
+    const next = random(seed), white = new Float64Array(size * size), out = new Float64Array(size * size)
+    for (let i = 0; i < white.length; i++) white[i] = Math.sqrt(-2 * Math.log(1 - next())) * Math.cos(2 * Math.PI * next())
+    let sum = 0, squares = 0
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      let near = 0
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) near += white[mirror(y + j) * size + mirror(x + i)]
+      const value = white[y * size + x] * .6 + near / 9 * 1.2
+      out[y * size + x] = value; sum += value; squares += value * value
+    }
+    const mean = sum / out.length, spread = Math.sqrt(squares / out.length - mean * mean)
+    return out.map(value => value * strength / spread)
+  }
+  // A made-up scene: a flat field, a soft ramp, and strands of different width and contrast.
+  const scene = () => {
+    const out = new Float64Array(size * size)
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      let value = 96 + 40 * x / size
+      if (y > 30) for (const [slope, start, width, depth] of [[.35, 10, 2, 44], [.2, 26, 1.2, 30], [-.15, 52, 3, 52], [.5, 60, 1, 24], [-.4, 88, 1.6, 36]]) {
+        const away = Math.abs(x - start - slope * (y - 30))
+        if (away < width + 1) value -= depth * Math.min(1, width + 1 - away)
+      }
+      out[y * size + x] = value
+    }
+    return out
+  }
+  // The score. Edges are picked in `picked`, and counted in `shown`.
+  const score = (picked, shown) => {
+    let kept = 0, all = 0
+    for (const turned of [false, true]) {
+      const at = (picture, row, column) => turned ? picture[column * size + row] : picture[row * size + column]
+      const step = (picture, row, column) => at(picture, row, column + 1) - at(picture, row, column - 1)
+      for (let row = 8; row < size - 8; row++) for (let column = 5; column < size - 5; column++) {
+        const edge = step(picked, row, column), sign = Math.sign(edge)
+        if (Math.abs(edge) <= 28) continue
+        let least = Infinity, sum = 0, squares = 0
+        for (let j = -3; j <= 3; j++) { const other = step(picked, row + j, column); least = Math.min(least, other * sign); sum += other; squares += other * other }
+        if (least <= 10 || Math.sqrt(Math.max(0, squares / 7 - (sum / 7) ** 2)) >= .32 * Math.abs(edge)) continue
+        all += Math.abs(edge); kept += sign * step(shown, row, column)
+      }
+    }
+    return 100 * kept / Math.max(all, 1)
+  }
+  const figure = document.getElementById('noisy'), canvas = document.getElementById('noisy-picture'), left = document.getElementById('noisy-left')
+  const other = document.getElementById('noisy-other'), scenes = [...figure.querySelectorAll('[name=noisy-scene]')], strands = scene(), flat = new Float64Array(size * size).fill(125)
+  let seed = 11, own = noise(seed, 16), second = noise(seed + 1, 16)
+  const show = () => {
+    const isFlat = scenes[1].checked, clean = isFlat ? flat : strands, share = left.value / 100
+    const mix = (grain, part) => clean.map((value, i) => value + part * grain[i])
+    const picked = mix(other.checked ? second : own, 1), result = part => Math.round(score(picked, mix(own, part)))
+    const shown = mix(own, share), pixels = canvas.getContext('2d').createImageData(size, size)
+    for (let i = 0; i < shown.length; i++) { const value = Math.max(0, Math.min(255, Math.round(shown[i]))); pixels.data.set([value, value, value, 255], i * 4) }
+    canvas.getContext('2d').putImageData(pixels, 0, 0)
+    document.getElementById('noisy-out').textContent = left.value + '%'
+    document.getElementById('noisy-say').textContent = (isFlat ? 'Flat grey' : 'Strands') + (other.checked ? ', edges picked under other noise' : '') + ', with ' + left.value + '% of the noise left: score ' + result(share) + ' of 100. The clean picture scores ' + result(0) + ', the one with all the noise ' + result(1) + '. Distance from the clean picture: ' + (share * 16).toFixed(share * 16 % 1 ? 1 : 0) + ' steps.'
+  }
+  document.getElementById('noisy-new').addEventListener('click', () => { seed += 2; own = noise(seed, 16); second = noise(seed + 1, 16); show() })
+  for (const control of [left, other, ...scenes]) control.addEventListener(control === left ? 'input' : 'change', show)
+  for (const hidden of figure.querySelectorAll('[hidden]')) hidden.hidden = false
+  show()
+}
+</script>
+</figure>
+<p>Try the flat grey. Every edge we found there came from the noise.</p>
+<p>Now switch back to Strands and pick the edges in a second picture. On a patch this small the score wanders. Over 21 draws of noise it ended between 8 points lower and 8 higher with all the noise left than with none, 0.6 higher on average. If the same noise picks the edges and gets scored, it climbs by about 37.</p>
+
+<h2 id="what-if-we-pick-the-edges-in-a-different-picture">What if we pick the edges in a different picture?</h2>
+<p>Later on 31 December we repeated the experiment for this post on eight CC0 scenes from <a href="https://doi.org/10.14428/DVN/DEQCIM">RawNIND</a>. We took a clean frame of each and made three draws of noise at each of three strengths. We didn’t even need a filter. We could put back 0, 25, 50, 75 or 100% of the noise and leave every detail of the original alone.</p>
+<figure class="toggle pixels" style="--across: 224">
+<div><p>Clean, 12</p><img src="/blog/our-score-was-counting-the-noise/fur-clean.png" width="672" height="672" alt="Fur of a stuffed animal, every hair clean"></div>
+<div><p>Half the noise, 56</p><img src="/blog/our-score-was-counting-the-noise/fur-half-the-noise.png" width="672" height="672" alt="The same fur with a light grain over it"></div>
+<div><p>All the noise, 100</p><img data-card src="/blog/our-score-was-counting-the-noise/fur-all-the-noise.png" width="672" height="672" alt="The same fur with heavy grain between the hairs"></div>
+<figcaption>One of the eight scenes, enlarged, with its score. The noise is made up, with a fixed seed. <cite>Photo: Benoit Brummer, RawNIND, CC0</cite></figcaption>
+</figure>
+<figure class="table">
+<table>
+<thead><tr><th>Noise left</th><th>0%</th><th>50%</th><th>100%</th></tr></thead>
+<tbody>
+<tr><th>Edges picked under the same noise</th><td>26</td><td>63</td><td>100</td></tr>
+<tr><th>Edges picked under other noise</th><td>25</td><td>24</td><td>23</td></tr>
+<tr><th>Edges picked in the clean picture</th><td>100</td><td>99.5</td><td>99</td></tr>
+<tr><th>Flat grey, same noise</th><td>0</td><td>50</td><td>100</td></tr>
+</tbody>
+</table>
+<figcaption>Median score over 24 cases, eight scenes with three draws of noise, at 16 steps of noise. A second run with other draws of noise gave 24, 62, 100 for the first row.</figcaption>
+</figure>
+<p>Compare the first two rows. For the second we picked the edges with just as much noise in the picture. All we changed was which draw of noise we used to pick them. The score stopped climbing as we put noise back. Pick the edges on the clean frame and it stays between 99 and 100.</p>
+<p>We could even change the score of the same clean picture by changing how much noise we started with. In the repeat run it got 73 against noise of 8 steps, 24 against 16 and 8 against 24.</p>
+
+<h2 id="would-that-change-which-filter-won">Would that change which filter won?</h2>
+<p>We ran the app’s own noise filter and the trial on the same eight scenes, with noise of 8, 16 and 24 steps, three draws of each. We set luminance noise reduction to 25, 50 and 75 in turn. That gave us 216 pairs.</p>
+<p>The trial scored higher in all 216. In 175 it was further from the clean picture, measured by the root mean square error in brightness. Of the 41 where it was as close or closer, 29 were at the lowest noise level with the slider at 50 or 75.</p>
+<p>That gives us a possible explanation for the result with the real filters. We think weaker averaging kept noise along with the strokes. We haven’t shown that on the photos in the blind comparison.</p>
+
+<h2 id="what-would-make-us-try-it-again">What would make us try it again?</h2>
+<p>We’d match the amount of noise left in flat areas first. Otherwise the filter doing less work can win on detail just by leaving more noise in. At that setting we want a smaller error against the clean frame and a win in two out of three blind comparisons.</p>
+<p>That costs us the one thing we liked about the original score. We can’t use just any photo. We need a clean reference before we try another change in the app.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/one-jpeg-held-up-92-raws/" rel="prev"><span>Previous</span> <strong>One JPEG held up 92 RAWs</strong></a>
+      <a class="next" href="/blog/223-instead-of-224/" rel="next"><span>Next</span> <strong>223 instead of 224</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

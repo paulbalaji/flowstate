@@ -318,7 +318,7 @@ typedef struct {
     int32_t black, white;
     float a[4], b[4];
     uint32_t first, rows, top, core, kept, down, shift[2];
-    int32_t cut, unused[3];
+    int32_t cut, near, unused[2];
 } Strip;
 
 static bool cleanPass(id<MTLComputeCommandEncoder> encoder, const Strip *strip, const char *name, NSArray<id<MTLTexture>> *planes, uint32_t columns, uint32_t rows) {

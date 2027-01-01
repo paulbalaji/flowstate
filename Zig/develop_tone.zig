@@ -6,7 +6,6 @@ const develop = @import("develop.zig");
 const Sample = @import("sample.zig").Sample;
 const Scale = @import("sample.zig").Scale;
 const wrap = @import("sample.zig").wrap;
-const sensor_white = @import("sample.zig").white;
 
 pub const middle = -@log2(@as(f64, 0.18));
 
@@ -67,8 +66,8 @@ pub fn pivotEV(tiles: []f64) !f64 {
 // Estimate once from the full crop, before white balance or exposure.
 // The prepared green plane has already had black subtracted and has
 // roughly four 16-bit codes per 14-bit sensor code. Rebuilt light counts
-// as sensor white, site by site, so it never moves the sliders.
-pub fn estimate(allocator: std.mem.Allocator, camera: []const [3]Sample, scale: Scale, width: usize) !Meter {
+// as `most`, where the sensor stops, so it never moves the sliders.
+pub fn estimate(allocator: std.mem.Allocator, camera: []const [3]Sample, scale: Scale, width: usize, most: u32) !Meter {
     const cols = width / 8;
     const rows = camera.len / width / 8;
     const tiles = try allocator.alloc(f64, cols * rows);
@@ -78,7 +77,7 @@ pub fn estimate(allocator: std.mem.Allocator, camera: []const [3]Sample, scale: 
             var green: u32 = 0;
             for (0..8) |dy| {
                 const start = (8 * y + dy) * width + 8 * x;
-                for (camera[start..][0..8]) |rgb| green += @min(sensor_white, scale.open(rgb[1]));
+                for (camera[start..][0..8]) |rgb| green += @min(most, scale.open(rgb[1]));
             }
             tiles[y * cols + x] = -@log2(@max(4, @as(f64, @floatFromInt(green)) / 64));
         }
@@ -342,14 +341,14 @@ pub fn controls(picture: *develop.Picture, global: develop.Settings, scratch: st
 
 test "RAW contrast meters prepared green in complete blocks, with a flat scene fallback" {
     var camera: [8 * 25][3]u16 = @splat(.{ 0, 128, 65535 });
-    try std.testing.expectEqual(middle, (try estimate(std.testing.allocator, wrap(&camera), .{}, 25)).pivot_ev);
+    try std.testing.expectEqual(middle, (try estimate(std.testing.allocator, wrap(&camera), .{}, 25, 65535)).pivot_ev);
     for (0..8) |row| {
         for (0..8) |x| camera[row * 25 + x][1] = 512;
         camera[row * 25 + 24][1] = 65535;
     }
     // Three tiles at -9, -7, -7 EV. The bright tail cuts 0.0004 EV
     // from the span at the bright end.
-    try std.testing.expectApproxEqAbs(middle - 2 + 4 * (9.0 - 23.0 / 3.0 - 0.0004) / 1.9996, (try estimate(std.testing.allocator, wrap(&camera), .{}, 25)).pivot_ev, 1e-10);
+    try std.testing.expectApproxEqAbs(middle - 2 + 4 * (9.0 - 23.0 / 3.0 - 0.0004) / 1.9996, (try estimate(std.testing.allocator, wrap(&camera), .{}, 25, 65535)).pivot_ev, 1e-10);
 }
 
 test "RAW contrast holds endpoints and pivot and moves both sides in opposite directions" {
@@ -437,12 +436,12 @@ test "isolated black and saturated tiles do not change the RAW endpoint response
     const width = 8 * 100;
     var camera: [8 * width][3]u16 = undefined;
     for (&camera, 0..) |*rgb, i| rgb.* = @splat(if (i % width < width / 2) 200 else 24000);
-    const clean = try estimate(std.testing.allocator, wrap(&camera), .{}, width);
+    const clean = try estimate(std.testing.allocator, wrap(&camera), .{}, width, 65535);
     for (0..8) |row| {
         @memset(camera[row * width ..][0..8], @splat(0));
         @memset(camera[(row + 1) * width - 8 ..][0..8], @splat(65535));
     }
-    const outliers = try estimate(std.testing.allocator, wrap(&camera), .{}, width);
+    const outliers = try estimate(std.testing.allocator, wrap(&camera), .{}, width, 65535);
     var a: Table = undefined;
     var b: Table = undefined;
     const settings = develop.Settings{ .whites = 75, .blacks = 60 };

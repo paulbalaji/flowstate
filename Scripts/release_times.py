@@ -17,6 +17,7 @@ version of the post."""
 import json
 import re
 from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
 from html import escape
 from math import ceil, floor
 from pathlib import Path
@@ -27,6 +28,8 @@ PART = re.compile(r"(<!-- times: (\w+) -->\n).*?([ ]*<!-- /times -->)", re.S)
 LEVEL = .05
 # A wait of this many milliseconds shows as a stutter, and one of half a second as a freeze.
 LATE, FROZEN = 20, 500
+# The bars of a chart on a phone 320 pixels wide, and a digit of the numbers below them.
+NARROWEST, DIGIT = 144, 8
 # Times in our own words would stay behind when the numbers change.
 LOOSE = re.compile(r"\d[\d.,]*\s*(?:ms|s|seconds?|times|%|x)(?![\w%])(?:\s+(?:faster|sooner|quicker|slower|longer|less))?")
 ALLOWED = {"100%", "0.1 seconds"}
@@ -49,10 +52,18 @@ def unit(pair):
 
 
 def change(before, after, unit, amount=False):
-    """Follows from the two numbers as shown. A gain is rounded down and a loss up. Processor work and memory are amounts, not waits."""
+    """Follows from the two numbers as shown."""
     if abs(after - before) < LEVEL * before:
         return "level"
-    before, after = (float(show(value, unit).split()[0].replace(",", "")) for value in (before, after))
+    return follows(*(show(value, unit).split()[0] for value in (before, after)), amount)
+
+
+def follows(before, after, amount=False):
+    """The change between two numbers as they are printed. A gain is rounded down and a loss up. Processor work and memory are
+    amounts, not waits."""
+    before, after = (Fraction(value.replace(",", "")) for value in (before, after))
+    if abs(after - before) < LEVEL * before:
+        return "level"
     if after > before:
         return f"{ceil(100 * (after / before - 1))}% {'more' if amount else 'more time'}"
     if amount:
@@ -63,13 +74,24 @@ def change(before, after, unit, amount=False):
     return f"{floor(times) if times >= 10 else f'{times:g}'}x faster"
 
 
+def whole(longest, step):
+    """Where an axis ends: at the first round number that no bar passes."""
+    return ceil(longest / step) * step
+
+
 def axis(longest, step, unit):
-    """Lines at round numbers from zero. Every bar in the chart shares them."""
+    """Lines at round numbers from zero. Every bar in the chart shares them. The last has the unit. Zero and the last always
+    show, and numbers between them that would touch in a narrow window are marked, so style.css leaves them out there."""
+    ticks = range(0, floor(longest) + 1, step)
+    texts = [f"{tick // 1000 if unit == 's' else tick:,}" for tick in ticks]
+    texts[-1] += f" {unit}" if ticks[-1] else ""
+    room, last = (len(texts[-1]) * DIGIT + 4) * longest / (step * NARROWEST), len(ticks) - 1
+    every = next((count for count in range(1, last + 1) if last % count == 0 and count >= room), last or 1)
     lines = []
-    for tick in range(0, floor(longest) + 1, step):
-        text = "0" if not tick else f"{tick // 1000} s" if unit == "s" else f"{tick:,} {unit}"
+    for index, (tick, text) in enumerate(zip(ticks, texts)):
         place = f"{100 * tick / longest:.3f}%"
-        lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{text}</text>')
+        name = ' class="between"' if index % every else ""
+        lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text{name} x="{place}" y="100%" dy="1.4em">{text}</text>')
     return f'            <svg class="axis" aria-hidden="true">{"".join(lines)}</svg>'
 
 
@@ -81,7 +103,7 @@ def bar(version, name, ms, longest, unit, inside=""):
 def bars(data, chart, rows, amount=False):
     unit = chart["unit"]
     versions = chart.get("versions", data["versions"])
-    longest = max(max(row["ms"]) for row in rows)
+    longest = whole(max(max(row["ms"]) for row in rows), chart["step"])
     drawn, said = [], []
     for row in rows:
         why = f'<span>{escape(row["why"])}</span>' if "why" in row else ""
@@ -113,7 +135,7 @@ def finished(run):
 def frames(data, chart, _):
     """One bar for each version, cut wherever a new picture came late."""
     runs = [finished(run) for run in chart["ms"]]
-    longest = max(done[-1] for done in runs)
+    longest = whole(max(done[-1] for done in runs), chart["step"])
     drawn, waits = [], []
     for version, done, name in zip(data["versions"], runs, ("old", "new")):
         pieces = list(zip([0, *done], done))
@@ -215,6 +237,8 @@ def fill(version, main):
 
 
 def problems(version, main):
+    # The page keeps a number and its unit together. Here they are read apart.
+    main = main.replace("&nbsp;", " ")
     data = load(version)
     name = f"docs/release-times/{version}.json"
     if not data:
@@ -227,19 +251,20 @@ def problems(version, main):
     if data["preliminary"] and at_or_before_app_version(version):
         yield f"{name} still has preliminary numbers. Replace them before the release, then set preliminary to false"
     # Measure the drawn bars again, apart from the code that drew them.
-    drawn = [(chart["how"], sorted(ms for row in rows for ms in row["ms"])) for _, chart, rows, _ in charts(data)]
+    drawn = [(chart["how"], chart["step"], sorted(ms for row in rows for ms in row["ms"])) for _, chart, rows, _ in charts(data)]
     if "frames" in data:
-        drawn.append((data["frames"]["how"], sorted(finished(run)[-1] for run in data["frames"]["ms"])))
-    for how, wanted in drawn:
+        drawn.append((data["frames"]["how"], data["frames"]["step"], sorted(finished(run)[-1] for run in data["frames"]["ms"])))
+    for how, step, wanted in drawn:
+        full = whole(wanted[-1], step)
         block = next((part[0] for part in PART.finditer(main) if escape(how) in part[0]), "")
         labels = re.findall(r'<svg class="(?:old|new)" width="([\d.]+)%">.*?</svg><span>([\d.,]+)\s(ms|s|MB)</span>', block)
         widths = sorted(float(width) for width, _, _ in labels)
-        if len(widths) != len(wanted) or any(abs(width - 100 * ms / wanted[-1]) > .01 for width, ms in zip(widths, wanted)):
+        if len(widths) != len(wanted) or any(abs(width - 100 * ms / full) > .01 for width, ms in zip(widths, wanted)):
             yield f"A bar in the post for {version} has the wrong length"
         for width, value, unit in labels:
             scale = 1000 if unit == "s" else 1
             ms, half = float(value.replace(",", "")) * scale, scale * .5 / 10 ** len(value.partition(".")[2])
-            if abs(float(width) / 100 * wanted[-1] - ms) > half + .0001 * wanted[-1]:
+            if abs(float(width) / 100 * full - ms) > half + .0001 * full:
                 yield f"The bar for {value} {unit} in the post for {version} doesn’t match its label"
     for row in [*(row for group in data["table"] for row in group["rows"]), *data["work"]["rows"]]:
         if "includes" not in row:

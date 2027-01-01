@@ -6,7 +6,7 @@ const bare = @import("sample.zig").bare;
 const sensor_white = @import("sample.zig").white;
 const wrap = @import("sample.zig").wrap;
 const Linear = sdr.Linear;
-const allocator = std.heap.page_allocator;
+const allocator = @import("pages.zig").heap;
 
 // The preview samples the same point transform on a tetrahedral grid.
 // Space knots more closely in shadows and evaluate only occupied vertices.

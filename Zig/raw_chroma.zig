@@ -837,9 +837,9 @@ test "Metal meters the input before colour noise and lends the filtered plane" {
         // Exercise the luminance floor on a saturated blue lamp as well as grey.
         if (i % width < 32) p.* = .{ p[0] / 20, p[1] / 6, p[2] };
     }
-    const reference = try @import("develop_tone.zig").estimate(allocator, wrap(source), .{}, width);
+    const reference = try @import("develop_tone.zig").estimate(allocator, wrap(source), .{}, width, 65535);
     var original: ?*gpu.CameraBuffer = null;
-    const meter = try gpu.meterCamera(&original, wrap(source), .{}, width);
+    const meter = try gpu.meterCamera(&original, wrap(source), .{}, width, 65535);
     defer if (original) |buffer| buffer.release();
     try std.testing.expect(original != null);
     try std.testing.expectApproxEqAbs(reference.pivot_ev, meter.pivot_ev, 0.0001);
@@ -887,7 +887,7 @@ test "a black surface stays neutral next to dark red cloth after white balance" 
     defer std.testing.allocator.free(original);
     var grid = shadow.Grid{};
     try grid.capture(std.testing.allocator, &raw, w, w, h, black, white, false);
-    defer std.testing.allocator.free(grid.cells);
+    defer grid.deinit(std.testing.allocator);
     // A lens can move red and blue across the cloth boundary by different amounts.
     grid.map = .{
         .scale = .{},
@@ -943,7 +943,7 @@ test "signed colour follows read noise and keeps faint blue across adjacent ISO 
         var cal = Calibration.init(model, .{ 0.42, 0.84, -0.08 }, neutral, iso).?;
         var grid = shadow.Grid{};
         try grid.capture(allocator, &raw, w, w, w, black, white, false);
-        defer allocator.free(grid.cells);
+        defer grid.deinit(allocator);
         try shadow.finish(allocator, grid, &cal, w, w);
         defer allocator.free(cal.shadows);
         const pixels = (try apply(allocator, wrap(&samples), .{}, w, &cal, &.{ .chroma = 25 }, null)).?;

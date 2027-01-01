@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T06:30:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:48:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.3.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/whose-blue-sky-is-right/">
+  <meta property="og:title" content="We were closer on hue. Lightroom was closer on colour · flowstate">
+  <meta property="og:description" content="On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/whose-blue-sky-is-right/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="We were closer on hue. Lightroom was closer on colour, Colour. On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?. Two targets, hue and colour. On hue the red dot is nearer to the middle, on colour the grey one. Distances to scale">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>We were closer on hue. Lightroom was closer on colour · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/whose-blue-sky-is-right/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-27T06:30:00Z">27 December 2026</time>, <a href="/blog/0-3-0/">0.3.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#why-ask-a-chart">Why ask a chart?</a></li>
+            <li><a href="#does-it-depend-on-the-camera">Does it depend on the camera?</a></li>
+            <li><a href="#how-much-did-we-gain-on-hue">How much did we gain on hue?</a></li>
+            <li><a href="#would-we-still-leave-the-blues-alone">Would we still leave the blues alone?</a></li>
+            <li><a href="#what-would-we-try-next">What would we try next?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>We were closer on hue. Lightroom was closer on colour</h1>
+        <p class="line">On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?</p>
+      </div>
+      <!-- story -->
+<p>Should we move our blues towards cyan to match Lightroom? We tried a colour chart. Our notes on camera profiles compared the hue of the blue sky patch with its published value. In this test we were 3.60° off on hue and Lightroom was 6.61° off.</p>
+<p>How close were we on colour? Measure the distance from the same published colour in ΔE00, where the smaller number wins, and Lightroom was 9.8 away to our 10.9.</p>
+<p>That’s an average of two photos, one each from a Ricoh GR III and a Sony α7 IV at ISO 100. We haven’t confirmed which edition of the chart it was or what light it was under.</p>
+
+<h2 id="why-ask-a-chart">Why ask a chart?</h2>
+<p>Our skies can come out a little more violet than Lightroom’s. Which of us has it wrong? At least for the blue sky patch on a ColorChecker we’ve got a published value to compare both against.</p>
+<p>The chart photos are raw files from the test scene of <a href="https://www.heise.de/ct/">c’t</a> magazine. They aren’t ours to show, so there are numbers here and no picture of them. We compared the Colour profile in flowstate with a controlled Develop export from Lightroom Classic 16.1 at 800 pixels, process version 15.4, As Shot, no preset. The targets are the values X-Rite has published for charts made after November 2014, as listed in the Python library <a href="https://github.com/colour-science/colour">Colour</a>. For the sky patch that is L* 49.32, a* −3.82, b* −22.54, a hue angle of 260.38°.</p>
+
+<h2 id="does-it-depend-on-the-camera">Does it depend on the camera?</h2>
+<figure class="table">
+<table>
+<thead><tr><th>Sky patch</th><th>flowstate</th><th>Lightroom</th></tr></thead>
+<tbody>
+<tr><th>Hue off, GR III</th><td>4.98°</td><td>10.03°</td></tr>
+<tr><th>Hue off, α7 IV</th><td>2.22°</td><td>3.19°</td></tr>
+<tr><th>Hue off, mean</th><td>3.60°</td><td>6.61°</td></tr>
+<tr><th>ΔE00, GR III</th><td>16.70</td><td>16.11</td></tr>
+<tr><th>ΔE00, α7 IV</th><td>5.14</td><td>3.48</td></tr>
+<tr><th>ΔE00, mean</th><td>10.92</td><td>9.79</td></tr>
+</tbody>
+</table>
+<figcaption>The blue sky patch against its published value. Smaller is nearer in every row. All four hues are on the same side of the target, towards cyan.</figcaption>
+</figure>
+<p>We’re closer on hue on both cameras. Take lightness and chroma into account as well and Lightroom is closer on both. That’s what the distance between the colours, ΔE00, tells us. Across all three blue patches it’s 8.36 for Lightroom and 10.72 for us.</p>
+<p>The chart has an older set of published values too, from before November 2014. Against those the sky hue still favours us, 1.38° against 3.67°.</p>
+
+<h2 id="how-much-did-we-gain-on-hue">How much did we gain on hue?</h2>
+<p>Take the Lab values for each patch and split them into lightness, chroma (how far from grey) and hue (the angle). Now we can try getting just one of them wrong at a time.</p>
+<p>Say we got the hue exactly right. We could still have a patch that was much too dark or almost grey. How much closer would we be if we fixed the lightness instead? You can try both on the same patch below.</p>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>L*</th><th>Chroma</th><th>Hue</th><th>ΔE00</th></tr></thead>
+<tbody>
+<tr><th>flowstate α7 IV</th><td>−4.90</td><td>+3.03</td><td>−2.22°</td><td>5.14</td></tr>
+<tr><th>Lightroom α7 IV</th><td>−3.24</td><td>+1.07</td><td>−3.19°</td><td>3.48</td></tr>
+<tr><th>flowstate GR III</th><td>−18.60</td><td>−6.38</td><td>−4.98°</td><td>16.70</td></tr>
+<tr><th>Lightroom GR III</th><td>−17.53</td><td>−7.01</td><td>−10.03°</td><td>16.11</td></tr>
+</tbody>
+</table>
+<figcaption>How far each render of the sky patch is from the published value: in lightness, in chroma and in degrees of hue, and all three together as ΔE00.</figcaption>
+</figure>
+<figure class="own" id="apart">
+<style>
+#apart .pair { display: grid; grid-template-columns: 1fr 1fr; margin: .75rem 0 }
+#apart .pair div { display: grid; gap: .375rem; color: var(--bright); font-size: .875rem }
+#apart .pair span { aspect-ratio: 2 / 1 }
+#apart .apart-from { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem }
+#apart .apart-from button:last-child { grid-column: 1 / -1 }
+#apart label { display: grid; gap: .25rem; margin-top: .5rem; color: var(--bright) }
+#apart p { font-variant-numeric: tabular-nums; margin-top: .75rem }
+#apart [hidden] { display: none !important }
+</style>
+<div class="pair" hidden><div>Published<span style="background: rgb(91 120 155)"></span></div><div>Moved<span id="apart-moved" style="background: rgb(71 109 147)"></span></div></div>
+<div class="apart-from" hidden>
+<button type="button" data-move="-4.9 3.03 -2.22" aria-pressed="true">flowstate, α7 IV</button>
+<button type="button" data-move="-3.24 1.07 -3.19" aria-pressed="false">Lightroom, α7 IV</button>
+<button type="button" data-move="-18.6 -6.38 -4.98" aria-pressed="false">flowstate, GR III</button>
+<button type="button" data-move="-17.53 -7.01 -10.03" aria-pressed="false">Lightroom, GR III</button>
+<button type="button" data-move="0 0 0" aria-pressed="false">Published value</button>
+</div>
+<label hidden><span>Lightness <span data-value="apart-lightness">−4.90</span></span> <input type="range" id="apart-lightness" min="-20" max="20" step="0.01" value="-4.9"></label>
+<label hidden><span>Chroma <span data-value="apart-chroma">+3.03</span></span> <input type="range" id="apart-chroma" min="-10" max="10" step="0.01" value="3.03"></label>
+<label hidden><span>Hue <span data-value="apart-hue">−2.22°</span></span> <input type="range" id="apart-hue" min="-12" max="12" step="0.01" value="-2.22"></label>
+<p data-longest="Lightness −17.53, chroma −7.01, hue −10.03°: ΔE00 16.11. Lightness alone would be 15.54, chroma alone 3.77, hue alone 3.34." id="apart-say" role="status">flowstate on the α7 IV: ΔE00 5.14. Lightness alone would be 4.77, chroma alone 1.45, hue alone 0.77.</p>
+<figcaption>The same four renders, and the distance worked out in the page. <span class="play">Start from one of the four, then move one slider at a time and watch which one the distance follows. The swatches are computed from the numbers, not cut from a photo.</span></figcaption>
+<script>
+{
+  const radians = Math.PI / 180, target = [49.32, -3.82, -22.54]
+  // CIEDE2000, after Sharma, Wu and Dalal. Returns the distance.
+  const distance = (p, q) => {
+    const mean = (Math.hypot(p[1], p[2]) + Math.hypot(q[1], q[2])) / 2, g = .5 * (1 - Math.sqrt(mean ** 7 / (mean ** 7 + 25 ** 7)))
+    const a1 = p[1] * (1 + g), a2 = q[1] * (1 + g), c1 = Math.hypot(a1, p[2]), c2 = Math.hypot(a2, q[2])
+    const h1 = (Math.atan2(p[2], a1) / radians + 360) % 360, h2 = (Math.atan2(q[2], a2) / radians + 360) % 360
+    const turn = c1 * c2 === 0 ? 0 : ((h2 - h1 + 540) % 360) - 180, dH = 2 * Math.sqrt(c1 * c2) * Math.sin(turn * radians / 2)
+    const L = (p[0] + q[0]) / 2, C = (c1 + c2) / 2, h = c1 * c2 === 0 ? h1 + h2 : Math.abs(h1 - h2) > 180 ? (h1 + h2 + 360) / 2 : (h1 + h2) / 2
+    const T = 1 - .17 * Math.cos((h - 30) * radians) + .24 * Math.cos(2 * h * radians) + .32 * Math.cos((3 * h + 6) * radians) - .2 * Math.cos((4 * h - 63) * radians)
+    const sL = 1 + .015 * (L - 50) ** 2 / Math.sqrt(20 + (L - 50) ** 2), sC = 1 + .045 * C, sH = 1 + .015 * C * T
+    const rT = -2 * Math.sqrt(C ** 7 / (C ** 7 + 25 ** 7)) * Math.sin(60 * Math.exp(-(((h - 275) / 25) ** 2)) * radians)
+    const x = (q[0] - p[0]) / sL, y = (c2 - c1) / sC, z = dH / sH
+    return Math.sqrt(x * x + y * y + z * z + rT * y * z)
+  }
+  // The published patch, moved by a lightness, a chroma and a hue angle.
+  const moved = (lightness, chroma, hue) => {
+    const c = Math.hypot(target[1], target[2]) + chroma, h = (Math.atan2(target[2], target[1]) / radians + hue) * radians
+    return [target[0] + lightness, c * Math.cos(h), c * Math.sin(h)]
+  }
+  // Lab under D50 to sRGB, for the two swatches.
+  const colour = lab => {
+    const fy = (lab[0] + 16) / 116, f = [fy + lab[1] / 500, fy, fy - lab[2] / 200].map((v, i) => (v > 6 / 29 ? v ** 3 : 3 * (6 / 29) ** 2 * (v - 4 / 29)) * [.9642, 1, .8249][i])
+    const d65 = [[.9555766, -.0230393, .0631636], [-.0282895, 1.0099416, .0210077], [.0122982, -.020483, 1.3299098]].map(r => r[0] * f[0] + r[1] * f[1] + r[2] * f[2])
+    const rgb = [[3.2406, -1.5372, -.4986], [-.9689, 1.8758, .0415], [.0557, -.204, 1.057]].map(r => r[0] * d65[0] + r[1] * d65[1] + r[2] * d65[2])
+    return 'rgb(' + rgb.map(v => Math.round(255 * Math.min(1, Math.max(0, v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)))).join(' ') + ')'
+  }
+  const sliders = ['lightness', 'chroma', 'hue'].map(name => document.getElementById('apart-' + name)), say = document.getElementById('apart-say'), swatch = document.getElementById('apart-moved')
+  const signed = (value, unit) => (value > 0 ? '+' : value < 0 ? '−' : '') + Math.abs(value).toFixed(2) + unit
+  const show = () => {
+    const [l, c, h] = sliders.map(slider => +slider.value), alone = (...move) => distance(target, moved(...move)).toFixed(2)
+    swatch.style.background = colour(moved(l, c, h))
+    sliders.forEach((slider, i) => { document.querySelector('[data-value=' + slider.id + ']').textContent = signed(+slider.value, i === 2 ? '°' : '') })
+    say.textContent = 'Lightness ' + signed(l, '') + ', chroma ' + signed(c, '') + ', hue ' + signed(h, '°') + ': ΔE00 ' + alone(l, c, h) + '. Lightness alone would be ' + alone(l, 0, 0) + ', chroma alone ' + alone(0, c, 0) + ', hue alone ' + alone(0, 0, h) + '.'
+  }
+  const presets = [...document.querySelectorAll('#apart button')], press = chosen => presets.forEach(button => button.setAttribute('aria-pressed', String(button === chosen)))
+  for (const slider of sliders) slider.addEventListener('input', () => { press(null); show() })
+  for (const button of presets) button.addEventListener('click', () => { button.dataset.move.split(' ').forEach((value, i) => { sliders[i].value = value }); press(button); show() })
+  for (const hidden of document.querySelectorAll('#apart [hidden]')) hidden.hidden = false
+}
+</script>
+</figure>
+<p>Try our α7 IV. Leave the hue 2.22° out and get everything else right and the distance is 0.77. Get just the lightness wrong by 4.9 L* and it’s 4.77. Lightroom loses more on hue, 1.10, but it’s only 3.24 L* too dark and it’s closer on chroma as well.</p>
+<p>Now try the two angles we started with. On its own, −3.60° gives a distance of 1.24 and −6.61° gives 2.24. We’re arguing over one unit on a patch where we’re both about 10 out.</p>
+<p>Why so far out? On the GR III we’re both about 18 L* too dark. That accounts for most of the distance of 16 in each case and pulls up both averages. We suspect the photo was exposed darker. We don’t know. On the α7 IV the gap between us is clearer, 5.14 against 3.48.</p>
+
+<h2 id="would-we-still-leave-the-blues-alone">Would we still leave the blues alone?</h2>
+<p>Look at the sign of the hue errors. All four are already on the cyan side of the target. Turning our blues further that way would take this patch further from its published hue on both cameras.</p>
+<p>In 0.3.0 we didn’t turn all the blues. We made a narrow correction for pale blues. It moved the hue on the sky patch by less than 0.1°.</p>
+<p>That’s as far as we’d take it. We were closer on hue and further away on colour. And we measured a printed patch. We still haven’t answered the question about the sky.</p>
+
+<h2 id="what-would-we-try-next">What would we try next?</h2>
+<p>Check the chart edition and the light, then match exposure on a grey patch before measuring the blues. The magazine has chart photos from two more cameras we support.</p>
+<p>On the α7 IV our sky patch was darker and higher in chroma than Lightroom’s. We were further out on all three blues. Does that hold across four cameras?</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/fifteen-logos/" rel="prev"><span>Previous</span> <strong>Fifteen logos before the tone curve bent into an f</strong></a>
+      <a class="next" href="/blog/the-test-for-cancel-missed-the-job/" rel="next"><span>Next</span> <strong>Cancel missed 19 runs of 20 and the test passed</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

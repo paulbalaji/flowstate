@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Our Canon RAW decoder agreed with LibRaw on every sensor value in both files.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-29T15:11:00Z">
+  <meta property="article:modified_time" content="2026-12-31T16:36:00Z">
+  <meta property="article:section" content="Files and safety">
+  <meta property="article:tag" content="0.10.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/one-row-too-late/">
+  <meta property="og:title" content="Every sample was right and the photo was magenta · flowstate">
+  <meta property="og:description" content="Our Canon RAW decoder agreed with LibRaw on every sensor value in both files.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/one-row-too-late/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Every sample was right and the photo was magenta, Files. Our Canon RAW decoder agreed with LibRaw on every sensor value in both files. A grey mosaic of sensor sites with a magenta photo lying on it">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Our Canon RAW decoder agreed with LibRaw on every sensor value in both files.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Every sample was right and the photo was magenta · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/one-row-too-late/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-29T15:11:00Z">29 December 2026</time>, <a href="/blog/0-10-0/">0.10.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-did-we-actually-compare">What did we actually compare?</a></li>
+            <li><a href="#where-does-the-photo-start">Where does the photo start?</a></li>
+            <li><a href="#what-if-we-start-one-row-earlier">What if we start one row earlier?</a></li>
+            <li><a href="#the-test-we-were-missing">The test we were missing</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Every sample was right and the photo was magenta</h1>
+        <p class="line">Our Canon RAW decoder agreed with LibRaw on every sensor value in both files.</p>
+      </div>
+      <!-- story -->
+<p>The field of flowers from the <a href="https://discuss.pixls.us/t/61452">EOS 60D</a> came out magenta. So did the leaf from the <a href="https://discuss.pixls.us/t/60068">Rebel T5</a>. Our new decoder had agreed with <a href="https://www.libraw.org/">LibRaw</a> on all 18,789,504 sensor values in each of these two Canon CR2 files.</p>
+
+<h2 id="what-did-we-actually-compare">What did we actually compare?</h2>
+<p>Each of these CR2 files stores the sensor values as a <a href="http://lclevy.free.fr/cr2/">lossless JPEG cut into vertical slices</a>. To check we’d put the slices back together properly, we decoded each file again with rawpy 0.27.1 on LibRaw 0.22.1 and subtracted the results. The difference was zero everywhere on the 5,344 by 3,516 sensor, right out to the masked border.</p>
+<p>Take the top left pixel of the photo. We knew we had the right value for it. Could we use it for red?</p>
+<p>Each site on the sensor has a red, green or blue filter over it. The filters repeat in a block two sites across and two down. That’s the Bayer mosaic. To fill in the other two colours for each pixel we interpolate from its neighbours.</p>
+<p>Our interpolation assumes the first row starts with red and green, the next with green and blue. So we used that first value for red.</p>
+
+<h2 id="where-does-the-photo-start">Where does the photo start?</h2>
+<p>The sensor includes rows and columns masked off to measure black. Canon’s maker notes tell us which part to keep. Counting from zero, the crop in both files runs from column 152, row 56 to column 5,335, row 3,511. That gives us a photo of 5,184 by 3,456 pixels.</p>
+<p>The crop starts on an even column and an even row. We’ve skipped whole blocks in both directions, so the top left of the crop has the same colour as the top left of the sensor.</p>
+<p>In these two files that’s green. On row 56, just as on the first row, we have green and blue with red and green underneath. We’d used both green values, one for red and one for blue. And we’d used red and blue for green.</p>
+<p>We could tell the patterns apart from tag <code>0xc5e0</code> in the RAW directory. It was 3 in these files and 1 in the other 13 CR2 files we used for tuning, from nine camera models. Four of those 13 were reduced RAWs, which don’t go through this interpolation.</p>
+
+<figure class="own" id="mosaic">
+  <style>
+  #mosaic [hidden] { display: none !important }
+  #mosaic .ms-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--half); margin: 0 0 var(--step) }
+  #mosaic [data-margin] { grid-column: 1 / -1 }
+  #mosaic .ms-views { display: grid; grid-template-columns: 1fr 1fr; gap: var(--step); align-items: start }
+  #mosaic .ms-views p { margin: 0 0 var(--half); font-size: .875rem }
+  #mosaic canvas { display: block; width: 100%; height: auto; image-rendering: pixelated }
+  #mosaic .ms-say { margin: var(--step) 0 0; color: var(--bright) }
+  #mosaic.live .ms-static { display: none }
+  #mosaic .ms-static th, #mosaic .ms-static td { text-align: left; padding: .375rem .75rem .375rem 0; font-size: .875rem; vertical-align: top }
+  @media (max-width: 40rem) { #mosaic .ms-views { grid-template-columns: 1fr } }
+  </style>
+  <div class="ms-keys" role="group" aria-label="Move the corner of the crop" hidden>
+    <button type="button" data-move="0,-1">Row up</button>
+    <button type="button" data-move="0,1">Row down</button>
+    <button type="button" data-move="-1,0">Column left</button>
+    <button type="button" data-move="1,0">Column right</button>
+    <button type="button" data-margin aria-pressed="false">Start on a red site</button>
+  </div>
+  <div class="ms-views" hidden>
+    <div><p>Corner of the sensor, with the crop</p><canvas class="ms-sensor" width="360" height="216" role="img" aria-label="The top left corner of a colour filter mosaic with the frame of the crop" aria-describedby="mosaic-say"></canvas></div>
+    <div><p>What the interpolation makes of the crop</p><canvas class="ms-picture" width="40" height="24" role="img" aria-label="A small drawn landscape as the interpolation renders it" aria-describedby="mosaic-say"></canvas></div>
+  </div>
+  <p class="ms-say" id="mosaic-say" role="status" data-longest="The crop starts at column 5, row 4. The interpolation starts one row and one column earlier, on a red site, and the extra is cut off afterwards. The picture is right." hidden></p>
+  <table class="ms-static">
+    <caption>Without the fix, we read the corner as red. With it, we start the interpolation on a red site and all four crops come out right.</caption>
+    <thead><tr><th>The crop’s corner is</th><th>Read as</th><th>The picture</th></tr></thead>
+    <tbody>
+      <tr><th>Red</th><td>Red</td><td>Right</td></tr>
+      <tr><th>Green in a blue row, as in the two files</th><td>Red</td><td>Red and blue both show the scene’s green, green shows its red and blue: grass is magenta</td></tr>
+      <tr><th>Blue</th><td>Red</td><td>Red and blue change places: the sky is orange</td></tr>
+      <tr><th>Green in a red row</th><td>Red</td><td>The grass is magenta again</td></tr>
+    </tbody>
+  </table>
+  <script>
+  {
+    const root = document.getElementById('mosaic')
+    const W = 46, H = 30, w = 40, h = 24
+    // A drawn scene on the sensor: sky, a white cloud, a field, a grey path, yellow and red flowers.
+    function scene(X, Y) {
+      if (Y < 11) return X > 8 && X < 22 && Y > 3 && Y < 8 ? [236, 236, 236] : [96, 150, 226]
+      if (Math.abs(X - 2 * Y + 14) < 3) return [128, 128, 128]
+      if ((X * 7 + Y * 13) % 31 < 2 && Y % 3 === 0) return [226, 196, 30]
+      if ((X * 11 + Y * 5) % 37 < 2 && Y % 4 === 1) return [206, 44, 36]
+      return [58, 132, 44]
+    }
+    // The sensor of the two files: green, blue on even rows and red, green on odd rows. 0 red, 1 green, 2 blue.
+    const filter = (X, Y) => Y & 1 ? (X & 1 ? 1 : 0) : (X & 1 ? 2 : 1)
+    const sample = (X, Y) => scene(X, Y)[filter(X, Y)]
+    // Zig/cr2_ifd.zig, rowMargin for pattern 3, and Zig/canon_frame.zig: dx = x & 1.
+    const rowMargin = y => (y & 1) ^ 1
+    // Plain bilinear interpolation that expects red at (x0, y0), over an area of aw by ah sites.
+    function interpolate(x0, y0, aw, ah) {
+      const out = []
+      for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) {
+        const sum = [0, 0, 0], n = [0, 0, 0]
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+          const u = x + i, v = y + j
+          if (u < 0 || v < 0 || u >= aw || v >= ah) continue
+          const c = v & 1 ? (u & 1 ? 2 : 1) : (u & 1 ? 1 : 0)
+          if (c === 1 && i && j) continue
+          sum[c] += sample(x0 + u, y0 + v); n[c]++
+        }
+        out.push(sum.map((s, c) => Math.round(s / n[c])))
+      }
+      return out
+    }
+    let cx = 2, cy = 2, margin = false
+    const sensor = root.querySelector('.ms-sensor').getContext('2d'), picture = root.querySelector('.ms-picture').getContext('2d')
+    const tint = [[214, 70, 58], [72, 164, 84], [66, 104, 214]], names = ['red', 'green', 'blue']
+    function draw() {
+      const dx = margin ? cx & 1 : 0, dy = margin ? rowMargin(cy) : 0
+      const area = interpolate(cx - dx, cy - dy, w + 2 * dx, h + 2 * dy)
+      const image = picture.createImageData(w, h)
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const p = area[(y + dy) * (w + 2 * dx) + x + dx]
+        image.data.set([p[0], p[1], p[2], 255], 4 * (y * w + x))
+      }
+      picture.putImageData(image, 0, 0)
+      const s = 24
+      sensor.clearRect(0, 0, 360, 216)
+      for (let Y = 0; Y < 9; Y++) for (let X = 0; X < 15; X++) {
+        const inside = X >= cx && Y >= cy, used = X >= cx - dx && Y >= cy - dy
+        sensor.globalAlpha = inside ? 1 : used ? 0.6 : 0.25
+        sensor.fillStyle = 'rgb(' + tint[filter(X, Y)].join(' ') + ')'
+        sensor.fillRect(X * s + 1, Y * s + 1, s - 2, s - 2)
+      }
+      sensor.globalAlpha = 1
+      sensor.strokeStyle = '#fff'; sensor.lineWidth = 3
+      sensor.strokeRect(cx * s, cy * s, 360, 216)
+      // Where the interpolation starts when it starts earlier than the crop.
+      if (dx || dy) { sensor.setLineDash([5, 4]); sensor.lineWidth = 2; sensor.strokeRect((cx - dx) * s, (cy - dy) * s, 360, 216); sensor.setLineDash([]) }
+      const first = filter(cx - dx, cy - dy), row = (cy - dy) & 1 ? 'red' : 'blue'
+      const where = 'The crop starts at column ' + cx + ', row ' + cy + '. '
+      const start = margin && (dx || dy) ? 'The interpolation starts ' + (dy ? 'one row' : '') + (dx && dy ? ' and ' : '') + (dx ? 'one column' : '') + ' earlier, on a red site, and the extra is cut off afterwards. ' : ''
+      const read = first === 0 ? 'Its first site is red, as expected. The picture is right.'
+        : first === 2 ? 'Its first site is blue and is read as red. Red and blue change places.'
+        : 'Its first site is a green one in a ' + row + ' row and is read as red. Red and blue both show the scene\u2019s green.'
+      root.querySelector('.ms-say').textContent = where + (start ? start + 'The picture is right.' : read)
+      root.querySelectorAll('[data-move]').forEach(b => {
+        const [mx, my] = b.dataset.move.split(',').map(Number)
+        b.setAttribute('aria-disabled', cx + mx < 1 || cx + mx > 5 || cy + my < 1 || cy + my > 5)
+      })
+    }
+    root.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', () => {
+      if (b.getAttribute('aria-disabled') === 'true') return
+      const [mx, my] = b.dataset.move.split(',').map(Number)
+      cx += mx; cy += my; draw()
+    }))
+    root.querySelector('[data-margin]').addEventListener('click', e => {
+      margin = !margin; e.currentTarget.setAttribute('aria-pressed', String(margin)); draw()
+    })
+    root.querySelectorAll('[hidden]').forEach(e => e.removeAttribute('hidden'))
+    root.classList.add('live')
+    draw()
+  }
+  </script>
+  <figcaption>A drawn scene behind a mosaic laid out like the one in the two files. <span class="play">Move the corner by one row or one column, then switch on the fix.</span> The interpolation is the plain average of the nearest sites, not ours, and there’s no white balance.</figcaption>
+</figure>
+
+<h2 id="what-if-we-start-one-row-earlier">What if we start one row earlier?</h2>
+<p>We’ve got 56 rows above the crop. Go back one and the first site is red. We can leave the interpolation alone if we give it that extra row and cut it off afterwards.</p>
+<p>For a sensor that starts with red we only need the extra row if the crop starts on an odd row. For these two files it’s the other way round. That’s what the XOR does. The margin is how many rows we add above and below the crop.</p>
+
+<figure class="code" data-file="Zig/cr2_ifd.zig" data-lines="318-328" data-commit="100c27d98eacd415a96afd45ad3c1b13df7a8a78">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/100c27d98eacd415a96afd45ad3c1b13df7a8a78/Zig/cr2_ifd.zig#L318-L328">Zig/cr2_ifd.zig</a> <span>Lines 318 to 328</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> In the verified full RAW layouts tag 0xc5e0 is 1 for RGGB and 3</i>
+</span><span class="l"><b><i>//</i></b><i> for GBRG. Start interpolation on a red row even when the crop doesn't.</i>
+</span><span class="l"><span class="k">fn</span> <span class="f">rowMargin</span>(<wbr>pattern: <span class="t">u32</span>, y: <span class="t">usize</span>, bottom: <span class="t">usize</span>, rows: <span class="t">usize</span>) <b>!<span class="t">usize</span></b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> margin = <span class="k">switch</span> (<wbr>pattern) {
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="n">1</span> =&gt; y &amp; <span class="n">1</span>,</mark>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="n">3</span> =&gt; (y &amp; <span class="n">1</span>) ^ <span class="n">1</span>,</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">else</span> <b>=&gt;</b> <span class="k">return</span> <span class="k">error</span><wbr>.UnsupportedCr2,
+</span><span class="l" style="--in:4"><span class="in">    </span>};
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> (<wbr>y &lt; margin <span class="k">or</span> bottom + margin <b>&gt;=</b> rows) <span class="k">return</span> <span class="k">error</span><wbr>.UnsupportedCr2;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> margin;
+</span><span class="l">}</span></code></pre>
+<figcaption>How many rows to add above and below. We refuse any other pattern, or a crop that needs a row we can’t borrow.</figcaption>
+</figure>
+
+<figure class="code" data-file="Zig/canon_frame.zig" data-lines="176-189" data-commit="100c27d98eacd415a96afd45ad3c1b13df7a8a78">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/100c27d98eacd415a96afd45ad3c1b13df7a8a78/Zig/canon_frame.zig#L176-L189">Zig/canon_frame.zig</a> <span>Lines 176 to 189</span></p><!-- /drawn -->
+<pre><code><span class="l"><mark><span class="k">const</span> dx = input.x &amp; <span class="n">1</span>;</mark>
+</span><span class="l"><mark><span class="k">const</span> dy = input.row_margin;</mark>
+</span><span class="l"><span class="k">const</span> w = input.w + <span class="n">2</span> * dx;
+</span><span class="l"><span class="k">const</span> h = input.h + <span class="n">2</span> * dy;
+</span><span class="l">…
+</span><span class="l"><span class="k">try</span> <span class="f">@import</span>(<span class="s"><wbr>"bayer<wbr>.zig"</span>)<wbr>.rggb(<wbr>active, w, h, rgb, input<wbr>.neutral, black, white);
+</span><span class="l"><span class="k">if</span> (rgb.ptr != pixels.ptr) {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> (<span class="n"><wbr>0</span>..input<wbr>.h) <b>|y|</b> <b class="w"><b><span class="f">@memcpy</span>(pixels[y</b> * input<wbr>.w ..][<span class="n"><wbr>0</span>..input<wbr>.w],</b> <b class="w"><b>rgb[(dy + y)</b> * w + dx ..][<span class="n"><wbr>0</span>..input<wbr>.w]);</b>
+</span><span class="l">}</span></code></pre>
+<figcaption>The area grows on both sides, so its height stays even. The last loop copies the picture out of the middle.</figcaption>
+</figure>
+
+<p>The Digital Rebel XT and EOS 20D files start with red, but their crops start on row 19. They get the extra row too. If the crop starts on an odd column, <code>x &amp; 1</code> gives us an extra column on either side.</p>
+
+<h2 id="the-test-we-were-missing">The test we were missing</h2>
+<p>Comparing every sensor value still helps us spot decoder bugs. Both magenta photos passed that check.</p>
+<p>We now test the margin too. Row 56 with pattern 1 needs no extra row. Row 56 with pattern 3 needs one, as does row 19 with pattern 1. To check whether the pictures made sense we put each one next to the JPEG the camera stores in the file.</p>
+<p>On these two files the fix costs us two extra rows of interpolation for a photo 3,456 rows high.</p>
+<p>We’ve inferred what 1 and 3 mean from the files themselves. They’re the only values we’ve seen. For now we refuse any other value in a full RAW mosaic.</p>
+
+<aside>
+<p><strong>Since then, 31 December, 0.13.0.</strong> We shipped the fix. Going by the code, 0.12.0 would’ve refused both files. The magenta never made it into a release. To show you what it looked like we rebuilt 0.15.0 with the extra row switched off.</p>
+<figure class="toggle">
+  <div><p>One row late</p><img src="/blog/one-row-too-late/flowers-one-row-late.jpg" width="1344" height="896" alt="A field of flowers with a stream, hills and sky, all of it in shades of magenta"></div>
+  <div><p>With the extra row</p><img src="/blog/one-row-too-late/flowers.jpg" width="1344" height="896" alt="The same field with yellow daffodils, green stems, a muddy stream and a pale grey sky"></div>
+  <figcaption>The same sensor values twice, from the EOS 60D file. Averaged over each full-size TIFF before scaling down, red, green and blue are 222, 24, 183 of 255 without the row and 169, 148, 85 with it. We haven’t traced why green falls as far as 24. <cite>Photo: LaurentFromSF, <a href="https://discuss.pixls.us/t/61452">Play Raw</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, rendered by flowstate and scaled down. Both pictures are under the same licence.</cite></figcaption>
+</figure>
+</aside>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/we-forgot-their-speed/" rel="prev"><span>Previous</span> <strong>We checked the memory of small Macs and forgot their speed</strong></a>
+      <a class="next" href="/blog/half-of-apples-recipe/" rel="next"><span>Next</span> <strong>Why we used half the iPhone’s brightness map</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

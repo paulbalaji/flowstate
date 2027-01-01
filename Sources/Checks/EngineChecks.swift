@@ -610,7 +610,7 @@ extension Checks {
         try await batch.forOpening(items[...]) { i, item in
             if i == 2 { try Data([0]).write(to: item.url, options: .atomic) }
             do {
-                _ = try await batch.open(item) { published.append($0.url); return true }
+                _ = try await batch.open(item) { photo, _ in published.append(photo.url); return true }
             } catch where i == 2 {}
             return true
         }
@@ -639,7 +639,7 @@ extension Checks {
             var photo: Photo
             if add == "reviewed" {
                 // New photos in a tracked folder are opened before they are added.
-                guard let item = try await batch.transfer(original), let opened = try await batch.open(item, publish: { _ in true }) else {
+                guard let item = try await batch.transfer(original), let opened = try await batch.open(item, publish: { _, _ in true }) else {
                     throw Failure("Review opens no photo")
                 }
                 photo = opened

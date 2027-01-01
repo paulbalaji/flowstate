@@ -13,7 +13,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Crop and straighten, flowstate. Part of a picture: A crop grid over Fifty Mountain with Aspect and Angle on the right">
+  <meta property="og:image:alt" content="Crop and straighten, flowstate. Part of a picture: A straight crop grid over Fifty Mountain, which is turned under it">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="Press R to crop, drag outside the frame to rotate or draw along the horizon to level the photo. Press Esc to cancel.">
   <meta name="theme-color" content="#0e0e0e">
@@ -39,14 +39,14 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when now"><a href="/blog/0-4-0/">New crop tool in 0.4.0</a></p>
+        <p class="when now"><a href="/blog/0-4-0/">Free crop since 0.4.0</a></p>
         <h1 id="title">Crop and straighten</h1>
       </div>
       <p>Press R to crop. Drag an edge to change the frame, or hold ⌘ and draw along a tilted horizon to level it.</p>
     </section>
 
     <figure>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/crop-tool-tall.avif"><source type="image/avif" srcset="/photos/crop-tool.avif"><img src="/photos/crop-tool.jpg" data-card="45% 38% 1.35" fetchpriority="high" width="2160" height="1440" alt="A crop grid over Fifty Mountain with Aspect and Angle on the right"></picture>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/crop-tool-tall.avif"><source type="image/avif" srcset="/photos/crop-tool.avif"><img src="/photos/crop-tool.jpg" data-card="45% 38% 1.35" fetchpriority="high" width="2160" height="1440" alt="A straight crop grid over Fifty Mountain, which is turned under it"></picture>
       <figcaption>Fifty Mountain rotated by 3.5°. The dimmed area stays in the original.</figcaption>
     </figure>
 
@@ -65,7 +65,7 @@
     <section class="prose" id="shape" aria-labelledby="shape-title">
       <h2 id="shape-title">Lock the aspect ratio</h2>
       <div>
-        <p>Choose Original, 1:1, 4:5, 2:3 or 16:9 under Aspect. Lock the ratio to keep it as you drag. Shift reverses the lock for one drag. Press X to swap landscape and portrait.</p>
+        <p>Choose Original, 1:1, 4:5, 2:3 or 16:9 under <strong>Aspect</strong>. Lock the ratio to keep it as you drag. Shift reverses the lock for one drag. Press X to swap landscape and portrait.</p>
         <p>For a custom ratio, unlock the frame and drag. You can’t type in a ratio.</p>
       </div>
     </section>
@@ -75,7 +75,7 @@
       <dl class="shortcuts">
         <div><dt><kbd>R</kbd></dt><dd>Open the crop tool</dd></div>
         <div><dt><kbd>X</kbd></dt><dd>Landscape or portrait</dd></div>
-        <div><dt><kbd>⇧</kbd></dt><dd>Reverse the lock for a drag</dd></div>
+        <div><dt><kbd>⇧</kbd></dt><dd>Reverse the lock</dd></div>
         <div><dt><kbd>⌘</kbd></dt><dd>Draw along the horizon</dd></div>
         <div><dt><kbd>⌘</kbd> <kbd> [ </kbd></dt><dd>Turn left</dd></div>
         <div><dt><kbd>⌘</kbd> <kbd> ] </kbd></dt><dd>Turn right</dd></div>
@@ -97,13 +97,13 @@
       <ul>
         <li><strong><a href="/features/transform/">Straighten buildings</a></strong> For walls that lean.</li>
         <li><strong><a href="/features/grain/">Film grain</a></strong> Keep grain consistent at a given export size.</li>
-        <li><strong><a href="/shortcuts/">All shortcuts</a></strong> Every key in Library and Develop.</li>
+        <li><strong><a href="/shortcuts/">All shortcuts</a></strong> Keys for Library and Develop.</li>
       </ul>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

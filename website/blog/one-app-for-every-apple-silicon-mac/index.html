@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Five compiler targets, a hand-written loop for Arm’s matrix extension, a hardware JPEG encoder and one M5 Pro.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-26T22:10:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="Speed">
+  <meta property="article:tag" content="0.1.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/one-app-for-every-apple-silicon-mac/">
+  <meta property="og:title" content="One app for every Apple silicon Mac · flowstate">
+  <meta property="og:description" content="Five compiler targets, a hand-written loop for Arm’s matrix extension, a hardware JPEG encoder and one M5 Pro.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/one-app-for-every-apple-silicon-mac/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="One app for every Apple silicon Mac, Speed. Five compiler targets, a hand-written loop for Arm’s matrix extension, a hardware JPEG encoder and one M5 Pro. One app, five compiler targets">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Five compiler targets, a hand-written loop for Arm’s matrix extension, a hardware JPEG encoder and one M5 Pro.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>One app for every Apple silicon Mac · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/one-app-for-every-apple-silicon-mac/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-26T22:10:00Z">26 December 2026</time>, <a href="/blog/0-1-0/">0.1.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-did-zig-change">What did Zig change?</a></li>
+            <li><a href="#could-we-do-better-writing-sme-by-hand">Could we do better writing SME by hand?</a></li>
+            <li><a href="#would-we-take-a-faster-jpeg-without-its-colour-profile">Would we take a faster JPEG without its colour profile?</a></li>
+            <li><a href="#was-the-chip-really-5-db-worse">Was the chip really 5 dB worse?</a></li>
+            <li><a href="#what-can-we-decide-at-run-time">What can we decide at run time?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>One app for every Apple silicon Mac</h1>
+        <p class="line">Five compiler targets, a hand-written loop for Arm’s matrix extension, a hardware JPEG encoder and one M5 Pro.</p>
+      </div>
+      <!-- story -->
+<p>Our M5 build beat the M1 build in Develop by 0.9&nbsp;ms on one photo and lost by 1.0&nbsp;ms on the other. Both ran on the same M5 Pro. We ship one build of flowstate for Apple silicon, with the Zig engine aimed at the M1.</p>
+<p>Zig gives us five compiler targets from <code>apple_m1</code> to <code>apple_m5</code>. For M1, M2 and M3 it gave us identical machine code. M4 and M5 did change the code. Was there enough in it to ship another build?</p>
+<p>Everything here ran on one M5 Pro with 48&nbsp;GB. We haven’t timed an M1.</p>
+
+<h2 id="what-did-zig-change">What did Zig change?</h2>
+<figure class="code" data-file="build.zig" data-lines="5-10" data-commit="197b5559eda29751a2f9bb46ad97410f56700e8d">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/197b5559eda29751a2f9bb46ad97410f56700e8d/build.zig#L5-L10">build.zig</a> <span>Lines 5 to 10</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">const</span> target = b<wbr>.resolveTargetQuery(<wbr>.{
+</span><span class="l" style="--in:4"><span class="in">    </span>.cpu_arch = .aarch64,
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>.cpu_model = .{ .explicit = &amp;std<wbr>.<span class="t">Target</span><wbr>.aarch64<wbr>.cpu<wbr>.apple_m1 <b>},</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>.os_tag = .macos,
+</span><span class="l" style="--in:4"><span class="in">    </span>.os_version_min = .{ .semver = .{ .major = <span class="n">14</span>, .minor = <span class="n">0</span>, .patch = <span class="n">0</span> } <b>},</b>
+</span><span class="l">});</span></code></pre>
+<figcaption>The line in question. The CPU model tells the compiler which instructions it may use and which chip to tune for.</figcaption>
+</figure>
+<p>Between M1 and M3, Zig 0.17.1 found nothing to do differently for our code: the <code>__TEXT,__text</code> sections of the engine’s object files were the same. From M4 on, its target table turns on SME2, and on M5 SME2.1. Arm’s <a href="https://developer.arm.com/community/arm-community-blogs/b/architectures-and-processors-blog/posts/arm-scalable-matrix-extension-introduction">Scalable Matrix Extension</a> adds a streaming mode and storage for matrix operations. With that allowed, the compiler emitted different code.</p>
+<p>We built the engine five times, changing only that line, and timed four stages on two Ricoh GR III RAWs from <a href="https://www.photographyblog.com/reviews/ricoh_gr_iii_review">Photography Blog’s review samples</a>: unpacking the 14-bit lossless DNG, reconstructing colour from the sensor’s mosaic, developing with 18 edits switched on, and encoding a JPEG. We timed the stages separately, using fixed TIFF inputs from the same photos for Develop and JPEG.</p>
+<figure class="bars" data-unit="ms" data-card>
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
+        <div>
+          <div><span>for M1</span><svg class="new" width="95.725%"><rect width="100%" height="100%"/></svg><span>38.29 ms</span></div>
+          <div><span>for M2</span><svg class="old" width="94.250%"><rect width="100%" height="100%"/></svg><span>37.70 ms</span></div>
+          <div><span>for M3</span><svg class="old" width="95.100%"><rect width="100%" height="100%"/></svg><span>38.04 ms</span></div>
+          <div><span>for M4</span><svg class="old" width="95.725%"><rect width="100%" height="100%"/></svg><span>38.29 ms</span></div>
+          <div><span>for M5</span><svg class="old" width="93.450%"><rect width="100%" height="100%"/></svg><span>37.38 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">20</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">40 ms</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>First photo</th></tr></thead>
+<tbody>
+<tr class="on"><th>for M1</th><td>38.29</td></tr>
+<tr><th>for M2</th><td>37.70</td></tr>
+<tr><th>for M3</th><td>38.04</td></tr>
+<tr><th>for M4</th><td>38.29</td></tr>
+<tr><th>for M5</th><td>37.38</td></tr>
+</tbody>
+</table>
+<figcaption>Develop of the first photo, by compiler target (<code>apple_m1</code> and so on), shorter is better. Red is the target we ship.</figcaption>
+</figure>
+<figure class="bars" data-unit="ms">
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
+        <div>
+          <div><span>for M1</span><svg class="new" width="93.050%"><rect width="100%" height="100%"/></svg><span>37.22 ms</span></div>
+          <div><span>for M2</span><svg class="old" width="93.750%"><rect width="100%" height="100%"/></svg><span>37.50 ms</span></div>
+          <div><span>for M3</span><svg class="old" width="94.250%"><rect width="100%" height="100%"/></svg><span>37.70 ms</span></div>
+          <div><span>for M4</span><svg class="old" width="94.150%"><rect width="100%" height="100%"/></svg><span>37.66 ms</span></div>
+          <div><span>for M5</span><svg class="old" width="95.575%"><rect width="100%" height="100%"/></svg><span>38.23 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">20</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">40 ms</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>Second photo</th></tr></thead>
+<tbody>
+<tr class="on"><th>for M1</th><td>37.22</td></tr>
+<tr><th>for M2</th><td>37.50</td></tr>
+<tr><th>for M3</th><td>37.70</td></tr>
+<tr><th>for M4</th><td>37.66</td></tr>
+<tr><th>for M5</th><td>38.23</td></tr>
+</tbody>
+</table>
+<figcaption>The same for the second photo. All five targets ran on the same M5 Pro, macOS 27.3, Zig 0.17.1 in safe mode. Median of ten warm runs, two batches with the order of targets reversed. A 2,048 pixel preview with tone, colour, Texture, Clarity, Dehaze, noise reduction, sharpening, vignette and grain.</figcaption>
+</figure>
+<p>Decode took 115.8 to 118.2&nbsp;ms across the five targets. Reconstruction varied by 1.3&nbsp;ms on the first photo and 1.4 on the second. Even builds with identical code differed by 0.5 to 0.6&nbsp;ms. With the remaining difference going opposite ways on the two photos we couldn’t justify a second build.</p>
+<p>The SHA-256 hashes of the unpacked sensor data, reconstructed picture, developed floats and JPEG bytes matched across all five targets in both batches.</p>
+
+<h2 id="could-we-do-better-writing-sme-by-hand">Could we do better writing SME by hand?</h2>
+<p>Delivery, the last step before output, looked like a good candidate. It takes every channel of every pixel through a lookup table with interpolation.</p>
+<p>We wrote it four ways and ran each at full size, 6,000&nbsp;×&nbsp;4,000, in jobs of 32 rows:</p>
+<figure class="table">
+<table>
+<thead><tr><th>Workers</th><th>1</th><th>5</th><th>15</th></tr></thead>
+<tbody>
+<tr><th>As it was</th><td>75.18</td><td>17.09</td><td>6.86</td></tr>
+<tr><th>In blocks</th><td>47.52</td><td>11.31</td><td>4.32</td></tr>
+<tr><th>Blocks, vDSP</th><td>34.17</td><td>7.90</td><td>3.32</td></tr>
+<tr><th>Blocks, SME2, vDSP</th><td>66.34</td><td>27.23</td><td>10.27</td></tr>
+</tbody>
+</table>
+<figcaption>Milliseconds with 1, 5 and 15 workers, shorter is better. In blocks: the same arithmetic over 1,024 pixels at a time. vDSP: Accelerate’s <code>vDSP_vlint</code> does the table reads. SME2: the indices are computed in hand-written SME2 first. Median of five on the M5 Pro, first photo. All four gave identical 16-bit output on both photos.</figcaption>
+</figure>
+<p>The hand-written SME version is the slowest but one with a single worker, and the slowest of all with 5 and 15. We dropped it. It used Clang’s <code>arm_sme.h</code> with four-vector loads, min, max and square root, and the disassembly showed <code>smstart</code>, the instruction that enters streaming mode, and the multi-vector instructions we’d asked for. Entering and leaving that mode for each block is in the time. The M5 Pro reports a streaming vector length of 64 bytes, and how many cores share one SME unit we couldn’t establish. The numbers above are what 15 workers get when they all want it.</p>
+<p>Look at the second row. We got most of the gain just by splitting the loop up and doing each step on a block of 1,024 pixels at a time. That doesn’t need SME. Adding vDSP to the blocks was fastest in all three columns.</p>
+<p><a href="https://developer.apple.com/documentation/accelerate">Accelerate</a>, Apple’s library of vector routines, picks its instructions when it runs. We don’t know which instructions it picked. It isn’t always faster. Its matrix multiply for our 3&nbsp;×&nbsp;3 colour conversion took 5.75&nbsp;ms against 2.01 for the Zig loop, and its separable convolution for Clarity 42.54 against 16.85. Only the lookup won, 3.96 against 8.84&nbsp;ms. Those are one-worker medians at 2,048&nbsp;px on the first photo, seven runs each for the matrix and lookup and five for Clarity.</p>
+
+<h2 id="would-we-take-a-faster-jpeg-without-its-colour-profile">Would we take a faster JPEG without its colour profile?</h2>
+<p>On this M5 Pro we could ask <a href="https://developer.apple.com/documentation/videotoolbox/kvtvideoencoderspecification_requirehardwareacceleratedvideoencoder">VideoToolbox</a> for a hardware JPEG encoder. Outside the app we asked for a session that must use hardware, and compared it with ImageIO, which the app uses, on the same pixels.</p>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>ImageIO</th><th>Hardware</th></tr></thead>
+<tbody>
+<tr><th>Time,&nbsp;ms</th><td>83.88</td><td>17.14</td></tr>
+<tr><th>File,&nbsp;MB</th><td>5.00</td><td>5.17</td></tr>
+<tr><th>PSNR, dB</th><td>45.61</td><td>40.58</td></tr>
+<tr><th>Time at quality 1.00,&nbsp;ms</th><td>220.77</td><td>20.23</td></tr>
+<tr><th>PSNR at quality 1.00, dB</th><td>48.12</td><td>41.48</td></tr>
+</tbody>
+</table>
+<figcaption>First photo at 6,000&nbsp;×&nbsp;4,000, quality 0.92 unless noted, median of five on the M5 Pro. We timed through collecting the bytes, excluding input preparation and session creation. PSNR compares the decoded JPEG with the input, higher is closer. The second photo: 68.65 against 16.72&nbsp;ms and 43.76 against 39.24 dB.</figcaption>
+</figure>
+<p>The hardware session was 4.9 times as fast. Its file was larger and 5 dB further from the original, though the quality numbers don’t mean the same thing on both encoders. (The 5 dB turned out to be our mistake, see the next section.) Even at 1.00 the SOF0 markers, the part of a JPEG’s header that says how colour is stored, showed full colour resolution (4:4:4) from ImageIO and half in each direction (4:2:0) from the hardware session.</p>
+<p>What ruled it out for export was a Display P3 picture. ImageIO wrote 536 bytes of ICC profile. The hardware session accepted the property and wrote none. If a viewer assumes sRGB, it’ll show the wrong colours. We kept ImageIO. Disposable previews might be worth trying once we’ve checked the quality at their setting.</p>
+<p>We also tried the decoder on the lossless JPEG streams in these two DNGs. A hardware session was created for both streams, and both then returned −12910, <code>kVTVideo<wbr>Decoder<wbr>Unsupported<wbr>Data<wbr>Format<wbr>Err</code>, and no pixels. So decoding stays in Zig.</p>
+
+<h2 id="was-the-chip-really-5-db-worse">Was the chip really 5 dB worse?</h2>
+<p>These JPEGs store brightness and two colour differences. The <a href="https://www.itu.int/rec/T-REC-T.871">JFIF specification</a> uses the BT.601 coefficients to convert between those and RGB. We’d handed VideoToolbox BGRA pixels without naming a matrix, and the brightness we got back was much closer to BT.709. Reading it as BT.601 gave us slightly wrong colours. We measured again on 31 December, outside the app, with the same two photos and two more:</p>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>First</th><th>Second</th><th>Reds</th><th>60&nbsp;MP</th></tr></thead>
+<tbody>
+<tr><th>ImageIO</th><td>44.88</td><td>43.23</td><td>38.26</td><td>42.21</td></tr>
+<tr><th>Chip, as we had it</th><td>40.49</td><td>38.41</td><td>35.08</td><td>39.16</td></tr>
+<tr><th>BT.601 named</th><td>44.56</td><td>41.94</td><td>36.98</td><td>41.06</td></tr>
+<tr><th>And colour averaged</th><td>45.16</td><td>43.27</td><td>38.23</td><td>41.70</td></tr>
+</tbody>
+</table>
+<figcaption>PSNR in dB at quality 0.92, higher is closer. M5 Pro, macOS 27.3.1. All four RAWs were drawn with flowstate 0.15.0, so the first two aren’t quite the pictures of 26 December. Reds: a market stall at 32&nbsp;MP by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, CC0. 60&nbsp;MP: a Leica Q3 photo. We can’t confirm which sample to link.</figcaption>
+</figure>
+<p>The matrix has to be attached to the pixel buffer. Set on the session, <code>kVTCompression<wbr>Property<wbr>Key_<wbr>YCb<wbr>Cr<wbr>Matrix</code> returned no error and the file was the same to the byte. The last row fixes something else we’d left to VideoToolbox. In 4:2:0 four pixels share a pair of colour differences. On the last two photos they were closest to those of the top left pixel. We averaged all four with Accelerate and gave the chip finished planes. That put it level with ImageIO on three photos and 0.5 dB behind on the fourth, in files 2 to 7% larger. The missing profile needn’t have ruled it out either. It’s a segment in front of the picture data, and we could have written it ourselves.</p>
+<p>We still wouldn’t export with it. The chip wrote 4:2:0 at every quality we tried, even from 4:4:4 planes, and since 0.9.0 our exports keep full colour resolution. On the photo with the reds our own encoder reaches 41.8 dB with 12.7&nbsp;MB. The chip’s largest file has 22.9&nbsp;MB and stops at 41.0. With idle cores ours took 7.6&nbsp;ms for the first photo and the chip 17.5, conversion included (medians of five). But ours needs 82&nbsp;ms of processor time for that and the chip about 34, so with every core busy it could go the other way. The previews we save for ourselves are 4:2:0 already. If we try the chip anywhere, it’s there.</p>
+
+<h2 id="what-can-we-decide-at-run-time">What can we decide at run time?</h2>
+<p>At this point Accelerate makes its own choice of instructions. Our code doesn’t ask for a chip name. We’d rather ask which instructions are available, how much memory we have, how many cores we can use and whether the Mac is hot.</p>
+<p>Would an M1 rank the four loops in the same order? We’d have to run them there. We didn’t run a Neural Engine test for these stages.</p>
+
+<aside>
+<p><strong>Since then, 30 December, 0.12.0.</strong> The app now decides several things at run time, all from properties: the memory budget in four steps from <code>physicalMemory</code>, the number of parallel jobs from <code>activeProcessorCount</code>, and one queued photo at a time in Low Power Mode, under memory pressure or when the thermal state is serious. The build target is still <code>apple_m1</code>.</p>
+</aside>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/shadows-slider-looks-at-the-whole-photo/" rel="prev"><span>Previous</span> <strong>One grey patch, two answers at Shadows +50</strong></a>
+      <a class="next" href="/blog/fifteen-logos/" rel="next"><span>Next</span> <strong>Fifteen logos before the tone curve bent into an f</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

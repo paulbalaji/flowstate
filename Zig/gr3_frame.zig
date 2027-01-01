@@ -72,7 +72,7 @@ fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: In
     errdefer allocator.free(camera);
     if (shadows) |grid| try grid.capture(allocator, raw[input.crop.y * dng.active_width + input.crop.x ..], dng.active_width, input.crop.w, input.crop.h, input.black, input.white, input.portrait());
     const mosaic = try reconstruct(allocator, raw[0..n], dng.active_width, dng.active_height, camera, input.neutral, input.black, input.white, interpolation, shadows);
-    if (noise) |m| m.* = @import("raw_noise.zig").measure(mosaic, camera);
+    if (noise) |m| m.* = try @import("raw_noise.zig").measure(mosaic, camera);
     return camera;
 }
 
@@ -92,6 +92,7 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation
     // Finish the turn or reflection after the strip filters.
     if (input.portrait()) {
         defer allocator.free(camera);
+        if (shadows) |grid| grid.setArea(allocator, try grid.area.turned(allocator, .left));
         const upright = try allocator.alloc(Camera, input.crop.w * input.crop.h);
         crop(camera, dng.active_width, upright, input.crop, true);
         return upright;
@@ -152,6 +153,30 @@ test "GR III crops in active coordinates before turning orientation 8 anticlockw
     crop(wrap(&active), 16, wrap(&active), .{ .w = 3, .h = 2 }, false);
     for (active[0..6], [_]u16{ 202, 203, 204, 218, 219, 220 }) |pixel, i|
         try std.testing.expectEqual([3]u16{ i, 1, 2 }, pixel);
+}
+
+test "a portrait gives back its pixels when memory runs out at the turn" {
+    const t = std.testing;
+    const data = try @import("raw_fixtures.zig").mosaicDng(false);
+    defer t.allocator.free(data);
+    var input = try dng.parse(data);
+    input.orientation = 8;
+    var last: usize = std.math.maxInt(usize);
+    for (0..3) |back| {
+        var memory = t.FailingAllocator.init(t.allocator, .{ .fail_index = last -| back });
+        const a = memory.allocator();
+        // Any map will do, as long as there is one to turn.
+        const area = try a.create(@import("rebuilt_area.zig").Area);
+        area.* = .{ .cells = @splat(7) };
+        var grid = @import("raw_shadows.zig").Grid{ .area = area };
+        const pixels = cameraFrame(a, input, .profile, null, &grid);
+        grid.deinit(a);
+        if (back == 0) {
+            a.free(try pixels);
+            last = memory.alloc_index;
+        } else try t.expectError(error.OutOfMemory, pixels);
+        try t.expectEqual(memory.allocated_bytes, memory.freed_bytes);
+    }
 }
 
 test "GR III below-black zeros in a blue row remain zero at the measured sites" {

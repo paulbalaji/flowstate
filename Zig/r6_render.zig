@@ -73,7 +73,7 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibratio
     const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, cal.neutral, shadows);
     try @import("bayer.zig").r6(sensor, rgb);
     const noise = @import("raw_noise.zig");
-    if (cal.noise == null and levels.iso >= noise.minimum_measured_iso) cal.noise = noise.measure(sensor, rgb);
+    if (cal.noise == null and levels.iso >= noise.minimum_measured_iso) cal.noise = try noise.measure(sensor, rgb);
     return rgb;
 }
 
@@ -139,13 +139,9 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
             levels.offsets = @splat(0);
         };
     }
-    const first = (area.top - margin) * stride + area.left - margin;
-    const full = levels.white;
-    levels.white = clip.level(.{ .raw = raw, .stride = stride, .first = first, .width = w, .height = h }, levels.black, full);
-    file.cal.clip_ev = clip.exposure(levels.black, levels.white, full);
     const active = raw[0 .. w * h];
     for (0..h) |y| {
-        const row = raw[first + y * stride ..][0..w];
+        const row = raw[(y + area.top - margin) * stride + area.left - margin ..][0..w];
         for (row, active[y * w ..][0..w], 0..) |v, *dst, x| {
             const delta = levels.offsets[(y % 2) * 2 + x % 2];
             dst.* = if (v >= levels.white) levels.white else v -| delta;
@@ -154,11 +150,14 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
     const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
     defer if (g.corrected) allocator.free(rgb);
-    if (shadows) |grid| grid.guessed_white = file.cal.estimated_white;
+    if (shadows) |grid| {
+        grid.stop = try clip.level(allocator, .{ .raw = active, .stride = w, .width = w, .height = h }, levels.black, levels.white);
+        grid.guessed_white = file.cal.estimated_white;
+    }
     const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, file.cal.neutral, shadows);
     try @import("bayer.zig").rggb(sensor, rgb);
     const noise = @import("raw_noise.zig");
-    if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(sensor, rgb);
+    if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = try noise.measure(sensor, rgb);
     if (!g.corrected) return;
     var projection = @import("warp_probe.zig").Projection{
         .scale = sensor.scale,
@@ -198,7 +197,7 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
     // measurements when the surrounding image has to be resampled.
     for (24..40) |y| @memset(raw[y * 80 + 40 ..][0..16], 500);
     var grid = @import("raw_shadows.zig").Grid{};
-    defer std.testing.allocator.free(grid.cells);
+    defer grid.deinit(std.testing.allocator);
     var pixels: [32 * 32][3]u16 = undefined;
     try prepareGeneral(std.testing.allocator, &source, .{
         .sensor_width = 80,
@@ -215,7 +214,7 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
     try std.testing.expectEqual(pixels[0], pixels[pixels.len - 1]);
 }
 
-test "a CR3 that stops below the last code is white there and keeps its brightness" {
+test "a CR3 that stops below the last code is white there and the same everywhere else" {
     var source = Source{
         .cal = .{ .levels = .{ .iso = 640, .black = 2048, .white = 16383 }, .neutral = .{ 0.5, 1, 0.75 }, .diagonal = @splat(1), .baseline = 0, .signature = "" },
         .geometry = geometry.uncorrected,
@@ -223,12 +222,17 @@ test "a CR3 that stops below the last code is white there and keeps its brightne
     };
     var raw: [64 * 64]u16 = @splat(5000);
     for (0..32) |y| @memset(raw[y * 64 ..][0..64], 13416);
-    var pixels: [raw.len][3]u16 = undefined;
+    var copy = raw;
+    var plain: [raw.len]Pixel = undefined;
+    var pixels: [raw.len]Pixel = undefined;
     const area: @import("r6_container.zig").Layout = .{ .masked = 0, .sensor_width = 64, .sensor_height = 64, .left = 0, .top = 0, .width = 64, .height = 64 };
-    try prepareGeneral(std.testing.allocator, &source, area, &raw, wrap(&pixels), null);
-    try std.testing.expectEqual(@as([3]u16, @splat(65535)), pixels[10 * 64 + 10]);
-    const plain = @as(f64, 5000 - 2048) / (16383 - 2048);
-    try std.testing.expectApproxEqAbs(plain, @as(f64, @floatFromInt(pixels[50 * 64 + 10][1])) / 65535 * @exp2(source.cal.clip_ev), 1e-4);
+    try prepareGeneral(std.testing.allocator, &source, area, &copy, &plain, null);
+    var grid = @import("raw_shadows.zig").Grid{};
+    defer grid.deinit(std.testing.allocator);
+    try prepareGeneral(std.testing.allocator, &source, area, &raw, &pixels, &grid);
+    const light: [3]u32 = grid.scale.openRgb(pixels[10 * 64 + 10]);
+    for (light, source.cal.neutral) |v, n| try std.testing.expect(@as(f64, @floatFromInt(v)) >= 65535 * n);
+    try std.testing.expectEqualSlices(Pixel, plain[40 * 64 ..], pixels[40 * 64 ..]);
 }
 
 test "paper with only green blown stays neutral when it is darkened" {
@@ -252,7 +256,7 @@ test "paper with only green blown stays neutral when it is darkened" {
     defer allocator.free(pixels);
     const area: @import("r6_container.zig").Layout = .{ .masked = 0, .sensor_width = side, .sensor_height = side, .left = 0, .top = 0, .width = side, .height = side };
     var grid = @import("raw_shadows.zig").Grid{};
-    defer allocator.free(grid.cells);
+    defer grid.deinit(allocator);
     try prepareGeneral(allocator, &source, area, &raw, pixels, &grid);
     try std.testing.expectEqual(4, grid.scale.headroom());
     const app = @import("raw_develop.zig");
@@ -260,7 +264,6 @@ test "paper with only green blown stays neutral when it is darkened" {
         .model = .{ .cr3 = .{ .headroom_ev = 0 } },
         .camera_profile = @import("camera_profiles.zig").cr3,
         .colour = .{ .storage = pixels, .scale = grid.scale },
-        .clip_ev = source.cal.clip_ev,
         .input = .{ .built_in = true },
         .width = side,
         .height = side,
