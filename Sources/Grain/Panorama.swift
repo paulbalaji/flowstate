@@ -200,7 +200,12 @@ extension Imaging {
         let panorama = try Panorama(sketch.photos)
         do {
             try await withThrowingTaskGroup(of: Void.self) { group in
-                for index in sketch.photos.indices { group.addTask { [self] in try await add(index, to: panorama) } }
+                // Four photos overlap reads and feature detection while the full-size
+                // frames take turns on one graphics queue. PhotoBudget can allow fewer.
+                for index in sketch.photos.indices {
+                    if index >= 4 { try await group.next() }
+                    group.addTask { [self] in try await add(index, to: panorama) }
+                }
                 try await group.waitForAll()
             }
         } catch {
