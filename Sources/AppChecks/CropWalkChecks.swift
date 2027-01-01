@@ -451,8 +451,10 @@ import SQLite3
         try result?.get()
     }
 
-    func locateDuringTurn(sync: Bool, stepRight: Bool) throws -> Bool {
-        let folder = root.appending(path: "Locate turn \(sync) \(stepRight)")
+    enum LocateEdit { case cancel, source, recipient, syncLater, typing }
+
+    func locateDuring(_ edit: LocateEdit) throws -> Bool {
+        let folder = root.appending(path: "Locate \(edit)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let photos = try ["A", "B", "C"].map { name in
             let url = folder.appending(path: "\(name).jpg"), bytes = try jpeg(1) + Data(name.utf8)
@@ -467,23 +469,49 @@ import SQLite3
         defer { stage.close() }
         lib.undo = undo
         try stage.key(2, "d")
+        let stepRight = edit != .source
         if stepRight { try stage.key(124, "\u{f703}") }
-        if sync {
+        if edit != .cancel {
             lib.selected = [photos[0].id, photos[1].id]
-            lib.autoSync = true
+            lib.autoSync = edit == .source || edit == .recipient
         }
-        try stage.key(15, "r")
-        try waitFor("Crop did not open") { stage.spoken.contains("Rotate right") }
-        try stage.click("Rotate right")
-        guard lib.active?.id == photos[stepRight ? 1 : 0].id, lib.cropEdits.turns == 1 else {
-            throw Failure("No pending turn on the intended photo")
+        if edit == .typing {
+            try waitFor("No Exposure") { stage.spoken.frame("Exposure").width > 0 }
+            try nextTurn("The panel did not follow")
+            let row = stage.window.convertFromScreen(stage.spoken.frame("Exposure"))
+            try stage.window.click(CGPoint(x: row.maxX - 18, y: row.midY))
+            try waitFor("No number field") { stage.window.firstResponder is NSTextView }
+            try stage.key(19, "2")
+            try stage.key(47, ".")
+        } else {
+            try stage.key(15, "r")
+            try waitFor("Crop did not open") { stage.spoken.contains("Rotate right") }
+            try stage.click("Rotate right")
+            guard lib.active?.id == photos[stepRight ? 1 : 0].id, lib.cropEdits.turns == 1 else {
+                throw Failure("No pending turn on the intended photo")
+            }
         }
         let photo = photos[0], file = photo.url.deletingLastPathComponent().appending(path: "Moved.jpg")
         try FileManager.default.moveItem(at: photo.url, to: file)
         try jpeg(1).write(to: photo.url)
         let family = try lib.project.relinkForCheck(photo, to: file)
         lib.applyRelinks([photo.url: family])
-        if sync {
+        if edit == .typing {
+            try stage.key(23, "5")
+            try stage.key(36, "\r")
+            let saved = try lib.project.afterSaves().savedPhotos()
+            guard saved.map(\.edits.exposure) == [0, 2.5, 0], saved.allSatisfy({ $0.rating == 0 }) else {
+                throw Failure("Locate interrupted Exposure: \(saved.map(\.edits.exposure)), stars \(saved.map(\.rating))")
+            }
+            return true
+        }
+        if edit == .syncLater {
+            guard lib.cropTool else { throw Failure("Locate closed the other crop") }
+            try stage.key(0, "A", [.option, .shift, .command])
+            guard lib.autoSync else { throw Failure("Auto Sync did not turn on") }
+            try stage.key(36, "\r")
+        }
+        if edit != .cancel {
             let turns = try lib.project.afterSaves().savedPhotos().map(\.edits.turns)
             guard turns == [1, 1, 0] else { throw Failure("Unexpected synced turns \(turns)") }
             guard !lib.cropTool else { throw Failure("Locate left Crop open after saving both turns") }
@@ -494,7 +522,7 @@ import SQLite3
         }
         let saved = try lib.project.afterSaves().savedPhotos()
         guard saved[0].url == file, saved.map(\.edits) == photos.map(\.edits) else {
-            throw Failure("Locate kept the turn after \(sync ? "Undo" : "Cancel")")
+            throw Failure("Locate kept the turn after \(edit == .cancel ? "Cancel" : "Undo")")
         }
         return true
     }

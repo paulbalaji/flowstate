@@ -56,11 +56,14 @@ final class Library {
     // Selecting the same photo again is still a choice made during import.
     @ObservationIgnored private var selectionRevision = 0
     private(set) var selectedRange = false
-    var selected = Set<Photo.ID>() {
-        willSet {
+    private var selectedIDs = Set<Photo.ID>()
+    var selected: Set<Photo.ID> {
+        get { selectedIDs }
+        set {
             selectedRange = false
             selectionRevision += 1
-            if newValue != selected { finishTyping() }
+            if newValue != selectedIDs { finishTyping() }
+            selectedIDs = newValue
         }
     }
     @ObservationIgnored var appliedPreset: AppliedPreset?
@@ -667,7 +670,7 @@ final class Library {
     struct SliderDrag {
         let id = UUID()
         let before: Bool
-        let crop: PendingCrop?
+        var crop: PendingCrop?
         let repair: sg_repair, threshold: Double
         let brush: (size: Double, feather: Double, flow: Double)
         var cancelled = false
@@ -2557,7 +2560,6 @@ final class Library {
             if let source = copied?.source, source.id == old.id, source.digest == updated.digest {
                 copied?.source = updated.restoringChanges(from: source)
             }
-            if selected.remove(old.id) != nil { selected.insert(updated.id) }
             if lastDevelopID == old.id { lastDevelopID = updated.id }
             if previousDevelopID == old.id { previousDevelopID = updated.id }
             if current == old.id { current = updated.id }
@@ -2567,6 +2569,14 @@ final class Library {
             moved.append(i)
             photos[i] = updated
         }
+        // The same photos are selected. Keep typing, and keep hidden crop
+        // targets too, including the crop restored by cancelling a slider.
+        func remap(_ ids: Set<Photo.ID>) -> Set<Photo.ID> {
+            Set(ids.map { relinked[$0]?.id ?? $0 })
+        }
+        selectedIDs = remap(selectedIDs)
+        if let ids = pendingCrop?.selection { pendingCrop?.selection = remap(ids) }
+        if let ids = keyboard.drag?.crop?.selection { keyboard.drag?.crop?.selection = remap(ids) }
         func snapshot(_ photo: Photo) -> Photo { relinked[photo.id]?.restoringChanges(from: photo) ?? photo }
         whenOpened.photos = whenOpened.photos.map(snapshot)
         whenOpened.source = whenOpened.source.map(snapshot)

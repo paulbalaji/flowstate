@@ -320,9 +320,11 @@ private let longerChecks = [
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a queued crop keeps Undo and Redo through refusal and retry") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
-        check("Locate Original leaves another photo’s crop cancellable") { try walks.locateDuringTurn(sync: false, stepRight: true) }
-        check("Locate Original closes Crop on the Auto Sync source") { try walks.locateDuringTurn(sync: true, stepRight: false) }
-        check("Locate Original closes Crop when an Auto Sync recipient moves") { try walks.locateDuringTurn(sync: true, stepRight: true) }
+        check("Locate Original leaves another photo’s crop cancellable") { try walks.locateDuring(.cancel) }
+        check("Locate Original closes Crop on the Auto Sync source") { try walks.locateDuring(.source) }
+        check("Locate Original closes Crop when an Auto Sync recipient moves") { try walks.locateDuring(.recipient) }
+        check("Locate Original keeps the crop targets for later Auto Sync") { try walks.locateDuring(.syncLater) }
+        check("Locate Original leaves a number on another photo open") { try walks.locateDuring(.typing) }
         check("Locate Original keeps the open crop as one Undo step") { try walks.locateDuringEdit(crop: true) }
         check("Locate Original keeps the held slider as one Undo step") { try walks.locateDuringEdit(crop: false) }
         check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }

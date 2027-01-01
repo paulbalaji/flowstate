@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Locate Original finishes an edit only if it affects the photo being reconnected or one of its virtual copies, including through Auto Sync. A saved crop closes. Undo removes the edit and keeps the new path.
+- Reconnecting a selected photo keeps a number you’re typing on another photo open. Turning on Auto Sync before saving a crop includes the reconnected photo.
 - In Develop, editing shortcuts leave all selected photos unchanged when the photo on screen is offline.
 - Grid retries a failed JPEG preview on the next check and again if the file changes.
 
