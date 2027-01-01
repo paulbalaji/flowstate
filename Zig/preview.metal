@@ -3430,7 +3430,8 @@ struct Strip {
     float4 a, b;
     uint first, rows, top, core, kept, down;
     uint2 shift;
-    int cut, near;
+    uint knee;
+    int most;
 };
 typedef texture2d<half> Read;
 typedef texture2d<half, access::write> Write;
@@ -3443,7 +3444,8 @@ inline float4 block(device const ushort *raw, device const ushort *kept, int2 p,
     int w = s.width, begin = s.first + s.top;
     device const ushort *at = p.y < begin ? kept + 2 * (p.y - (begin - int(s.kept))) * w : raw + 2 * p.y * w;
     at += 2 * p.x;
-    return (float4(at[0], at[1], at[w], at[w + 1]) - s.black) / float(s.white - s.black);
+    uint4 v = uint4(at[0], at[1], at[w], at[w + 1]);
+    return (float4(v + 7 * (max(v, s.knee) - s.knee)) - s.black) / float(s.white - s.black);
 }
 
 constant half cosines[16] = {.5h, .5h, .5h, .5h, .653281482h, .270598050h, -.270598050h, -.653281482h,
@@ -3617,21 +3619,6 @@ kernel void cleanGreens(clean::Read back [[texture(0)]], clean::Write across [[t
     across.write(half4(half(sum)), pos);
 }
 
-namespace clean {
-// See Marks in raw_rebuild.zig.
-inline bool full(device const ushort *raw, constant Strip &s, int x, int y) {
-    int v = raw[y * s.width + x];
-    if (v >= s.cut || v < s.near) return v >= s.cut;
-    bool green = (x + y) & 1;
-    for (int k = 0; k < 4; ++k) {
-        int2 at = int2(x, y) + (green ? int2(k & 1, k >> 1) * 2 - 1 : (k & 1 ? int2(0, 2) : int2(2, 0)) * ((k & 2) - 1));
-        if (all(at >= 0) && all(at < int2(s.width, s.height)) && raw[at.y * int(s.width) + at.x] >= s.cut) return true;
-    }
-    return false;
-}
-}
-
-// Neighbours change while this reads them, but `full` stays the same for all.
 kernel void cleanWrite(device ushort *raw [[buffer(0)]], constant clean::Strip &s [[buffer(2)]], clean::Read back [[texture(0)]],
                        clean::Read across [[texture(1)]], clean::Read low [[texture(2)]], uint2 pos [[thread_position_in_grid]]) {
     using namespace clean;
@@ -3651,10 +3638,9 @@ kernel void cleanWrite(device ushort *raw [[buffer(0)]], constant clean::Strip &
     for (int k = 0; k < 4; ++k) {
         int x = x0 + (k & 1), y = y0 + (k >> 1);
         device ushort *site = raw + y * w + x;
-        bool keep = *site == 0 && s.black > 0;
-        for (int j = max(y - 1, 0); j <= min(y + 1, int(s.height) - 1); ++j)
-            for (int i = max(x - 1, 0); i <= min(x + 1, w - 1); ++i) keep = keep || full(raw, s, i, j);
-        if (!keep) *site = ushort(clamp(v[k], s.black > 0 ? 1.f : 0.f, float((*site < s.near ? s.near : s.cut) - 1)));
+        if (*site == 0 && s.black > 0) continue;
+        uint light = uint(clamp(v[k], s.black > 0 ? 1.f : 0.f, float(s.most)));
+        *site = ushort(min(light, s.knee) + (max(light, s.knee) - s.knee + 4) / 8);
     }
 }
 #pragma STDC FP_CONTRACT OFF

@@ -58,11 +58,25 @@ test "a second decode gives the cleaned frame, in the codes of the first" {
         try t.expectEqual(frame.colour.scale, pair.colour.scale);
         try t.expect(distance(photo, frame, pair.colour.storage) < 0.45 * distance(photo, frame, frame.colour.storage));
         if (!lamp) continue;
-        // The middle of the lamp is rebuilt light in both, from the same sites.
-        for (118..132) |y| for (128..152) |x| {
-            const i = y * Noisy.w + x;
-            try t.expectEqual(frame.colour.storage[i], pair.colour.storage[i]);
-        };
+        // The middle of the lamp is rebuilt light in both, just as bright
+        // and quieter in the cleaned one.
+        for (0..3) |c| {
+            var mean: [2]f64 = undefined;
+            var unrest: [2]f64 = undefined;
+            for ([_]*const raw.Prepared{ frame, pair }, &mean, &unrest) |one, *m, *u| {
+                var sum: f64 = 0;
+                var squares: f64 = 0;
+                for (118..132) |y| for (128..152) |x| {
+                    const light: f64 = @floatFromInt(one.colour.scale.open(one.colour.storage[y * Noisy.w + x][c]));
+                    sum += light;
+                    squares += light * light;
+                };
+                m.* = sum / (14 * 24);
+                u.* = @sqrt(squares / (14 * 24) - m.* * m.*);
+            }
+            try t.expectApproxEqRel(mean[0], mean[1], 0.005);
+            try t.expect(unrest[1] < 0.5 * unrest[0]);
+        }
     }
 }
 
@@ -81,7 +95,7 @@ test "hot pixels alone give both frames the same plain scale" {
     try t.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(frame.colour.storage), std.mem.sliceAsBytes(pair.colour.storage)));
 }
 
-test "a guessed white keeps clipped sites but cleans the rest" {
+test "a photo with a guessed white is cleaned too, and its lamp stays white" {
     const photo = try Noisy.init(true);
     defer photo.deinit();
     const stored = std.mem.bytesAsSlice(u16, photo.bytes[photo.bytes.len - 2 * w * h ..]);
@@ -92,7 +106,8 @@ test "a guessed white keeps clipped sites but cleans the rest" {
     const mosaic = try @import("mosaic.zig").Mosaic.init(t.allocator, samples, w, h, Noisy.black, Noisy.white, .{ 0.5, 1, 0.67 }, &grid);
     try t.expect(request.done);
     try t.expectEqual(sample.Scale{}, mosaic.scale);
-    try t.expectEqual(stored[125 * w + 140], samples[125 * w + 140]);
+    try t.expectEqual(Noisy.white, stored[125 * w + 140]);
+    try t.expect(samples[125 * w + 140] > Noisy.white - 8);
     try t.expect(!std.mem.eql(u16, @alignCast(stored), samples));
 }
 
