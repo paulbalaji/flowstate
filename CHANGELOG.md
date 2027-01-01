@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A view without photos says how many it looked through, such as **0 of 12 photos are rejected** or **0 of 12 photos match “harbour”**, and names the filters.
 - The first window shows the flowstate mark and name above **New Project…**.
 - Under the histogram, focal length, aperture, shutter and ISO are easier to tell from their units.
+- **Saturation** keeps skin closer to its original colour in warm light, across the photo or inside a mask. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same.
+- Projects move to rendering version 11. **After update** lists photos with Saturation adjustments, including those in masks and snapshots. If you’re updating from before 0.16.0, it also lists every RAW except RAF because a project can’t tell which photos have clipped highlights.
 
 ### Fixed
 

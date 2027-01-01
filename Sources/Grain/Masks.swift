@@ -15,6 +15,11 @@ package struct MaskRecord: Codable, Hashable, Sendable {
         return withExtendedLifetime(set) { sg_masks_active(set.handle) }
     }
 
+    var changesSaturation: Bool {
+        guard let set = try? MaskSet(self) else { return false }
+        return withExtendedLifetime(set) { sg_masks_change_saturation(set.handle) }
+    }
+
     func changesExposure(lowerOnly: Bool = false) -> Bool {
         guard let set = try? MaskSet(self) else { return false }
         return withExtendedLifetime(set) { sg_masks_change_exposure(set.handle, lowerOnly) }

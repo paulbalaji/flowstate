@@ -73,6 +73,8 @@ Version 9 changes Nikon, Canon and Fujifilm decoding and Bayer colour. Offline, 
 
 Version 10 rebuilds clipped highlights. The list stays the same because clipping can be unknown offline.
 
+Version 11 changes Saturation on warm colours. Check the photo and its snapshots, including active masks. Skip Monochrome and matching masks whose adjustments cancel out. Zig and Metal combine the slider and mask values before adjusting colour once, after the grey mix and before grading.
+
 ### Saved previews
 
 `PreviewKey` combines the original’s hash, rendering version, source kind and non-default edits. **Add new settings to `PreviewKey.defaults`**. Grid marks provisional noisy RAW previews with `quick_`.
