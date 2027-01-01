@@ -274,7 +274,7 @@ extension Shoot {
         menuStep("Merged after \(start.duration(to: .now))")
         let made = try shoot.photo(name), first = try shoot.photo(names[0])
         try expect(lib.status == "Saved \(name)" && lib.selected == [made.id] && lib.active?.id == made.id && !made.hasEdits && made.digest.count == 64
-                   && made.width == first.width && made.height == first.height && made.capture == first.displayCapture,
+                   && made.uprightSize == first.uprightSize && made.capture == first.displayCapture,
                    "\(name): \(lib.error ?? lib.status), \(made.width) × \(made.height), “\(made.capture)” for “\(first.displayCapture)”")
         let file = try EngineFrame(Data(contentsOf: made.url)).preview(made.edits).image(made.edits, edge: 0, geometryOnly: false)
         let far = try farthest(shown, file)
@@ -527,6 +527,8 @@ func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
           over.edits.turns == 0, over.cameraSettings.iso == nil else { throw Failure("\(over.width) × \(over.height), \(over.capture), \(over.cameraSettings)") }
     try shoot.double(["Couple.dng", "Night.heic", "Print.tif"])
     guard try shoot.session.second.name == "Night.heic" else { throw Failure("\(try shoot.session.second.name) comes first") }
+    let lying = try shoot.session.size(shore)
+    guard lying.height > lying.width else { throw Failure("Until it's read a photo that the camera turned has the shape \(lying)") }
     _ = try stage.sendKey(124, "\u{f703}")
     guard try shoot.session.second.name == "Print.tif", try !shoot.session.ready else { throw Failure("The arrow key chose \(try shoot.session.second.name)") }
     _ = try merge("Couple-Print.dng")
