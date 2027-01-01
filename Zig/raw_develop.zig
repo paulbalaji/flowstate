@@ -1328,16 +1328,16 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         for (&job.red, frame.model.arw.red) |*v, c| v.* = strength * c;
     }
     if (frame.model == .dng and frame.model.dng == .bayer) bayerColour(&job.transform.forward);
-    if (frame.linearPhone()) {
+    // Both profiles start from sensor light. The embedded ProRAW curve
+    // would print the picture a second time before it reached the film.
+    if (settings.film.table != null) {
+        job.film = settings.film;
+    } else if (frame.linearPhone()) {
         const phone = frame.model.iphone;
         if (phone.embedded) |field| {
             job.start = .{ .field = field, .baseline = @exp2(baseline), .width = job.width, .height = frame.width * frame.height / job.width, .placement = phone.placement };
             job.start.?.field.grid = field.colour_grid;
         }
-    }
-    if (settings.film.table != null) {
-        if (job.sensor != .matrix_only or job.look != null or job.start != null) return error.MissingProfile;
-        job.film = settings.film;
     }
     if (matrix == null) {
         if (settings.masks) |set| {
@@ -3603,7 +3603,7 @@ test "a repair fixes the same upright spot on every camera rotation, in the orig
     }
 }
 
-test "Colour uses the embedded ProRAW curve on the sensor and on a rotated reduction" {
+test "film bypasses the embedded ProRAW curve on the sensor and on a rotated reduction" {
     const t = std.testing;
     const field = try @import("iphone_profile.zig").testProfile(true);
     defer field.deinit(t.allocator);
@@ -3634,6 +3634,23 @@ test "Colour uses the embedded ProRAW curve on the sensor and on a rotated reduc
     var small: [16]Linear = undefined;
     try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &.{}));
     try t.expectEqual(pixels[0], small[0]);
+
+    const fp = @import("film_profile.zig");
+    var dev = stages.Settings{};
+    try t.expect(fp.sg_film_build("n1", 0, &@splat(0), false, &dev.film));
+    defer fp.sg_film_release(dev.film.table.?);
+    const options = Settings{ .develop = &dev };
+    var rgba: [64]Pixel = undefined;
+    const original = pixels[0];
+    try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &options));
+    try t.expectEqual(0, sg_raw_profile_linear(&full, 1, &pixels, pixels.len * 3, &options));
+    try t.expectEqual(pixels[0], small[0]);
+    try t.expect(!std.meta.eql(original, pixels[0]));
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
+    full.model.iphone.embedded = null;
+    var plain: [64]Pixel = undefined;
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &plain, 8, 8, &options));
+    try t.expectEqualSlices(Pixel, &plain, &rgba);
 }
 
 test "estimated Sony shadows keep red away from orange without changing bright reds or sky" {
