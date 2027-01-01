@@ -105,7 +105,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
-- New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. The Colour slider stays visible in Detail even at zero. Reset restores these defaults. On most RAWs **Noise Reduction → Amount** works on the sensor’s own data. The first use reads the original again. Existing photos keep their settings. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
+- New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. The Colour slider stays visible in Detail even at zero. Reset restores these defaults. On most RAWs **Noise Reduction → Amount** works on the sensor’s own data. The first use reads the original again. Existing photos keep their settings. At the same Amount you’ll see less noise, even some colour noise with Colour at 0. Check very dark areas at high ISO. They can get darker because noise used to lift them. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
 - When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. **Preview out of date** on Projects means the saved picture doesn’t yet show your edits. Grid and the filmstrip mark camera previews until your RAW colours are ready.
@@ -269,7 +269,7 @@ An eye marks the current proof and each photo shows its export result. A skip sy
 
 A stalled read in Develop lets exports from other drives continue when memory allows. Export can write new files while another drive sleeps. A matching filename can still make it wait. Before replacing a file, flowstate checks every project folder to protect your originals.
 
-In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Noise Reduction matches and none has brush strokes.
+When you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Noise Reduction matches and none has brush strokes.
 
 Export can work on up to three photos at once. It checks how much memory each photo needs, so one large photo needn’t slow down the whole batch. Replacements run one at a time. You can keep scrolling through the filmstrip while a batch exports. When you return to Grid after an edit, missing thumbnails start filling in straight away.
 
@@ -296,7 +296,7 @@ Press ⌘' to make a virtual copy. It shares the original file and has its own e
 
 ### Merge a panorama
 
-This isn’t in a release yet. Select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row or several, in any order. While flowstate reads the originals, it shows a first look if the previews it has saved are enough for one. Check the finished preview, then click **Merge**. Windows or tiles that all look the same can join in the wrong place.
+Select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row or several, in any order. While flowstate reads the originals, it shows a first look if the previews it has saved are enough for one. Check the finished preview, then click **Merge**. Windows or tiles that all look the same can join in the wrong place.
 
 The panorama is one DNG next to the first photo, named after it with `-Panorama`, and joins the same project. White balance and highlights stay adjustable as in any RAW. It starts without the edits of its photos, but photos you turned by 90° say which way is up. It keeps the capture time that Library shows for the first photo, and of the camera settings only those that all its photos share. The originals don’t change. Undo never deletes the file.
 

@@ -27,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A batch exports faster while you drag sliders. Scrolling through Grid or the filmstrip no longer keeps a waiting export from starting. Thumbnails get priority as soon as you return to Grid.
 - **Noise Reduction** and **Noise** in masks leave finer grain and fewer blotches, and keep more texture in fur, foliage and fabric. They now work on what the sensor recorded, before flowstate works out colour. At the same value they clean more than before. With **Colour** at 0, **Amount** now takes out colour noise too, so those edits change most. RAF, ProRAW, linear DNG, smaller RAWs, JPEG, HEIC, PNG and TIFF photos keep the earlier noise reduction.
 - At the highest ISOs of the Leica Q3, such as 100,000, yellow and green keep more of their colour, and blacks get darker and less violet. flowstate used to take part of the noise for dead pixels and put brighter ones in their place.
+- With Noise at 50, exporting 20 photos of 60 MP each as JPEGs took 8.7 s instead of 4.2 s on a Mac with 48 GB, and 12.4 s instead of 6.7 s with a 16 GB limit. One JPEG took 629 ms instead of 340 ms. With Noise at 0, the time for one was about the same.
+- On a 60 MP RAW at Fit, the first change to Noise took about 0.42 s once per photo. Peak memory rose from 518 MB to 828 MB.
 - Very dark areas at high ISO can get darker once you use Noise Reduction, because noise no longer lifts them.
 - Dark greens can look less strong than before with Noise Reduction. flowstate drew them too strong on some cameras, such as the Canon EOS 90D.
 - **Detail** and **Contrast** no longer show under Noise Reduction for RAW photos that use the new one. Their values stay in your photos, presets and copied settings.
