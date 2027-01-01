@@ -14,6 +14,19 @@ extension Library {
               let second = photos.first(where: { $0.id != frame.id }) else { return sheet = nil }
         double = DoubleSession(library: self, photos: photos, frame: frame, second: second)
     }
+
+    /// For the menu, by its kind. Nil for any other photo.
+    func editTitle(_ photo: Photo?) -> String? { photo?.recipe.map { "Edit \($0.kind.rawValue)…" } }
+
+    /// The window again as it was when this photo was made.
+    func editDouble(_ photo: Photo) {
+        guard canStack, let recipe = photo.recipe else { return }
+        do {
+            let parts = try recipe.find(in: photos)
+            sheet = .double
+            double = DoubleSession(library: self, photos: parts, frame: parts[0], second: parts[1], editing: photo)
+        } catch { self.error = error.localizedDescription }
+    }
 }
 
 /// What the double exposure window shows, from opening it to Merge or Cancel.
@@ -24,6 +37,8 @@ extension Library {
     static let scale = SliderScale(10...90, digits: 0, neutral: 100 - start)
 
     @ObservationIgnored private weak var library: Library?
+    /// The photo that Update writes again. Nil for a new one.
+    let editing: Photo?
     /// In Library order. Swap trades places, so both photos step on from where they lie.
     private(set) var photos: [Photo]
     private(set) var frame: Photo
@@ -56,8 +71,9 @@ extension Library {
     /// The longest side of the picture in pixels.
     @ObservationIgnored var edge = 0 { didSet { if edge != oldValue { redraw() } } }
 
-    init(library: Library, photos: [Photo], frame: Photo, second: Photo) {
-        (self.library, self.photos, self.frame, self.second) = (library, photos, frame, second)
+    init(library: Library, photos: [Photo], frame: Photo, second: Photo, editing: Photo? = nil) {
+        (self.library, self.photos, self.frame, self.second, self.editing) = (library, photos, frame, second, editing)
+        if let recipe = editing?.recipe { (kind, share, places) = (recipe.kind, recipe.share, [[frame.id, second.id]: recipe.place]) }
         load()
     }
 

@@ -110,9 +110,11 @@ enum PanoramaRun: String {
         window?.contentView = nil
         stage = try Stage(projects: projects)
         let lib = stage.lib
-        lib.ingest(files, destination: nil, photographer: "")
-        try waitFor("The photos were not added") { lib.job == nil && lib.photos.count == files.count }
-        menuStep("Added \(files.count) photos")
+        if lib.photos.isEmpty {
+            lib.ingest(files, destination: nil, photographer: "")
+            try waitFor("The photos were not added") { lib.job == nil && lib.photos.count == files.count }
+            menuStep("Added \(files.count) photos")
+        }
         if lib.page != .library { try stage.click("Library") }
     }
 

@@ -2217,6 +2217,7 @@ final class Library {
             let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
             try save(changed)
             if let inverse {
+                inverses.add(inverse)
                 let pending = changed.contains(where: \.needsDetails) ? inverse : nil
                 if let pending { pendingUndo.add(pending) }
                 registerUndo(pending: pending) { library in
@@ -2286,6 +2287,7 @@ final class Library {
     // Give provisional edits separate targets so UndoManager can drop
     // empty actions from either stack without losing the rest of a group.
     @ObservationIgnored private let pendingUndo = NSHashTable<PhotoModel.Inverse>.weakObjects()
+    @ObservationIgnored private let inverses = NSHashTable<PhotoModel.Inverse>.weakObjects()
 
     func clearUndo() {
         undo?.removeAllActions(withTarget: self)
@@ -2788,6 +2790,61 @@ final class Library {
             if error == nil { status = "Saved \(file.lastPathComponent)" + (dated ? "" : ". Couldn’t update the capture time.") }
             if revision == selectionRevision, model.find(photos[place].id, visible: true) != nil { select(photos[place]) }
         }
+    }
+
+    /// Writes a double exposure again, under its name and with its edits.
+    func update(_ photo: Photo, with double: DoubleExposure) {
+        guard job == nil else { return }
+        sheet = nil
+        run(wait: "Finish merging first", work: UnfinishedWork(kind: .merging, left: 1, total: PhotoCount(files: 1, pairs: 0))) { [self] in
+            let generation = jobGeneration, url = photo.url
+            status = "Merging 2 photos…"
+            do {
+                let kept = try await viewer.update(photo, with: double, in: photos) { @MainActor [self] digest in
+                    guard generation == jobGeneration else { throw CancellationError() }
+                    try await replaceRecords(of: url) { $0.digest == photo.digest ? $0.noting(digest) : nil }
+                }
+                // Stop comes too late now, and so does Quit.
+                try await Task { try await settleUpdate(url) }.value
+                guard generation == jobGeneration else { return }
+                if error == nil { status = "Saved \(photo.name)" + (kept.map { ". Previous file kept as \($0)." } ?? "") }
+            } catch {
+                try? await Task { try await settleUpdate(url) }.value
+                throw error
+            }
+        }
+    }
+
+    /// Which of the two files is there decides, after Update as well as after a crash in
+    /// the middle of it. A file that is neither changes nothing.
+    func settleUpdate(_ url: URL) async throws {
+        guard let photo = photos.first(where: { $0.url == url && $0.updating != nil }), let next = photo.updating else { return }
+        let found = try await worker.startPhoto(photo, .importing).hold { [worker] in try await worker.ingest(url) }
+        if found.digest == next {
+            let size = photo.uprightSize
+            try await replaceRecords(of: url) { $0.updating == next ? $0.updated(from: found) : nil }
+            MergedFile.reach(.saved)
+            let slots = photos.indices.filter { photos[$0].url == url }
+            for slot in slots { model.fit(at: slot, from: size, to: found.uprightSize, inverses: inverses.allObjects) }
+            if slots.contains(where: { photos[$0].id == current }) { endPreview() }
+            index(changed: slots)
+            showOriginalIssues(originalIssues.filter { $0.key != url })
+        } else if found.sameOriginal(as: photo) {
+            try await replaceRecords(of: url) { $0.updating == next ? $0.noting(nil) : nil }
+        }
+    }
+
+    /// The photo and its virtual copies, all or none, and on the drive when this returns.
+    private func replaceRecords(of url: URL, _ change: (Photo) -> Photo?) async throws {
+        try await project.saves.drain()
+        let slots = photos.indices.filter { photos[$0].url == url }, family = slots.compactMap { change(photos[$0]) }
+        guard !slots.isEmpty, family.count == slots.count else { throw Failure.changedOriginal }
+        try project.save(family)
+        for (slot, photo) in zip(slots, family) {
+            photos[slot] = photo
+            if let pending = draft, pending.id == photo.id { draft = photo.restoringChanges(from: pending) }
+        }
+        try await project.saves.drain()
     }
 
     func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, listed: [URL]? = nil, known: [URL: ImportedPhotos.Copy] = [:], others: String? = nil,

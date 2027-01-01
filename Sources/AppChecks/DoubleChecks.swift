@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 @testable import Flowstate
 @testable import Grain
 
-enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures" }
+enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", crash = "Double crash" }
 
 /// DOUBLE_PHOTOS and DOUBLE_PICTURES try real photos and keep what the window shows.
 @MainActor func checkDoubles(_ root: URL, _ run: DoubleRun) throws -> Bool {
@@ -25,7 +25,8 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     }
     let output = base.appending(path: "Double.txt")
     defer { if CommandLine.arguments.last == "double" { print((try? String(contentsOf: output, encoding: .utf8)) ?? "") } }
-    try runInApp([run.rawValue], home: home, output: output, environment: ["DOUBLE_SHOOT": shoot.path])
+    if run == .crash { try crashWhileUpdating(base, home: home, shoot: shoot, output: output) }
+    else { try runInApp([run.rawValue], home: home, output: output, environment: ["DOUBLE_SHOOT": shoot.path]) }
     return true
 }
 
@@ -40,6 +41,8 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     case .trouble: try meetTrouble(shoot)
     case .afterwards: try editTheResult(shoot)
     case .pictures: try usePictures(shoot)
+    case .update: try updateIt(shoot)
+    case .crash: try crash(shoot, environment["DOUBLE_STEP"] ?? "")
     }
 }
 
@@ -57,7 +60,7 @@ private func finishedPicture(_ scene: UInt64, _ type: UTType, orientation: Int =
     return data as Data
 }
 
-private extension Shoot {
+extension Shoot {
     var session: DoubleSession {
         get throws {
             guard let session = lib.double else { throw Failure("The window is closed: \(lib.error ?? lib.status)") }
@@ -66,10 +69,10 @@ private extension Shoot {
     }
 
     /// The first name is the current photo.
-    func double(_ names: [String]) throws {
-        try pick(names)
+    func double(_ names: [String], clicking: Bool = true) throws {
+        if clicking { try pick(names) }
         let frame = try photo(names[0]).id
-        _ = lib.select(lib.selected, current: frame)
+        _ = lib.select(Set(try names.map { try photo($0).id }), current: frame)
         try nextTurn("The menu follows the selection")
         let start = ContinuousClock.now
         try menu("Merge to Double Exposure…")
@@ -140,6 +143,7 @@ private extension Shoot {
 
     try shoot.settled()
     try shoot.picture("double-filled", in: pictures)
+    menuStep("At rest")
 
     // The slider, by hand.
     let rail = try shoot.place("How much of the first photo"), knob = { (value: Double) in
@@ -160,6 +164,8 @@ private extension Shoot {
         try expect(lib.sheet == .double && session.share == 70, "Escape during a drag leaves \(session.share), \(String(describing: lib.sheet))")
     }
     try expect(session.share == 70 && !session.held, "After Escape the drag goes on")
+
+    menuStep("The slider")
 
     // The second photo, by hand.
     let picture = try shoot.place("Preview of the double exposure"), middle = CGPoint(x: picture.midX, y: picture.midY)
@@ -182,6 +188,7 @@ private extension Shoot {
     let large = session.place
     try shoot.settled()
     try shoot.picture("double-moved", in: pictures)
+    menuStep("Moved and sized")
 
     // The other kind takes over the amount and the place, and back again.
     let added = session.shown?.image
@@ -192,6 +199,8 @@ private extension Shoot {
     try stage.click("Double Exposure")
     try waitFor("No way back to the double exposure") { stage.spoken.contains("Preview of the double exposure") }
     try expect(session.kind == .double && session.place == large, "Back at \(session.kind), \(session.place)")
+
+    menuStep("Sandwich and back")
 
     // Every pair keeps its place. X trades the two, twice is as before.
     _ = try stage.sendKey(124, "\u{f703}")
@@ -268,7 +277,7 @@ private extension Shoot {
 }
 
 /// How far two pictures of one size are apart in all but a thousandth of their pixels.
-private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
+func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     func bytes(_ image: CGImage) throws -> [UInt8] {
         guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw Failure("No context") }
@@ -476,7 +485,8 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     for size in [WorkspaceLayout.minimum, wide] {
         stage.window.setContentSize(size)
         for count in [2, 3, 6] {
-            try shoot.double(Array(all.prefix(count)))
+            // Not all of them are on screen in the narrow window.
+            try shoot.double(Array(all.prefix(count)), clicking: false)
             let text = hint(try shoot.session.second.url.deletingPathExtension().lastPathComponent), shown = stage.spoken.contains(text) ? stage.spoken.frame(text).width : 0
             guard shown == 0 || shown >= DoubleSheet.width(text, .systemFont(ofSize: Style.body)) - 3 else { throw Failure("With \(count) photos the hint is cut to \(shown) points") }
             menuStep("With \(count) photos in \(size) the hint is \(shown) points wide")

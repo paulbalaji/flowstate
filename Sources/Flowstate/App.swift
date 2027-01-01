@@ -253,6 +253,9 @@ struct Flowstate: App {
                     .disabled(projects.busy || library?.canPanorama != true)
                 Button("Merge to Double Exposure…") { library?.beginDouble() }
                     .disabled(projects.busy || library?.canDouble != true)
+                if let library, let photo = library.active, let title = library.editTitle(photo) {
+                    Button(title) { library.editDouble(photo) }.disabled(projects.busy || !library.canStack)
+                }
             }
             CommandGroup(after: .toolbar) {
                 AppearancePicker(choice: $appearance)
@@ -1290,6 +1293,9 @@ struct Workspace: View {
                 .disabled(projects.busy || !lib.canPanorama || !lib.selected.contains(item.id))
             Button("Merge to Double Exposure…", action: lib.beginDouble)
                 .disabled(projects.busy || !lib.canDouble || !lib.selected.contains(item.id))
+            if let title = lib.editTitle(item) {
+                Button(title) { lib.select(item); lib.editDouble(item) }.disabled(projects.busy || !lib.canStack)
+            }
             Button("Adjust Capture Time…") { if !lib.selected.contains(item.id) { lib.select(item) }; lib.sheet = .time }
             Button("Reveal in Finder") { Finder.reveal(item.url) }
             Button("Locate Original…") { lib.locateOriginal(item) }.disabled(projects.busy)

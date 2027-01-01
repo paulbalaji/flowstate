@@ -63,7 +63,8 @@ struct DoubleSheet: View {
         let name = session.second.url.deletingPathExtension().lastPathComponent
         let font = NSFont.systemFont(ofSize: Style.body), stem = min(160, Self.width(name, font))
         let hint = Self.width("Drag to move ", font) + stem + Self.width(", scroll to size it", font)
-        let buttons = Self.width("Cancel", font) + Self.width("Merge", .systemFont(ofSize: Style.body, weight: .medium)) + 44 + 8
+        let finish = session.editing == nil ? "Merge" : "Update"
+        let buttons = Self.width("Cancel", font) + Self.width(finish, .systemFont(ofSize: Style.body, weight: .medium)) + 44 + 8
         let row = partners.count > 1 ? partners.reduce(-8) { $0 + 8 + Self.partner(session.size($1)).width } : 0
         return HStack(spacing: 0) {
             if partners.count > 1 { strip(partners) }
@@ -79,10 +80,13 @@ struct DoubleSheet: View {
                     .accessibilityElement(children: .ignore).accessibilityLabel("Drag to move \(name), scroll to size it")
             }
             Button("Cancel", action: lib.cancelPresentation).keyboardShortcut(.cancelAction).help("Close and write nothing (Esc)")
-            Button("Merge") { if let exposure = session.exposure { lib.merge(exposure) } }
+            Button(finish) {
+                guard let exposure = session.exposure else { return }
+                if let photo = session.editing { lib.update(photo, with: exposure) } else { lib.merge(exposure) }
+            }
                 .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction).padding(.leading, 8)
                 .disabled(!session.ready || lib.job != nil)
-                .help(lib.projectWait ?? "Make one photo of the two (Return)")
+                .help(lib.projectWait ?? session.editing.map { "Write \($0.name) again (Return)" } ?? "Make one photo of the two (Return)")
         }.fixedSize(horizontal: false, vertical: true)
     }
 

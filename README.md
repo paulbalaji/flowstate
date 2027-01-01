@@ -317,6 +317,8 @@ Choose between two kinds. **Double Exposure** adds the light of both photos, so 
 
 The two photos may come from different cameras, and each can be a RAW, JPEG, HEIC or TIFF. Only a RAW still has the light as the camera saw it. Any other photo, and an iPhone’s ProRAW, gives back the light it was developed from as closely as its picture allows, and burnt-out parts count half as much again as white, so that they stay bright. The result is one DNG next to the photo that gives the frame, named after both, such as `Couple-Cove.dng`, and joins the same project. It has the size and capture time of the frame photo and starts without edits. Edits of the two photos don’t count, but photos you turned by 90° stay turned. Colour noise is reduced in each photo by the usual amount before they mix, so **Colour Noise** starts at 0 in the result. The originals don’t change.
 
+**Photo → Edit Double Exposure…**, or **Edit Sandwich…**, opens the window again with the kind, amounts and place you left. **Update** writes the same DNG again under its name, and your edits, virtual copies and snapshots stay. If the frame changes from wide to upright, a crop keeps its shape and everything else its place in the frame. The old file moves to the Trash, and only once the new one is on the drive and has been read back. Undo doesn’t take Update back, but you can open the window and change it again. Both photos have to be in the project.
+
 ### Find the edit behind an export
 
 Open the project you exported from. Drop a JPEG or TIFF on the window or choose **File → Find Exported Edit…**. A single exact match opens in Develop and shows the export date, even after a rename. If several edits match, flowstate selects the one with the same filename first.
