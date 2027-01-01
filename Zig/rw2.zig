@@ -267,7 +267,7 @@ const Tiles = struct {
             const bits: usize = tiff.word(sizes[4 * i ..], .little);
             const tw: usize = tiff.short(widths[2 * i ..], .little);
             const th: usize = tiff.short(heights[2 * i ..], .little);
-            if (start < end or (i == 0 and start != offset) or bits < tw * th or bits > 28 * tw * th) return error.InvalidStrip;
+            if (start < end or (i == 0 and start != offset) or bits < tw * th or bits > 28 * tw * (th + 4)) return error.InvalidStrip;
             if (tw == 0 or th == 0 or (tw | th) & 1 != 0 or x + tw > w or y + th > h) return error.InvalidDimensions;
             if (x != tiff.short(positions[4 * i ..], .little) or y != tiff.short(positions[4 * i + 2 ..], .little)) return error.InvalidOffset;
             if (x != 0 and th != result.entries[i - 1].h) return error.InvalidDimensions;
@@ -302,15 +302,20 @@ const Tiles = struct {
                     inline for (0..4) |k| {
                         const delta = try scan.difference(false, 12, 16, &self.lut);
                         const value = @as(i32, prev[k]) + delta;
-                        prev[k] = @intCast(std.math.clamp(value, 0, 65535));
+                        prev[k] = std.math.cast(u16, value) orelse return error.InvalidSample;
                         pixels[base + 2 * col + (k % 2) * width + k / 2] = prev[k];
                     }
                     if (col == 0) first = prev;
                 }
             }
-            // The strip count includes a camera-dependent tail. No part of
-            // the last difference may cross the declared bit boundary.
-            if ((stream.len - scan.rest.len) * 8 - scan.available > tile.bits) return error.InvalidStrip;
+            // The bit count can include four further encoded rows. Check
+            // their variable-length symbols too, without writing any sites.
+            const used = (stream.len - scan.rest.len) * 8 - scan.available;
+            if (used > tile.bits) return error.InvalidStrip;
+            if (tile.bits - used > 7) {
+                for (0..4 * tile.w) |_| _ = try scan.difference(false, 12, 16, &self.lut);
+                if ((stream.len - scan.rest.len) * 8 - scan.available != tile.bits) return error.InvalidStrip;
+            }
         }
     }
 };
@@ -362,7 +367,17 @@ test "RW2 V8 predicts a square down columns and restarts from the first pair" {
     try std.testing.expectEqual([16]u16{ 11, 31, 12, 32, 21, 41, 22, 42, 12, 32, 13, 33, 22, 42, 23, 43 }, samples);
     tiles.entries[0].bits = 37;
     try tiles.decode(std.testing.allocator, 4, &samples);
+    tiles.entries[0].bits = 32;
+    tiles.initial[0] = 65535;
+    try std.testing.expectError(error.InvalidSample, tiles.decode(std.testing.allocator, 4, &samples));
+    tiles.initial[0] = 10;
     tiles.entries[0].bits = 31;
+    try std.testing.expectError(error.InvalidStrip, tiles.decode(std.testing.allocator, 4, &samples));
+    const extended = [_]u8{0xaa} ** 9;
+    tiles.entries[0].bytes = &extended;
+    tiles.entries[0].bits = 64;
+    try tiles.decode(std.testing.allocator, 4, &samples);
+    tiles.entries[0].bits = 72;
     try std.testing.expectError(error.InvalidStrip, tiles.decode(std.testing.allocator, 4, &samples));
 }
 
