@@ -36,7 +36,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Fixed bright blue or violet spots that could appear in deep shadows with Colour Noise on at very high ISO.
 - Fixed dark or coloured dots in clear skies at 100% in DNGs that mark dead pixels. Merge existing panoramas again to see the fix.
 - You can close **Shooting Statistics** as soon as it opens, even while it counts photos.
 - A long folder name no longer cuts off the number beside it in **Shooting Statistics** or before you replace existing files.
