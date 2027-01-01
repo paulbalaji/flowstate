@@ -14,7 +14,7 @@
   "sources": {
     "commits": [
       "1d0088b226083acdbb142b837af4f433806cafbd",
-      "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+      "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
     ],
     "method": "Three alternating pairs AB, BA, AB. Noise 0 uses 20 different RAWs from six cameras, idle and during a held Exposure drag on another RAW. Noise 50 uses 17 different 60 MP RAWs, three of them twice. Full-sized JPEGs, Sharpening 40 and Colour Noise 25 on the RAWs. The 8 and 16 GB limits are simulated. One process per batch. Time and CPU start after planning and end with the last file. Peak physical footprint covers the whole process. Exposure moves from +0.02 to +0.80 in steps of 0.02, repeating at Fit on a separate RAW. A draw ends at Metal completion, before the display. The process peak is the lifetime maximum physical footprint in decimal MB. CPU is user plus system time. Values in each array are in run order for that version.",
     "inputs": [
@@ -179,14 +179,14 @@
     ],
     "drag0at16": [
       [
-        "WORKERS 1 FILES 20 STEPS 4928",
-        "WORKERS 1 FILES 20 STEPS 5022",
-        "WORKERS 1 FILES 20 STEPS 5238"
+        "WORKERS 1 FILES 20 STEPS 5077",
+        "WORKERS 1 FILES 20 STEPS 5094",
+        "WORKERS 1 FILES 20 STEPS 5073"
       ],
       [
-        "WORKERS 3 FILES 20 STEPS 1295",
-        "WORKERS 3 FILES 20 STEPS 1272",
-        "WORKERS 3 FILES 20 STEPS 1303"
+        "WORKERS 3 FILES 20 STEPS 1246",
+        "WORKERS 3 FILES 20 STEPS 1375",
+        "WORKERS 3 FILES 20 STEPS 1455"
       ]
     ],
     "grid0at16": [
@@ -2817,172 +2817,172 @@
     "threePerProcess0": [
       [
         [
-          378,
-          373,
-          366
-        ],
-        [
-          380,
-          367,
-          370
-        ],
-        [
-          380,
-          361,
-          364
-        ],
-        [
-          371,
-          368,
-          363
-        ],
-        [
-          386,
-          372,
-          364
-        ],
-        [
           375,
-          363,
+          369,
+          362
+        ],
+        [
+          374,
+          374,
+          380
+        ],
+        [
+          382,
+          361,
+          362
+        ],
+        [
+          376,
+          384,
           369
         ],
         [
-          379,
-          376,
-          351
+          390,
+          351,
+          367
         ],
         [
-          380,
-          368,
-          365
+          366,
+          362,
+          370
+        ],
+        [
+          372,
+          363,
+          363
+        ],
+        [
+          375,
+          372,
+          366
         ]
       ],
       [
         [
-          472,
-          466,
-          458
+          386,
+          373,
+          374
         ],
         [
-          468,
-          457,
-          453
+          393,
+          377,
+          380
         ],
         [
-          471,
-          463,
-          463
+          385,
+          378,
+          362
         ],
         [
-          459,
-          455,
-          462
+          388,
+          369,
+          367
         ],
         [
-          477,
-          449,
-          457
+          379,
+          360,
+          372
         ],
         [
-          469,
-          464,
-          457
+          387,
+          373,
+          374
         ],
         [
-          465,
-          456,
-          453
+          374,
+          371,
+          368
         ],
         [
-          474,
-          452,
-          462
+          381,
+          368,
+          376
         ]
       ]
     ],
     "threePerProcess50": [
       [
         [
-          395,
-          379,
-          382
+          394,
+          401,
+          385
         ],
         [
-          384,
-          373,
-          378
-        ],
-        [
-          389,
-          372,
-          389
-        ],
-        [
-          381,
-          374,
-          388
-        ],
-        [
-          392,
-          384,
-          375
-        ],
-        [
-          389,
-          378,
-          376
-        ],
-        [
-          392,
+          387,
           383,
-          378
+          379
         ],
         [
+          387,
+          396,
+          386
+        ],
+        [
+          397,
+          389,
+          387
+        ],
+        [
+          392,
+          384,
+          380
+        ],
+        [
+          387,
+          386,
+          385
+        ],
+        [
+          388,
           390,
-          371,
-          390
+          384
+        ],
+        [
+          399,
+          390,
+          378
         ]
       ],
       [
         [
-          876,
-          893,
-          874
+          717,
+          698,
+          697
         ],
         [
-          870,
-          881,
-          878
+          710,
+          705,
+          700
         ],
         [
-          868,
-          871,
-          864
+          714,
+          697,
+          700
         ],
         [
-          872,
-          884,
-          862
+          709,
+          699,
+          698
         ],
         [
-          887,
-          889,
-          896
+          714,
+          702,
+          697
         ],
         [
-          888,
-          880,
-          885
+          719,
+          699,
+          703
         ],
         [
-          879,
-          888,
-          893
+          703,
+          697,
+          696
         ],
         [
-          894,
-          888,
-          878
+          714,
+          691,
+          707
         ]
       ]
     ],
@@ -3596,253 +3596,215 @@
     "gridReplayMethod": "Separate eight alternating pairs at each limit. One trace per admission on the same queue. Elapsed milliseconds rounded down. Checks during the ten-JPEG test in the release post come from the three uninstrumented pairs.",
     "panelComparison": {
       "comparisons": 600,
-      "method": "150 sliders at Fit on Q3 ISO 100000 and R6 Mark III ISO 12800 at 8 and 48 GiB. Four alternating pairs plus independent old control. Six further rounds for 24 flagged comparisons. First step separate, nearest-rank 95th percentile of the remaining five draws per round. 1920 by 1280 target, canvas request to Metal completion. The 21 increases beyond the threshold are recorded below. These are distinct from the supplemental paired controls.",
+      "method": "150 sliders at Fit on Q3 ISO 100000 and R6 Mark III ISO 12800 at 8 and 48 GiB. Four alternating pairs plus independent old control. Six further rounds for 19 flagged comparisons. First step separate, nearest-rank 95th percentile of the remaining five draws per round. 1920 by 1280 target, canvas request to Metal completion. The 18 increases beyond the threshold are recorded below. These are distinct from the supplemental paired controls.",
       "aboveThreshold": [
         {
           "camera": "Q3",
           "limit": "8 GiB",
-          "panel": "Luminance Noise / Amount",
-          "firstMs": [
-            3.023,
-            5.641
-          ],
-          "medianMs": [
-            2.9,
-            5.212
-          ],
-          "p95Ms": [
-            3.762,
-            6.547
-          ],
-          "controlP95Ms": 3.374,
-          "roundsOver": "10/10"
-        },
-        {
-          "camera": "Q3",
-          "limit": "8 GiB",
           "panel": "Mask / Noise",
           "firstMs": [
-            2.507,
-            5.755
-          ],
-          "medianMs": [
-            2.399,
-            5.247
-          ],
-          "p95Ms": [
-            3.537,
-            5.646
-          ],
-          "controlP95Ms": 3.425,
-          "roundsOver": "9/10"
-        },
-        {
-          "camera": "Q3",
-          "limit": "8 GiB",
-          "panel": "Colour Noise / Detail",
-          "firstMs": [
-            16.322,
-            16.704
-          ],
-          "medianMs": [
-            15.334,
-            16.359
-          ],
-          "p95Ms": [
-            16.672,
-            18.596
-          ],
-          "controlP95Ms": 16.61,
-          "roundsOver": "6/10"
-        },
-        {
-          "camera": "Q3",
-          "limit": "8 GiB",
-          "panel": "Colour Noise / Noise 50 / Amount",
-          "firstMs": [
-            18.839,
-            44.339
-          ],
-          "medianMs": [
-            18.575,
-            44.287
-          ],
-          "p95Ms": [
-            20.248,
-            47.428
-          ],
-          "controlP95Ms": 21.294,
-          "roundsOver": "10/10"
-        },
-        {
-          "camera": "Q3",
-          "limit": "8 GiB",
-          "panel": "Colour Noise / Noise 50 / Detail",
-          "firstMs": [
-            18.722,
-            44.832
-          ],
-          "medianMs": [
-            18.489,
-            44.67
-          ],
-          "p95Ms": [
-            20.159,
-            47.593
-          ],
-          "controlP95Ms": 20.789,
-          "roundsOver": "10/10"
-        },
-        {
-          "camera": "Q3",
-          "limit": "8 GiB",
-          "panel": "Colour Noise / Noise 50 / Smoothness",
-          "firstMs": [
-            19.159,
-            43.977
-          ],
-          "medianMs": [
-            18.596,
-            44.96
-          ],
-          "p95Ms": [
-            19.996,
-            47.988
-          ],
-          "controlP95Ms": 20.24,
-          "roundsOver": "10/10"
-        },
-        {
-          "camera": "Q3",
-          "limit": "48 GiB",
-          "panel": "Luminance Noise / Amount",
-          "firstMs": [
-            3.198,
-            5.696
-          ],
-          "medianMs": [
-            3.036,
-            5.074
-          ],
-          "p95Ms": [
-            4.056,
-            6.505
-          ],
-          "controlP95Ms": 3.806,
-          "roundsOver": "10/10"
-        },
-        {
-          "camera": "Q3",
-          "limit": "48 GiB",
-          "panel": "Mask / Noise",
-          "firstMs": [
-            2.544,
-            5.364
-          ],
-          "medianMs": [
-            2.414,
-            5.149
-          ],
-          "p95Ms": [
-            3.137,
-            5.903
-          ],
-          "controlP95Ms": 3.638,
-          "roundsOver": "10/10"
-        },
-        {
-          "camera": "Q3",
-          "limit": "48 GiB",
-          "panel": "Colour Noise / Noise 50 / Amount",
-          "firstMs": [
-            19.504,
-            43.294
-          ],
-          "medianMs": [
-            18.299,
-            43.616
-          ],
-          "p95Ms": [
-            21.732,
-            47.45
-          ],
-          "controlP95Ms": 20.151,
-          "roundsOver": "10/10"
-        },
-        {
-          "camera": "Q3",
-          "limit": "48 GiB",
-          "panel": "Colour Noise / Noise 50 / Detail",
-          "firstMs": [
-            17.726,
-            42.156
-          ],
-          "medianMs": [
-            17.989,
-            43.077
-          ],
-          "p95Ms": [
-            19.718,
-            45.451
-          ],
-          "controlP95Ms": 19.254,
-          "roundsOver": "10/10"
-        },
-        {
-          "camera": "Q3",
-          "limit": "48 GiB",
-          "panel": "Colour Noise / Noise 50 / Smoothness",
-          "firstMs": [
-            17.85,
-            43.255
-          ],
-          "medianMs": [
-            17.818,
-            43.387
-          ],
-          "p95Ms": [
-            19.465,
-            45.125
-          ],
-          "controlP95Ms": 19.341,
-          "roundsOver": "10/10"
-        },
-        {
-          "camera": "R6III",
-          "limit": "8 GiB",
-          "panel": "Luminance Noise / Amount",
-          "firstMs": [
-            3.156,
-            5.262
-          ],
-          "medianMs": [
-            3.141,
-            4.964
-          ],
-          "p95Ms": [
-            3.445,
-            5.79
-          ],
-          "controlP95Ms": 4.158,
-          "roundsOver": "10/10"
-        },
-        {
-          "camera": "R6III",
-          "limit": "8 GiB",
-          "panel": "Mask / Noise",
-          "firstMs": [
-            2.483,
-            5.811
+            2.51,
+            5.383
           ],
           "medianMs": [
             2.457,
-            5.334
+            5.111
           ],
           "p95Ms": [
-            3.435,
-            6.414
+            3.53,
+            6.072
           ],
-          "controlP95Ms": 3.352,
+          "controlP95Ms": 3.457,
+          "roundsOver": "10/10"
+        },
+        {
+          "camera": "Q3",
+          "limit": "8 GiB",
+          "panel": "Colour Noise / Noise 50 / Amount",
+          "firstMs": [
+            18.386,
+            43.555
+          ],
+          "medianMs": [
+            18.246,
+            42.567
+          ],
+          "p95Ms": [
+            19.819,
+            45.038
+          ],
+          "controlP95Ms": 20.224,
+          "roundsOver": "10/10"
+        },
+        {
+          "camera": "Q3",
+          "limit": "8 GiB",
+          "panel": "Colour Noise / Noise 50 / Detail",
+          "firstMs": [
+            18.052,
+            42.278
+          ],
+          "medianMs": [
+            17.731,
+            42.252
+          ],
+          "p95Ms": [
+            19.575,
+            44.866
+          ],
+          "controlP95Ms": 19.001,
+          "roundsOver": "10/10"
+        },
+        {
+          "camera": "Q3",
+          "limit": "8 GiB",
+          "panel": "Colour Noise / Noise 50 / Smoothness",
+          "firstMs": [
+            18.569,
+            42.764
+          ],
+          "medianMs": [
+            17.884,
+            42.356
+          ],
+          "p95Ms": [
+            19.9,
+            45.488
+          ],
+          "controlP95Ms": 19.489,
+          "roundsOver": "10/10"
+        },
+        {
+          "camera": "Q3",
+          "limit": "48 GiB",
+          "panel": "Luminance Noise / Amount",
+          "firstMs": [
+            3.057,
+            5.27
+          ],
+          "medianMs": [
+            2.956,
+            4.979
+          ],
+          "p95Ms": [
+            3.883,
+            5.624
+          ],
+          "controlP95Ms": 4.052,
+          "roundsOver": "9/10"
+        },
+        {
+          "camera": "Q3",
+          "limit": "48 GiB",
+          "panel": "Mask / Noise",
+          "firstMs": [
+            2.486,
+            5.555
+          ],
+          "medianMs": [
+            2.458,
+            5.245
+          ],
+          "p95Ms": [
+            3.34,
+            6.199
+          ],
+          "controlP95Ms": 3.689,
+          "roundsOver": "10/10"
+        },
+        {
+          "camera": "Q3",
+          "limit": "48 GiB",
+          "panel": "Colour Noise / Noise 50 / Amount",
+          "firstMs": [
+            18.548,
+            42.31
+          ],
+          "medianMs": [
+            17.966,
+            42.6
+          ],
+          "p95Ms": [
+            19.067,
+            44.664
+          ],
+          "controlP95Ms": 19.143,
+          "roundsOver": "10/10"
+        },
+        {
+          "camera": "Q3",
+          "limit": "48 GiB",
+          "panel": "Colour Noise / Noise 50 / Detail",
+          "firstMs": [
+            18.436,
+            42.061
+          ],
+          "medianMs": [
+            17.997,
+            41.816
+          ],
+          "p95Ms": [
+            19.587,
+            43.598
+          ],
+          "controlP95Ms": 19.381,
+          "roundsOver": "10/10"
+        },
+        {
+          "camera": "Q3",
+          "limit": "48 GiB",
+          "panel": "Colour Noise / Noise 50 / Smoothness",
+          "firstMs": [
+            18.264,
+            42.014
+          ],
+          "medianMs": [
+            17.736,
+            41.558
+          ],
+          "p95Ms": [
+            19.085,
+            43.368
+          ],
+          "controlP95Ms": 18.822,
+          "roundsOver": "10/10"
+        },
+        {
+          "camera": "R6III",
+          "limit": "8 GiB",
+          "panel": "Luminance Noise / Amount",
+          "firstMs": [
+            3.361,
+            5.855
+          ],
+          "medianMs": [
+            3.203,
+            5.363
+          ],
+          "p95Ms": [
+            4.147,
+            6.366
+          ],
+          "controlP95Ms": 4.112,
+          "roundsOver": "10/10"
+        },
+        {
+          "camera": "R6III",
+          "limit": "8 GiB",
+          "panel": "Mask / Noise",
+          "firstMs": [
+            3.436,
+            7.147
+          ],
+          "medianMs": [
+            3.47,
+            6.891
+          ],
+          "p95Ms": [
+            6.64,
+            11.125
+          ],
+          "controlP95Ms": 5.996,
           "roundsOver": "10/10"
         },
         {
@@ -3850,18 +3812,18 @@
           "limit": "8 GiB",
           "panel": "Colour Noise / Noise 50 / Amount",
           "firstMs": [
-            13.087,
-            29.66
+            14.096,
+            30.592
           ],
           "medianMs": [
-            13.419,
-            29.531
+            13.702,
+            30.193
           ],
           "p95Ms": [
-            14.264,
-            31.931
+            16.069,
+            32.372
           ],
-          "controlP95Ms": 14.115,
+          "controlP95Ms": 14.88,
           "roundsOver": "10/10"
         },
         {
@@ -3869,18 +3831,18 @@
           "limit": "8 GiB",
           "panel": "Colour Noise / Noise 50 / Detail",
           "firstMs": [
-            12.906,
-            29.772
+            13.924,
+            31.11
           ],
           "medianMs": [
-            12.793,
-            29.127
+            13.649,
+            30.911
           ],
           "p95Ms": [
-            14.588,
-            31.421
+            15.322,
+            33.383
           ],
-          "controlP95Ms": 14.031,
+          "controlP95Ms": 14.566,
           "roundsOver": "10/10"
         },
         {
@@ -3888,56 +3850,37 @@
           "limit": "8 GiB",
           "panel": "Colour Noise / Noise 50 / Smoothness",
           "firstMs": [
-            13.188,
-            29.626
+            13.581,
+            30.5
           ],
           "medianMs": [
-            12.809,
-            29.561
+            13.5,
+            30.48
           ],
           "p95Ms": [
-            13.841,
-            30.859
+            15.018,
+            32.01
           ],
-          "controlP95Ms": 14.165,
+          "controlP95Ms": 14.261,
           "roundsOver": "10/10"
-        },
-        {
-          "camera": "R6III",
-          "limit": "48 GiB",
-          "panel": "Luminance Noise / Amount",
-          "firstMs": [
-            3.348,
-            5.594
-          ],
-          "medianMs": [
-            3.261,
-            5.431
-          ],
-          "p95Ms": [
-            4.338,
-            7.012
-          ],
-          "controlP95Ms": 3.666,
-          "roundsOver": "9/10"
         },
         {
           "camera": "R6III",
           "limit": "48 GiB",
           "panel": "Mask / Noise",
           "firstMs": [
-            2.692,
-            5.883
+            2.6,
+            6.002
           ],
           "medianMs": [
-            2.533,
-            5.279
+            2.534,
+            5.583
           ],
           "p95Ms": [
-            2.924,
-            6.888
+            3.648,
+            6.485
           ],
-          "controlP95Ms": 2.865,
+          "controlP95Ms": 3.387,
           "roundsOver": "10/10"
         },
         {
@@ -3945,18 +3888,18 @@
           "limit": "48 GiB",
           "panel": "Colour Noise / Noise 50 / Amount",
           "firstMs": [
-            13.788,
-            29.735
+            13.785,
+            30.978
           ],
           "medianMs": [
-            13.612,
-            29.721
+            13.558,
+            30.663
           ],
           "p95Ms": [
-            15.207,
-            31.565
+            15.018,
+            32.504
           ],
-          "controlP95Ms": 14.824,
+          "controlP95Ms": 14.978,
           "roundsOver": "10/10"
         },
         {
@@ -3964,18 +3907,18 @@
           "limit": "48 GiB",
           "panel": "Colour Noise / Noise 50 / Detail",
           "firstMs": [
-            13.841,
-            29.027
+            14.061,
+            30.136
           ],
           "medianMs": [
-            13.014,
-            29.035
+            13.755,
+            30.164
           ],
           "p95Ms": [
-            14.585,
-            31.603
+            15.201,
+            31.67
           ],
-          "controlP95Ms": 14.496,
+          "controlP95Ms": 14.907,
           "roundsOver": "10/10"
         },
         {
@@ -3983,22 +3926,27 @@
           "limit": "48 GiB",
           "panel": "Colour Noise / Noise 50 / Smoothness",
           "firstMs": [
-            12.89,
-            29.461
+            13.538,
+            29.974
           ],
           "medianMs": [
-            13.032,
-            29.324
+            13.205,
+            30.396
           ],
           "p95Ms": [
-            14.147,
-            31.314
+            14.92,
+            31.987
           ],
-          "controlP95Ms": 14.75,
+          "controlP95Ms": 14.449,
           "roundsOver": "10/10"
         }
+      ],
+      "commits": [
+        "1d0088b226083acdbb142b837af4f433806cafbd",
+        "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
       ]
-    }
+    },
+    "provenance": "Each row names the two measured commits in version order. Grid, the supplementary slider runs and the panorama retain their original measurements. The solve row compares two development builds."
   },
   "charts": {
     "gain": {
@@ -4027,39 +3975,51 @@
         "name": "Mixed RAWs, Noise 0",
         "includes": "20 photos, 16 GB limit.",
         "cpu": [
-          11821.595000000001,
-          12542.581
+          11423.932,
+          11947.514
         ],
         "memory": [
-          730.727768,
-          1371.555832
+          729.695528,
+          1377.51968
         ],
-        "why": "More photos can export at once"
+        "why": "More photos can export at once",
+        "commits": [
+          "1d0088b226083acdbb142b837af4f433806cafbd",
+          "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+        ]
       },
       {
         "name": "While editing",
         "includes": "20 photos, 16 GB limit.",
         "cpu": [
-          19616.974000000002,
-          15243.846999999998
+          19629.551,
+          15026.310000000001
         ],
         "memory": [
-          1267.27136,
-          1279.936504
+          1262.94596,
+          1277.921008
+        ],
+        "commits": [
+          "1d0088b226083acdbb142b837af4f433806cafbd",
+          "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
         ]
       },
       {
         "name": "Q3 RAWs, Noise 50",
         "includes": "20 photos, 16 GB limit.",
         "cpu": [
-          16811.104,
-          28420.46
+          16199.534,
+          24365.069
         ],
         "memory": [
-          643.073944,
-          1310.967608
+          644.712296,
+          1323.977056
         ],
-        "why": "Several photos and their cleaned copies can be in memory together"
+        "why": "Several photos and their cleaned copies can be in memory together",
+        "commits": [
+          "1d0088b226083acdbb142b837af4f433806cafbd",
+          "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+        ]
       }
     ],
     "cpu": {
@@ -4083,30 +4043,34 @@
           "metric": "ms",
           "samples": [
             [
-              4389.7197920084,
-              4077.930208027363,
-              4215.709624946117
+              3919.455499947071,
+              3986.6172909736633,
+              4005.510708987713
             ],
             [
-              9021.882541000843,
-              8984.631749987602,
-              8727.513792037964
+              8592.95358300209,
+              8659.463541984558,
+              8427.282917022705
             ]
           ],
           "includes": "Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 4215.709624946117,
-              "min": 4077.930208027363,
-              "max": 4389.7197920084
+              "median": 3986.6172909736633,
+              "min": 3919.455499947071,
+              "max": 4005.510708987713
             },
             {
-              "median": 8984.631749987602,
-              "min": 8727.513792037964,
-              "max": 9021.882541000843
+              "median": 8592.95358300209,
+              "min": 8427.282917022705,
+              "max": 8659.463541984558
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle50at48cpuMs",
@@ -4114,30 +4078,34 @@
           "metric": "cpuMs",
           "samples": [
             [
-              16907.121,
-              15854.282000000001,
-              16215.506999999998
+              15788.621,
+              16281.139,
+              15813.857
             ],
             [
-              29004.137,
-              26737.417,
-              27301.458
+              24802.304,
+              24924.097,
+              25931.686
             ]
           ],
           "includes": "Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 16215.506999999998,
-              "min": 15854.282000000001,
-              "max": 16907.121
+              "median": 15813.857,
+              "min": 15788.621,
+              "max": 16281.139
             },
             {
-              "median": 27301.458,
-              "min": 26737.417,
-              "max": 29004.137
+              "median": 24924.097,
+              "min": 24802.304,
+              "max": 25931.686
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle50at48peakMB",
@@ -4145,30 +4113,34 @@
           "metric": "peakMB",
           "samples": [
             [
-              1179.044816,
-              1336.626536,
-              1402.9654
+              1316.423792,
+              1255.90108,
+              1281.443712
             ],
             [
-              1276.070072,
-              1311.345088,
-              1271.9248
+              1327.171864,
+              1263.929312,
+              1312.524592
             ]
           ],
           "includes": "Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 1336.626536,
-              "min": 1179.044816,
-              "max": 1402.9654
+              "median": 1281.443712,
+              "min": 1255.90108,
+              "max": 1316.423792
             },
             {
-              "median": 1276.070072,
-              "min": 1271.9248,
-              "max": 1311.345088
+              "median": 1312.524592,
+              "min": 1263.929312,
+              "max": 1327.171864
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle0at48ms",
@@ -4199,7 +4171,11 @@
               "max": 2532.479917049408
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "idle0at48cpuMs",
@@ -4230,7 +4206,11 @@
               "max": 13079.423
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "idle0at48peakMB",
@@ -4261,7 +4241,11 @@
               "max": 1420.331
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "drag0at48ms",
@@ -4292,7 +4276,11 @@
               "max": 6331.705582976341
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "drag0at48cpuMs",
@@ -4323,7 +4311,11 @@
               "max": 15610.728000000001
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "drag0at48peakMB",
@@ -4354,7 +4346,11 @@
               "max": 1281.247056
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "grid0at48ms",
@@ -4385,7 +4381,11 @@
               "max": 2416.286124944687
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "grid0at48cpuMs",
@@ -4416,7 +4416,11 @@
               "max": 3803.675
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "grid0at48peakMB",
@@ -4447,7 +4451,11 @@
               "max": 942.213832
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         }
       ]
     },
@@ -4460,30 +4468,34 @@
           "metric": "ms",
           "samples": [
             [
-              6787.973374962807,
-              6870.06316703558,
-              6826.689040958881
+              6380.175165951252,
+              6435.041292011738,
+              6398.1319580078125
             ],
             [
-              8361.56116604805,
-              8879.375874996185,
-              8800.202459037304
+              8543.307332992554,
+              8556.636999964714,
+              8567.880625009537
             ]
           ],
           "includes": "Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 6826.689040958881,
-              "min": 6787.973374962807,
-              "max": 6870.06316703558
+              "median": 6398.1319580078125,
+              "min": 6380.175165951252,
+              "max": 6435.041292011738
             },
             {
-              "median": 8800.202459037304,
-              "min": 8361.56116604805,
-              "max": 8879.375874996185
+              "median": 8556.636999964714,
+              "min": 8543.307332992554,
+              "max": 8567.880625009537
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle50at16cpuMs",
@@ -4491,30 +4503,34 @@
           "metric": "cpuMs",
           "samples": [
             [
-              16654.483,
-              16811.104,
-              16843.042999999998
+              16073.876,
+              16234.945,
+              16199.534
             ],
             [
-              28049.367000000002,
-              28420.46,
-              29414.847999999998
+              24127.989999999998,
+              24365.069,
+              24428.26
             ]
           ],
           "includes": "Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 16811.104,
-              "min": 16654.483,
-              "max": 16843.042999999998
+              "median": 16199.534,
+              "min": 16073.876,
+              "max": 16234.945
             },
             {
-              "median": 28420.46,
-              "min": 28049.367000000002,
-              "max": 29414.847999999998
+              "median": 24365.069,
+              "min": 24127.989999999998,
+              "max": 24428.26
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle50at16peakMB",
@@ -4522,30 +4538,34 @@
           "metric": "peakMB",
           "samples": [
             [
-              645.220272,
-              642.992096,
-              643.073944
+              644.712296,
+              646.383512,
+              644.646784
             ],
             [
-              1310.967608,
-              1324.713952,
-              1265.076168
+              1323.977056,
+              1324.386656,
+              1280.788688
             ]
           ],
           "includes": "Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 643.073944,
-              "min": 642.992096,
-              "max": 645.220272
+              "median": 644.712296,
+              "min": 644.646784,
+              "max": 646.383512
             },
             {
-              "median": 1310.967608,
-              "min": 1265.076168,
-              "max": 1324.713952
+              "median": 1323.977056,
+              "min": 1280.788688,
+              "max": 1324.386656
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle0at16ms",
@@ -4553,31 +4573,35 @@
           "metric": "ms",
           "samples": [
             [
-              4382.364457964897,
-              4612.860624969006,
-              4937.824042022228
+              4374.040750026703,
+              4445.145166993141,
+              4650.3922500014305
             ],
             [
-              2214.7539579868317,
-              2369.7706660032272,
-              2471.4935000538826
+              2210.569957971573,
+              2179.055208027363,
+              2273.180708050728
             ]
           ],
           "includes": "Noise 0, Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 4612.860624969006,
-              "min": 4382.364457964897,
-              "max": 4937.824042022228
+              "median": 4445.145166993141,
+              "min": 4374.040750026703,
+              "max": 4650.3922500014305
             },
             {
-              "median": 2369.7706660032272,
-              "min": 2214.7539579868317,
-              "max": 2471.4935000538826
+              "median": 2210.569957971573,
+              "min": 2179.055208027363,
+              "max": 2273.180708050728
             }
           ],
           "hidden": true,
-          "sentence": "With Noise off and a 16 GB memory limit, exporting 20 RAWs as JPEGs took {seconds[1]:.1f} seconds instead of {seconds[0]:.1f}."
+          "sentence": "With Noise off and a 16 GB memory limit, exporting 20 RAWs as JPEGs took {seconds[1]:.1f} seconds instead of {seconds[0]:.1f}.",
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle0at16cpuMs",
@@ -4585,30 +4609,34 @@
           "metric": "cpuMs",
           "samples": [
             [
-              11383.347,
-              11821.595000000001,
-              12482.678
+              11403.218,
+              11423.932,
+              11763.012
             ],
             [
-              11998.301,
-              12542.581,
-              13125.358
+              11947.514,
+              11848.097000000002,
+              12131.804
             ]
           ],
           "includes": "Noise 0, Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 11821.595000000001,
-              "min": 11383.347,
-              "max": 12482.678
+              "median": 11423.932,
+              "min": 11403.218,
+              "max": 11763.012
             },
             {
-              "median": 12542.581,
-              "min": 11998.301,
-              "max": 13125.358
+              "median": 11947.514,
+              "min": 11848.097000000002,
+              "max": 12131.804
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle0at16peakMB",
@@ -4616,30 +4644,34 @@
           "metric": "peakMB",
           "samples": [
             [
-              735.92152,
-              730.727768,
-              728.876376
+              737.28132,
+              729.695528,
+              728.352016
             ],
             [
-              1378.63396,
-              1371.555832,
-              1362.24972
+              1377.51968,
+              1372.85024,
+              1419.642848
             ]
           ],
           "includes": "Noise 0, Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 730.727768,
-              "min": 728.876376,
-              "max": 735.92152
+              "median": 729.695528,
+              "min": 728.352016,
+              "max": 737.28132
             },
             {
-              "median": 1371.555832,
-              "min": 1362.24972,
-              "max": 1378.63396
+              "median": 1377.51968,
+              "min": 1372.85024,
+              "max": 1419.642848
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "drag0at16ms",
@@ -4647,30 +4679,35 @@
           "metric": "ms",
           "samples": [
             [
-              19584.596125006676,
-              19563.51116603613,
-              19534.361415982246
+              19520.559542000294,
+              19528.75408399105,
+              19516.90695798397
             ],
             [
-              6399.462125003338,
-              6266.899999976158,
-              6233.314291000366
+              6046.212291002274,
+              6356.682332992554,
+              6676.241291999817
             ]
           ],
           "includes": "Noise 0, Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 19563.51116603613,
-              "min": 19534.361415982246,
-              "max": 19584.596125006676
+              "median": 19520.559542000294,
+              "min": 19516.90695798397,
+              "max": 19528.75408399105
             },
             {
-              "median": 6266.899999976158,
-              "min": 6233.314291000366,
-              "max": 6399.462125003338
+              "median": 6356.682332992554,
+              "min": 6046.212291002274,
+              "max": 6676.241291999817
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ],
+          "sentence": "While we moved Exposure on another photo, the same batch took {seconds[1]:.1f} seconds instead of {seconds[0]:.1f}."
         },
         {
           "id": "drag0at16cpuMs",
@@ -4678,30 +4715,34 @@
           "metric": "cpuMs",
           "samples": [
             [
-              21189.332,
-              19616.974000000002,
-              19423.521
+              19516.260000000002,
+              19629.551,
+              19675.543
             ],
             [
-              15966.422999999999,
-              15223.650999999998,
-              15243.846999999998
+              15026.310000000001,
+              15006.531,
+              15062.306
             ]
           ],
           "includes": "Noise 0, Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 19616.974000000002,
-              "min": 19423.521,
-              "max": 21189.332
+              "median": 19629.551,
+              "min": 19516.260000000002,
+              "max": 19675.543
             },
             {
-              "median": 15243.846999999998,
-              "min": 15223.650999999998,
-              "max": 15966.422999999999
+              "median": 15026.310000000001,
+              "min": 15006.531,
+              "max": 15062.306
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "drag0at16peakMB",
@@ -4709,30 +4750,34 @@
           "metric": "peakMB",
           "samples": [
             [
-              1263.273616,
-              1268.13976,
-              1267.27136
+              1263.224416,
+              1262.618208,
+              1262.94596
             ],
             [
-              1279.936504,
-              1279.608704,
-              1280.378848
+              1278.625544,
+              1277.921008,
+              1275.430664
             ]
           ],
           "includes": "Noise 0, Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 1267.27136,
-              "min": 1263.273616,
-              "max": 1268.13976
+              "median": 1262.94596,
+              "min": 1262.618208,
+              "max": 1263.224416
             },
             {
-              "median": 1279.936504,
-              "min": 1279.608704,
-              "max": 1280.378848
+              "median": 1277.921008,
+              "min": 1275.430664,
+              "max": 1278.625544
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "grid0at16ms",
@@ -4763,7 +4808,11 @@
               "max": 3520.62487500906
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "grid0at16cpuMs",
@@ -4794,7 +4843,11 @@
               "max": 5336.679
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "grid0at16peakMB",
@@ -4825,7 +4878,11 @@
               "max": 938.183368
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         }
       ]
     },
@@ -4838,30 +4895,34 @@
           "metric": "ms",
           "samples": [
             [
-              6740.933249950409,
-              6939.658999979496,
-              6678.301999986172
+              6634.338083028793,
+              6438.013291954994,
+              6503.044041991234
             ],
             [
-              12960.729541957378,
-              13085.214250028133,
-              12934.520583033562
+              12274.191958010197,
+              12100.231124997139,
+              12024.520374953747
             ]
           ],
           "includes": "Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 6740.933249950409,
-              "min": 6678.301999986172,
-              "max": 6939.658999979496
+              "median": 6503.044041991234,
+              "min": 6438.013291954994,
+              "max": 6634.338083028793
             },
             {
-              "median": 12960.729541957378,
-              "min": 12934.520583033562,
-              "max": 13085.214250028133
+              "median": 12100.231124997139,
+              "min": 12024.520374953747,
+              "max": 12274.191958010197
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle50at8cpuMs",
@@ -4869,30 +4930,34 @@
           "metric": "cpuMs",
           "samples": [
             [
-              16572.43,
-              16797.071,
-              16532.012
+              16560.108,
+              16347.362,
+              16311.058
             ],
             [
-              28564.39,
-              28811.371000000003,
-              28628.6
+              26652.132,
+              26373.358,
+              26107.381999999998
             ]
           ],
           "includes": "Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 16572.43,
-              "min": 16532.012,
-              "max": 16797.071
+              "median": 16347.362,
+              "min": 16311.058,
+              "max": 16560.108
             },
             {
-              "median": 28628.6,
-              "min": 28564.39,
-              "max": 28811.371000000003
+              "median": 26373.358,
+              "min": 26107.381999999998,
+              "max": 26652.132
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle50at8peakMB",
@@ -4900,30 +4965,34 @@
           "metric": "peakMB",
           "samples": [
             [
-              646.94064,
-              646.334456,
-              645.416784
+              648.284032,
+              646.645656,
+              646.760344
             ],
             [
-              599.443424,
-              596.625376,
-              600.197016
+              599.705496,
+              600.590232,
+              598.001584
             ]
           ],
           "includes": "Sharpening 40 and Colour Noise 25.",
           "range": [
             {
-              "median": 646.334456,
-              "min": 645.416784,
-              "max": 646.94064
+              "median": 646.760344,
+              "min": 646.645656,
+              "max": 648.284032
             },
             {
-              "median": 599.443424,
-              "min": 596.625376,
-              "max": 600.197016
+              "median": 599.705496,
+              "min": 598.001584,
+              "max": 600.590232
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "idle0at8ms",
@@ -4954,7 +5023,11 @@
               "max": 3153.7927500009537
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "idle0at8cpuMs",
@@ -4985,7 +5058,11 @@
               "max": 11993.233
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "idle0at8peakMB",
@@ -5016,7 +5093,11 @@
               "max": 1073.90756
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "drag0at8ms",
@@ -5047,7 +5128,11 @@
               "max": 6542.387583017349
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "drag0at8cpuMs",
@@ -5078,7 +5163,11 @@
               "max": 15262.137
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "drag0at8peakMB",
@@ -5109,7 +5198,11 @@
               "max": 1280.116728
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "grid0at8ms",
@@ -5140,7 +5233,11 @@
               "max": 4050.1694580316544
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "grid0at8cpuMs",
@@ -5171,7 +5268,11 @@
               "max": 4736.415
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "id": "grid0at8peakMB",
@@ -5202,7 +5303,11 @@
               "max": 660.98264
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         }
       ]
     },
@@ -5215,82 +5320,86 @@
           "metric": "ms",
           "samples": [
             [
-              378,
-              373,
-              366,
-              380,
-              367,
-              370,
-              380,
-              361,
-              364,
-              371,
-              368,
-              363,
-              386,
-              372,
-              364,
               375,
-              363,
               369,
-              379,
-              376,
-              351,
+              362,
+              374,
+              374,
               380,
-              368,
-              365
+              382,
+              361,
+              362,
+              376,
+              384,
+              369,
+              390,
+              351,
+              367,
+              366,
+              362,
+              370,
+              372,
+              363,
+              363,
+              375,
+              372,
+              366
             ],
             [
-              472,
-              466,
-              458,
-              468,
-              457,
-              453,
-              471,
-              463,
-              463,
-              459,
-              455,
-              462,
-              477,
-              449,
-              457,
-              469,
-              464,
-              457,
-              465,
-              456,
-              453,
-              474,
-              452,
-              462
+              386,
+              373,
+              374,
+              393,
+              377,
+              380,
+              385,
+              378,
+              362,
+              388,
+              369,
+              367,
+              379,
+              360,
+              372,
+              387,
+              373,
+              374,
+              374,
+              371,
+              368,
+              381,
+              368,
+              376
             ]
           ],
           "includes": "Three JPEGs per run, eight pairs",
           "initialSinglesMs": [
             [
-              362.6878340244293,
-              349.96391701698303,
-              352.8057499527931
+              376.9967079758644,
+              371.9856659770012,
+              378.74191695451736
             ],
             [
-              444.22533398866653,
-              435.52200001478195,
-              444.3021669983864
+              379.47558403015137,
+              386.0591669678688,
+              380.7845839858055
             ]
           ],
           "range": [
             {
               "median": 369.5,
               "min": 351,
-              "max": 386
+              "max": 390
             },
             {
-              "median": 462.0,
-              "min": 449,
-              "max": 477
+              "median": 374.0,
+              "min": 360,
+              "max": 393
             }
+          ],
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
           ]
         },
         {
@@ -5299,82 +5408,86 @@
           "metric": "ms",
           "samples": [
             [
-              395,
-              379,
-              382,
-              384,
-              373,
-              378,
-              389,
-              372,
-              389,
-              381,
-              374,
-              388,
-              392,
-              384,
-              375,
-              389,
-              378,
-              376,
-              392,
+              394,
+              401,
+              385,
+              387,
               383,
-              378,
+              379,
+              387,
+              396,
+              386,
+              397,
+              389,
+              387,
+              392,
+              384,
+              380,
+              387,
+              386,
+              385,
+              388,
               390,
-              371,
-              390
+              384,
+              399,
+              390,
+              378
             ],
             [
-              876,
-              893,
-              874,
-              870,
-              881,
-              878,
-              868,
-              871,
-              864,
-              872,
-              884,
-              862,
-              887,
-              889,
-              896,
-              888,
-              880,
-              885,
-              879,
-              888,
-              893,
-              894,
-              888,
-              878
+              717,
+              698,
+              697,
+              710,
+              705,
+              700,
+              714,
+              697,
+              700,
+              709,
+              699,
+              698,
+              714,
+              702,
+              697,
+              719,
+              699,
+              703,
+              703,
+              697,
+              696,
+              714,
+              691,
+              707
             ]
           ],
           "includes": "Three JPEGs per run, eight pairs",
           "initialSinglesMs": [
             [
-              417.408833026886,
-              392.85362499952316,
-              392.26683396101
+              391.4332500100136,
+              389.72137504816055,
+              391.9862499833107
             ],
             [
-              882.7147499918938,
-              891.9627909660339,
-              869.0677909851074
+              714.0596669912338,
+              703.9011250138283,
+              704.2942079901695
             ]
           ],
           "range": [
             {
-              "median": 382.5,
-              "min": 371,
-              "max": 395
+              "median": 387.0,
+              "min": 378,
+              "max": 401
             },
             {
-              "median": 880.5,
-              "min": 862,
-              "max": 896
+              "median": 701.0,
+              "min": 691,
+              "max": 719
             }
+          ],
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
           ]
         },
         {
@@ -5383,14 +5496,14 @@
           "metric": "ms",
           "samples": [
             [
-              5.449165999889374,
-              4.776917040348053,
-              4.641416013240814
+              4.872959017753601,
+              4.565833032131195,
+              4.793458998203278
             ],
             [
-              505.71412497758865,
-              511.31658297777176,
-              505.79112499952316
+              417.4159169793129,
+              408.0834159851074,
+              417.6081659793854
             ]
           ],
           "includes": "First move to 40 at Fit",
@@ -5398,15 +5511,19 @@
           "sentence": "Moving Noise from 0 to 40 at Fit took {1}, up from {0}.",
           "range": [
             {
-              "median": 4.776917040348053,
-              "min": 4.641416013240814,
-              "max": 5.449165999889374
+              "median": 4.793458998203278,
+              "min": 4.565833032131195,
+              "max": 4.872959017753601
             },
             {
-              "median": 505.79112499952316,
-              "min": 505.71412497758865,
-              "max": 511.31658297777176
+              "median": 417.4159169793129,
+              "min": 408.0834159851074,
+              "max": 417.6081659793854
             }
+          ],
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
           ]
         },
         {
@@ -5415,28 +5532,32 @@
           "metric": "peakMB",
           "samples": [
             [
-              516.703432,
-              516.506824,
-              517.63744
+              516.605224,
+              516.506872,
+              516.556048
             ],
             [
-              902.383344,
-              902.8094,
-              903.858192
+              902.59636,
+              902.661944,
+              902.907704
             ]
           ],
           "includes": "Whole process, including open",
           "range": [
             {
-              "median": 516.703432,
-              "min": 516.506824,
-              "max": 517.63744
+              "median": 516.556048,
+              "min": 516.506872,
+              "max": 516.605224
             },
             {
-              "median": 902.8094,
-              "min": 902.383344,
-              "max": 903.858192
+              "median": 902.661944,
+              "min": 902.59636,
+              "max": 902.907704
             }
+          ],
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
           ]
         },
         {
@@ -5445,39 +5566,42 @@
           "name": "Open at Fit",
           "samples": [
             [
-              212.470125,
-              202.380458,
-              203.157083,
-              205.422542,
-              189.082208,
-              193.223416,
-              189.079792,
-              182.203792
+              200.514875,
+              200.963917,
+              195.158875,
+              199.265708,
+              203.12,
+              201.89675,
+              198.847375,
+              197.947875
             ],
             [
-              304.290333,
-              299.544583,
-              307.382,
-              308.379708,
-              281.674125,
-              289.992625,
-              283.242917,
-              285.619375
+              208.108166,
+              206.992375,
+              206.202125,
+              206.217167,
+              211.588792,
+              206.668292,
+              208.3215,
+              210.782459
             ]
           ],
           "includes": "First canvas and draw after import",
-          "sentence": "Opening the photo at Fit took {1}, up from {0}.",
           "range": [
             {
-              "median": 197.801937,
-              "min": 182.203792,
-              "max": 212.470125
+              "median": 199.8902915,
+              "min": 195.158875,
+              "max": 203.12
             },
             {
-              "median": 294.768604,
-              "min": 281.674125,
-              "max": 308.379708
+              "median": 207.5502705,
+              "min": 206.202125,
+              "max": 211.588792
             }
+          ],
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
           ]
         },
         {
@@ -5510,6 +5634,10 @@
               "min": 877,
               "max": 898
             }
+          ],
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
           ]
         }
       ]
@@ -5521,28 +5649,40 @@
           "id": "noise95",
           "name": "Noise amount",
           "ms": [
-            4.056,
-            6.505
+            3.883,
+            5.624
           ],
-          "includes": "Five draws per drag, ten drags"
+          "includes": "Five draws per drag, ten drags",
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "mask95",
           "name": "Noise in a mask",
           "ms": [
-            3.137,
-            5.903
+            3.34,
+            6.199
           ],
-          "includes": "Five draws per drag, ten drags"
+          "includes": "Five draws per drag, ten drags",
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         },
         {
           "id": "colour95",
           "name": "Colour with Noise at 50",
           "ms": [
-            21.732,
-            47.45
+            19.067,
+            44.664
           ],
-          "includes": "Five draws per drag, ten drags"
+          "includes": "Five draws per drag, ten drags",
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "0b7017c53dc8bb852080aabd255a0755d79bbcb0"
+          ]
         }
       ]
     },
@@ -5632,7 +5772,11 @@
               "max": 19.0405
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Noise with Colour 25",
@@ -5717,7 +5861,11 @@
               "max": 6.261709
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Colour with Noise 50",
@@ -5802,7 +5950,11 @@
               "max": 44.6655
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Noise and Colour together",
@@ -5887,7 +6039,11 @@
               "max": 44.565666
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         }
       ]
     },
@@ -5977,7 +6133,11 @@
               "max": 18.543083
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Noise with Colour 25",
@@ -6062,7 +6222,11 @@
               "max": 5.918083
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Colour with Noise 50",
@@ -6147,7 +6311,11 @@
               "max": 46.308125
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Noise and Colour together",
@@ -6232,7 +6400,11 @@
               "max": 45.529542
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         }
       ]
     },
@@ -6322,7 +6494,11 @@
               "max": 13.621625
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Noise with Colour 25",
@@ -6407,7 +6583,11 @@
               "max": 5.836708
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Colour with Noise 50",
@@ -6492,7 +6672,11 @@
               "max": 31.864667
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Noise and Colour together",
@@ -6577,7 +6761,11 @@
               "max": 31.723541
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         }
       ]
     },
@@ -6667,7 +6855,11 @@
               "max": 12.568458
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Noise with Colour 25",
@@ -6752,7 +6944,11 @@
               "max": 5.943792
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Colour with Noise 50",
@@ -6837,7 +7033,11 @@
               "max": 33.307334
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         },
         {
           "name": "Noise and Colour together",
@@ -6922,7 +7122,11 @@
               "max": 31.201708
             }
           ],
-          "hidden": true
+          "hidden": true,
+          "commits": [
+            "1d0088b226083acdbb142b837af4f433806cafbd",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
+          ]
         }
       ]
     },
@@ -6965,56 +7169,11 @@
               "min": 260.495,
               "max": 279.303
             }
+          ],
+          "commits": [
+            "49df2eb25bd7d8044f9bbe82b292c3c9b2938351",
+            "cfa91edaf8ae636bd7655d1304633ffd443a6a09"
           ]
-        }
-      ]
-    },
-    {
-      "name": "Export across memory limits",
-      "rows": [
-        {
-          "id": "editAll",
-          "hidden": true,
-          "metric": "ms",
-          "name": "While moving Exposure",
-          "samples": [
-            [
-              19532.140917003155,
-              19523.96545803547,
-              19512.566624999046,
-              19584.596125006676,
-              19563.51116603613,
-              19534.361415982246,
-              19521.488834023476,
-              19523.874709010124,
-              19556.957915961742
-            ],
-            [
-              6115.666833996773,
-              6542.387583017349,
-              6019.875874996185,
-              6399.462125003338,
-              6266.899999976158,
-              6233.314291000366,
-              6326.007292032242,
-              6331.705582976341,
-              6211.469209015369
-            ]
-          ],
-          "range": [
-            {
-              "median": 19532.140917003155,
-              "min": 19512.566624999046,
-              "max": 19584.596125006676
-            },
-            {
-              "median": 6266.899999976158,
-              "min": 6019.875874996185,
-              "max": 6542.387583017349
-            }
-          ],
-          "includes": "Same 20 RAWs, three runs per version at each of 8, 16 and 48 GB",
-          "sentence": "While we moved Exposure on another photo, the same batch finished sooner at all three memory limits. Across the runs at 8, 16 and 48 GB, the median fell from {seconds[0]:.1f} seconds to {seconds[1]:.1f}."
         }
       ]
     }
