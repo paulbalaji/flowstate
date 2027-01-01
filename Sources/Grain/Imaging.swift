@@ -1246,12 +1246,12 @@ package actor Imaging {
                            nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
     }
 
-    package nonisolated func canEdit(_ photo: Photo, issue: OriginalIssue?, reconnecting: Bool = false) -> Bool {
+    package nonisolated func canEdit(_ photo: Photo, issue: OriginalIssue?) -> Bool {
         // Until the audit reports a problem, an upgraded RAW can take project
         // edits without waiting for its original or its first thumbnail.
         if photo.isRaw, photo.rendering?.earlier != nil, issue != nil { return false }
         return engineFailure(photo) == nil && !photo.pendingBalance &&
-            (reconnecting || !unreadable.withLock { $0.contains(photo.id) })
+            !unreadable.withLock { $0.contains(photo.id) }
     }
 
     package func load(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false) async throws -> Preview {

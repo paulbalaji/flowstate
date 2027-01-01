@@ -325,8 +325,11 @@ final class Library {
         defer { ownUndoStep = previous }
         guard WorkspaceKeys.finishEntry() else { return false }
         if slider {
+            if stagedMasks == nil, heal.staged == nil, let active {
+                finishAdjustment(on: active.id)
+                guard draft == nil else { return false }
+            }
             keyboard.drag = nil
-            if stagedMasks == nil, heal.staged == nil, let active { finishAdjustment(on: active.id) }
         }
         if masking {
             masks.finish()
@@ -368,8 +371,7 @@ final class Library {
     @ObservationIgnored private var reconnecting = Set<Photo.ID>()
 
     private func keepBeforeRelink(_ moving: Set<Photo.ID>) -> Bool {
-        // The destination is verified. A late preview of the old path says
-        // nothing about it, for either the source or an Auto Sync recipient.
+        // Save open edits against the verified families before changing their keys.
         reconnecting = moving
         defer { reconnecting = [] }
         if !moving.isDisjoint(with: waitingEdits.keys) {
@@ -381,9 +383,9 @@ final class Library {
             // Crop keeps the selection it will save to. Heal never syncs repairs.
             let targets = pendingCrop?.selection ?? selected
             guard !healing, canEdit(active), sg_sync_selection(workspace, targets.contains(active.id)),
-                  model.positions(moving.intersection(targets)).contains(where: { canEdit(photos[$0]) }) else { return true }
+                  !moving.isDisjoint(with: targets) else { return true }
         }
-        guard keepCurrentEdit() else { return false }
+        guard keepCurrentEdit(), draft == nil else { return false }
         if cropTool { endTools() }
         return true
     }
@@ -409,9 +411,9 @@ final class Library {
 
     func finishAdjustment(on id: Photo.ID) {
         guard let active, active.id == id, let draft, draft.id == id else { return }
-        self.draft = nil
         before = false
         saveGesture(active, draft.edits)
+        if reconnecting.isEmpty || self.active?.edits == draft.edits || canRetryGesture { self.draft = nil }
     }
 
     // A gesture already in progress needs only the project. A drive can
@@ -1071,14 +1073,16 @@ final class Library {
     // it is still unavailable.
     func revision(for photo: Photo) -> Int { issue(for: photo) == nil ? originalRevision : 0 }
 
-    func issue(for photo: Photo) -> OriginalIssue? { originalIssues[photo.url] }
+    func issue(for photo: Photo) -> OriginalIssue? { reconnecting.contains(photo.id) ? nil : originalIssues[photo.url] }
 
     var originalOffline: Bool { active.flatMap(issue(for:)) == .offline }
 
     /// Goes by the last check. A drive can take for ever to answer.
     private func canEdit(_ photo: Photo) -> Bool {
+        // Saving a gesture needs only the catalogue, even while RAW white balance awaits the original.
+        if reconnecting.contains(photo.id) { return true }
         let issue = issue(for: photo)
-        return issue != .offline && viewer.canEdit(photo, issue: issue, reconnecting: reconnecting.contains(photo.id))
+        return issue != .offline && viewer.canEdit(photo, issue: issue)
     }
 
     @ObservationIgnored var presence = OriginalPresence()
@@ -1711,7 +1715,10 @@ final class Library {
             let reason = unread.files == 1 ? "Its original hasn’t" : "Their originals haven’t"
             parts.append("Skipped \(unread.label). \(reason) been read yet.")
         }
-        if !parts.isEmpty { status = parts.joined(separator: " ") }
+        if !parts.isEmpty {
+            if !reconnecting.isEmpty { edited() }
+            status = parts.joined(separator: " ")
+        }
     }
 
     func restoreStep(_ edits: Edits, on photo: Photo) {
@@ -1723,7 +1730,7 @@ final class Library {
         endPreview()
         // A held pin still owns its staged position while an unrelated
         // adjustment lands. A changed repair or frame cancels it on save.
-        if heal.drag == nil { draft = nil }
+        if !gesture, heal.drag == nil { draft = nil }
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         if sync && !reset {

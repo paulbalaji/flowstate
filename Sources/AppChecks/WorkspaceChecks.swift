@@ -326,8 +326,16 @@ private let longerChecks = [
         check("Locate Original leaves another photo’s crop cancellable") { try walks.locateDuring(.cancel) }
         check("Locate Original closes Crop on the Auto Sync source") { try walks.locateDuring(.source) }
         check("Locate Original closes Crop when an Auto Sync recipient moves") { try walks.locateDuring(.recipient) }
+        check("Locate Original saves the Auto Sync source after another photo replaced the RAW") { try walks.locateDuring(.source, raw: true, junk: false) }
+        check("Locate Original saves the Auto Sync recipient after another photo replaced the RAW") { try walks.locateDuring(.recipient, raw: true, junk: false) }
+        check("Locate Original saves the Auto Sync source after rubbish replaced the RAW") { try walks.locateDuring(.source, raw: true, junk: true) }
+        check("Locate Original saves the Auto Sync recipient after rubbish replaced the RAW") { try walks.locateDuring(.recipient, raw: true, junk: true) }
+        check("Locate Original saves the Auto Sync source after rubbish replaced the JPEG") { try walks.locateDuring(.source, raw: false, junk: true) }
+        check("Locate Original saves the Auto Sync recipient after rubbish replaced the JPEG") { try walks.locateDuring(.recipient, raw: false, junk: true) }
         check("Locate Original keeps the crop targets for later Auto Sync") { try walks.locateDuring(.syncLater) }
         check("Locate Original leaves a number on another photo open") { try walks.locateDuring(.typing) }
+        check("Locate Original keeps Crop while RAW white balance is pending") { try walks.locateDuringEdit(crop: true, raw: true) }
+        check("Locate Original keeps held Exposure while RAW white balance is pending") { try walks.locateDuringEdit(crop: false, raw: true) }
         check("Locate Original keeps the open crop as one Undo step") { try walks.locateDuringEdit(crop: true) }
         check("Locate Original keeps the held slider as one Undo step") { try walks.locateDuringEdit(crop: false) }
         check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
