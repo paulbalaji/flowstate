@@ -600,7 +600,8 @@ import os
 
     func locateDuring(_ edit: LocateEdit, raw: Bool = false, junk: Bool = false, leavingFolder: Bool = false) throws -> Bool {
         let ext = raw ? "dng" : "jpg"
-        let folder = root.appending(path: "Locate \(edit) \(ext) \(junk) \(leavingFolder)")
+        let base = root.appending(path: "Locate \(edit) \(ext) \(junk) \(leavingFolder)")
+        let folder = base.appending(path: "Originals")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let photos = try ["A", "B", "C"].map { name in
             if raw && name == "A" {
@@ -612,7 +613,7 @@ import os
             try bytes.write(to: url)
             return try workspacePhoto(url, bytes: bytes, width: 480, height: 320)
         }
-        let photo = photos[0], file = (leavingFolder ? root : folder).appending(path: "Moved.\(ext)")
+        let photo = photos[0], file = (leavingFolder ? base : folder).appending(path: "Moved.\(ext)")
         try FileManager.default.moveItem(at: photo.url, to: file)
         let replacement = try junk ? Data([1, 2, 3]) : raw ? greyDNG(8000) : jpeg(6)
         try replacement.write(to: photo.url)
