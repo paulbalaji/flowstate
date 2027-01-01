@@ -104,7 +104,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 
 - A RAW photo can take a few seconds to open. If a saved preview matches your profile and RAW settings, you can see slider changes on it while you wait. At 100%, the preview stays enlarged until fine detail is ready. Temp and Tint wait unless you have already set them.
 - **Auto** white balance measures the whole photo, even after you crop, straighten or turn it.
-- The eyedropper (W) sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
+- The eyedropper (W) sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing. Undo and Redo put the eyedropper away.
 - **Auto** exposure measures the area inside the crop. It aims for a mid-tone average and holds back when highlights would clip. It changes only Exposure, while Lightroom’s Auto also moves other sliders.
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.

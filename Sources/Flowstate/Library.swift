@@ -2444,6 +2444,7 @@ final class Library {
                 do {
                     if projectChange, let reason = library.projectWait { throw Failure(reason) }
                     try action(library)
+                    if library.sampling { library.endTools() }
                     library.editCheck &+= 1
                 } catch { library.error = error.localizedDescription }
                 guard library.message != nil, let undo = library.undo else {

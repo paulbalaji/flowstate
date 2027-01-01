@@ -892,7 +892,10 @@ private let drawingSize = CGSize(width: 480, height: 320)
     try window.send(.leftMouseUp, at: dark)
     guard (lib.active?.edits.exposure ?? 0) < 0 else { throw Failure("No release") }
     try expect("release") { $0 < initial - 20 }
+    try stage.key(13, "w")
+    guard lib.sampling else { throw Failure("No eyedropper") }
     if try !window.handles(stage.keyEvent(6, "z", .command), in: lib) { undo.undo() }
+    guard !lib.sampling else { throw Failure("Undo left the eyedropper on") }
     guard lib.active?.edits.exposure == 0 else { throw Failure("No Undo") }
     try expect("Undo") { $0 == initial }
     try stage.key(124, "\u{f703}")
