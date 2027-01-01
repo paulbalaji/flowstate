@@ -516,9 +516,13 @@ func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     lib.change([try shoot.photo(pair[0]).id], editsOnly: true) { $0.edits.exposure = 1 }
 
     // Copy, Auto Sync and Sync work as with any photo.
-    try shoot.click(pair[0])
+    try shoot.pick([pair[0]])
     try shoot.menu("Copy Settings…")
+    try waitFor("Copy Settings did not show Copy for \(lib.active?.name ?? "no photo")") {
+        lib.sheet == .copySettings && stage.spoken.frame("Copy").width > 0
+    }
     try stage.click("Copy")
+    try waitFor("Copy Settings did not finish") { lib.sheet == nil && lib.canPaste }
     try shoot.click(name)
     try shoot.menu("Paste Settings")
     try waitFor("Paste did not reach it") { exposures() == [1, 0, 1] }
