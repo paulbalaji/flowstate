@@ -59,6 +59,13 @@ package struct PublishedFile: Sendable {
         stamp = try? FileStamp(descriptor: descriptor)
     }
 
+    /// After the last write and before the flush. Every drive gives a whole even second
+    /// back as it was, FAT and exFAT too, and nobody can write at a time that has passed.
+    static func setTime(_ descriptor: Int32) {
+        let time = timespec(tv_sec: (Int(Date.now.timeIntervalSince1970) / 2 - 1) * 2, tv_nsec: 0)
+        futimens(descriptor, [time, time])
+    }
+
     /// What `remove` knows of the file afterwards. `unknown` if nobody can look, as without its drive.
     package enum Removal { case removed, left, unknown }
 
@@ -68,17 +75,10 @@ package struct PublishedFile: Sendable {
         let name = url.lastPathComponent
         var info = stat()
         guard fstatat(folder.fileDescriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return errno == ENOENT ? .removed : .unknown }
-        guard info.st_mode & S_IFMT == S_IFREG, let stamp else { return .left }
         let found = FileStamp(info)
-        guard found.identity == stamp.identity, found.size == stamp.size, Self.isTime((found.seconds, found.nanos), readBackFrom: (stamp.seconds, stamp.nanos)) else { return .left }
-        return unlinkat(folder.fileDescriptor, name, 0) == 0 ? .removed : .left
-    }
-
-    /// A card keeps less of a time than macOS does of an open file: exFAT hundredths of
-    /// a second, FAT every other second. Any other difference comes from somebody else.
-    static func isTime(_ found: (seconds: Int, nanos: Int), readBackFrom ours: (seconds: Int, nanos: Int)) -> Bool {
-        let hundredth = ours.nanos / 10_000_000 * 10_000_000
-        return found == ours || found == (ours.seconds, hundredth) || found.nanos == 0 && found.seconds % 2 == 0 && abs(found.seconds - ours.seconds) <= 2
+        guard info.st_mode & S_IFMT == S_IFREG, let stamp, found.identity == stamp.identity, found.size == stamp.size,
+              (found.seconds, found.nanos) == (stamp.seconds, stamp.nanos) else { return .left }
+        return unlinkat(folder.fileDescriptor, name, 0) == 0 || errno == ENOENT ? .removed : .unknown
     }
 }
 
