@@ -3161,7 +3161,7 @@ inline Stored restored(device const Stored *src, device const RGB *cells, consta
         // Preserve the light of the same bounded pixel as the ordinary filter.
         // Keep bright points and lamps that fall inside a dark cell.
         colour = clamp(colour, 0.f, most);
-        float light = total(colour * f.weights);
+        float light = luminance(colour, f);
         float3 power = fast::divide(value * value, noise + 1.f);
         float fade = 1 - smoothstep(9.f, 25.f, max(max(power.x, power.y), power.z));
         float3 corrected = colour + strength * fade * (light * shadow.xyz - shadow.w * colour);
