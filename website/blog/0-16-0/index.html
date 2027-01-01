@@ -46,7 +46,7 @@
       </div>
       <div>
         <p>Lowering Exposure on the photo below used to bring out a pink ring around the sun. You could see it in the clouds too. We now estimate the missing colour from the light the camera could still measure.</p>
-        <p>When you copy a card, you can get through the first few shots sooner. There’s a longer wait for the last full preview.</p>
+        <p>Copy finishes sooner. The last full preview takes longer.</p>
         <p><strong>Back up your projects first.</strong> Once 0.16.0 updates a project, older versions can’t open it. <a href="#update">How to go back</a></p>
         <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.16.0/flowstate-0.16.0.zip">Download 0.16.0</a> <span>Free and open source. <a href="#update">Should you update?</a> See <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.16.0">every change in 0.16.0</a></span></p>
       </div>
@@ -62,7 +62,7 @@
       <h2 id="update-title">Before you update</h2>
       <div>
         <p>Choose <strong>File → Back Up Project…</strong> and keep a separate copy of your originals. Export any edits you want to keep exactly as they look today.</p>
-        <p><span class="backup">Before 0.16.0 updates a project, it saves a dated backup beside it, with <strong>before v10</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
+        <p><span class="backup">0.16.0 saves a dated backup beside the project before updating it. Look for <strong>before v10</strong> in its name. To go back, open a copy in your previous version. It won’t include later edits.</span></p>
         <p>Your slider values stay the same. 0.16.0 moves projects to rendering version 10. Click <strong>Show photos</strong> in the notice to check your edits. They’re in <strong>After update</strong> in Library until you close the project. Coming from 0.15.0, you’ll see every RAW except RAF there. The project can’t tell which skies were too bright without opening the originals.</p>
       </div>
     </section>
@@ -71,7 +71,7 @@
       <h2 id="highlights-title">What’s left in the sky</h2>
       <div>
         <p>On a Bayer sensor, each spot measures just red, green or blue. When a spot fills up, more light gives the same reading. We call that clipping. If red clips first, green and blue can still tell us how the light changes across a cloud.</p>
-        <p>Most RAWs keep these readings in a Bayer pattern. We need that pattern and the white balance the camera recorded. We skip DNGs that already have all three colours at each pixel and any photo where we had to guess the white balance.</p>
+        <p>This works on most RAWs. We need the Bayer pattern and the camera’s white balance. We skip DNGs that already have all three colours at each pixel and photos where we had to guess the white balance.</p>
         <p>0.16.0 uses a method from darktable called <em>inpaint opposed</em>. We estimate the missing red from the green and blue readings in a square three spots across. Near the clipped areas we try the same estimate where we still know the red. We use the average error there to correct the estimate when we have enough readings.</p>
         <figure class="drag-map">
           <img src="/blog/0-16-0/channel.svg" data-card="50% 50%" style="max-width: 28rem" width="392" height="249" loading="lazy" alt="Four blue and four green readings surround a clipped red. We correct the estimate using the error near clipped reds and keep at least the red the sensor recorded.">
@@ -97,11 +97,11 @@
     <section class="prose" id="card" aria-labelledby="card-title">
       <h2 id="card-title">What Copy checks</h2>
       <div>
-        <p><strong>Copy</strong> finishes when every file is on your drive and flowstate has read it back. If you choose a second copy, it checks both. You can edit while flowstate reads the RAWs from the copies.</p>
-        <p>In 0.15.0, Copy waited for a full preview of each RAW. Grid can now show the camera’s preview first. When the status line says <strong>Reading RAW photos</strong>, flowstate is making the full previews.</p>
+        <p><strong>Copy</strong> finishes when every file is on your drive and flowstate has read it back. If you choose a second copy, it checks both. You can edit while flowstate reads the copies.</p>
+        <p>Copy used to wait for every full preview. Grid now shows the camera’s preview first when available. <strong>Reading RAW photos</strong> means flowstate is making full previews.</p>
         <figure class="drag-map">
           <img src="/blog/0-16-0/card.svg" style="max-width: 28rem" width="392" height="323" loading="lazy" alt="Copy checks the files in both versions. In 0.15.0 it waits for full RAW previews. In 0.16.0 it can finish with camera previews and read the RAW pixels afterwards.">
-          <figcaption>If you quit before the last preview is ready, the remaining RAWs wait for you to open the project again. If one won’t open, the report names it and Grid marks the photo. Your rating stays.</figcaption>
+          <figcaption>Quit early and the remaining previews resume when you reopen the project. If one won’t open, the report names it and Grid marks the photo. Your rating stays.</figcaption>
         </figure>
       </div>
     </section>
@@ -110,7 +110,7 @@
       <h2 id="again-title">Yesterday’s photos</h2>
       <div>
         <p>Copy a card again with yesterday’s drive disconnected and <a href="/features/import/#already">Import</a> can now recognise photos you already have. It marks them <strong>Offline</strong> and leaves them unticked.</p>
-        <p>Check the ticks if you keep edits in XMP files beside the photos. With the drive away, a photo with an XMP file on the card stays ticked and you can end up with a second copy in the project.</p>
+        <p>Check the ticks if you keep edits in XMP files. With the drive away, photos with an XMP file on the card stay ticked and you can get a second copy.</p>
       </div>
     </section>
 
@@ -122,11 +122,19 @@
       </div>
     </section>
 
+    <section class="prose" aria-labelledby="sliders-title">
+      <h2 id="sliders-title">Dragging a slider</h2>
+      <div>
+        <p><strong>Texture</strong> draws faster at Fit, across the photo and inside a mask. At 100%, <strong>Vignette</strong> draws faster on a photo with a gradient mask and several edits. We keep the gradient between draws.</p>
+        <p>We checked 145 sliders. The three under <strong>Colour Noise</strong> took about a millisecond longer per step at Fit on a 60&nbsp;MP Leica Q3 RAW at ISO 100,000.</p>
+      </div>
+    </section>
+
     <section class="prose" aria-labelledby="fixes-title">
       <h2 id="fixes-title">Two fixes in Develop</h2>
       <table class="fixes">
         <tbody>
-          <tr><th scope="row">Locate Original</th><td>flowstate saves a crop, slider adjustment or stroke that affects the photo you reconnect or a virtual copy. A number you’re typing on another photo stays open if both stay selected.</td></tr>
+          <tr><th scope="row">Locate Original</th><td>flowstate saves a crop, slider adjustment or stroke that affects the photo you reconnect or a virtual copy. Your crop is saved even if another file has taken the original’s place. Crop then closes. A number you’re typing on another photo stays open if both stay selected.</td></tr>
           <tr><th scope="row">Eyedropper</th><td>On a RAW with a repair, each click used to keep 34&nbsp;MB in memory. After 20 clicks, memory went from 294 to 982&nbsp;MB in 0.15.0 and from 294 to 295&nbsp;MB in 0.16.0.</td></tr>
         </tbody>
       </table>
@@ -136,7 +144,7 @@
       <div>
         <h2 id="second-title">The next photo</h2>
         <p>We copied 100 RAWs to one folder on a 48&nbsp;GB Mac with an Apple M5 Pro and rated the first photo. We used the internal drive for both the card and the copies. A slow card can take longer.</p>
-        <p>All three times start when we press Copy. The second thumbnail appears sooner, but the last full preview takes longer.</p>
+        <p>All three times start when we press Copy.</p>
       </div>
       <div>
         <!-- times: copy -->
@@ -162,8 +170,9 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">Measurements</h2>
-        <p>We alternated versions. Each column shows the median with the lowest and highest readings below it. For 16&nbsp;GB we set flowstate’s memory limit on the same Mac.</p>
-        <p>Processor time adds up the work across cores. We measured that and peak memory until the last full preview appeared.</p>
+        <p>We alternated versions. The lowest and highest readings sit below each median. We set the 16 and 8&nbsp;GB limits on the same Mac.</p>
+        <p>We measured processor time across cores and peak memory through the last full preview.</p>
+        <p>For sliders at Fit we show the 95th percentile. About one draw in twenty took longer.</p>
         <p>We call differences under 5% level. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.16.0.json">Measurements and method</a></p>
       </div>
       <div>

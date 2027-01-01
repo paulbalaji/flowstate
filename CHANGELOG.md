@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Develop opens a RAW sooner when it has no saved preview. It checks the original while preparing the photo.
 - On a RAW with a gradient mask, **Texture** at 100% draws 2.1x faster as you drag it, or 1.2x faster with sharpening on.
 - Dragging **Vignette** on a RAW with a gradient mask, Texture, Clarity, Dehaze, noise reduction and Glow draws 3.7x to 4.3x faster.
+- At Fit, the three **Colour Noise** sliders took about 1 ms longer per step on a 60 MP Leica Q3 RAW at ISO 100,000. On the 48 GB Mac, 95% of draws while dragging **Amount** finished within 18.2 ms, up from 16.7 ms.
 
 ### Fixed
 
