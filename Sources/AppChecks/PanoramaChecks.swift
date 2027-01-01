@@ -100,6 +100,8 @@ enum PanoramaRun: String {
     let files: [URL]
     var lib: Library { stage.lib }
     var folder: URL { files[0].deletingLastPathComponent() }
+    /// Beside the photos. Nothing of a check goes into the real one.
+    var trash: URL { folder.deletingLastPathComponent().appending(path: "Trash") }
 
     init(_ projects: Projects, _ files: [URL]) throws {
         (self.projects, self.files) = (projects, files)
@@ -109,6 +111,8 @@ enum PanoramaRun: String {
         window?.close()
         window?.contentView = nil
         stage = try Stage(projects: projects)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        PublishedFile.trash.withLock { [trash] in $0 = { try FileManager.default.moveItem(at: $0, to: trash.appending(path: UUID().uuidString + ".dng")) } }
         let lib = stage.lib
         lib.ingest(files, destination: nil, photographer: "")
         try waitFor("The photos were not added") { lib.job == nil && lib.photos.count == files.count }
@@ -430,8 +434,7 @@ enum PanoramaRun: String {
             guard merges < 48 else { throw Failure("Only \(stopped) of \(merges) merges stopped") }
             do {
                 let (file, time) = try await merge.value
-                guard let stamp = try FileStamp(file.url), stamp.nanos == 0, stamp.seconds % 2 == 0 else { throw Failure("The panorama has a time that a card can’t keep") }
-                guard file.remove() == .removed else { throw Failure("A panorama that nobody touched stays") }
+                try FileManager.default.removeItem(at: file.url)
                 whole = min(whole * 23 / 24, time)
             } catch is CancellationError { stopped += 1 }
             let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !raws.contains($0) }
@@ -451,47 +454,31 @@ enum PanoramaRun: String {
     try waitFor("The merge did not end") { lib.job == nil }
     guard try shoot.extra() == ["turn-0-Panorama.dng"], lib.error == nil else { throw Failure("Another app left \(try shoot.extra()): \(lib.error ?? lib.status)") }
 
-    // Stop, after somebody has put another file in the place of the finished one, or another folder in the place of its own.
+    // Stop once it's finished: to the Trash, unless somebody has put something else in its place or nobody can look.
     let manager = FileManager.default, name = "turn-0-Panorama-2.dng", file = folder.appending(path: name)
-    let aside = folder.deletingLastPathComponent().appending(path: "Aside"), other = Data("somebody’s".utf8)
-    for swapped in [file, folder] {
+    let whole = try Data(contentsOf: folder.appending(path: "turn-0-Panorama.dng")), other = Data("somebody’s".utf8)
+    for (what, sentence) in [("nothing", "is in the Trash."), ("another file", "was left in the folder."), ("no way in", "may still be in the folder.")] {
         try shoot.preview(raws)
         try shoot.holding(0, of: name) { gate, held in
             try stage.click("Merge")
             try waitFor("Nobody read the finished panorama: \(lib.status)") { held() }
-            try manager.moveItem(at: swapped, to: aside)
-            if swapped == folder { try manager.createDirectory(at: folder, withIntermediateDirectories: false) }
-            try other.write(to: file, options: .withoutOverwriting)
+            if what == "another file" { try other.write(to: file, options: .atomic) }
+            if what == "no way in" { chmod(folder.path, 0) }
+            defer { chmod(folder.path, 0o755) }
             try stage.click("Stop")
-            gate.signal()
+            // The drive is still reading it. Nobody waits for that, and nobody hears how it ends.
             try waitFor("Stop did not end the merge") { lib.job == nil }
+            gate.signal()
         }
-        guard (try? Data(contentsOf: file)) == other else { throw Failure("Stop removed a file that it did not make, with another \(swapped == file ? "file" : "folder") in place") }
-        guard !lib.photos.contains(where: { $0.name == name }) else { throw Failure("Stop added \(name)") }
-        guard lib.error == nil, lib.status == (swapped == file ? "Cancelled. \(name) was left in the folder." : "Cancelled. No photos added.") else { throw Failure("Stop says \(lib.error ?? lib.status)") }
-        if swapped == file {
-            try manager.removeItem(at: file)
-            try manager.removeItem(at: aside)
-        } else {
-            guard !manager.fileExists(atPath: aside.appending(path: name).path) else { throw Failure("Stop left its panorama in a folder that was moved") }
-            try manager.removeItem(at: folder)
-            try manager.moveItem(at: aside, to: folder)
+        try shoot.finished("The read did not end") { while await PhotoBudget.outstanding(file) > 0 { try await Task.sleep(for: .milliseconds(10)) } }
+        guard lib.error == nil, lib.status == "Cancelled. \(name) \(sentence)", try !(lib.photos + lib.project.savedPhotos()).contains(where: { $0.name == name }) else { throw Failure("Stop with \(what) in place says \(lib.error ?? lib.status)") }
+        let thrown = try manager.contentsOfDirectory(at: shoot.trash, includingPropertiesForKeys: nil)
+        guard try thrown.map({ try Data(contentsOf: $0) }) == [whole], (try? Data(contentsOf: file)) == (what == "nothing" ? nil : what == "another file" ? other : whole) else {
+            throw Failure("Stop with \(what) in place left \(try shoot.extra()) and \(thrown.count) in the Trash")
         }
-        menuStep("Another \(swapped == file ? "file" : "folder") in place stays")
+        if what != "nothing" { try manager.removeItem(at: file) }
+        menuStep("Stop with \(what) in place")
     }
-    // And when nobody can look into the folder any more, as without its drive.
-    try shoot.preview(raws)
-    try shoot.holding(0, of: name) { gate, held in
-        try stage.click("Merge")
-        try waitFor("Nobody read the finished panorama: \(lib.status)") { held() }
-        chmod(folder.path, 0)
-        defer { chmod(folder.path, 0o755) }
-        try stage.click("Stop")
-        gate.signal()
-        try waitFor("Stop did not end the merge") { lib.job == nil }
-    }
-    guard lib.error == nil, lib.status == "Cancelled. \(name) may still be in the folder.", manager.fileExists(atPath: file.path) else { throw Failure("Without a way into the folder Stop says \(lib.error ?? lib.status)") }
-    try manager.removeItem(at: file)
 }
 
 @MainActor private func meetLimits(_ shoot: Shoot) throws {

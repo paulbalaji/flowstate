@@ -376,18 +376,21 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     try waitFor("Stop left \((try? shoot.extra()) ?? [])") { try shoot.extra().isEmpty && lib.job == nil }
     guard lib.status == "Cancelled", lib.error == nil else { throw Failure("Stop says \(lib.error ?? lib.status)") }
     try clean("Stop")
-    // Once it's finished somebody puts another file in its place. That one stays, and Stop says so.
+    // Once it's finished it goes to the Trash, unless somebody has put another file in its place.
     let name = "Couple-Cove.dng", file = shoot.folder.appending(path: name), other = Data("somebody’s".utf8)
-    try shoot.double(pair)
-    try shoot.holding(0, of: name) { gate, held in
-        try stage.click("Merge")
-        try waitFor("Nobody read the finished double exposure: \(lib.status)") { held() }
-        try other.write(to: file, options: .atomic)
-        try stage.click("Stop")
-        gate.signal()
-        try waitFor("Stop did not end the merge") { lib.job == nil }
+    for swapped in [false, true] {
+        try shoot.double(pair)
+        try shoot.holding(0, of: name) { gate, held in
+            try stage.click("Merge")
+            try waitFor("Nobody read the finished double exposure: \(lib.status)") { held() }
+            if swapped { try other.write(to: file, options: .atomic) }
+            try stage.click("Stop")
+            try waitFor("Stop did not end the merge") { lib.job == nil }
+            gate.signal()
+        }
+        guard lib.status == "Cancelled. \(name) \(swapped ? "was left in the folder." : "is in the Trash.")", lib.error == nil, (try? Data(contentsOf: file)) == (swapped ? other : nil),
+              try manager.contentsOfDirectory(atPath: shoot.trash.path).count == 1 else { throw Failure("Stop with \(swapped ? "another" : "the finished") file there says \(lib.error ?? lib.status)") }
     }
-    guard lib.status == "Cancelled. \(name) was left in the folder.", lib.error == nil, try Data(contentsOf: file) == other else { throw Failure("With another file in its place Stop says \(lib.error ?? lib.status)") }
     try manager.removeItem(at: file)
     try clean("Stop with another file in place")
     var answer: Bool?

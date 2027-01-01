@@ -55,7 +55,6 @@ extension Imaging {
                     try write(index, frame, original, fd)
                 }
             }
-            PublishedFile.setTime(fd)
             try Self.flush(fd)
             try parent.checkDirectory(folder, during: "merge")
             var suffix = 1
