@@ -5,69 +5,77 @@ import GrainZig
 // Which renderer a photo's edits were made with. Version numbers are saved in
 // projects, so never reuse one.
 package struct Rendering: Codable, Hashable, Sendable {
+    // Keep film first and start the global updates at 2. Appending the
+    // update for 12 then fails to compile until it replaces the reservation.
+    private enum Update: Int, CaseIterable {
+        case film = 12
+        case finished = 2, raw, crop, transform, exposure, edges, camera, detail, clipped
+    }
+
+    private static let updates = Update.allCases.dropFirst()
+
     // The only version this build draws. Raising it moves every photo when its
     // project opens. See Project.loadUpdated. Older builds then refuse to open it.
     package static let current = 1 + updates.count
 
     // Films require a newer reader but use the current decoder and its previews.
     // Reserve 12 for film records. Version 11 belongs to the next global update.
-    static let film = 12
-    package static let latest = max(current, film)
+    static let film = Update.film.rawValue
+    package static let latest = film
 
     static func decoder(for version: Int) -> Int {
-        version == film ? min(current, film - 1) : version
+        version == film ? current : version
     }
 
     /// Which photos may look different since each version, from version 2 on.
     /// Add an entry to raise the version, and examples of both kinds of photo to updateListChecks.
     /// A photo has the edits it was saved with. Its profile only counts before version 3.
-    private static let updates: [@Sendable (Photo, _ profile: String?) -> Bool] = [
+    private static func changed(_ update: Update, _ photo: Photo, _ profile: String?) -> Bool {
+        switch update {
+        case .film: return false
         // 2, in 0.2.0. Finished pictures left Core Image.
-        { photo, _ in !photo.isRaw && photo.hasMoreThanCrop },
+        case .finished: return !photo.isRaw && photo.hasMoreThanCrop
         // 3, in 0.3.0. Every RAW has a new decoder. The old profiles, except Monochrome, became Colour.
-        { photo, profile in
+        case .raw:
             if photo.isRaw || !["Standard", "Monochrome", Profile.colour.rawValue].contains(profile ?? "Standard") { return true }
             let edits = photo.edits, basic = edits.basic ?? BasicEdits(), mix = edits.profile.isMonochrome ? edits.colour?.grayMixer : nil
             return edits.exposure > 0 || (edits.vibrance ?? 0) != 0 || basic.shadows > 50 || basic.whites != 0 ||
                 basic.texture != 0 || basic.clarity != 0 || basic.dehaze != 0 || (edits.finishing?.chroma ?? 0) > 0 ||
                 edits.colour?.mixer.values.contains { $0 != ColourControl() } == true || mix?.values.contains { $0 != 0 } == true
-        },
         // 4, in 0.4.0. Transform moved the photo inside its crop before.
-        { photo, _ in
+        case .crop:
             let basic = photo.edits.basic ?? BasicEdits(), finish = photo.edits.finishing ?? FinishingEdits()
             return finish.grain > 0 || photo.showsAnotherPart || photo.isRaw &&
                 (finish.chroma > 0 || basic.highlights != 0 || basic.shadows != 0 || basic.whites != 0 || basic.blacks != 0)
-        },
         // 5, in 0.5.0. Transform and Distortion left empty edges before.
-        { photo, _ in photo.showsAnotherPart },
+        case .transform: return photo.showsAnotherPart
         // 6, in 0.7.0. Mask Exposure comes before highlight recovery, in both directions.
-        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure() == true },
+        case .exposure: return photo.isRaw && photo.edits.masks?.changesExposure() == true
         // 7, in 0.10.0. Follow Edges used to replay on filtered or repaired pixels.
-        { photo, _ in
+        case .edges:
             guard photo.isRaw, let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record),
                   withExtendedLifetime((book, set), { sg_brush_changes_edges(book.handle, set.handle) }) else { return false }
             if photo.edits.rawColour.amount > 0 { return true }
             return photo.edits.repairs?.active == true
-        },
         // 8, in 0.11.0. The project knows the camera even offline, but cannot tell which photos have bright blues.
-        { photo, _ in
+        case .camera:
             if photo.isRaw {
                 if photo.camera.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "ILCE-7M4" { return true }
                 return (photo.cameraSettings.iso ?? 0) >= 6400 && photo.edits.rawColour.amount > 0
             }
             return photo.edits.exposure < 0 || photo.edits.masks?.changesExposure(lowerOnly: true) == true
-        },
         // 9, in 0.13.0. Fine Bayer detail can change even with Colour Noise off.
         // A project cannot distinguish a linear or reduced RAW from a mosaic offline.
-        { photo, _ in photo.isRaw && photo.format != "RAF" },
+        case .detail: return photo.isRaw && photo.format != "RAF"
         // 10, in 0.16.0. Clipped colours are rebuilt on every Bayer mosaic.
         // A project cannot tell offline whether anything in a photo clipped.
-        { photo, _ in photo.isRaw && photo.format != "RAF" }
-    ]
+        case .clipped: return photo.isRaw && photo.format != "RAF"
+        }
+    }
 
     /// Whether to list the photo in After update.
     static func changes(_ photo: Photo, profile: String?, record: Data, to version: Int) throws -> Bool {
-        if updates.prefix(version - 1).dropFirst(photo.renderingVersion - 1).contains(where: { $0(photo, profile) }) { return true }
+        if updates.prefix(version - 1).dropFirst(photo.renderingVersion - 1).contains(where: { changed($0, photo, profile) }) { return true }
         guard version >= 8, photo.renderingVersion < 8, photo.isRaw, photo.camera == "iPhone 18 Pro" else { return false }
         // Before 0.10.0 a project couldn't distinguish ProRAW from Bayer DNG.
         if photo.renderingVersion < 7 { return true }
