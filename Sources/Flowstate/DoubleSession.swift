@@ -50,7 +50,7 @@ extension Library {
     private(set) var shown: (image: CGImage, edge: CGRect, photos: [Photo.ID])?
     /// It shows the finished file, drawn from every pixel of both originals.
     private(set) var finished = false
-    private(set) var failure = ""
+    private var failure = ""
     /// Under the pointer the second photo's edge shows for a moment.
     private(set) var outlined = false
     private(set) var held = false
@@ -83,8 +83,14 @@ extension Library {
         set { places[[frame.id, second.id]] = newValue }
     }
 
+    /// Why there is no picture, or nothing that Merge could save.
+    var problem: String {
+        guard failure.isEmpty, frame.width > 0 || lights[frame.id] != nil, let memory = library?.viewer.memory else { return failure }
+        return DoubleExposure.refusal(size(frame), kind, memory: memory) ?? ""
+    }
+
     /// Merge waits for the picture of these two. The last pair's stays for a moment.
-    var ready: Bool { failure.isEmpty && shown?.photos == [frame.id, second.id] }
+    var ready: Bool { problem.isEmpty && shown?.photos == [frame.id, second.id] }
 
     /// Nil until both photos' light is there.
     var exposure: DoubleExposure? {

@@ -126,7 +126,7 @@ private struct DoublePicture: View {
     var body: some View {
         let name = session.second.url.deletingPathExtension().lastPathComponent
         ZStack {
-            if let (image, second, _) = session.shown {
+            if session.problem.isEmpty, let (image, second, _) = session.shown {
                 Image(image, scale: 1, label: Text(session.kind == .double ? "Preview of the double exposure" : "Preview of the sandwich")).resizable().frame(width: size.width, height: size.height)
                     .overlay { edge(second).opacity(session.outlined ? 1 : 0).animation(session.outlined ? nil : .linear(duration: 0.25), value: session.outlined) }
                     .clipped()
@@ -135,10 +135,10 @@ private struct DoublePicture: View {
                     } ended: { if $0.double { session.fill() } } sized: { factor, point in
                         session.zoom(factor, around: CGPoint(x: point.x / size.width - 0.5, y: point.y / size.height - 0.5))
                     } reset: { session.release() }
-            } else if session.failure.isEmpty {
+            } else if session.problem.isEmpty {
                 ProgressView().controlSize(.small)
             } else {
-                Text(session.failure).multilineTextAlignment(.center).padding(Style.margin)
+                Text(session.problem).multilineTextAlignment(.center).padding(Style.margin)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -1096,6 +1096,8 @@ test "the file shows what the sheet showed, with a turned photo that ends inside
         defer develop.sg_raw_release(made);
         try t.expectEqual([2]usize{ 600, 400 }, size);
         try t.expectEqual(2, sg_merged_kind(data.ptr, data.len));
+        try t.expectEqual(0, develop.sg_raw_check(data.ptr, data.len));
+        try t.expect(develop.sg_raw_check(data.ptr, data.len - 1) != 0);
         const shown = try preview(small[0], small[1], mix, size, null);
         defer develop.sg_raw_release(shown);
         const pictures = try t.allocator.alloc([3]f32, 2 * 600 * 400);
@@ -1126,6 +1128,18 @@ fn testClipped(pixels: [][3]u16, w: usize, h: usize, part: f64, area: *const reb
         for (pixel, sky[3 * (i % w) / w]) |*v, light| v.* = frame.colour.scale.round(65535 * light * down * part).stored;
     }
     return frame;
+}
+
+test "a file that Develop can't open is refused by its start alone" {
+    var pixels: [600 + 500 * 300][3]u16 = undefined;
+    const frames = [2]Prepared{ testScene(pixels[0..600], 600, 1, 1), testScene(pixels[600..], 500, 300, 3) };
+    var small: [2]*const Copy = undefined;
+    for (&small, &frames) |*s, *frame| s.* = try testLight(frame, 0);
+    defer for (small) |s| sg_light_release(@constCast(s));
+    const data = try testFile(&frames, small, .{ 0, 0 }, .{ .amount = 0.7, .x = 0, .y = 0, .size = 1 });
+    defer t.allocator.free(data);
+    try t.expectEqual(2, sg_merged_kind(data.ptr, data.len));
+    try t.expect(develop.sg_raw_check(data.ptr, data.len) != 0);
 }
 
 test "rebuilt light keeps its colour under and over another photo, however many channels had clipped" {

@@ -105,6 +105,7 @@ import UniformTypeIdentifiers
         try await exportFailureChecks(engine: engine, root: root)
         try await panoramaChecks(root)
         try await doubleChecks(root)
+        try await mergedFileChecks(root)
         try await engineChecks(photo, root: root)
         try await savedTileChecks(root)
         try await canvasChecks(root)

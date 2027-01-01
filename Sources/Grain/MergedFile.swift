@@ -14,6 +14,18 @@ package enum MergedFile {
     package static let reached = OSAllocatedUnfairLock<(@Sendable (Step) -> Void)?>(initialState: nil)
     package static func reach(_ step: Step) { reached.withLock { $0 }?(step) }
 
+    /// Opening the result takes more memory than merging the photos. A size from
+    /// small pictures can be off by `error`, so then only a clear case counts.
+    static func tooLarge(_ size: CGSize, memory: UInt64, error: Double = 0) -> String? {
+        // Whole tiles of 256 pixels, at 6 bytes each
+        let file = (size.width / 256).rounded(.up) * (size.height / 256).rounded(.up) * 393_216 + 1e6, pixels = size.width * size.height
+        let room = min(320e6, Double(memory) * 0.75 / Imaging.bytesPerPixel)
+        let excess = max(file / Double(Imaging.dngLimit(memory)), pixels / room, max(size.width, size.height) / 65535)
+        guard excess > 1 + error else { return nil }
+        // Rounded apart, so that a close case doesn't read as if it fits.
+        return "about \(Int((pixels / 1e6).rounded(.up)).formatted()) megapixels. This Mac can open about \(Int(pixels / excess / 1e6).formatted())."
+    }
+
     /// Turns what the engine says into an error. Call it before anything else can
     /// change errno.
     static func check(_ status: Int32, _ name: String) throws {
@@ -60,7 +72,8 @@ extension Imaging {
         }
     }
 
-    /// Nothing stays behind when it fails or stops. `publish` gives the finished file its name.
+    /// Nothing stays behind when it fails or stops. `publish` gives the finished file its name,
+    /// which it only gets if the app can open it.
     nonisolated func writeMerged<T>(_ photos: [Photo], in folder: URL, open: (Photo, Data) throws -> EngineFrame,
                                     write: (_ index: Int, _ frame: EngineFrame, _ original: Data, _ fd: Int32) throws -> Void,
                                     publish: (_ temporary: String, _ parent: DestinationDirectory, _ fd: Int32) async throws -> T) async throws -> T {
@@ -91,12 +104,26 @@ extension Imaging {
                 }
             }
             try Self.flush(fd)
+            try await self.open(FileHandle(fileDescriptor: fd, closeOnDealloc: false))
             try parent.checkDirectory(folder, during: "merge")
             return try await publish(temporary, parent, fd)
         } catch is CancellationError { throw CancellationError() }
         catch {
             try await Self.findOriginals(photos)
             throw Failure(location.mergeFailure(error))
+        }
+    }
+
+    // Reads all of it and its start as Develop does. Its pixels aren't packed, so they can't fail.
+    private nonisolated func open(_ file: FileHandle) async throws {
+        let place = await PhotoBudget.start(.importing, bytes: try file.seekToEnd(), memory: memory)
+        defer { place() }
+        do {
+            try file.seek(toOffset: 0)
+            try EngineFrame.checkHeader(Self.readFile(file, limit: Self.dngLimit(memory)))
+        } catch {
+            try Task.checkCancellation()
+            throw Failure("The new file can’t be opened. Nothing has changed.")
         }
     }
 

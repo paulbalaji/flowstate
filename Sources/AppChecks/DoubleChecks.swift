@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 @testable import Flowstate
 @testable import Grain
 
-enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", crash = "Double crash" }
+enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", crash = "Double crash" }
 
 /// DOUBLE_PHOTOS and DOUBLE_PICTURES try real photos and keep what the window shows.
 @MainActor func checkDoubles(_ root: URL, _ run: DoubleRun) throws -> Bool {
@@ -23,6 +23,8 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
         try finishedPicture(5, .heic).write(to: shoot.appending(path: "Night.heic"))
         try finishedPicture(6, .tiff).write(to: shoot.appending(path: "Print.tif"))
     }
+    // A single row of pixels
+    if run == .refusals { try plainPicture(768, 1, white: 0.4).write(to: shoot.appending(path: "Line.jpg")) }
     let output = base.appending(path: "Double.txt")
     defer { if CommandLine.arguments.last == "double" { print((try? String(contentsOf: output, encoding: .utf8)) ?? "") } }
     if run == .crash { try crashWhileUpdating(base, home: home, shoot: shoot, output: output) }
@@ -42,6 +44,7 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     case .afterwards: try editTheResult(shoot)
     case .pictures: try usePictures(shoot)
     case .update: try updateIt(shoot)
+    case .refusals: try refuseToWrite(shoot)
     case .crash: try crash(shoot, environment["DOUBLE_STEP"] ?? "")
     }
 }
@@ -245,9 +248,9 @@ extension Shoot {
     for _ in 0..<24 { try shoot.scroll(60, at: CGPoint(x: middle.x + 0.4 * picture.width, y: middle.y)) }
     try expect(session.place.size == 6 && abs(session.place.x) <= 1.5, "As large as it gets is \(session.place)")
     try shoot.settled()
-    try waitFor("The largest second photo has no picture: \(session.failure)") { session.shown.map { $0.edge.width > 5 } ?? false }
+    try waitFor("The largest second photo has no picture: \(session.problem)") { session.shown.map { $0.edge.width > 5 } ?? false }
     try stage.click("Fill Frame")
-    try waitFor("Merge stays off after Fill Frame: \(session.failure)") { session.shown.map { abs($0.edge.width - session.extent.width) < 0.001 } ?? false && session.failure.isEmpty }
+    try waitFor("Merge stays off after Fill Frame: \(session.problem)") { session.shown.map { abs($0.edge.width - session.extent.width) < 0.001 } ?? false && session.problem.isEmpty }
 
     // Escape and a click beside the window write nothing.
     try stage.key(53, "\u{1b}")
@@ -270,7 +273,7 @@ extension Shoot {
         // As large as Develop keeps its own picture of the file.
         now.edge = 2048
         try shoot.settled()
-        guard let shown = now.shown?.image else { throw Failure("No picture: \(now.failure)") }
+        guard let shown = now.shown?.image else { throw Failure("No picture: \(now.problem)") }
         let start = ContinuousClock.now
         try shoot.confirm()
         try shoot.closed("Return")

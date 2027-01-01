@@ -7,7 +7,7 @@ import os
 private func sum(_ url: URL) throws -> String { SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined() }
 
 private extension Shoot {
-    func thrown() throws -> [URL] { try FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil) }
+    func thrown() -> [URL] { (try? FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil)) ?? [] }
 
     func merged(_ names: [String], as name: String) throws -> Photo {
         try double(names)
@@ -119,7 +119,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     session.setShare(55)
     session.edge = 2048
     try shoot.settled()
-    guard let shown = session.shown?.image else { throw Failure("No picture: \(session.failure)") }
+    guard let shown = session.shown?.image else { throw Failure("No picture: \(session.problem)") }
     let place = session.place
     try shoot.confirm()
     try shoot.ended()
@@ -127,7 +127,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     guard lib.error == nil, lib.status == "Saved \(name)", second != first, now.id == made.id, now.height > now.width, try shoot.extra() == [name] else {
         throw Failure("Update: \(lib.error ?? lib.status), \(now.width) × \(now.height), \(try shoot.extra())")
     }
-    guard try shoot.thrown().map({ try sum($0) }) == [first] else { throw Failure("The old file is not in the Trash: \(try shoot.thrown())") }
+    guard try shoot.thrown().map({ try sum($0) }) == [first] else { throw Failure("The old file is not in the Trash: \(shoot.thrown())") }
     try kept("Update")
     let plain = now.initialEdits
     let far = try farthest(shown, EngineFrame(Data(contentsOf: now.url)).preview(plain).image(plain, edge: 0, geometryOnly: false))
@@ -164,7 +164,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     // Stop before the files change places changes nothing.
     func untouched(_ step: String) throws {
         try waitFor("\(step) left \((try? shoot.extra()) ?? [])") { try shoot.extra() == [name] && lib.job == nil }
-        guard try sum(made.url) == second, try shoot.thrown().count == 1 else { throw Failure("\(step) changed the file") }
+        guard try sum(made.url) == second, shoot.thrown().count == 1 else { throw Failure("\(step) changed the file") }
         try kept(step)
     }
     // Its look is free, its read waits.
@@ -179,7 +179,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     guard lib.status == "Cancelled", lib.error == nil else { throw Failure("Stop says \(lib.error ?? lib.status)") }
     for step in [MergedFile.Step.written, .noted, .swapped, .flushed] {
         try same("Stop")
-        let before = try sum(made.url), old = try shoot.thrown().count
+        let before = try sum(made.url), old = shoot.thrown().count
         let gate = DispatchSemaphore(value: 0), here = OSAllocatedUnfairLock(initialState: false)
         MergedFile.reached.withLock { $0 = { if $0 == step { here.withLock { $0 = true }; gate.wait() } } }
         let session = try shoot.session
@@ -192,7 +192,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         gate.signal()
         try shoot.ended()
         let changed = try sum(made.url) != before, late = step == .swapped || step == .flushed
-        guard changed == late, try shoot.thrown().count == (late ? old + 1 : old), try shoot.extra() == [name], lib.error == nil, lib.status == (late ? "Saved \(name)" : "Cancelled") else {
+        guard changed == late, shoot.thrown().count == (late ? old + 1 : old), try shoot.extra() == [name], lib.error == nil, lib.status == (late ? "Saved \(name)" : "Cancelled") else {
             throw Failure("Stop once it's \(step): \(lib.error ?? lib.status), \(changed ? "new" : "old") file, \(try shoot.extra())")
         }
         try kept("Stop once it's \(step)")
@@ -300,6 +300,47 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     try waitFor("Quit did not end Update") { answer == true }
     let record = try lib.project.savedPhotos().first { $0.name == itself.name }
     guard let record, record.digest == (try sum(itself.url)), record.updating == nil, record.recipe?.share == 55 else { throw Failure("After Quit the project has \(record?.digest ?? "no photo") \(record?.updating ?? "") \(record?.recipe?.share ?? 0)") }
+}
+
+/// What can't be opened or written again is refused before anybody waits for it, and once more before the files change.
+@MainActor func refuseToWrite(_ shoot: Shoot) throws {
+    let stage = shoot.stage, lib = shoot.lib, viewer = lib.viewer, name = "Couple-Swans.dng"
+    let made = try shoot.merged(["Couple.dng", "Swans.dng"], as: name), file = try sum(made.url)
+    func off(_ sentence: String) throws {
+        try waitFor("Instead of “\(sentence)” the window says \(stage.spoken.texts)") { stage.spoken.texts.contains(sentence) }
+        try waitFor("The two were never read") { try shoot.session.shown != nil }
+        try stage.key(36, "\r")
+        guard try !shoot.session.ready, lib.sheet == .double, lib.job == nil else { throw Failure("Return wrote the file") }
+    }
+    func refused(_ step: String, _ sentence: String, _ write: @escaping @MainActor () async throws -> Void) throws {
+        let reason = try shoot.finished("\(step) never ends") { () -> String? in
+            do { try await write() } catch { return error.localizedDescription }
+            return nil
+        }
+        guard reason == sentence, try sum(made.url) == file, try shoot.extra() == [name], shoot.thrown().isEmpty else {
+            throw Failure("\(step) says \(reason ?? "nothing"), \(try shoot.extra()), \(shoot.thrown())")
+        }
+        menuStep(step)
+    }
+    func light(_ name: String) throws -> DoubleExposure.Light {
+        let photo = try shoot.photo(name)
+        return try shoot.finished("No light of \(name)") { try await viewer.light(photo) }
+    }
+
+    // A frame that is one pixel high
+    _ = lib.select([try shoot.photo("Line.jpg").id, try shoot.photo("Couple.dng").id], current: try shoot.photo("Line.jpg").id)
+    try nextTurn("The menu follows the selection")
+    try shoot.menu("Merge to Double Exposure…")
+    try off("The photo that gives the frame is too small.")
+    try stage.key(7, "x")
+    try shoot.allowed()
+    try stage.click("Cancel")
+    try shoot.closed("Cancel")
+    let couple = try light("Couple.dng"), thin = DoubleExposure(try light("Line.jpg"), couple, kind: .double, amount: 0.7, place: .init())
+    try refused("Merge", "The new file can’t be opened. Nothing has changed.") { _ = try await viewer.merge(thin, avoiding: []) }
+    try refused("Update", "The new file can’t be opened. Nothing has changed.") {
+        _ = try await viewer.update(made, with: thin, in: lib.photos) { _ in throw Failure("The project was told") }
+    }
 }
 
 // MARK: A crash in the middle

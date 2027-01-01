@@ -161,7 +161,8 @@ pub fn noiseReduced(data: []const u8) bool {
     return word(bytes, root.order) > 0 and word(bytes, root.order) == word(bytes[4..], root.order);
 }
 
-pub fn read(data: []const u8, json: []const u8) !Prepared {
+/// Without `decoded` it refuses the same files and gives back a frame without pixels.
+pub fn read(data: []const u8, json: []const u8, comptime decoded: bool) !Prepared {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const camera = std.json.parseFromSliceLeaky(Camera, arena.allocator(), json, .{ .ignore_unknown_fields = true }) catch return error.InvalidDirectory;
@@ -169,7 +170,8 @@ pub fn read(data: []const u8, json: []const u8) !Prepared {
     for (camera.red) |v| if (!(@abs(v) <= 1)) return error.InvalidDirectory;
     const root = try tiff.Ifd.root(data);
     const noise = @import("raw_noise.zig").fromDng(root) catch return error.InvalidDirectory;
-    var frame = try @import("dng_reader.zig").prepare(root, null);
+    const reader = @import("dng_reader.zig");
+    var frame = if (decoded) try reader.prepare(root, null) else try reader.inspect(root);
     frame.noise = noise;
     camera.apply(&frame) catch |err| {
         @import("pages.zig").discard(std.heap.page_allocator, frame.colour.storage);

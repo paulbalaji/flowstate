@@ -90,6 +90,12 @@ package struct DoubleExposure: Sendable {
         sg_double_layout(window.width, window.height, frame.width / frame.height, beside, partners)
     }
 
+    /// Why this Mac couldn't open the finished file, which is as large as the frame.
+    package static func refusal(_ frame: CGSize, _ kind: Kind, memory: UInt64) -> String? {
+        if min(frame.width, frame.height) < 2 { return "The photo that gives the frame is too small." }
+        return MergedFile.tooLarge(frame, memory: memory).map { "This \(kind.rawValue.lowercased()) would have \($0) Choose a smaller photo for the frame." }
+    }
+
     /// The result as Develop shows it, at most this long. The small copies are enough
     /// while something moves. From every pixel of both photos it's the finished file.
     @concurrent package func picture(edge: Int, from originals: [Light]? = nil) async throws -> CGImage {

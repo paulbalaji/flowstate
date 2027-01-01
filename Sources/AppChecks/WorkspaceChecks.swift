@@ -460,6 +460,7 @@ private let longerChecks = [
     check("A double exposure takes edits, snapshots and copies like any photo") { try checkDoubles(root, .afterwards) }
     check("JPEG, HEIC and TIFF make a double exposure, and one over itself looks the same") { try checkDoubles(root, .pictures) }
     check("Edit Double Exposure opens it as it was, and Update writes the same photo again with its edits") { try checkDoubles(root, .update) }
+    check("A double exposure that the app couldn’t open is refused before it’s written and never gets a name") { try checkDoubles(root, .refusals) }
     check("A crash at any step of Update leaves a whole double exposure that the project knows") { try checkDoubles(root, .crash) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }

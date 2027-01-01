@@ -250,9 +250,13 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
     // Before the cameras, whose name a panorama keeps.
     const merged = @import("merged_file.zig");
     if (merged.record(data)) |record| {
+        const status = @import("raw_support.zig").dngStatus;
         if (!options.built_in or options.imported or options.detail) return 8;
-        const frame = destination orelse return 0;
-        frame.* = merged.read(data, record.json) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+        const frame = destination orelse {
+            _ = merged.read(data, record.json, false) catch |reason| return status(reason);
+            return 0;
+        };
+        frame.* = merged.read(data, record.json, true) catch |reason| return status(reason);
         return 0;
     }
     if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {

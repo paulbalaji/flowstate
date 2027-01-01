@@ -121,17 +121,8 @@ package final class Panorama: @unchecked Sendable {
         return context.makeImage()
     }
 
-    /// Opening the result takes more memory than joining the photos. A size from
-    /// small pictures can be off by `error`, so then only a clear case counts.
     static func tooLarge(_ size: CGSize, memory: UInt64, error: Double = 0) -> String? {
-        // Whole tiles of 256 pixels, at 6 bytes each
-        let file = (size.width / 256).rounded(.up) * (size.height / 256).rounded(.up) * 393_216 + 1e6
-        let largest = Double(PhotoBudget.limit(memory) / 6), pixels = size.width * size.height
-        let room = min(320e6, Double(memory) * 0.75 / Imaging.bytesPerPixel)
-        let excess = max(file / largest, pixels / room, max(size.width, size.height) / 65535)
-        guard excess > 1 + error else { return nil }
-        // Rounded apart, so that a close case doesn't read as if it fits.
-        return "This panorama would have about \(Int((pixels / 1e6).rounded(.up)).formatted()) megapixels. This Mac can open about \(Int(pixels / excess / 1e6).formatted()). Choose fewer photos."
+        MergedFile.tooLarge(size, memory: memory, error: error).map { "This panorama would have \($0) Choose fewer photos." }
     }
 
     fileprivate func write(_ frame: EngineFrame, at index: Int, original: Data, to fd: Int32) throws {

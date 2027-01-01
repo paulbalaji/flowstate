@@ -3,6 +3,29 @@ import Foundation
 @testable import Grain
 
 extension Checks {
+    /// A merged file gets its name once the app's own reader has opened it.
+    static func mergedFileChecks(_ root: URL) async throws {
+        let manager = FileManager.default, folder = root.appending(path: "Merged")
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "One.dng")
+        try syntheticDNG(model: "", at: url)
+        let bytes = try Data(contentsOf: url), digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let photo = Photo(url: url, digest: digest, width: 6000, height: 4000, camera: "", lens: "", capture: "", settings: "", correctable: false)
+        var refusal = ""
+        do {
+            _ = try await Imaging(previews: root.appending(path: "Merged previews")).saveMerged([photo], as: "One-Panorama", avoiding: []) { _, _, _, fd in
+                try FileHandle(fileDescriptor: fd, closeOnDealloc: false).write(contentsOf: Data("no photo".utf8))
+            }
+        } catch { refusal = error.localizedDescription }
+        try expect(refusal == "The new file can’t be opened. Nothing has changed." && manager.contentsOfDirectory(atPath: folder.path) == ["One.dng"],
+                   "a merged file that the app couldn’t open never gets a name: \(refusal)")
+        let large = CGSize(width: 11_648, height: 8_736)
+        try expect(DoubleExposure.refusal(large, .double, memory: 48 << 30) == nil && DoubleExposure.refusal(CGSize(width: 9504, height: 6336), .sandwich, memory: 8 << 30) == nil
+                   && DoubleExposure.refusal(large, .double, memory: 8 << 30)
+                   == "This double exposure would have about 102 megapixels. This Mac can open about 66. Choose a smaller photo for the frame.",
+                   "a double exposure that this Mac could not open is refused before the merge: \(DoubleExposure.refusal(large, .double, memory: 8 << 30) ?? "allowed")")
+    }
+
     /// Which file Update may put another one in the place of, and when.
     static func doubleChecks(_ root: URL) async throws {
         let manager = FileManager.default, root = root.appending(path: "Double")
