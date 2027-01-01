@@ -848,14 +848,20 @@ test "brush pairs keep the corner identical to a fresh draw" {
     var film = films.Profile{};
     try std.testing.expect(films.sg_film_build("n1", 0, &@splat(0), true, &film));
     defer films.sg_film_release(film.table.?);
-    const Effect = enum { shadows, highlights, clarity, dehaze, texture, noise, sharpening, glow, local, film };
+    var classic = films.Profile{};
+    try std.testing.expect(films.sg_film_build("b1", 0, &@splat(0), true, &classic));
+    defer films.sg_film_release(classic.table.?);
+    classic.strength = 0.5;
+    try std.testing.expect(classic.partialPrint());
+    const Effect = enum { shadows, highlights, clarity, dehaze, texture, noise, sharpening, glow, local, film, print };
     const effects = std.enums.values(Effect);
     var failed = false;
     for (effects, 0..) |first, i| for (effects, 0..) |second, j| {
         // Also paint Sharpness over an existing surround map at the corner.
         const sharp_mask = first == .sharpening and (second == .clarity or second == .dehaze);
         if (j <= i and !sharp_mask) continue;
-        if (second == .film and first != .sharpening and first != .shadows and first != .clarity and first != .dehaze) continue;
+        const film_pair = second == .film or second == .print;
+        if (film_pair and first != .sharpening and first != .shadows and first != .clarity and first != .dehaze) continue;
         errdefer std.debug.print("brush {s} + {s}\n", .{ @tagName(first), @tagName(second) });
         const stroke: masks.Edits = switch (first) {
             .shadows => .{ .shadows = 95 },
@@ -866,7 +872,7 @@ test "brush pairs keep the corner identical to a fresh draw" {
             .noise => .{ .noise = 80 },
             .sharpening => .{ .sharpness = if (sharp_mask) 50 else 90 },
             .glow => .{ .exposure = 1 },
-            .local, .film => unreachable,
+            .local, .film, .print => unreachable,
         };
         var state = painted(0, stroke, .{ .radius = 3 });
         switch (second) {
@@ -880,6 +886,7 @@ test "brush pairs keep the corner identical to a fresh draw" {
             .glow => state.s.glow = some_glow,
             .local => state.masks[1] = gradient,
             .film => state.s.film = film,
+            .print => state.s.film = classic,
         }
         if (first == .glow) state.s.glow = some_glow;
         if (sharp_mask) state.s.sharpen = 50;
@@ -898,7 +905,7 @@ test "brush pairs keep the corner identical to a fresh draw" {
         var patch: brush.Region = .{};
         try live.render(options, &seconds, null, &patch);
         // A full redraw would hide an overwritten guide.
-        const partial = second == .sharpening or sharp_mask or second == .film;
+        const partial = second == .sharpening or sharp_mask or film_pair;
         const worst = furthest(whole, live.output[0 .. w * h]);
         if (worst != 0 or (partial and (patch.right == 0 or patch.right >= w))) {
             std.debug.print("brush {s} + {s} patch {any} max16 {d}\n", .{ @tagName(first), @tagName(second), patch, worst });
