@@ -57,7 +57,8 @@ fn fits(map: warp.Projection, w: usize, h: usize, plane: radial.Polynomial) bool
     const dx = @max(left, right);
     const dy = @max(top, bottom);
     const corner = std.math.hypot(dx, dy);
-    if (@min(left, right, top, bottom) < 0 or corner > map.radius or !radial.increasing(plane)) return false;
+    const extent = corner / map.radius;
+    if (@min(left, right, top, bottom) < 0 or extent > 1 or !radial.increasing(radial.scaled(plane, extent))) return false;
     const limits = [4]f64{
         map.cx - 1, @as(f64, @floatFromInt(map.width)) - 2 - map.cx,
         map.cy - 1, @as(f64, @floatFromInt(map.height)) - 2 - map.cy,
@@ -69,15 +70,18 @@ fn fits(map: warp.Projection, w: usize, h: usize, plane: radial.Polynomial) bool
         if (side * scale > limit - 1.0 / 32.0) return false;
     }
 
-    // Bound colour displacement relative to green, in either direction.
-    // The largest shift in 129 ARWs was 3.08 px. Allow 8 px so the
-    // conservative bound leaves room for stronger lenses.
-    var delta: radial.Polynomial = undefined;
-    for (&delta, plane, map.planes[1]) |*d, colour, green| d.* = colour - green;
-    const hi = corner * corner / r2;
-    const outward = radial.maximum(delta, 0, hi);
-    for (&delta) |*d| d.* = -d.*;
-    return corner * @max(outward, radial.maximum(delta, 0, hi)) <= 8;
+    // Thirty intervals cover both the 11- and 16-knot grids. Check the
+    // displacement at each radius up to the crop corner. The largest
+    // shift in 129 ARWs was 0.0848% of the sensor radius.
+    const green = map.planes[1];
+    if (std.meta.eql(plane, green)) return true;
+    for (1..31) |i| {
+        const r = @min(extent, @as(f64, @floatFromInt(i)) / 30);
+        const shift = r * (radial.value(plane, r * r) - radial.value(green, r * r));
+        if (@abs(shift) > 3 * 0.000848) return false;
+        if (r == extent) break;
+    }
+    return true;
 }
 
 // Commit both colours together. If either fails, the common distortion
@@ -239,4 +243,38 @@ test "Sony fringe correction at the RX100 crop origin opens with a warning" {
     const pixels = try corrected(std.testing.allocator, &input, .directional, null, null, null, null, &warning);
     defer std.testing.allocator.free(pixels);
     try std.testing.expect(warning);
+}
+
+test "Sony fringe correction limits displacement relative to the sensor radius" {
+    const map = warp.Projection{
+        .width = 9600,
+        .height = 6376,
+        .stride = 9600,
+        .left = 32,
+        .top = 20,
+        .cx = 4800,
+        .cy = 3188,
+        .radius = @sqrt(4800.0 * 4800 + 3188.0 * 3188),
+        .planes = @splat(identity),
+    };
+    // A mid-frame peak of 0.154% is nearly nine pixels on this sensor.
+    try std.testing.expect(fits(map, 9504, 6336, .{ 1.004, -0.004, 0, 0 }));
+    try std.testing.expect(!fits(map, 9504, 6336, .{ 1.008, -0.008, 0, 0 }));
+}
+
+test "Sony fringe correction checks monotonicity only through the crop" {
+    const barrel = radial.Polynomial{ 1, -0.34, 0, 0 };
+    const map = warp.Projection{
+        .width = 400,
+        .height = 300,
+        .stride = 400,
+        .left = 4,
+        .top = 3,
+        .cx = 200,
+        .cy = 150,
+        .radius = 250,
+        .planes = @splat(barrel),
+    };
+    try std.testing.expect(fits(map, 392, 294, barrel));
+    try std.testing.expect(!fits(map, 396, 297, barrel));
 }

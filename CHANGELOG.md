@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Some Sony ARWs, including photos from the original α7, show less colour fringing along high-contrast edges. flowstate now uses the shorter correction table recorded by the camera.
-- Sony ARWs can open even when the colour fringing correction would read past the edge of the photo. **Develop** warns when it skips the correction.
+- Sony ARWs keep their colour fringing correction at higher resolutions. If the correction would read past the edge of the photo, **Develop** skips it and shows a warning.
 - **Lens Corrections** now reports when flowstate corrected colour fringing in a Canon EOS R6 Mark III CR3. A neutral table no longer counts as a correction.
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
 - The info overlay ends without an empty line on photos that have no camera settings.
