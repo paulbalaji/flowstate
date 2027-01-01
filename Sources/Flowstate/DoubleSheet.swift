@@ -75,7 +75,7 @@ struct DoubleSheet: View {
                     Text("Drag to move ")
                     Text(name).truncationMode(.middle).frame(width: stem)
                     Text(", scroll to size it")
-                }.lineLimit(1).foregroundStyle(Color.quietInk).padding(.trailing, Style.margin)
+                }.lineLimit(1).fixedSize().foregroundStyle(Color.quietInk).padding(.trailing, Style.margin)
                     .accessibilityElement(children: .ignore).accessibilityLabel("Drag to move \(name), scroll to size it")
             }
             Button("Cancel", action: lib.cancelPresentation).keyboardShortcut(.cancelAction).help("Close and write nothing (Esc)")
