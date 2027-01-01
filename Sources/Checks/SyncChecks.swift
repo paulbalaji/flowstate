@@ -370,7 +370,132 @@ extension Checks {
         }
     }
 
+    private static func filmChecks(_ photo: Photo) throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = PresetStore(root: folder)
+        var soft = Film(.n1)
+        soft.strength = 47
+        soft.push = 1.3
+        soft.grain = 68
+        var source = Edits()
+        source.profile = .film(soft)
+        let record = try JSONEncoder().encode(source)
+        let recovered = try JSONDecoder().decode(Edits.self, from: record)
+        try expect(recovered == source && recovered.profile.toggled.toggled == source.profile &&
+                   recovered.profile.toggled.isMonochrome, "V and reopening keep the film and its sliders")
+        let unknown = String(decoding: record, as: UTF8.self).replacingOccurrences(of: "\"n1\"", with: "\"missing\"")
+        do {
+            _ = try JSONDecoder().decode(Edits.self, from: Data(unknown.utf8))
+            throw Failure("An unknown film opened")
+        } catch let error as Failure where error.localizedDescription.contains("missing") {}
+
+        var target = Edits()
+        target.apply(source, groups: [.profile])
+        try expect(target == source, "Copy Profile includes the film settings")
+        var current = source
+        soft.strength = 76
+        current.profile = .film(soft)
+        var frost = Film(.b4)
+        frost.push = 0.6
+        target.profile = .film(frost)
+        target.sync(from: source, to: current)
+        frost.strength = 76
+        try expect(target.profile == .film(frost), "Auto Sync changes only the film slider that moved")
+        target.sync(from: Edits(), to: source)
+        try expect(target == source, "Auto Sync brings a selected film with its settings")
+
+        // Each row names the sender, followed by the expected recipients in
+        // column order. V sends a direction, even when the sender has no film.
+        let warm = source.profile, cold = Profile.film(frost)
+        let columns: [Profile] = [.colour, .mono, warm, warm.toggled, cold, cold.toggled]
+        let off: [Profile] = [.mono, .mono, warm.toggled, warm.toggled, cold.toggled, cold.toggled]
+        let back: [Profile] = [.colour, .colour, warm, warm, cold, cold]
+        let rows: [(sender: Profile, toggle: [Profile], preset: [Profile])] = [
+            (.colour, off, [.colour, .colour, warm, warm, .colour, .colour]),
+            (.mono, back, [.mono, .mono, .mono, warm.toggled, cold, cold.toggled]),
+            (warm, off, Array(repeating: warm, count: columns.count)),
+            (warm.toggled, back, Array(repeating: warm.toggled, count: columns.count)),
+            (cold, off, Array(repeating: cold, count: columns.count)),
+            (cold.toggled, back, Array(repeating: cold.toggled, count: columns.count))
+        ]
+        let recipients = columns.map { profile in
+            var recipient = photo
+            recipient.edits = Edits()
+            recipient.edits.profile = profile
+            return recipient
+        }
+        for row in rows {
+            var before = Edits()
+            before.profile = row.sender
+            func check(_ incoming: Profile, _ action: ProfileAction, _ expected: [Profile]) throws {
+                var after = Edits()
+                after.profile = incoming
+                let changes = try after.applying(to: recipients, fromRaw: true, groups: [], previous: before, profileAction: action).changes
+                try expect(changes.map(\.edits.profile) == expected, "Auto Sync \(action) from \(row.sender) to \(incoming)")
+            }
+            try check(row.sender.toggled, .toggle, row.toggle)
+            for tile in [Profile.colour, .mono, .film(Film(.n1)), .film(Film(.b4))] {
+                try check(tile, .tile, Array(repeating: tile, count: columns.count))
+            }
+            for groups in [Set([EditGroup.profile]), Set(EditGroup.allCases)] {
+                let copied = try before.applying(to: recipients, fromRaw: true, groups: groups, previous: nil)
+                try expect(copied.changes.allSatisfy { $0.edits.profile == row.sender }, "Paste, Sync and Previous from \(row.sender)")
+            }
+            let snapshot = Photo.Snapshot(name: "Film", edits: before)
+            try expect(recipients.allSatisfy { $0.receiving(snapshot).edits.profile == row.sender }, "Snapshot of \(row.sender)")
+            let preset = try store.save(name: "Profile \(row.sender.rawValue) \(row.sender.title)", folder: "Films", edits: before, raw: false, groups: [.profile])
+            guard let saved = preset.saved else { throw Failure("Missing saved preset") }
+            let applied = try saved.edits.applying(to: recipients, fromRaw: saved.raw, groups: saved.groups, previous: nil, preset: true)
+            for (i, recipient) in recipients.enumerated() {
+                var hover = recipient.edits
+                preset.apply(to: &hover)
+                try expect(applied.changes[i].edits.profile == row.preset[i] && hover.profile == row.preset[i],
+                           "Preset \(row.sender) on \(columns[i]) matches hover and keeps compatible films")
+            }
+        }
+        var contrast = Edits()
+        contrast.contrast = 1.3
+        let unchanged = try contrast.applying(to: recipients, fromRaw: true, groups: [.contrast], previous: nil, preset: true)
+        try expect(unchanged.changes.map(\.edits.profile) == columns, "A preset without Profile leaves every film alone")
+        for amount in [0.0, 30.0] {
+            var panel = Edits()
+            panel.finishing = FinishingEdits()
+            panel.finishing?.grain = amount
+            let preset = try store.save(name: "Grain \(amount)", folder: "Films", edits: panel, raw: false, groups: [.grain])
+            target = source
+            preset.apply(to: &target)
+            try expect(target.profile == source.profile && (target.finishing?.grain ?? 0) == amount, "Grain leaves Film Grain alone")
+        }
+
+        let single = folder.appending(path: "One.flowstate")
+        let db = try Project.open(single, cache: folder, create: true)
+        var item = photo
+        for profile in [Profile.colour, source.profile, source.profile.toggled, .mono] {
+            item.edits.profile = profile
+            try db.save([item])
+            item = try db.loadUpdated()[0]
+            try expect(db.upgrade == nil && item.renderingVersion == photo.renderingVersion && item.edits.profile == profile,
+                       "Reopening keeps the profile, including a film put away with V")
+        }
+
+        var master = photo
+        master.edits = source
+        master.snapshots = [.init(name: "Film", edits: source)]
+        let copy = master.copyVersion()
+        let file = folder.appending(path: "Film.flowstate")
+        try Project.open(file, cache: folder, create: true).save([master, copy])
+        do {
+            _ = try Project.open(file, cache: folder, rendering: 11).loadUpdated()
+            throw Failure("A build without film opened the film project")
+        } catch let error as Failure where error.localizedDescription == "Made with a newer version of flowstate. Update to open it." {}
+        let reopened = try Project.open(file, cache: folder).load()
+        try expect(reopened.count == 2 && reopened.allSatisfy { $0.edits.profile == source.profile } &&
+                   reopened.first?.snapshots?.first?.edits.profile == source.profile, "The project, snapshot and virtual copy keep film settings")
+    }
+
     static func syncChecks(_ photo: Photo) throws {
+        try filmChecks(photo)
         try limitSyncChecks(photo)
         try isolatedControls()
         try groupChecks(photo)

@@ -7,6 +7,10 @@ constant uint compiled [[function_constant(0)]];
 // compiled for them without the bend below.
 constant bool unbent = (compiled & (1u << 16)) != 0;
 constant uint features = compiled & ~(1u << 16);
+// The two colour passes share an input, a print table and a B&W wheel.
+// Only the edited Monochrome lightness survives into the print pass.
+constant bool plainSide = (features & (1u << 22)) != 0;
+constant bool partialPrint = (features & (1u << 23)) != 0;
 constant bool canvas = (features & (1u << 28)) != 0;
 typedef packed_float3 RGB;
 
@@ -46,7 +50,10 @@ struct Tables {
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
-    Span spans[16384][2];
+    Span spans[2][16384][2];
+    float filmStrength;
+    uint filmMono;
+    RGB paper[257];
     uchar rebuilt[128 * 128];
     GainMap map;
 };
@@ -421,19 +428,38 @@ float rebuiltNear(device const Tables &t, uint index) {
     return mix(top, bottom, f.y) / 255;
 }
 
-float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
-    // Elsewhere light ends at white, as in a photo without rebuilt light.
-    if (t.knee != 65535 && high(codes) > 65535) codes = min(codes, 65535 * (1 + 3 * rebuiltNear(t, index)));
-    float3 capture = transform(t.cameraMatrix, codes);
-    float3 scene = capture * gain;
-    if (t.map.rows) {
-        float3 value = mappedColour(capture,t,gain,index);
-        if (low(value)<1 && high(value)>0) return value;
-        scene *= t.map.exposure;
-        if (low(value)==1 && low(scene)>1) return low(scene);
-        if (high(value)==0 && high(scene)<0) return high(scene);
-        return value;
+// Match Render.filmLight before applying the camera matrix.
+float3 filmLight(float3 codes, float3 white) {
+    float3 src = codes / 65535.f;
+    float3 even = max(src / white, 1e-6f);
+    float peak = high(even);
+    float3 line = min(peak, float3(even.g * even.g / even.b, sqrt(even.r * even.b), even.g * even.g / even.r));
+    float second = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
+    float unknown = smoothstep(.5f, .99f, second) * smoothstep(.8f, .99f, high(src));
+    float3 full = smoothstep(.7f, .99f, src);
+    return 65535.f * (src + (1 - unknown) * full * max(0.f, line * white - src) + unknown * max(0.f, peak * white - src));
+}
+
+// Walk the same four grid points as film.Table.blend.
+float3 filmPrint(float3 light, float3 plain, device const Tables &t, device const RGB *film, bool finished) {
+    float3 u = finished ? 48 * pow(saturate(light), 256.f / 461.f) : log2(1 + 512 * clamp(light, 0.f, 8.f)) * (48.f / log2(4097.f));
+    uint3 cell = min(uint3(u), 47u);
+    float3 f = u - float3(cell);
+    uint index = cell.x * 2401 + cell.y * 49 + cell.z;
+    uint3 step = uint3(2401, 49, 1);
+    if (f.x < f.y) { f.xy = f.yx; step.xy = step.yx; }
+    if (f.y < f.z) { f.yz = f.zy; step.yz = step.zy; }
+    if (f.x < f.y) { f.xy = f.yx; step.xy = step.yx; }
+    float3 v = float3(film[index]) * (1 - f.x) + float3(film[index + step.x]) * (f.x - f.y)
+             + float3(film[index + 2451 - step.z]) * (f.y - f.z) + float3(film[index + 2451]) * f.z;
+    if (!t.filmMono && t.filmStrength < 1) {
+        v = mix(pow(max(plain, 0.f), 1.f / 2.2f), v, t.filmStrength);
     }
+    return sign(v) * pow(abs(v), 2.2f);
+}
+
+float3 sensorLight(float3 codes, device const Tables &t, float gain, uint index) {
+    float3 scene = transform(t.cameraMatrix, codes) * gain;
     if ((t.red[0] != 0 || t.red[1] != 0) && scene.r > max(scene.g, scene.b)) {
         float angle = (scene.g - scene.b) / (scene.r - min(scene.g, scene.b));
         float w = saturate(min(1 + 3 * angle, 2 - 5 * angle));
@@ -470,7 +496,10 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         if (t.knee != 65535) weight *= 1 - rebuiltNear(t, index);
         scene += weight * (grey(scene) - scene);
     }
-    scene = sceneColour(scene);
+    return sceneColour(scene);
+}
+
+float3 cameraResponse(float3 scene, device const Tables &t, float gain) {
     float3 v = saturate(scene);
     float a = low(v), b = high(v);
     float l = cameraTone(t, a * 4096, gain), h = cameraTone(t, b * 4096, gain);
@@ -495,9 +524,58 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         float amount = excess * smoothstep(0.f, colour.g / 8, excess) * smoothstep(0.25f, 0.75f, colour.g);
         colour.rb += float2(0.5f, 0.25f) * amount;
     }
+    if (!plainSide && t.filmStrength > 0) return colour;
     if (low(colour) == 1 && low(scene) > 1) return low(scene);
     if (high(colour) == 0 && high(scene) < 0) return high(scene);
     return colour;
+}
+
+float3 balanceRounding(float3 v, float3 codes, device const Tables &t) {
+    // Integer camera codes can miss the neutral axis by a rounding unit.
+    float3 white = t.neutral;
+    if (high(white) == 1 && low(white) != 1) {
+        float error = high(abs(high(codes) * white - codes));
+        if (error < 2) {
+            float y = grey(v);
+            v = y + max(0.f, error - 1) * (v - y);
+        }
+    }
+    return v;
+}
+
+float3 camera(float3 codes, device const Tables &t, float gain, uint index, device const RGB *film, bool native) {
+    if (t.knee != 65535 && high(codes) > 65535) codes = min(codes, 65535 * (1 + 3 * rebuiltNear(t, index)));
+    float3 plain = 0;
+    if (t.map.rows) {
+        float3 capture = transform(t.cameraMatrix, codes);
+        plain = mappedColour(capture, t, gain, index);
+        if (plainSide || t.filmStrength == 0) {
+            float3 scene = capture * (gain * t.map.exposure);
+            if (low(plain) == 1 && low(scene) > 1) plain = low(scene);
+            if (high(plain) == 0 && high(scene) < 0) plain = high(scene);
+            return native ? balanceRounding(plain, codes, t) : plain;
+        }
+        gain *= t.map.exposure;
+    }
+    if (plainSide || t.filmStrength == 0) {
+        plain = cameraResponse(sensorLight(codes, t, gain, index), t, gain);
+        return native ? balanceRounding(plain, codes, t) : plain;
+    }
+    float3 recovered = t.knee == 65535 ? filmLight(codes, t.neutral) : codes;
+    float3 scene = sensorLight(recovered, t, gain, index);
+    if (!t.filmMono && !t.map.rows && t.filmStrength < 1) {
+        float3 original = all(recovered == codes) ? scene : sensorLight(codes, t, gain, index);
+        plain = cameraResponse(original, t, gain);
+        if (native) plain = balanceRounding(plain, codes, t);
+    }
+    float peak = max(0.f, high(scene));
+    if (t.dngShoulder > 0) {
+        float root = 1 + sqrt(t.dngShoulder * peak);
+        peak /= root * root;
+    }
+    float x = clamp(peak, 1.f / 4096, .25f);
+    float y = linear(t.filmStrength < 1 ? t.profileTone : t.sourceTone, x * 4096);
+    return filmPrint(scene * (y * (1 - x) / (x * (1 - y))), plain, t, film, false);
 }
 
 // See mask_preview.zig. The first packet carries orientation, input
@@ -602,25 +680,12 @@ struct NativeProfile {
     int first, dx, dy, start;
     uint gridWidth, gridHeight;
 };
-float3 nativeColour(float3 codes, device const Tables &t, float gain, uint index) {
-    float3 v = camera(codes, t, gain, index);
-    // Integer camera codes can miss the neutral axis by a rounding unit.
-    float3 white = t.neutral;
-    if (high(white) == 1 && low(white) != 1) {
-        float error = high(abs(high(codes) * white - codes));
-        if (error < 2) {
-            float y = grey(v);
-            v = y + max(0.f, error - 1) * (v - y);
-        }
-    }
-    return v;
-}
-
 uint2 noiseSample(uint2 pos, uint2 last) {
     return min(last, ((pos | 1u) * last) / 64 + (pos & 1u));
 }
 
-kernel void nativeProfile(device const Stored *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
+kernel void nativeProfile(device const RGB *film [[buffer(8)]],
+                   device const Stored *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
                           device const Tables &t [[buffer(4)]], constant NativeProfile &p [[buffer(5)]],
                           device const Selection *masks [[buffer(6)]],
                           uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
@@ -630,7 +695,7 @@ kernel void nativeProfile(device const Stored *src [[buffer(0)]], device RGB *ds
     float3 codes = float3(open(src[index], t.knee));
     float gain = 1;
     if (features & 1) gain = localGain(localChanges(masks, pos + uint2(0, uint(p.start) / size.x), 1u << Exposure));
-    dst[p.start + pos.x + pos.y * size.x] = nativeColour(codes, t, gain, index);
+    dst[p.start + pos.x + pos.y * size.x] = camera(codes, t, gain, index, film, true);
 }
 
 float localLimit(float delta, float space) {
@@ -702,7 +767,9 @@ float3 saturateColour(float3 rgb, float y, float factor) {
     return out + offset * float3(1, -.40473642435f, 1);
 }
 
-kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
+kernel void colour(device const RGB *film [[buffer(8)]],
+                   device const float *plain [[buffer(2)]],
+                   device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
                    device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
@@ -727,12 +794,13 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
     if (sliders) edits = localChanges(masks, pos, sliders);
     if (features & 2) {
         if (!(features & (1u << 25))) index = t.map.first + int(pos.x) * t.map.dx + int(pos.y) * t.map.dy;
-        v = (features & (1u << 25)) ? nativeColour(v,t,localGain(edits),index) : camera(v,t,localGain(edits),index);
+        v = camera(v, t, localGain(edits), index, film, features & (1u << 25));
     }
     else {
         if (features & (1u << 29)) v = transform(t.cameraMatrix, v);
         if (p.exposure < 1) v = darken(v, p.exposure);
         if (p.exposure > 1) v = composite(t.sourceTone, v, false);
+        if (!plainSide && (features & (1u << 21))) v = filmPrint(v, saturate(v), t, film, true);
     }
     if (features & (1u << 30)) {
         for (uint c = 0; c < 3; ++c) v[c] = lookup(t.profileTone, v[c], false);
@@ -794,7 +862,25 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
         v = grey(v);
         v = monochrome(v, original, t.grey);
     }
-    if (features & 2048) v = grey(v);
+    if (features & 2048) {
+        float y = grey(v);
+        uint at = features & (1u << 20) ? samplePosition.y * 64 + samplePosition.x : i;
+        if (plainSide) {
+            ((device float *)dst)[at] = monochrome(float3(y), v, t.grey).g;
+            return;
+        }
+        if (partialPrint) {
+            float a = plain[at];
+            float light = mix(sign(a) * pow(abs(a), 1.f / 2.2f), sign(y) * pow(abs(y), 1.f / 2.2f), t.filmStrength);
+            y = sign(light) * pow(abs(light), 2.2f);
+        }
+        v = y;
+        if (t.filmMono) {
+            float u = 256 * sqrt(saturate(y));
+            uint k = min(uint(u), 255u);
+            v = y * (1 + t.filmStrength * mix(float3(t.paper[k]), float3(t.paper[k + 1]), u - float(k)));
+        }
+    }
     if (features & 8192) {
         float y = grey(v);
         float factor = clamp(p.saturation + edits.value[Saturation] / 100, 0.f, 2.f);
@@ -1545,9 +1631,9 @@ struct Effects {
     AxisMask x, y;
     float protect;
     uint style, darken;
-    packed_float2 amplitude;
-    float taper, slope;
-    packed_float2 dye;
+    packed_float2 amplitude[2];
+    float taper[2], slope[2];
+    packed_float2 dye[2];
     uint stride, start, left, top;
     uint pitch;
 };
@@ -1696,7 +1782,7 @@ float grain(Span xs, Span ys, float2 whole, uint seed) {
     return total.x - total.y;
 }
 struct Grain {
-    uint width, left, top;
+    uint width, left, top, start, layer;
     packed_float2 whole[2];
     uint seeds[2];
 };
@@ -1704,8 +1790,8 @@ kernel void grainField(device float2 *field [[buffer(0)]], device const Tables &
                        constant Grain &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     float2 v;
     for (uint i = 0; i < 2; ++i)
-        v[i] = grain(t.spans[pos.x + p.left][i], t.spans[pos.y + p.top][i], p.whole[i], p.seeds[i]);
-    field[pos.y * p.width + pos.x] = v;
+        v[i] = grain(t.spans[p.layer][pos.x + p.left][i], t.spans[p.layer][pos.y + p.top][i], p.whole[i], p.seeds[i]);
+    field[p.start + pos.y * p.width + pos.x] = v;
 }
 kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[buffer(1)]],
                     texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
@@ -1716,13 +1802,17 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
     float3 v = src[p.start + pos.y * p.stride + pos.x];
     if (features & 1) v = vignette(v, pos + uint2(p.left, p.top), p, t);
     if (features & 2) {
-        float2 amount = field[i] * float2(p.amplitude);
-        float3 root = sqrt(saturate(v));
-        float3 fade = min(1.f, p.taper * min(root, 1 - root));
-        float dye = dot(field[i], float2(p.dye));
-        float density = 1 + p.slope * (sqrt(max(0.f, light(v))) - .45f);
-        float3 delta = amount.x + amount.y + dye * float3(.48f, -.194f, 1.f);
-        delta *= density * root * (1 + 1.6f * sqrt(root)) * fade;
+        float3 root = sqrt(saturate(v)), delta = 0;
+        // Two layers of grain, the panel's and the film's, add up before the tails are compressed once.
+        for (uint j = 0; j < ((features & 4) ? 2 : 1); ++j) {
+            float2 value = field[j * p.width * p.height + i], amount = value * float2(p.amplitude[j]);
+            float3 fade = min(1.f, p.taper[j] * min(root, 1 - root));
+            float dye = dot(value, float2(p.dye[j]));
+            float density = 1 + p.slope[j] * (sqrt(max(0.f, light(v))) - .45f);
+            float3 one = amount.x + amount.y + dye * float3(.48f, -.194f, 1.f);
+            one *= density * root * (1 + 1.6f * sqrt(root)) * fade;
+            delta += one;
+        }
         float3 room = max(0.f, select(1 - v, v, delta < 0));
         float3 excess = max(0.f, abs(delta) - .7f * room);
         v += delta - copysign(excess * excess / max(1e-20f, .3f * room + excess), delta);

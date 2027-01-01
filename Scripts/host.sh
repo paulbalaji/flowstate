@@ -133,6 +133,8 @@ esac
 app=.build/flowstate.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/wordmark.svg Resources/howe-ridge.jpg LICENSE docs/jpegli-LICENSE.txt docs/opencv-LICENSE.txt docs/rawtoaces-LICENSE.txt "$app/Contents/Resources/"
+mkdir -p "$app/Contents/Resources/films"
+cp Zig/films/*.txt "$app/Contents/Resources/films/"
 cp .build/flowstate.icns "$app/Contents/Resources/flowstate.icns"
 xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libFlowstateMac.a" "$engine" "$preview" \
     -Xlinker -dead_strip -Xlinker -S "${libraries[@]}" -framework AppKit \

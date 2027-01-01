@@ -266,6 +266,8 @@ pub const Render = struct {
     nikon_blue: struct { green: f64 = 0, blue: f64 = 0, start: f64 = 0 } = .{},
     estimated_cr3: bool = false,
     response: *const profile.Response,
+    film: @import("film_profile.zig").Profile = .{},
+    film_response: ?*const profile.Response = null,
 
     treatment: Treatment = .srgb,
     look: ?enhanced.Look = null,
@@ -353,8 +355,35 @@ pub const Render = struct {
         return self.lightAt(i, self.localGain(i));
     }
 
+    fn filmLight(self: *const Render, sample: RGB) RGB {
+        var src = sample;
+        // A full channel only says "at least this much". Daylight and lamps
+        // lie on a line where green is the middle of red and blue, so a full
+        // channel is taken from the other two. With two full channels the
+        // hue is a guess as well and all three go white together, over a
+        // wide step, because a film turns a narrow one into a hard edge.
+        const smooth = @import("colour.zig").smooth;
+        const white = self.transform.neutral;
+        var even: RGB = undefined;
+        for (&even, src, white) |*v, c, w| v.* = @max(c / w, 1e-6);
+        const r, const g, const b = even;
+        const peak = @max(r, g, b);
+        const line = RGB{ @min(peak, g * g / b), @sqrt(r * b), @min(peak, g * g / r) };
+        const second = @max(@min(src[0], src[1]), @min(@max(src[0], src[1]), src[2]));
+        const unknown = smooth((second - 0.5) / 0.49) * smooth((@max(src[0], src[1], src[2]) - 0.8) / 0.19);
+        for (&src, white, line) |*v, w, l| {
+            const full = smooth((v.* - 0.7) / 0.29);
+            v.* += (1 - unknown) * full * @max(0, l * w - v.*) + unknown * @max(0, peak * w - v.*);
+        }
+        return src;
+    }
+
     fn lightAt(self: *const Render, i: usize, gain: f64) !RGB {
-        var src = self.cameraSample(i);
+        return self.fromSample(i, gain, self.cameraSample(i));
+    }
+
+    fn fromSample(self: *const Render, i: usize, gain: f64, sample: RGB) !RGB {
+        var src = sample;
         if (self.pooled_black > 0) src = recoverShadows(self.camera, self.codes, self.width, i, src, self.pooled_black / self.ramp);
         if (self.canon_bias > 0) src = canon_shadow.adjust(src, self.transform.neutral, self.canon_bias);
         var linear = switch (self.sensor) {
@@ -462,39 +491,69 @@ pub const Render = struct {
     }
 
     pub fn develop(self: *const Render, i: usize) !RGB {
+        const gain = self.localGain(i);
+        var base: RGB = @splat(0);
         if (self.start) |start| {
             var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, self.cameraSample(i));
             for (&rgb) |*c| c.* *= start.baseline;
-            return start.apply(i, rgb, self.ramp / start.baseline * self.localGain(i));
+            base = start.apply(i, rgb, self.ramp / start.baseline * gain);
+            if (self.film.table == null) return base;
         }
         if (self.sensor == .iphone) {
             if (self.sensor.iphone) |curve| {
                 return curve.develop(self.transform, headroom.unpack(bare(self.camera[i])), self.ramp, self.black, self.response, self.look);
             }
         }
-        const gain = self.localGain(i);
-        const light = try self.lightAt(i, gain);
-        var linear = light;
-        if (self.sensor == .matrix_only) {
-            // Use a single scale through both the shoulder and the tone
-            // curve. Clipping or toning each channel loses bright colours.
-            if (self.sensor.matrix_only == .dng) {
-                const peak = @max(0, light[0], light[1], light[2]);
-                const root = 1 + @sqrt(self.sensor.matrix_only.dng.amount * peak);
-                linear = @splat(peak / (root * root));
+        if (self.film.table != null) {
+            const sample = self.cameraSample(i);
+            const recovered = if (self.codes.headroom() == 1) self.filmLight(sample) else sample;
+            const light = try self.fromSample(i, gain, recovered);
+            if (self.film_response != null) {
+                const original = if (std.meta.eql(sample, recovered)) light else try self.fromSample(i, gain, sample);
+                base = self.colour(original, gain);
+                if (self.averages.len == 0) base = balanceRounding(self.codes.openRgb(self.camera[i]), self.transform.neutral, base);
             }
-            for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
+            const linear = self.held(light);
+            // Undo the shoulder in the exposure table, retaining its shadow lift.
+            const x = std.math.clamp(@max(linear[0], linear[1], linear[2]), 1.0 / 4096.0, 0.25);
+            const y = profile.lookup(self.film_response orelse self.response, x);
+            const exposed = @as(@Vector(3, f64), light) * @as(@Vector(3, f64), @splat(y * (1 - x) / (x * (1 - y))));
+            return @as(@Vector(3, f64), @floatCast(@as(@Vector(3, f32), self.film.apply(narrow(exposed), narrow(base)))));
         }
-        if (self.look) |look| {
-            if (self.canon_mono_pass) return canon_mono.project(look, self.response, linear);
-            return profile.applyLook(look, self.response, linear);
+        const light = try self.lightAt(i, gain);
+        if (self.sensor != .matrix_only) {
+            if (self.look) |look| {
+                if (self.canon_mono_pass) return canon_mono.project(look, self.response, light);
+                return profile.applyLook(look, self.response, light);
+            }
+            return self.tone(light, gain);
         }
+        if (self.look) |look| return profile.applyLook(look, self.response, self.held(light));
+        const balanced = self.colour(light, gain);
+        return if (self.averages.len != 0) balanced else balanceRounding(self.codes.openRgb(self.camera[i]), self.transform.neutral, balanced);
+    }
+
+    // Use a single scale through both the shoulder and the tone
+    // curve. Clipping or toning each channel loses bright colours.
+    fn held(self: *const Render, light: RGB) RGB {
+        var linear = light;
+        if (self.sensor.matrix_only == .dng) {
+            const peak = @max(0, light[0], light[1], light[2]);
+            const root = 1 + @sqrt(self.sensor.matrix_only.dng.amount * peak);
+            linear = @splat(peak / (root * root));
+        }
+        for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
+        return linear;
+    }
+
+    /// Our own Colour from balanced light.
+    pub fn colour(self: *const Render, light: RGB, gain: f64) RGB {
+        const linear = self.held(light);
         const toned = self.tone(linear, gain);
-        if (self.sensor != .matrix_only) return toned;
-        const colour = skyBlue(balanceChroma(linear, toned));
+        const own = skyBlue(balanceChroma(linear, toned));
         const result = switch (self.sensor.matrix_only) {
-            .colour => colour,
-            .soften_white => |cast| softenWhite(linear, colour, cast),
+            .colour => own,
+            .soften_white => |cast| softenWhite(linear, own, cast),
             .dng => |d| blk: {
                 const peak = @max(light[0], light[1], light[2]);
                 if (peak <= 0) break :blk toned;
@@ -513,7 +572,7 @@ pub const Render = struct {
         };
         var balanced = gamut.working(holdHue(light, result));
         if (self.soften_green) softenGreen(&balanced);
-        return if (self.averages.len != 0) balanced else balanceRounding(self.codes.openRgb(self.camera[i]), self.transform.neutral, balanced);
+        return balanced;
     }
 
     // The SDR curves are measured only between black and white. Carry
@@ -522,6 +581,7 @@ pub const Render = struct {
     // measured correction instead. Exposure is already in the scene gain.
     pub fn extended(self: *const Render, i: usize, value: RGB) !Linear {
         if (self.sensor == .matrix_only) {
+            if (self.film.table != null) return narrow(value);
             // Develop starts from the same colour as the unedited view.
             // Reinstating one scene channel at the white endpoint can
             // turn a white highlight blue in the mixer. Carry only the

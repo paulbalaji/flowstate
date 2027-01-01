@@ -148,7 +148,7 @@ test "delivery keeps the interior exact and retains hue and detail near white" {
     }
 }
 
-// Linear ProPhoto (ICC D50) to linear screen RGB, for the tests. Bradford-adapt
+// Linear ProPhoto (ICC D50) to linear screen RGB for films and tests. Bradford-adapt
 // the D65 primaries to the same D50 before solving for the three columns.
 const Matrix = [3]RGB;
 pub const srgb = Matrix{
@@ -156,7 +156,7 @@ pub const srgb = Matrix{
     .{ -0.228798056, 1.231730282, -0.002932226 },
     .{ -0.008555533, -0.153286575, 1.161842108 },
 };
-const display_p3 = Matrix{
+pub const display_p3 = Matrix{
     .{ 1.632446711, -0.379692111, -0.252754600 },
     .{ -0.153679046, 1.166693992, -0.013014946 },
     .{ 0.010395421, -0.062824598, 1.052429177 },

@@ -12,7 +12,7 @@ const allocator = @import("pages.zig").heap;
 // Space knots more closely in shadows and evaluate only occupied vertices.
 // A vertex is a uniform patch: no sensor-scale green or colour detail halo.
 const steps = 128;
-const side = steps + 1;
+pub const side = steps + 1;
 const Axis = struct { lo: usize, fraction: f32 };
 const Vec = @Vector(3, f32);
 
@@ -198,31 +198,8 @@ const Preview = struct {
     }
 
     fn sample(self: *const Preview, point: *const sdr.Render, rgb: [3]u16) !Linear {
-        const r = axis[rgb[0]];
-        const g = axis[rgb[1]];
-        const b = axis[rgb[2]];
-        const base = r.lo + g.lo * side + b.lo * side * side;
-        // Descending fractions select the four corners of one tetrahedron.
-        const Step = struct { stride: usize, t: f32 };
-        var order = [3]Step{
-            .{ .stride = 1, .t = r.fraction },
-            .{ .stride = side, .t = g.fraction },
-            .{ .stride = side * side, .t = b.fraction },
-        };
-        inline for (.{ 0, 1, 0 }) |k| {
-            if (order[k].t < order[k + 1].t) std.mem.swap(Step, &order[k], &order[k + 1]);
-        }
-        // Nonnegative barycentric weights preserve channel order even
-        // at rounding boundaries when only one vertex changes.
         var value: Vec = @splat(0);
-        var previous: f32 = 1;
-        var index = base;
-        for (order) |step| {
-            value += try self.vertex(point, index) * @as(Vec, @splat(previous - step.t));
-            index += step.stride;
-            previous = step.t;
-        }
-        value += try self.vertex(point, index) * @as(Vec, @splat(previous));
+        for (corners(rgb)) |corner| value += try self.vertex(point, corner.index) * @as(Vec, @splat(corner.weight));
         return value;
     }
 
@@ -240,6 +217,34 @@ const Preview = struct {
         }
     }
 };
+
+/// The grid's four vertices around a colour.
+pub inline fn corners(rgb: [3]u16) [4]struct { index: usize, weight: f32 } {
+    const r = axis[rgb[0]];
+    const g = axis[rgb[1]];
+    const b = axis[rgb[2]];
+    const base = r.lo + g.lo * side + b.lo * side * side;
+    // Descending fractions select the four corners of one tetrahedron.
+    const Step = struct { stride: usize, t: f32 };
+    var order = [3]Step{
+        .{ .stride = 1, .t = r.fraction },
+        .{ .stride = side, .t = g.fraction },
+        .{ .stride = side * side, .t = b.fraction },
+    };
+    inline for (.{ 0, 1, 0 }) |k| {
+        if (order[k].t < order[k + 1].t) std.mem.swap(Step, &order[k], &order[k + 1]);
+    }
+    // Nonnegative barycentric weights preserve channel order even
+    // at rounding boundaries when only one vertex changes.
+    const second = base + order[0].stride;
+    const third = second + order[1].stride;
+    return .{
+        .{ .index = base, .weight = 1 - order[0].t },
+        .{ .index = second, .weight = order[0].t - order[1].t },
+        .{ .index = third, .weight = order[1].t - order[2].t },
+        .{ .index = third + order[2].stride, .weight = order[2].t },
+    };
+}
 
 const axis = blk: {
     @setEvalBranchQuota(100000);

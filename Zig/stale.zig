@@ -68,7 +68,7 @@ comptime {
     @setEvalBranchQuota(20000);
     known(raw.Settings, "exposure_ev temperature tint monochrome custom_white develop cancelled");
     known(Preview, "metal input output tables width height edge frame rect source capacity " ++
-        "previous rgb_profile grain_key spatial_slot texture_rows lent edits fit noise");
+        "previous rgb_profile grain_keys spatial_slot texture_rows lent edits fit noise");
     known(@typeInfo(@typeInfo(@TypeOf(region.sg_guides_prepare(undefined, undefined, undefined, undefined))).optional.child).pointer.child, "view original saved guides base floor live ready mixed");
     // What the photos below are made of.
     known(Plane, "storage scale area part buffer averages floor pooled");
@@ -84,6 +84,9 @@ fn known(comptime T: type, comptime names: []const u8) void {
         } else @compileError(@typeName(T) ++ "." ++ name ++ " is new. What in stale.zig finds a stale picture when it changes?");
     }
 }
+
+const films = @import("film_profile.zig");
+var soft = films.Profile{};
 
 const settings = @typeInfo(d.Settings).@"struct".field_names;
 const local = @typeInfo(masks.Edits).@"struct".field_names;
@@ -136,6 +139,11 @@ fn vary(rng: std.Random, s: *d.Settings, comptime name: []const u8) void {
             9
         else
             @compileError("Which values can " ++ name ++ " have?")),
+        films.Profile => {
+            value.* = soft;
+            value.strength = between(rng, 0.01, 1);
+        },
+        @import("grain.zig").Film => value.* = @import("grain.zig").sg_film_grain("n1", between(rng, 1, 100)),
         glow.List => for (value.entries[0 .. 1 + rng.uintLessThan(usize, 3)], 0..) |*entry, style| {
             entry.* = .{ .style = @fromBackingInt(@as(u32, @intCast(style))), .amount = between(rng, 10, 90), .range = between(rng, 0, 100), .direction = 63 };
             value.count += 1;
@@ -581,7 +589,7 @@ const Detail = struct {
         const other = if (glowing) try self.whole() else self.light;
         defer if (glowing) preview.sg_preview_release(other);
         self.kept[1].previous = null;
-        self.kept[1].grain_key = null;
+        self.kept[1].grain_keys = @splat(null);
         if (glowing and !state.unlit) self.light.render(options, &seconds, null, null) catch return error.Refused;
         const pictures = [3]*Preview{ self.kept[0], self.kept[1], fresh };
         var drawn: usize = 0;
@@ -667,7 +675,7 @@ const Whole = struct {
         if (!developed and region.sg_native_region(&self.original.frame, &options, null, null, Original.w, Original.h, .{ .width = size[0], .height = size[1] }, self.full.ptr, null, null) != 0) return error.Refused;
         self.crop(r, size[0], &expected);
         if (drawn) if (compare(.maps, &expected, &actual, 0)) |fault| return fault;
-        if (picture) |pixels| if (compare(.live, &expected, pixels[0..actual.len], if (s.grain != 0) grain_rounding else rounding)) |fault| return fault;
+        if (picture) |pixels| if (compare(.live, &expected, pixels[0..actual.len], if (@import("grain.zig").on(s.*)) grain_rounding else rounding)) |fault| return fault;
         return null;
     }
 
@@ -837,13 +845,17 @@ test "brush pairs keep the corner identical to a fresh draw" {
 
     // Paint the first adjustment under the second. Glow is global only,
     // and the last column adds a separate gradient to the brush.
-    const Effect = enum { shadows, highlights, clarity, dehaze, texture, noise, sharpening, glow, local };
+    var film = films.Profile{};
+    try std.testing.expect(films.sg_film_build("n1", 0, &@splat(0), true, &film));
+    defer films.sg_film_release(film.table.?);
+    const Effect = enum { shadows, highlights, clarity, dehaze, texture, noise, sharpening, glow, local, film };
     const effects = std.enums.values(Effect);
     var failed = false;
     for (effects, 0..) |first, i| for (effects, 0..) |second, j| {
         // Also paint Sharpness over an existing surround map at the corner.
         const sharp_mask = first == .sharpening and (second == .clarity or second == .dehaze);
         if (j <= i and !sharp_mask) continue;
+        if (second == .film and first != .sharpening and first != .shadows and first != .clarity and first != .dehaze) continue;
         errdefer std.debug.print("brush {s} + {s}\n", .{ @tagName(first), @tagName(second) });
         const stroke: masks.Edits = switch (first) {
             .shadows => .{ .shadows = 95 },
@@ -854,7 +866,7 @@ test "brush pairs keep the corner identical to a fresh draw" {
             .noise => .{ .noise = 80 },
             .sharpening => .{ .sharpness = if (sharp_mask) 50 else 90 },
             .glow => .{ .exposure = 1 },
-            .local => unreachable,
+            .local, .film => unreachable,
         };
         var state = painted(0, stroke, .{ .radius = 3 });
         switch (second) {
@@ -867,6 +879,7 @@ test "brush pairs keep the corner identical to a fresh draw" {
             .sharpening => state.s.sharpen = 100,
             .glow => state.s.glow = some_glow,
             .local => state.masks[1] = gradient,
+            .film => state.s.film = film,
         }
         if (first == .glow) state.s.glow = some_glow;
         if (sharp_mask) state.s.sharpen = 50;
@@ -885,9 +898,9 @@ test "brush pairs keep the corner identical to a fresh draw" {
         var patch: brush.Region = .{};
         try live.render(options, &seconds, null, &patch);
         // A full redraw would hide an overwritten guide.
-        if (second == .sharpening or sharp_mask) try std.testing.expect(patch.right > 0 and patch.right < w);
+        const partial = second == .sharpening or sharp_mask or second == .film;
         const worst = furthest(whole, live.output[0 .. w * h]);
-        if (worst != 0) {
+        if (worst != 0 or (partial and (patch.right == 0 or patch.right >= w))) {
             std.debug.print("brush {s} + {s} patch {any} max16 {d}\n", .{ @tagName(first), @tagName(second), patch, worst });
             failed = true;
         }
@@ -1091,6 +1104,8 @@ fn walk(comptime Part: type) !void {
 }
 
 fn run(comptime Part: type, wanted: usize) !void {
+    if (!films.sg_film_build("n1", 0, &@splat(0), false, &soft)) return error.OutOfMemory;
+    defer films.sg_film_release(soft.table.?);
     comptime for (Part.seeds) |seed| {
         if (rebuilt(seed)) break;
     } else @compileError("No fixed step draws rebuilt highlights in " ++ @typeName(Part));

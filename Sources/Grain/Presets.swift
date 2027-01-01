@@ -6,6 +6,20 @@ package func skippedPhotoNames(_ photos: [String]) -> String {
     return photos.count > 3 ? names + " and \((photos.count - 3).formatted()) more" : names
 }
 
+extension Profile {
+    // A preset that brings a film replaces the whole profile. A treatment
+    // alone can uncover a colour film that V put behind Monochrome.
+    func applyingPreset(_ incoming: Profile) -> Profile {
+        switch incoming {
+        case .film: return incoming
+        case .mono: return isMonochrome ? self : .mono
+        case .colour:
+            guard case .film(let stock) = self, !stock.key.monochrome else { return .colour }
+            return isMonochrome ? toggled : self
+        }
+    }
+}
+
 package struct PresetScan: Sendable {
     package internal(set) var presets = [Preset]()
     package internal(set) var failures = [String]()
@@ -390,7 +404,7 @@ package struct Preset: Identifiable, Sendable {
     private static func assign(_ key: String, _ value: Double, to edits: inout Edits) {
         var basic = edits.basic ?? BasicEdits()
         if key == grayscale {
-            basic.profile = basic.profile.treatment(monochrome: value == 1)
+            basic.profile = basic.profile.applyingPreset(value == 1 ? .mono : .colour)
             edits.basic = basic == BasicEdits() ? nil : basic
             return
         }
@@ -482,7 +496,11 @@ package struct Preset: Identifiable, Sendable {
             // Don't fit either the incoming crop or the one already there.
             var groups = saved.applicable(raw: raw)
             if omitCrop { groups.remove(.crop) }
-            edits.apply(saved.edits, groups: groups.subtracting([.masks]))
+            var incoming = saved.edits
+            if groups.contains(.profile) {
+                incoming.profile = edits.profile.applyingPreset(incoming.profile)
+            }
+            edits.apply(incoming, groups: groups.subtracting([.masks]))
             if groups.contains(.masks), let masks = saved.edits.masks {
                 edits.masks = MaskSet.add(masks, to: edits.masks) ?? edits.masks
             }

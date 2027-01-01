@@ -504,11 +504,11 @@ package final class EngineFrame: @unchecked Sendable {
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
     func image(_ edits: Edits, edge: Int, geometryOnly: Bool, prepared: MaskSet? = nil) throws -> CGImage {
-        let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
         var settings = settings(edits)
         return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, raw: true, mixed: noise.mix != nil, prepared: prepared) { develop in
             settings.develop = develop
             return try Imaging.engineImage(width, height, develop) { output, w, h in
+                let profile = edits.profile.isMonochrome && develop.pointee.film.table == nil ? SG_MONOCHROME : SG_COLOUR
                 let status = sg_raw_profile(handle, Int32(profile), output.baseAddress, w, h, &settings)
                 if status == 4 { throw Failure("Could not read this camera’s colour information.") }
                 return status
@@ -1215,6 +1215,12 @@ extension Imaging {
     static func baked(_ edits: Edits) -> Edits {
         var saved = Edits()
         saved.profile = edits.profile
+        // The proxy already carries the print. Both layers of grain must
+        // wait for the final crop and display size.
+        if var film = edits.profile.film {
+            film.grain = 0
+            saved.profile = .film(film)
+        }
         saved.white = edits.white
         saved.exposure = edits.exposure
         if let whites = edits.basic?.whites, whites != 0 {
@@ -1384,13 +1390,13 @@ extension Imaging {
     // The same edits on a finished RGB picture. Its native edge tells the engine
     // how large the original is.
     package nonisolated func develop(_ picture: CIImage, edits: Edits, edge: Int, nativeEdge: Int, geometryOnly: Bool = false,
-                 format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
+                 format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb, profileApplied: Bool = false) throws -> CGImage {
         try Task.checkCancellation()
         let width = Int(picture.extent.width), height = Int(picture.extent.height)
         try Self.checkMemory(width, height, memory: memory)
         let image = try autoreleasepool {
             let prepared = try geometryOnly ? nil : brushMasks(edits, width, height) { picture }
-            return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, prepared: prepared) { develop in
+            return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, profileApplied: profileApplied, prepared: prepared) { develop in
                 try (geometryOnly ? Edits() : edits).withPictureSettings(develop) { settings in
                     settings.cancelled = Self.cancelled(width, height)
                     return try Self.engineImage(width, height, develop, alpha: true) { output, w, h in
@@ -1465,7 +1471,7 @@ extension Imaging {
             } else {
                 // A grid cell has no pending Develop frame to replace an As Shot stand-in.
                 let needsWhite = edge == 640 && edits.white != nil
-                guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
+                guard photo.rendering?.earlier != nil || edits.profile.film != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0 || edits.repairs != nil,
                       let stamp = try? await photo.askStamp(), !stamp.placeholder else { return nil }
                 let data = try await engine.read(photo), camera = try EngineFrame(data)
@@ -1516,7 +1522,7 @@ extension Imaging {
         edits.warmth = 0
         edits.tint = nil
         edits.colour?.grayMixer = nil
-        return try develop(CIImage(cgImage: proxy), edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
+        return try develop(CIImage(cgImage: proxy), edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly, profileApplied: true)
     }
 }
 

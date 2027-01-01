@@ -1,0 +1,9 @@
+31 Dec 2026, flowstate, changes to the spektrafilm profiles
+- The model from light to print is our own code. It reads sensitivities, density curves, dye densities and base density from the profiles, and the published values for inhibitors between layers and for the enlarger's filters.
+- Result for each film and its paper (or the slide alone) baked to a table of 49 x 49 x 49 points: scene light in linear ProPhoto to a picture for a D50 display.
+- Light to exposure per layer: a smooth spectrum for ordinary colours, a matrix for the purest, and a small correction per film fitted on 190 measured surfaces and five skies.
+- Middle grey made neutral and as bright as flowstate's Colour. Shadows and highlights keep the film's own drift.
+- The darkest and lightest tone of the print set to the display's black and white.
+- No grain, halation or scatter in the tables.
+- Stored the input to the calculation instead of finished tables. Combined illuminants, base densities and observer or paper response into spectral weights. Corrected the film curves for neutral layer inhibition. Stored the balance for each full stop and interpolated it for fractional Push.
+- checks.dat contains six reference points per film and stop from the original 49-point calculation.

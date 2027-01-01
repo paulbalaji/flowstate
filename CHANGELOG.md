@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Preview twelve films on your own photo, including iPhone ProRAW, in **Basic → Profile**. Adjust Strength, Push and Film Grain, save the film in a preset or apply a matching preset on top. With Auto Sync, V hides or restores each photo’s own film and switches the rest between Monochrome and Colour. Clicking a different tile gives every selected photo the same starting settings. A Monochrome preset without a film of its own keeps a hidden film ready for V to bring back.
 - Import, edit and export Panasonic RW2 photos with V4, 14-bit V6 or V8 compression.
 - Import, edit and export Olympus and OM System ORF photos, including high resolution shots.
 - Import, edit and export uncompressed 12-bit and compressed 14-bit Pentax PEF photos.
@@ -45,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Black and white films no longer jump in brightness when you move **Strength** up from zero after adjusting B&W Mix and tone.
 - **Profile** says when only the first exposure in a multi-shot DNG is used.
 - Import no longer reports unsupported 16-bit Fujifilm RAF files as damaged.
 - VoiceOver no longer repeats “folder” in **Find Originals**.

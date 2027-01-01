@@ -49,19 +49,106 @@ extension Edits {
     }
 }
 
-package enum Profile: String, CaseIterable, Codable, Sendable {
-    case colour = "Colour", mono = "Monochrome"
+package struct Film: Hashable, Codable, Sendable {
+    package enum Key: String, CaseIterable, Codable, Sendable {
+        case n1, n6, n8, n9, c3, s1, s2, s4, b1, b3, b2, b4
 
-    package init(from decoder: Decoder) throws {
-        let name = try decoder.singleValueContainer().decode(String.self)
-        self = sg_map_profile(name, nil, nil, nil, false, false).selection == SG_MONOCHROME ? .mono : .colour
+        package var title: String {
+            switch self {
+            case .n1: "Soft"
+            case .n6: "Everyday"
+            case .n8: "Deep"
+            case .n9: "Cool"
+            case .c3: "Cinema"
+            case .s1: "Natural"
+            case .s2: "Vivid"
+            case .s4: "Warm"
+            case .b1: "Classic"
+            case .b3: "Fast"
+            case .b2: "Silver"
+            case .b4: "Frost"
+            }
+        }
+
+        package var monochrome: Bool {
+            switch self {
+            case .b1, .b2, .b3, .b4: true
+            default: false
+            }
+        }
     }
 
-    package var title: String { rawValue }
-    package var isMonochrome: Bool { self == .mono }
+    package let key: Key
+    package let version: Int
+    package var strength = 100.0
+    package var push = 0.0
+    package var grain = 25.0
+    fileprivate var suspended = false
 
-    package func treatment(monochrome: Bool) -> Profile {
-        monochrome ? .mono : .colour
+    package init(_ key: Key) {
+        self.key = key
+        version = 1
+    }
+
+    package init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let name = try fields.decode(String.self, forKey: .key)
+        guard let key = Key(rawValue: name) else { throw Failure("Unknown film profile “\(name)”.") }
+        self.key = key
+        version = try fields.decode(Int.self, forKey: .version)
+        guard version == 1 else { throw Failure("This version of \(key.title) needs a different version of flowstate.") }
+        strength = try fields.decode(Double.self, forKey: .strength)
+        grain = try fields.decode(Double.self, forKey: .grain)
+        push = try fields.decode(Double.self, forKey: .push)
+        suspended = try fields.decode(Bool.self, forKey: .suspended)
+        guard (0...100).contains(strength), (0...100).contains(grain), (0...2).contains(push),
+              key != .b3 || push == 0 else { throw Failure("Invalid settings for \(key.title).") }
+    }
+}
+
+package enum Profile: Hashable, Codable, Sendable {
+    case colour, mono, film(Film)
+
+    package static let allCases: [Profile] = [.colour, .mono] + Film.Key.allCases.map { .film(Film($0)) }
+
+    package init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if let name = try? value.decode(String.self) {
+            // Legacy camera profile names never identify film, even Vivid or Soft.
+            self = sg_map_profile(name, nil, nil, nil, false, false).selection == SG_MONOCHROME ? .mono : .colour
+        } else {
+            self = .film(try value.decode(Film.self))
+        }
+    }
+
+    package func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .film(let film): try value.encode(film)
+        case .colour, .mono: try value.encode(rawValue)
+        }
+    }
+
+    package var rawValue: String {
+        switch self {
+        case .colour: "Colour"
+        case .mono: "Monochrome"
+        case .film(let film): film.key.rawValue
+        }
+    }
+
+    package var film: Film? {
+        guard case .film(let film) = self, !film.suspended else { return nil }
+        return film
+    }
+
+    package var title: String { film?.key.title ?? (isMonochrome ? "Monochrome" : "Colour") }
+    package var isMonochrome: Bool { film?.key.monochrome ?? (self != .colour) }
+
+    package var toggled: Profile {
+        guard case .film(var film) = self else { return isMonochrome ? .colour : .mono }
+        film.suspended.toggle()
+        return .film(film)
     }
 }
 

@@ -29,8 +29,8 @@ pub const Rect = extern struct {
     // Both softening passes read past the visible grain. Expand in
     // output coordinates before mapping the rectangle back to the sensor.
     pub fn withGrain(r: Rect, plan: geometry.Plan, edge: usize, s: d.Settings) !Rect {
-        if (s.grain == 0) return r;
-        const grain = try @import("grain.zig").Plan.init(plan.grain_edge, edge, s);
+        if (s.grain == 0) return r; // a film's own grain never softens
+        const grain = try @import("grain.zig").Plan.init(plan.grain_edge, edge, s, false);
         return r.expanded(.{ plan.width, plan.height }, 2 * @as(usize, @intFromFloat(@ceil(grain.radius))));
     }
 
@@ -197,12 +197,16 @@ pub const Original = union(enum) {
         switch (self) {
             .camera => |src| {
                 const frame = src.frame;
-                if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
+                if (pic.canvas != null and preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
                 // A masked export can arrive on a small worker stack.
                 // Reserve the CPU tables only when we actually use them.
                 const response = try allocator.create(raw.ProfileTables);
                 defer allocator.destroy(response);
                 var job = try raw.profileJob(frame, src.settings, response, pic.rows(0, pic.height), null);
+                if (pic.canvas == null) {
+                    try job.render();
+                    return frame.rotation.apply(sdr.Linear, pic.rows(0, pic.height), job.width);
+                }
                 // A spatial response needs the sensor index, even for a
                 // narrow section or the sparse noise grid. Repacking the
                 // samples first would restart the map at every section.
@@ -254,11 +258,34 @@ pub const Original = union(enum) {
                 var response: @import("develop_tone.zig").Table = undefined;
                 const ev = src.settings.exposure_ev;
                 if (ev > 0) rgb.buildExposure(&response, ev);
-                const job = rgb.Source{ .pixels = if (section) samples else src.pixels, .light = try rgb.lighting(src.settings), .exposure = @floatCast(ev), .response = if (ev > 0) &response else null };
+                const job = rgb.Source{ .film = if (src.settings.develop) |dev| dev.film else .{}, .pixels = if (section) samples else src.pixels, .light = try rgb.lighting(src.settings), .exposure = @floatCast(ev), .response = if (ev > 0) &response else null };
                 try d.parallel(pic, &job, rgb.Source.rows);
                 if (src.settings.profile) |profile| try d.apply(pic, profile.*, allocator);
             },
         }
+    }
+
+    // Reuse the working RGB plane. Only one channel needs to survive
+    // while the other side goes through the same edits up to B&W Mix.
+    pub fn partialPrint(self: Original, pic: *d.Picture, s: d.Settings, grid: bool, noise_mix: ?*const Mix) !void {
+        const Partial = @import("grey_mix.zig").Partial;
+        const mix = Partial{ .profile = s.film, .plain = try allocator.alloc(f32, pic.width * pic.height) };
+        defer allocator.free(mix.plain);
+        defer self.attach(pic);
+        var side = self;
+        var edits = s;
+        switch (side) {
+            inline else => |*src| src.settings.develop = &edits,
+        }
+        edits.film = .{};
+        if (noise_mix != null) try side.readPiece(pic, noise_mix) else try side.read(pic, grid);
+        try d.applyRange(pic, edits, allocator, null, .calibration, .calibration, .regions);
+        try d.parallel(pic, mix, Partial.save);
+        edits.film = s.film;
+        edits.film.strength = 1;
+        if (noise_mix != null) try side.readPiece(pic, noise_mix) else try side.read(pic, grid);
+        try d.applyRange(pic, edits, allocator, null, .calibration, .calibration, .regions);
+        try d.parallel(pic, mix, Partial.finish);
     }
 
     // The piece has its own sensor margin. Only the profile sees that origin.
@@ -274,6 +301,15 @@ pub const Original = union(enum) {
         pic.cancelled = self.camera.settings.cancelled;
     }
 
+    fn floorSource(self: Original, pic: *d.Picture, s: d.Settings, grid: bool, mix: ?*const Mix) !@import("develop_cache.zig").Stage {
+        if (s.film.partialPrint()) {
+            try self.partialPrint(pic, s, grid, mix);
+            return .saturation;
+        }
+        if (mix != null) try self.readPiece(pic, mix) else try self.read(pic, grid);
+        return .calibration;
+    }
+
     pub fn floor(self: Original, size: Size, s: d.Settings) !f32 {
         return self.liveFloor(size, s, null, null);
     }
@@ -287,8 +323,8 @@ pub const Original = union(enum) {
         var grid = try area.picture(size);
         defer allocator.free(grid.pixels);
         if (mix == null and s.texture == 0 and guides == null) {
-            try self.read(&grid, sparse);
-            try d.applyRange(&grid, s, allocator, null, .calibration, .calibration, .grading);
+            const first = try self.floorSource(&grid, s, sparse, null);
+            try d.applyRange(&grid, s, allocator, null, first, .calibration, .grading);
             return noise.noiseFloor(&grid);
         }
 
@@ -306,10 +342,10 @@ pub const Original = union(enum) {
             const rows = Rect{ .y = y, .width = size[0], .height = coordinate(end - 1, size[1], 0, sparse) + 1 - y };
             var band = try rows.expanded(size, margin).picture(size);
             defer allocator.free(band.pixels);
-            if (mix != null) try self.readPiece(&band, mix) else try self.read(&band, false);
-            try d.applyRange(&band, s, allocator, null, .calibration, .calibration, .contrast);
+            const stage = try self.floorSource(&band, s, false, mix);
+            if (stage == .calibration) try d.applyRange(&band, s, allocator, null, .calibration, .calibration, .contrast);
             band.guides = guides;
-            try d.applyRange(&band, s, allocator, null, .highlights, .calibration, .dehaze);
+            try d.applyRange(&band, s, allocator, null, if (stage == .calibration) .highlights else stage, .calibration, .dehaze);
             for (first..end) |j| {
                 const row = coordinate(j, size[1], 0, sparse) - band.origin[1];
                 const source = band.rows(row, row + 1);
@@ -334,6 +370,10 @@ pub const Original = union(enum) {
     }
 
     pub fn startScene(self: Original, pic: *d.Picture, s: d.Settings) !@import("develop_cache.zig").Stage {
+        if (s.film.partialPrint()) {
+            try self.partialPrint(pic, s, false, null);
+            return .saturation;
+        }
         const size = pic.canvas orelse Size{ pic.width, pic.height };
         if (pic.full_long_edge != @max(size[0], size[1]) or !self.useMetal(size, s)) {
             try self.read(pic, false);
@@ -383,7 +423,7 @@ pub const Original = union(enum) {
                 const ready = if (maps) |n| n.ready.load(.acquire) else false;
                 // Without another wide filter or a noise sample, no
                 // pixel after Glow can affect a distant part of the frame.
-                const crop = stages.has(.texture) and !needs_floor and !stages.surrounds() and
+                const crop = !s.film.partialPrint() and stages.has(.texture) and !needs_floor and !stages.surrounds() and
                     r.width * r.height < size[0] * size[1] / 4 and !self.useMetal(size, s);
                 const keep = if (scene != null) Scene.nearby(size, r, ready or crop) else null;
                 const full = Rect{ .width = size[0], .height = size[1] };
@@ -569,7 +609,7 @@ const Native = struct {
         src.cancelled = n.original.camera.settings.cancelled;
         // The first field starts at byte zero for Metal's colour pass.
         n.base = try n.guides.storage.allocator().alloc(f32, src.pixels.len);
-        if (n.view.moved and s.grain == 0) {
+        if (n.view.moved and !@import("grain.zig").on(s)) {
             const rect = n.view.rect;
             n.guides.taps = try n.guides.storage.allocator().alloc(geometry.Tap, rect.width * rect.height);
             const Rows = struct {
@@ -621,7 +661,7 @@ const Native = struct {
 
     pub fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, noise_: ?*const Mix, target: ?*anyopaque) ![*]const Pixel {
         const s = (edits.develop orelse return error.Invalidated).*;
-        if (s.grain != 0) return error.Invalidated;
+        if (@import("grain.zig").on(s)) return error.Invalidated;
         const again = noise_ != null or n.mixed;
         if (!n.matches(edits, s, again)) return error.Invalidated;
         if (again) try n.rebase(edits, s, noise_);
@@ -697,7 +737,8 @@ const Native = struct {
 pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Settings, rect: Rect, allow_scene: bool) ?*Native {
     const settings = edits.develop orelse return null;
     const local = settings.highlights == 0 and settings.shadows == 0 and settings.clarity == 0 and settings.dehaze == 0 and settings.texture == 0 and !settings.glow.on();
-    if (!local and !allow_scene) return null;
+    // A cached guide describes one scene. A partial print needs two.
+    if (settings.film.partialPrint() or (!local and !allow_scene)) return null;
     if (settings.masks != null or !edits.valid() or frame.reduced or frame.width * frame.height > 65_000_000 or
         frame.colour.storage.len < frame.width * frame.height) return null;
     const view = Section.init(.{ frame.width, frame.height }, settings.*, rect, true) catch return null;
@@ -707,7 +748,7 @@ pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Se
     const stride: usize = 12 + 32 + 8 + 16 + @as(usize, if (settings.chroma != 0) 32 else 0);
     const area = view.source.width * view.source.height;
     const pyramid = ((frame.width + 1) / 2) * ((frame.height + 1) / 2);
-    const taps = if (view.moved and settings.grain == 0) rect.width * rect.height * @sizeOf(geometry.Tap) else 0;
+    const taps = if (view.moved and !@import("grain.zig").on(settings.*)) rect.width * rect.height * @sizeOf(geometry.Tap) else 0;
     // The surround maps, the light for Glow and alignment take the rest.
     const bytes = area * stride + pyramid * 4 + taps + 12 * 1024 * 1024;
     const retained = bytes + area * 12;
@@ -807,7 +848,8 @@ test "adjacent native sections reproduce a turned RGB export with detail and gra
             .sharpen = 95,
             .luminance = 47,
             .vignette = -35,
-            .grain = 62,
+            .grain = if (i == 2) 0 else 62,
+            .film_grain = if (i == 0) .{} else @import("grain.zig").sg_film_grain("n6", 100),
         };
         const settings = rgb.Settings{ .develop = &edits, .exposure_ev = 0.35 };
         try std.testing.expectEqual(0, rgb.sg_rgb_look(&source, w, h, w, &settings, &full, h, w));

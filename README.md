@@ -105,7 +105,9 @@ For these files, **Develop** warns when it skips an unusable correction. **Lens 
 
 ## Choose a profile in Develop
 
-In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos start in Colour. Press V to switch between the two. Older black and white edits open in Monochrome and other edits open in Colour.
+New photos start in **Colour**. In **Basic → Profile**, point at a tile to see your photo in Monochrome or on one of twelve films. Click to keep it. V switches to Monochrome and back, keeping your film settings. With Auto Sync, V hides or restores each photo’s own film and switches photos without a film to Monochrome or back to Colour. Clicking a different tile sets the whole selection to that profile with its starting values.
+
+**Strength** blends the film with Colour or Monochrome. **Push** increases contrast by up to two stops. Fast is already pushed. **Film Grain** starts at 25 and works alongside the Grain panel, even at zero Strength. Choosing another film resets its sliders. A preset keeps the film when the treatment matches, unless the preset brings a film of its own.
 
 - A RAW photo can take a few seconds to open. If a saved preview matches your profile and RAW settings, you can see slider changes on it while you wait. At 100%, the preview stays enlarged until fine detail is ready. Temp and Tint wait unless you have already set them.
 - **Auto** white balance measures the whole photo, even after you crop, straighten or turn it.
@@ -484,5 +486,6 @@ flowstate includes work by others:
 - Quantisation tables for JPEG export from [jpegli](https://github.com/google/jpegli), under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
 - Matching, camera fit and seams for panoramas from [OpenCV](https://github.com/opencv/opencv), under the [Apache License 2.0](docs/opencv-LICENSE.txt). [What was adapted](docs/ported.md)
 - Camera colour from [rawtoaces-data](https://github.com/AcademySoftwareFoundation/rawtoaces-data), under the [Apache License 2.0](docs/rawtoaces-LICENSE.txt), and colour-matching functions from the CIE, under CC BY 4.0. [Sources](docs/camera-profiles.md#sources-and-licences)
+- Colour film data adapted from Andrea Volpato’s [spektrafilm](https://github.com/andreavolpato/spektrafilm), under [CC BY-SA 4.0](Zig/films/SPEKTRAFILM_LICENSE.txt). [Sources](Zig/films/CREDITS.txt) and [changes](Zig/films/CHANGELOG.txt)
 
 [Issues](https://github.com/paulbalaji/flowstate/issues)

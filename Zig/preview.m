@@ -14,7 +14,7 @@ typedef struct {
 @class SGCamera;
 @interface SGPreview : NSObject {
 @public
-    id<MTLBuffer> buffers[19];
+    id<MTLBuffer> buffers[23];
     SGCamera *original;
     id<MTLCommandQueue> queue;
 }
@@ -133,7 +133,7 @@ bool sg_metal_warm(void) {
             {"applyWindow"}, {"applyWindow", 1}, {"applyWindow", 4},
             {"resample"}, {"geometry"}, {"geometry", 1}, {"geometry", 2}, {"geometry", 3},
             {"falloff"}, {"falloff", 1}, {"shade"}, {"soften"}, {"soften", 1}, {"grainField"},
-            {"deliver", canvas | 1}, {"deliver", canvas | 2}, {"deliver", canvas | 3},
+            {"deliver", canvas | 1}, {"deliver", canvas | 2}, {"deliver", canvas | 3}, {"deliver", canvas | 6}, {"deliver", canvas | 7},
             {"bayerGreen", 2}, {"bayerGreen", 3},
             {"cleanRead"}, {"cleanSearch"}, {"cleanBorder"}, {"cleanClear"}, {"cleanDetail"}, {"cleanAdd"},
             {"cleanDown"}, {"cleanBlur"}, {"cleanGreens"}, {"cleanWrite"},
@@ -479,7 +479,7 @@ void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t shared
 
 static id<MTLBuffer> coverage(void *handle);
 
-bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, const void *masks, size_t maskBytes, void *const *brushes, size_t brushCount, double *seconds, void *target) {
+bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, const void *masks, size_t maskBytes, void *const *brushes, size_t brushCount, double *seconds, void *target, const void *film, size_t filmBytes) {
     @autoreleasepool {
         SGPreview *picture = (__bridge SGPreview *)handle;
         id<MTLTexture> texture = (__bridge id<MTLTexture>)target;
@@ -500,7 +500,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
                 }
             }
         } else camera = nil;
-        for (unsigned i = 3; i < 19; ++i) {
+        for (unsigned i = 3; i < 23; ++i) {
             if (i == 11) continue; // Lent by the camera or a Fit preview.
             if (sizes[i] <= picture->buffers[i].length) continue;
             picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModePrivate];
@@ -523,6 +523,10 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             const uint32_t empty[5 + 17 + 2] = {0};
             [encoder setBytes:empty length:sizeof(empty) atIndex:6];
         }
+        // The Swift owner keeps the page-aligned table alive until completion.
+        id<MTLBuffer> print = film ? borrowed((void *)film, filmBytes) : picture->buffers[2];
+        if (!print) return false;
+        [encoder setBuffer:print offset:0 atIndex:8];
         for (size_t i = 0; i < count; ++i) {
             const Pass *pass = &passes[i];
             id<MTLComputePipelineState> state = pipeline(pass);

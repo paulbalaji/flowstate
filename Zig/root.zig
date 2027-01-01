@@ -28,9 +28,12 @@ comptime {
     _ = @import("dng_xmp.zig");
     _ = @import("r6_render.zig");
     _ = @import("panorama.zig");
+    _ = @import("picture_light.zig");
 }
 
 test {
+    _ = @import("film.zig");
+    _ = @import("film_profile.zig");
     _ = @import("panorama_seams.zig");
     _ = @import("panorama_align.zig");
     _ = @import("sift.zig");

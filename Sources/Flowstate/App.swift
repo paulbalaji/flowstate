@@ -585,6 +585,13 @@ struct Workspace: View {
             lib.cancelSlider()
             if lib.keyboard.view?.sliderFocused == true, !lib.presenting { lib.keyboard.focusPhoto() }
         }
+        .onChange(of: lib.active?.edits.profile.film?.key) { _, key in
+            switch selectedAdjustment?.name {
+            case "Basic/Push" where key == nil || key == .b3: selectedAdjustment = nil
+            case "Basic/Strength", "Basic/Film Grain": if key == nil { selectedAdjustment = nil }
+            default: break
+            }
+        }
         .onChange(of: lib.keyboard.photoAsked) { lib.keyboard.focusPhoto() }
         // An error leaves the keyboard where it was. Only closing a panel
         // returns it to the photo, even when the error closes at the same time.

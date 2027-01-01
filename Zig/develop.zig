@@ -108,8 +108,10 @@ pub const Settings = extern struct {
     size: f32 = 25,
     roughness: f32 = 50,
     grain_type: u32 = 0,
+    film_grain: @import("grain.zig").Film = .{},
     calibration: @import("develop_calibration.zig").Settings = .{},
     masks: ?*@import("masks.zig").Set = null,
+    film: @import("film_profile.zig").Profile = .{},
     /// The camera frame already holds Noise, from the slider and the masks.
     noise_done: bool = false,
 };

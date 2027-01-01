@@ -1443,7 +1443,7 @@ pub fn joined(src: *const Prepared, w: usize, h: usize, full: usize, headroom: f
 
 const Selection = @import("profile_choice.zig").Selection;
 
-fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response) void {
+fn profileTone(exposure_ev: f64, lift_shadows: bool, light: bool, samples: *profile.Response) void {
     const power = 1.75;
     const knee = 0.074;
     const gain = @exp2(exposure_ev);
@@ -1456,6 +1456,10 @@ fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response)
         const shadow = @max(0, 1 - 4 * x);
         const scale = if (lift_shadows) gain * (1 + (@exp2(0.25) - 1) * shadow * shadow) else gain;
         const exposed = scale * x / (1 + (scale - 1) * x);
+        if (light) {
+            value.* = exposed;
+            continue;
+        }
         const y = std.math.pow(f64, exposed, power);
         value.* = (1 + knee) * y / (knee + y);
     }
@@ -1515,6 +1519,13 @@ fn renderProfile(frame: *const Prepared, selection: c_int, supplied: ?[]Linear, 
     // the whole working plane on allocation and again on release.
     const output = supplied orelse pages.buffer(allocator, Linear, frame.width * frame.height) catch return 5;
     defer if (supplied == null) pages.discard(allocator, output);
+    if (develop_settings.film.partialPrint()) {
+        var pic = stages.Picture{ .pixels = std.mem.bytesAsSlice(f32, std.mem.sliceAsBytes(output)), .width = frame.width, .height = frame.height, .full_long_edge = @max(frame.full_long_edge, frame.width, frame.height) };
+        const original = @import("region.zig").Original{ .camera = source };
+        original.partialPrint(&pic, develop_settings, false, null) catch |err| return Destination.failure(err);
+        stages.applyFrom(&pic, develop_settings, allocator, null, .saturation, .calibration) catch |err| return Destination.failure(err);
+        return target.encode(&pic);
+    }
     // Keep these tables off the native export worker's stack.
     const response = allocator.create(ProfileTables) catch return 5;
     defer allocator.destroy(response);
@@ -1550,6 +1561,7 @@ pub const Source = struct {
 
 pub const ProfileTables = struct {
     tone: profile.Response,
+    exposure: profile.Response,
     noise: preview.Curve.Projection,
 };
 
@@ -1590,7 +1602,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     // the existing response for other sensor ranges.
     const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
     const lift_shadows = estimated_arw or (frame.model == .nef and frame.model.nef.lift_shadows);
-    profileTone(calibration.exposure_ev + offset, lift_shadows, response);
+    const settings = edits.develop orelse &stages.Settings{};
+    profileTone(calibration.exposure_ev + offset, lift_shadows, settings.film.table != null, response);
     // Keep comparison profiles' exposure assumptions out of our calibration.
     // Highlight Tone Priority is a capture adjustment, like an exposure edit.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -1645,14 +1658,22 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         for (&job.red, frame.model.arw.red) |*v, c| v.* = strength * c;
     }
     if (frame.model == .dng and frame.model.dng == .bayer) bayerColour(&job.transform.forward);
-    if (frame.linearPhone()) {
+    job.film = settings.film;
+    const blend = job.film.table != null and job.film.strength < 1;
+    // The embedded map is spatial. Only the plain side of Strength uses it.
+    if ((job.film.table == null or blend) and frame.linearPhone()) {
         const phone = frame.model.iphone;
         if (phone.embedded) |field| {
             job.start = .{ .field = field, .baseline = @exp2(baseline), .width = job.width, .height = frame.width * frame.height / job.width, .placement = phone.placement };
             job.start.?.field.grid = field.colour_grid;
         }
     }
-    const settings = edits.develop orelse &stages.Settings{};
+    if (blend and job.start == null) {
+        // Keep the negative's exposure separate from the ordinary tone curve.
+        tables.exposure = response.*;
+        job.film_response = &tables.exposure;
+        profileTone(calibration.exposure_ev + offset, lift_shadows, false, response);
+    }
     if (matrix == null) {
         if (settings.masks) |set| {
             try set.prepare(frame.width, frame.height);
@@ -1677,6 +1698,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         if (frame.noise_curve) |curve| {
             if (!(settings.luminance >= 0 and settings.luminance <= 100 and settings.chroma >= 0 and settings.chroma <= 100))
                 return error.InvalidAmount;
+            if (job.film_response != null) curve.apply(&tables.exposure, columns, job.transform.neutral, job.ramp, settings, &tables.noise);
             curve.apply(response, columns, job.transform.neutral, job.ramp, settings, &tables.noise);
             if (settings.masks != null) job.noise = &tables.noise;
         }
@@ -2021,9 +2043,13 @@ const Destination = struct {
                 return 7;
             };
         } else if (!std.meta.eql(remaining, stages.Settings{})) stages.apply(&picture, remaining, allocator) catch |err| return failure(err);
+        return self.encode(&picture);
+    }
+
+    fn encode(self: Destination, picture: *stages.Picture) c_int {
         if (picture.width != self.width or picture.height != self.height) return 7;
         if (self.data == null) return 0;
-        stages.parallel(&picture, self, Destination.encodeRows) catch |err| return failure(err);
+        stages.parallel(picture, self, Destination.encodeRows) catch |err| return failure(err);
         return 0;
     }
 
@@ -3213,7 +3239,7 @@ test "RAW white retains distinct highlight levels in the linear Develop picture"
 test "profile tone deepens shadows and lifts midtones without clipping" {
     for ([_]f64{ 0, measured.cameras.get(.a7iv).exposure_ev }) |ev| {
         var curve: profile.Response = undefined;
-        profileTone(ev, false, &curve);
+        profileTone(ev, false, false, &curve);
         try std.testing.expectEqual(0, curve[0]);
         try std.testing.expectEqual(1, curve[4096]);
         for (curve[0..4096], curve[1..]) |x, y| try std.testing.expect(x < y);
@@ -4021,7 +4047,7 @@ test "repairs, reductions, colour and readings give back all memory in every ord
     }
 }
 
-test "Colour uses the embedded ProRAW curve on the sensor and on a rotated reduction" {
+test "film Strength blends from the embedded ProRAW curve on the sensor and on a rotated reduction" {
     const t = std.testing;
     const field = try @import("iphone_profile.zig").testProfile(true);
     defer field.deinit(t.allocator);
@@ -4052,6 +4078,41 @@ test "Colour uses the embedded ProRAW curve on the sensor and on a rotated reduc
     var small: [16]Linear = undefined;
     try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &.{}));
     try t.expectEqual(pixels[0], small[0]);
+
+    const fp = @import("film_profile.zig");
+    var dev = stages.Settings{};
+    try t.expect(fp.sg_film_build("n1", 0, &@splat(0), false, &dev.film));
+    defer fp.sg_film_release(dev.film.table.?);
+    const options = Settings{ .develop = &dev };
+    var rgba: [64]Pixel = undefined;
+    const original = pixels[0];
+    try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &options));
+    try t.expectEqual(0, sg_raw_profile_linear(&full, 1, &pixels, pixels.len * 3, &options));
+    try t.expectEqual(pixels[0], small[0]);
+    try t.expect(!std.meta.eql(original, pixels[0]));
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
+    const print = pixels[0];
+    // Even if the table stays attached, the low endpoint is Colour.
+    var colour: [64]Pixel = undefined;
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &colour, 8, 8, &.{ .develop = &.{} }));
+    dev.film.strength = 0;
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
+    try t.expectEqualSlices(Pixel, &colour, &rgba);
+    dev.film.strength = 0.5;
+    try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &options));
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
+    for (original, print, small[0], rgba[0][0..3]) |base, ink, mid, code| {
+        const pow = std.math.pow;
+        const expected = pow(f32, (pow(f32, base, 1.0 / 2.2) + pow(f32, ink, 1.0 / 2.2)) / 2, 2.2);
+        try t.expectApproxEqAbs(expected, mid, 1e-6);
+        try t.expectApproxEqAbs(expected, @as(f32, @floatCast(sdr.tables().decode[code])), 0.0001);
+    }
+    dev.film.strength = 1;
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &rgba, 8, 8, &options));
+    full.model.iphone.embedded = null;
+    var plain: [64]Pixel = undefined;
+    try t.expectEqual(0, sg_raw_profile(&full, 1, &plain, 8, 8, &options));
+    try t.expectEqualSlices(Pixel, &plain, &rgba);
 }
 
 test "estimated Sony shadows keep red away from orange without changing bright reds or sky" {
