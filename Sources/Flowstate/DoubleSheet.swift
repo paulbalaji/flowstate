@@ -88,7 +88,7 @@ struct DoubleSheet: View {
             }
                 .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction).padding(.leading, 8)
                 .disabled(!session.ready || lib.job != nil)
-                .help(lib.projectWait ?? session.editing.map { "Write \($0.name) again (Return)" } ?? "Make one photo of the two (Return)")
+                .help(lib.projectWait ?? (session.editing == nil ? "Make one photo of the two (Return)" : "Save as a new file (Return)"))
         }.fixedSize(horizontal: false, vertical: true)
     }
 

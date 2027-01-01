@@ -104,6 +104,9 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     var session = try shoot.session
     guard session.kind == .double, session.share == 70, session.place.fills, session.frame.name == "Couple.dng", session.second.name == "Swans.dng", session.second.edits.turns == 1,
           session.partners.count == 1, stage.spoken.contains("Update"), !stage.spoken.contains("Merge") else { throw Failure("The window opens with \(session.kind), \(session.share), \(stage.spoken.labels)") }
+    // The file that it makes has no name yet, and the one it has goes away.
+    let tooltip = stage.spoken.all().first { stage.spoken.label($0) == "Update" }.flatMap { stage.spoken.read($0, "accessibilityHelp") as? String }
+    guard tooltip == "Save as a new file (Return)" else { throw Failure("The tooltip of Update says \(tooltip ?? "nothing")") }
     try stage.key(53, "\u{1b}")
     try shoot.closed("Escape")
     guard try sum(made.url) == first else { throw Failure("Escape wrote the file") }
