@@ -54,6 +54,8 @@ int32_t sg_panorama_begin(sg_panorama *panorama, const uint8_t *original, size_t
 // can be opened after the last one.
 int32_t sg_panorama_merge(sg_panorama *panorama, size_t photo, const uint8_t *original, size_t length,
                           const sg_raw_frame *frame, bool (*cancelled)(void));
+// After the merge, one bit per input photo that contributed no pixels.
+uint32_t sg_panorama_left_out(const sg_panorama *panorama);
 // A small frame of the whole result for the normal profile and Develop path.
 sg_raw_frame *sg_panorama_preview(const sg_panorama *panorama, size_t edge, size_t size[2]);
 

@@ -2931,7 +2931,11 @@ final class Library {
             try await addReferences([file], batch: batch) { false }
             guard generation == jobGeneration, let place = model.find(PathKey(file.path)) else { return }
             let dated = photos[place].capture == panorama.photos[0].displayCapture
-            if error == nil { status = "Saved \(file.lastPathComponent)" + (dated ? "" : ". Couldn’t update the capture time.") }
+            if error == nil {
+                let unused = panorama.unusedPhotos
+                let notice = unused.isEmpty ? "" : ". \(skippedPhotoNames(unused)) added nothing"
+                status = "Saved \(file.lastPathComponent)" + notice + (dated ? "" : ". Couldn’t update the capture time.")
+            }
             if revision == selectionRevision, model.find(photos[place].id, visible: true) != nil { select(photos[place]) }
         }
     }

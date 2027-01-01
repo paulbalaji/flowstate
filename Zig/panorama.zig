@@ -502,6 +502,8 @@ pub const Panorama = struct {
                 return .disk;
             }
         }
+        // Report in selection order, before the solver rearranged the shots.
+        if (!job.used.load(.monotonic)) output.left_out |= bit(photo_index);
         output.merged |= bit(index);
         if (@popCount(output.merged) == self.sources.len) try output.put(try output.header.write(), 0);
         return .ok;
@@ -546,7 +548,7 @@ const Preview = struct {
     fn tiles(self: @This(), first: usize, end: usize) void {
         for (first..end) |i| {
             const box = self.composer.tile(i);
-            self.composer.add(box, self.out[box.top * self.composer.size[0] + box.left ..], self.composer.size[0]);
+            _ = self.composer.add(box, self.out[box.top * self.composer.size[0] + box.left ..], self.composer.size[0]);
         }
     }
 };
@@ -558,6 +560,7 @@ const Output = struct {
     room: usize,
     /// A bit for every photo in the file so far.
     merged: u32 = 0,
+    left_out: u32 = 0,
 
     fn put(self: *const Output, bytes: []const u8, at: usize) !void {
         if (at + bytes.len > self.room) {
@@ -571,6 +574,7 @@ const Output = struct {
         output: *const Output,
         composer: Compose(sensor.Camera),
         first: usize = 0,
+        used: std.atomic.Value(bool) = .init(false),
         problem: std.atomic.Value(c_int) = .init(0),
 
         const Tile = struct {
@@ -584,7 +588,7 @@ const Output = struct {
             };
         }
 
-        fn write(self: *const Job, i: usize) !void {
+        fn write(self: *Job, i: usize) !void {
             const box = self.composer.tile(i);
             const photos = self.composer.reached(box);
             if (photos & bit(self.composer.index) == 0) return;
@@ -594,7 +598,7 @@ const Output = struct {
             const bytes = std.mem.sliceAsBytes(&tile.codes);
             if (photos & self.output.merged != 0) try transfer(std.c.pread, self.output.fd, bytes, at) else @memset(bytes, 0);
             @memset(&tile.light, @splat(0));
-            self.composer.add(box, &tile.light, file.edge);
+            if (self.composer.add(box, &tile.light, file.edge)) self.used.store(true, .monotonic);
             for (&tile.codes, &tile.light) |*code, light| {
                 const sum = @as(RGB, @floatFromInt(@as(@Vector(3, u16), code.*))) + light * @as(RGB, @splat(65535));
                 code.* = @as(@Vector(3, u16), @round(capped(sum)));
@@ -729,7 +733,8 @@ fn Compose(comptime Pixel: type) type {
             return photos;
         }
 
-        fn add(self: *const @This(), box: Box, out: []RGB, stride: usize) void {
+        fn add(self: *const @This(), box: Box, out: []RGB, stride: usize) bool {
+            var used = false;
             const canvas = self.panorama.canvas;
             const cx = float(self.photo.width - 1) / 2;
             const cy = float(self.photo.height - 1) / 2;
@@ -767,8 +772,10 @@ fn Compose(comptime Pixel: type) type {
                     const cut = sample.cut;
                     if (@reduce(.Or, cut > @as(RGB, @splat(0)))) value = @max(code * light, value * @exp(lights.fill.at(px, py) * cut));
                     o.* += value * @as(RGB, @splat(share * self.held));
+                    used = true;
                 }
             }
+            return used;
         }
     };
 }
@@ -881,6 +888,10 @@ pub export fn sg_panorama_sketched(self: *const Panorama, edge: usize, size: *[2
 /// `fd` is empty and open for reading and writing. The first photo's original supplies the shot data.
 pub export fn sg_panorama_begin(self: *Panorama, original: [*]const u8, len: usize, frame: *const Prepared, fd: c_int, room: usize) c_int {
     return @backingInt(self.begin(original[0..len], frame, fd, room) catch |err| if (err == error.Disk) Status.disk else if (err == error.OutOfMemory) Status.memory else Status.invalid);
+}
+
+pub export fn sg_panorama_left_out(self: *const Panorama) u32 {
+    return if (self.output) |*output| output.left_out else 0;
 }
 
 pub export fn sg_panorama_merge(self: *Panorama, index: usize, original: [*]const u8, len: usize, frame: *const Prepared, cancelled: Cancelled) c_int {
@@ -1151,6 +1162,15 @@ fn mergedFile(scene: enum { plain, equal, bracket }) !void {
     };
     if (rebuilt) try t.expect(@as(f64, peak) * @exp2(self.headroom) > 1.4 * 65535 * @exp2(if (scene == .bracket) @as(f64, -0.5) else 0));
     try t.expect(worst < 0.01);
+    try t.expectEqual(0, sg_panorama_left_out(self));
+    if (scene == .plain) {
+        // The crop keeps only the first photo, even where both overlap.
+        @memset(self.owners, @intCast(self.position(0)));
+        @memset(self.covered, bit(0) | bit(1));
+        try t.expectEqual(0, sg_panorama_begin(self, "", 0, &frames[0], fd, std.math.maxInt(usize)));
+        for (0..2) |i| try t.expectEqual(0, sg_panorama_merge(self, i, "", 0, &frames[i], null));
+        try t.expectEqual(bit(1), sg_panorama_left_out(self));
+    }
 }
 
 test "panorama keeps both sides of a narrow overlap that leans across one cell" {
