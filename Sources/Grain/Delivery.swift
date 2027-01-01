@@ -1031,7 +1031,7 @@ extension Imaging {
     // permission to another file which appears while a batch is running.
     @concurrent package nonisolated func prepareExport(_ selection: [Photo], project: [Photo], folder: URL, options: ExportOptions,
                                journal: Project.Journal? = nil,
-                               trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) async throws -> DeliveryBatch {
+                               trash: @escaping @Sendable (URL) throws -> Void = Imaging.moveToTrash) async throws -> DeliveryBatch {
         let folder = try await PhotoBudget.reading(folder) { folder.standardizedFileURL.resolvingSymlinksInPath() }
         let replaces = options.conflict == .replace
         let snapshot = try await OriginalFiles(in: folder).checking(project.map(\.url.path) + selection.map(\.url.path), replacing: replaces)

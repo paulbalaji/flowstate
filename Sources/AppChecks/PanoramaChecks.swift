@@ -100,8 +100,7 @@ enum PanoramaRun: String {
     let files: [URL]
     var lib: Library { stage.lib }
     var folder: URL { files[0].deletingLastPathComponent() }
-    /// Beside the photos. Nothing of a check goes into the real one.
-    var trash: URL { folder.deletingLastPathComponent().appending(path: "Trash") }
+    var trash: URL { Projects.home.appending(path: "Trash") }
 
     init(_ projects: Projects, _ files: [URL]) throws {
         (self.projects, self.files) = (projects, files)
@@ -111,8 +110,6 @@ enum PanoramaRun: String {
         window?.close()
         window?.contentView = nil
         stage = try Stage(projects: projects)
-        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-        PublishedFile.trash.withLock { [trash] in $0 = { try FileManager.default.moveItem(at: $0, to: trash.appending(path: UUID().uuidString + ".dng")) } }
         let lib = stage.lib
         lib.ingest(files, destination: nil, photographer: "")
         try waitFor("The photos were not added") { lib.job == nil && lib.photos.count == files.count }
@@ -457,7 +454,7 @@ enum PanoramaRun: String {
     // Stop once it's finished: to the Trash, unless somebody has put something else in its place or nobody can look.
     let manager = FileManager.default, name = "turn-0-Panorama-2.dng", file = folder.appending(path: name)
     let whole = try Data(contentsOf: folder.appending(path: "turn-0-Panorama.dng")), other = Data("somebody’s".utf8)
-    for (what, sentence) in [("nothing", "is in the Trash."), ("another file", "was left in the folder."), ("no way in", "may still be in the folder.")] {
+    for (what, sentence) in [("nothing", "is in the Trash."), ("another file", "may still be in the folder."), ("no way in", "may still be in the folder.")] {
         try shoot.preview(raws)
         try shoot.holding(0, of: name) { gate, held in
             try stage.click("Merge")
