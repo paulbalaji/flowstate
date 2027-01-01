@@ -373,7 +373,7 @@ test "RW2 V8 predicts a square down columns and restarts from the first pair" {
     tiles.initial[0] = 10;
     tiles.entries[0].bits = 31;
     try std.testing.expectError(error.InvalidStrip, tiles.decode(std.testing.allocator, 4, &samples));
-    const extended = [_]u8{0xaa} ** 9;
+    const extended: [9]u8 = @splat(0xaa);
     tiles.entries[0].bytes = &extended;
     tiles.entries[0].bits = 64;
     try tiles.decode(std.testing.allocator, 4, &samples);
