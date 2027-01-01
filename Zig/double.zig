@@ -1493,7 +1493,7 @@ test "a photo of a few pixels by ten thousand gets a file that opens, in front o
         const thin = testScene(pixels[0 .. 10_000 * short], full[0], full[1], 3);
         const frames = if (front == 0) [2]Prepared{ thin, plain } else [2]Prepared{ plain, thin };
         var small: [2]*const Copy = undefined;
-        for (&small, &frames) |*s, *frame| s.* = try testLight(frame, 0);
+        for (&small, &frames) |*s, *frame| s.* = try Copy.init(frame, .{ frame.width, frame.height }, 2048, 0);
         defer for (small) |s| sg_light_release(@constCast(s));
         const data = try testFile(&frames, small, .{ 0, 0 }, .{ .amount = 0.5, .x = 0.1, .y = 0, .size = 1, .sandwich = short % 2 == 0 });
         defer t.allocator.free(data);

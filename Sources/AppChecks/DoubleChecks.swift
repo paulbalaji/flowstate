@@ -167,12 +167,17 @@ private let slivers = [1, 2, 13, 40]
             try shoot.closed("Escape")
         }
     }
-    for (frame, second) in [("Wide 2", "Tall 1"), ("Tall 40", "Wide 13")] {
-        try shoot.double([frame + ".jpg", second + ".jpg"], clicking: false)
+    for (frame, second, sandwich) in [("Wide 2", "Tall 1", false), ("Wide 2", "Couple", true), ("Tall 40", "Wide 13", true)] {
+        let names = [frame + ".jpg", second == "Couple" ? "Couple.dng" : second + ".jpg"]
+        try shoot.double(names, clicking: false)
+        if sandwich {
+            try stage.click("Sandwich")
+            try waitFor("No sandwich of \(names): \(stage.spoken.texts)") { stage.spoken.contains("Preview of the sandwich") }
+        }
         try shoot.confirm()
         try waitFor("The merge did not end: \(lib.status)") { lib.sheet == nil && lib.job == nil }
         let size = try shoot.photo(frame + ".jpg").uprightSize
-        guard let made = lib.active, made.name == "\(frame)-\(second).dng", made.uprightSize == size, lib.error == nil else { throw Failure("\(frame) with \(second): \(lib.error ?? lib.status)") }
+        guard let made = lib.active, made.name == "\(frame)-\(second).dng", made.recipe?.sandwich == sandwich, made.uprightSize == size, lib.error == nil else { throw Failure("\(frame) with \(second): \(lib.error ?? lib.status)") }
     }
 }
 

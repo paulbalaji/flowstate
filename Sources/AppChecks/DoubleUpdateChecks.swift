@@ -216,8 +216,17 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         try lib.project.hold(false)
     }
 
+    // Another double exposure takes the new file's place before the project is saved. It isn't ours to throw away.
+    try fails("Another file under the new name", "The new file can’t be opened. Nothing has changed.", thrown: 3) { try shoot.session.setShare(58) } _: {
+        let new = shoot.folder.appending(path: "Couple-Swans.dng"), other = try Data(contentsOf: shoot.photo(name).url)
+        try hold("Couple-Swans.dng") { try other.write(to: new, options: .atomic) }
+        try waitFor("Update did not end: \(lib.status)") { lib.job == nil }
+        guard try Data(contentsOf: new) == other else { throw Failure("Somebody’s file is gone") }
+        try FileManager.default.removeItem(at: new)
+    }
+
     // Stop once the project is saved comes too late. A second name keeps the earlier file where it is.
-    try same("A project that can’t be saved")
+    try same("Another file under the new name")
     try shoot.session.setShare(56)
     try hold(name) { try stage.click("Stop") }
     try shoot.ended()

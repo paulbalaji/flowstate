@@ -64,7 +64,8 @@ extension Checks {
         try expect(DoubleExposure.stem(of: photo(root.appending(path: "IMG-1-IMG-2.dng"), before.data, burst)) == "IMG-1-IMG-2", "a number of the photo’s own stays in the name")
 
         // The file that Update leaves behind
-        let engine = Imaging(previews: root.appending(path: "Previews"))
+        let previews = root.appending(path: "Previews"), engine = Imaging(previews: previews, alone: { true })
+        try manager.createDirectory(at: previews, withIntermediateDirectories: true)
         func leaves(_ label: String, _ expected: PublishedFile.Place, _ others: (URL) throws -> [Photo] = { _ in [] }, photo changed: (inout Photo) throws -> Void = { _ in },
                     prepare: (URL) throws -> Void = { _ in }) async throws {
             let folder = root.appending(path: label), url = folder.appending(path: name), trash = root.deletingLastPathComponent().appending(path: "Trash")
@@ -76,7 +77,12 @@ extension Checks {
             try prepare(url)
             let thrown = (try? manager.contentsOfDirectory(atPath: trash.path).count) ?? 0, bytes = try? Data(contentsOf: url)
             let project = [photo(folder.appending(path: "One.CR3")), photo(folder.appending(path: "One-Two-2.dng"), after.data, after.recipe)] + (try others(folder))
+            // One picture of it was drawn since the project was opened, one before. Another project may still show that one.
+            let pictures = ["1", "2"].map { previews.appending(path: "\(old.digest)-v1.raw3.none.edits_\(String(repeating: $0, count: 32)).jpg") }
+            for picture in pictures { try Data([1]).write(to: picture) }
+            await engine.saved.show(pictures[0], for: old, new: true)
             let place = await engine.clear(old, in: project)
+            try expect(pictures.map { manager.fileExists(atPath: $0.path) } == [expected != .trashed, true], "only what was drawn here of the earlier file, \(label), goes with it")
             setenv("FLOWSTATE_HOME", root.deletingLastPathComponent().path, 1)
             let now = (try? manager.contentsOfDirectory(atPath: trash.path).count) ?? 0
             try expect(place == expected && now == thrown + (expected == .trashed ? 1 : 0) && (try? Data(contentsOf: url)) == (expected == .left ? bytes : nil), "after Update the earlier file, \(label), is \(place)")
