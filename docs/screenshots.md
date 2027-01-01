@@ -33,6 +33,13 @@ These appear only on the website. The sample download leaves them out.
 
 The About window uses the same public domain Howe Ridge photograph, credited to Jacob W. Frank, National Park Service.
 
+## 0.18.0 examples
+
+- **Films:** Clements Mountain exported in colour and black and white. Use each film’s starting settings. For the preset pair use Exposure +0.30, Highlights −35 and Contrast +15 with Soft and Cinema. Compare Silver with Monochrome at the same settings. All exports are sRGB.
+- **Double Exposure:** Many Glacier gives the frame and Clements Mountain 36% of the light. **Sandwich:** Apgar gives the frame and Flowers and Milky Way 32%. Keep the second photo centred and filling the frame, merge to DNG, then export without edits. The two originals are shown with each result. Credits are in the table above.
+- **Shadows:** [Bar interior by Paolo Neo](https://pixnio.com/interiors-and-exteriors-design/bar-pub-club-interior), public domain. Compare Shadows 0 with +70, holding the other settings.
+- **Close-up:** Use the real Develop window at Fit for Golden Valley. Press N to open the 100% close-up on the cliff. Use the full capture at 2640 × 1660. The ordinary Develop capture shows the film tiles and leaves the Navigator open.
+
 ## Refresh the two workspace screenshots
 
 Run `Scripts/screenshots.sh` on a Mac with the [build tools](../README.md#build) and a Retina display. It downloads the twelve samples once, checks their hashes, and draws Library and Develop, with the top bar and the window’s buttons, from a disposable project with [the capture tool](../Sources/Screenshots/Screenshots.swift). It takes no picture of the desktop.

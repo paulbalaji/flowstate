@@ -1,0 +1,19 @@
+{
+  "versions": [
+    "0.17.0",
+    "0.18.0"
+  ],
+  "preliminary": true,
+  "sources": {
+    "commits": [
+      "0b7017c53dc8bb852080aabd255a0755d79bbcb0",
+      null
+    ],
+    "method": "Final app comparison pending. Use matching public inputs and alternating quiet runs."
+  },
+  "table": [],
+  "charts": {},
+  "work": {
+    "rows": []
+  }
+}

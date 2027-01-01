@@ -19,7 +19,7 @@ One "no" keeps a feature out until the answer changes.
 ## What that means
 
 - **Import and culling** come first: grid, loupe, comparing photos at the same zoom, flags, stars, collections.
-- **Develop** has two profiles, Colour and Monochrome. Light, colour, curve, mixer, grading and crop are always at hand. Grain is something to play with, so it gets a proper place.
+- **Develop** starts from Colour, Monochrome or one of twelve films. Presets and sliders can work on top of a compatible film. Light, colour, curve, mixer, grading and crop are always at hand. Grain is something to play with, so it gets a proper place.
 - **Sharpening and noise reduction** rarely get touched. One Amount each, with the details folded away.
 - **Perspective** is level, vertical and horizontal.
 - **Masks, healing, Glow and Lens Blur** belong here. Lens Blur is on hold while thin lines still break up. The plan is one shape with five blades.

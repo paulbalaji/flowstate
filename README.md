@@ -4,11 +4,11 @@ Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-b
 
 **[Download 0.17.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.17.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-[0.17.0](https://flowstate.rocks/blog/0-17-0/) cleans up night photos before it works out colour. [Join overlapping RAWs](#merge-a-panorama) from one row or several. Keep editing or scrolling through Grid during export.
+[0.18.0](https://flowstate.rocks/blog/0-18-0/) adds twelve [films](#choose-a-profile-in-develop) and [double exposures](#lay-two-photos-over-each-other). Open Shadows on backlit photos and check detail in a 100% close-up.
 
-**Updating from 0.16.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your settings stay the same. Check **After update** for photos whose rendering may have changed, including night photos and portraits. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
+**Updating from 0.17.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your settings stay the same. Check **After update** for photos whose rendering may have changed, including photos with raised Shadows. 0.17.0 and earlier can’t open an updated project. [How to go back](#projects-and-backups)
 
-[![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
+[![Develop workspace with film profiles, tone controls and a filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
 <details>
 <summary>Library view with ratings, collections and camera metadata</summary>
@@ -31,7 +31,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Project…** for your edits and collections.
 - **Export any versions you want to keep before updating.** A backup preserves your edits, but an update can change how they look. If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
-- **Check your camera and file type below.** Other Bayer and linear DNGs and more Sony ARWs can also open.
+- **Check your camera and file type below.** Other Bayer and linear DNGs, more Sony ARWs and supported RW2, ORF and PEF files can also open.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
 
@@ -64,7 +64,7 @@ Opening a file doesn’t mean we’ve checked every setting on that camera. Colo
 
 For large RAW files, flowstate checks the sensor size against the memory available for one photo. If the photo is too large, try a Mac with more memory or import a smaller TIFF.
 
-On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This step skips X-Trans, linear and reduced files. When you open an older project, flowstate saves one **before v11** backup. **After update** includes RAWs that could have changed, even when the original is offline.
+On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This step skips X-Trans, linear and reduced files. **After update** includes RAWs that could have changed, even when the original is offline.
 
 ### Other RAW notes
 
@@ -318,7 +318,7 @@ After the merge, the status line names up to three photos that added nothing and
 
 ### Lay two photos over each other
 
-This isn’t in a release yet. Select two photos, or a few to choose from, and choose **Photo → Merge to Double Exposure…**, or right-click the selection. The current photo gives the frame and the next one lies over it. Set how much each one counts with the slider, from 90 to 10 to the reverse. Drag the second photo to move it, scroll or pinch to size it, and double-click to fill the frame again. Every pair keeps its place until you close the window.
+Select two photos, or a few to choose from, and choose **Photo → Merge to Double Exposure…**, or right-click the selection. The current photo gives the frame and the next one lies over it. Set how much each one counts with the slider, from 90 to 10 to the reverse. Drag the second photo to move it, scroll or pinch to size it, and double-click to fill the frame again. Every pair keeps its place until you close the window.
 
 Choose between two kinds. **Double Exposure** adds the light of both photos, so bright parts win. **Sandwich** works like two negatives in one enlarger: light multiplies, so dark parts stay. It starts about as bright as the double exposure of the same two. Beyond the edge of a small second photo the first one goes on.
 
@@ -351,7 +351,9 @@ If the move takes a moment, flowstate shows a message while it makes the backup.
 
 If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
 
-Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v11 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
+Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v12 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
+
+0.18.0 uses rendering version 12. Raising **Shadows** lifts dark foregrounds and keeps more contrast in backlit subjects. **After update** lists photos and virtual copies where Shadows can rise above zero, including masks.
 
 0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists every DNG and Sony ARW. Without the originals, a project can’t tell which DNGs mark dead pixels or which ARWs need the revised lens correction. It also lists photos with sharpening or Saturation changes and RAWs other than RAF with Noise Reduction, an ISO above 400 or no recorded ISO. Active masks and snapshots count too. Each virtual copy counts separately.
 
@@ -479,8 +481,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Film, double exposures and opening up Shadows in backlit photos.
-- **[After that](https://flowstate.rocks/roadmap/#after)** · Parts of a preset and quicker sliders at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Several outputs in one export, with an estimate of the space they need.
+- **[After that](https://flowstate.rocks/roadmap/#after)** · Measured colour for more cameras and quicker sliders at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

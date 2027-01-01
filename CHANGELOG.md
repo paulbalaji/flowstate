@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Lay two photos over each other like two exposures on one frame of film, or like two negatives in one enlarger, with **Photo → Merge to Double Exposure…**. Choose how much each one counts, move and size the second photo, and edit the result like any other RAW. **Edit Double Exposure…** opens the two again, and **Update** writes a new file and moves your edits there.
+- Lay two photos over each other like two exposures on one frame of film, or like two negatives in one enlarger, with **Photo → Merge to Double Exposure…**. Choose how much each one counts, move and size the second photo, and edit the result like any other RAW. **Edit Double Exposure…** or **Edit Sandwich…** opens the two again, and **Update** writes a new file and moves your edits there.
 - Check focus, sharpening, noise and grain at 100% while the whole photo stays in view. In Develop press **N** and click a spot on the photo.
 - Preview twelve films on your own photo, including iPhone ProRAW, in **Basic → Profile**. Adjust Strength, Push and Film Grain, save the film in a preset or apply a matching preset on top. With Auto Sync, V hides or restores each photo’s own film and switches the rest between Monochrome and Colour. Clicking a different tile gives every selected photo the same starting settings. A Monochrome preset without a film of its own keeps a hidden film ready for V to bring back.
 - Import, edit and export Panasonic RW2 photos with V4, 14-bit V6 or V8 compression.
@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Merge to Panorama…** uses less memory while lining up large RAW selections for the preview.
 - The close-up in the Navigator replaces the fixed preview in Detail and follows the slider as you drag, including on JPEGs. Click anywhere on the photo to choose what to inspect. Double-click to return to the focus area or centre. Press **Esc** while dragging to see the original slider value again at once. Restoring a replaced original brings back its focus point. **Z** zooms in on the spot shown.
 - Raising **Shadows** reveals more of the foreground in dark RAW photos and keeps more contrast in backlit subjects.
-- Projects move to rendering version 12. **After update** lists photos and virtual copies where **Shadows** can rise above zero, including inside masks. flowstate 0.17.0 and earlier can’t open the updated project.
+- Projects move to rendering version 12 after a dated backup is saved beside the project. **After update** lists photos and virtual copies where **Shadows** can rise above zero, including inside masks. flowstate 0.17.0 and earlier can’t open the updated project.
 - At Fit, the photo starts updating as soon as you move a Develop slider.
 
 ### Fixed
