@@ -7,6 +7,7 @@ const seams = @import("panorama_seams.zig");
 const sift = @import("sift.zig");
 const perspective = @import("perspective.zig");
 const develop = @import("raw_develop.zig");
+const sensor = @import("sample.zig");
 const headroom = @import("profile_headroom.zig");
 const srgb = @import("dcp_map.zig");
 const strips = @import("develop.zig").strips;
@@ -56,7 +57,7 @@ pub const Source = struct {
     index: usize = 0,
     /// A checksum of what it shows.
     content: u64 = 0,
-    /// Upright linear camera values, 0 to 1.
+    /// Upright linear camera values. Sensor white is 1.
     small: []RGB = &.{},
     width: usize = 0,
     height: usize = 0,
@@ -406,7 +407,8 @@ pub const Panorama = struct {
             !std.meta.eql(self.sources[index].full, .{ frame.width, frame.height })) return .invalid;
         try output.header.shots.agree(original);
         const origin = frame.sensorIndex(0, 0);
-        const photo = Picture([3]u16){
+        const photo = Picture(sensor.Camera){
+            .codes = frame.colour.scale,
             .pixels = frame.colour.storage[0 .. frame.width * frame.height],
             .width = frame.width,
             .height = frame.height,
@@ -414,7 +416,7 @@ pub const Panorama = struct {
             .right = @as(isize, @intCast(frame.sensorIndex(1, 0))) - @as(isize, @intCast(origin)),
             .down = @as(isize, @intCast(frame.sensorIndex(0, 1))) - @as(isize, @intCast(origin)),
         };
-        var job = Output.Job{ .output = output, .composer = self.composer([3]u16, photo, index, self.size) };
+        var job = Output.Job{ .output = output, .composer = self.composer(sensor.Camera, photo, index, self.size) };
         const across, const down = file.tiles(self.size);
         // Only this thread knows whether the task was cancelled.
         const batch = 64;
@@ -496,7 +498,7 @@ const Output = struct {
 
     const Job = struct {
         output: *const Output,
-        composer: Compose([3]u16),
+        composer: Compose(sensor.Camera),
         first: usize = 0,
         problem: std.atomic.Value(c_int) = .init(0),
 
@@ -548,6 +550,7 @@ pub fn recovered(code: RGB, neutral: RGB) RGB {
 pub fn Picture(comptime Pixel: type) type {
     return struct {
         pixels: []const Pixel,
+        codes: sensor.Scale = .{},
         width: usize,
         height: usize,
         origin: usize = 0,
@@ -557,7 +560,7 @@ pub fn Picture(comptime Pixel: type) type {
         inline fn at(self: @This(), x: isize, y: isize) RGB {
             const v = self.pixels[@intCast(@as(isize, @intCast(self.origin)) + x * self.right + y * self.down)];
             if (Pixel == RGB) return v;
-            return @as(RGB, @floatFromInt(@as(@Vector(3, u16), v)));
+            return @floatFromInt(self.codes.openRgb(v));
         }
 
         // Catmull-Rom. The outermost pixels repeat.
@@ -913,6 +916,14 @@ test "the same photos in any order make the same panorama" {
 }
 
 test "the merged file shows what the preview showed, with a turned photo in it" {
+    try mergedFile(false);
+}
+
+test "a rebuilt highlight in two neighbouring frames survives from preview to DNG" {
+    try mergedFile(true);
+}
+
+fn mergedFile(rebuilt: bool) !void {
     const t = std.testing;
     const w = 900;
     const h = 600;
@@ -938,10 +949,8 @@ test "the merged file shows what the preview showed, with a turned photo in it" 
     var frames: [2]Prepared = undefined;
     var made: usize = 0;
     defer for (frames[0..made]) |f| t.allocator.free(f.colour.storage);
-    const reduced = try t.allocator.alloc([3]f32, w * h);
-    defer t.allocator.free(reduced);
     for (&frames, 0..) |*frame, i| {
-        const pixels = try t.allocator.alloc([3]u16, w * h);
+        const pixels = try t.allocator.alloc(sensor.Camera, w * h);
         frame.* = .{
             .model = .{ .dng = .linear },
             .camera_profile = @import("camera_profiles.zig").all_sensors,
@@ -950,23 +959,24 @@ test "the merged file shows what the preview showed, with a turned photo in it" 
             .rotation = if (i == 1) .right else .none,
             .neutral = .{ 0.5, 1, 0.65 },
             .baseline = 0,
-            .colour = .{ .storage = pixels },
+            .colour = .{ .storage = pixels, .scale = if (rebuilt) .rebuilt else .{} },
         };
         made += 1;
         for (0..h) |y| for (0..w) |x| {
             const dx = number(x) - number(w - 1) / 2.0;
             const dy = number(y) - number(h - 1) / 2.0;
-            const v = Scene.light(std.math.atan2(dx, focal) + 0.45 * number(i), std.math.atan2(dy, std.math.hypot(dx, focal)));
+            const across = std.math.atan2(dx, focal) + 0.45 * number(i);
+            const down = std.math.atan2(dy, std.math.hypot(dx, focal));
+            const v = Scene.light(across, down);
+            // Both photos see the same lamp halfway between their centres.
+            const offset = across - 0.225;
+            const lamp = if (rebuilt) @exp(-(offset * offset + (down - 0.19) * (down - 0.19)) / 0.0011) else 0;
             const k = frame.sensorIndex(x, y);
-            for (&pixels[k], &reduced[k], frame.neutral) |*code, *mean, n| {
-                code.* = @round(v * n * 65535);
-                mean.* = @floatFromInt(code.*);
-            }
+            for (&pixels[k], frame.neutral, [3]f64{ 0.3, 1.2, 0.4 }) |*code, n, light|
+                code.* = frame.colour.scale.round((v * n + light * lamp) * 65535);
         };
-        var small = frame.*;
-        small.colour = .{ .averages = reduced };
-        small.reduced = true;
-        try t.expectEqual(0, sg_panorama_add(self, i, &small, w, h, 1, 0, 0));
+        if (rebuilt) frame.colour.area.cells = @splat(255);
+        try t.expectEqual(0, sg_panorama_add(self, i, frame, w, h, 1, 0, 0));
     }
     var apart: u32 = undefined;
     try t.expectEqual(0, sg_panorama_solve(self, null, &apart));
@@ -997,11 +1007,20 @@ test "the merged file shows what the preview showed, with a turned photo in it" 
     var shown: [2]usize = undefined;
     const preview = sg_panorama_preview(self, @max(size[0], size[1]) / 2, &shown).?;
     defer develop.sg_raw_release(preview);
+    var proof_dng: ?*Prepared = null;
+    if (rebuilt) try t.expectEqual(0, develop.sg_raw_reduce(joined.?, shown[0], shown[1], &proof_dng));
+    defer develop.sg_raw_release(proof_dng);
+    var peak: f32 = 0;
     var worst: f32 = 0;
     for (8..shown[1] - 8) |y| for (8..shown[0] - 8) |x| {
         const want = preview.colour.averages[y * shown[0] + x];
-        const got = joined.?.colour.storage[(y * size[1] / shown[1]) * size[0] + x * size[0] / shown[0]];
-        for (want, got, frames[0].neutral) |a, b, n| worst = @max(worst, @abs(a - float(b)) / 65535 / @as(f32, @floatCast(n)));
+        const got = if (proof_dng) |small| small.colour.averages[y * shown[0] + x] else blk: {
+            const codes = sensor.bare(joined.?.colour.storage)[(y * size[1] / shown[1]) * size[0] + x * size[0] / shown[0]];
+            break :blk [3]f32{ float(codes[0]), float(codes[1]), float(codes[2]) };
+        };
+        peak = @max(peak, got[1]);
+        for (want, got, frames[0].neutral) |a, b, n| worst = @max(worst, @abs(a - b) / 65535 / @as(f32, @floatCast(n)));
     };
+    if (rebuilt) try t.expect(@as(f64, peak) * @exp2(self.headroom) > 1.2 * 65535);
     try t.expect(worst < 0.01);
 }
