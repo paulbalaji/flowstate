@@ -26,6 +26,14 @@ extension Checks {
         smaller.edits = noisy.edits
         try expect(PhotoBudget.exportWorkers(Array(repeating: Delivery.Kind.jpeg.reservation(for: smaller), count: 3), memory: 8 << 30) == 3,
                    "three 24 MP DNGs with Noise still fit together at 8 GB")
+        // An R6 Mark III file peaked at 864 MB. Two still run at 8 GB and three at 16 GB.
+        var canon = Photo(url: URL(filePath: "/example.cr3"), digest: "", width: 6960, height: 4640,
+                          camera: "", lens: "", capture: "", settings: "", correctable: false)
+        canon.edits = noisy.edits
+        let reserved = Delivery.Kind.jpeg.reservation(for: canon)
+        try expect(Double(reserved) >= 1.03 * 864e6, "a CR3 with Noise keeps 3% to spare, \(reserved) reserved")
+        try expect([8, 16].map { PhotoBudget.exportWorkers([reserved, reserved, reserved], memory: $0 << 30) } == [2, 3],
+                   "CR3 exports with Noise keep their worker counts")
         brushed.edits.masks = try paintedMask(brushed, follow: true)
         let charge = Delivery.Kind.jpeg.reservation(for: brushed)
         try expect(charge >= 64 * 9520 * 6336 && PhotoBudget.exportWorkers([charge, charge, charge], memory: 48 << 30) == 3,

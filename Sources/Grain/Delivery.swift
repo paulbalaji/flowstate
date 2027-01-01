@@ -91,7 +91,10 @@ package struct Delivery: Sendable {
                     // its fixed cost once, including when Noise is used alone.
                     if self == .tiff { return max(least, bytes(36)) }
                     let cleaned = photo.format != "RAF" && photo.edits.cameraNoise.mixed
-                    return max(least, bytes(24, plus: cleaned ? 85e6 : 64e6))
+                    // An R6 Mark III file took 864 MB. More for every format
+                    // would let only two Q3 exports run at 16 GB, not three.
+                    let noise = photo.format == "CR3" ? 116e6 : 85e6
+                    return max(least, bytes(24, plus: cleaned ? noise : 64e6))
                 case "JPG", "JPEG", "HEIC", "TIF", "TIFF", "PNG":
                     // Finished photos also hold a float RGB plane. Mask
                     // workspaces can exceed 64 bytes/pixel on small photos.
