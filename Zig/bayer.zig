@@ -79,7 +79,8 @@ const Settings = struct {
 };
 
 pub fn q3Relative(m: Mosaic, output: []Camera, noise: Q3Noise) !void {
-    return interpolate(.{ .black = m.black, .white = m.white, .light = m.scale, .relative = true }, m, output, .{
+    // Without a zero marker the Q3 can still record shadows below black.
+    return interpolate(.{ .black = m.black, .white = m.white, .light = m.scale, .relative = true, .allow_zero = true }, m, output, .{
         .noise = noise,
         .directions = if (noise.low_iso_colour) .shared else .local,
     });

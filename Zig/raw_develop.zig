@@ -594,6 +594,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         if (options.detail and (!options.imported or (!(iso >= 100 and iso <= 500) and !@import("q3_import_noise.zig").supported(iso)))) return 9;
         frame.* = .{
             .model = .q3,
+            .estimated_start = cal.estimated,
             .lens_warning = grid.lens_warning,
             .iso_warning = if (reading) |_| null else |err| switch (err) {
                 error.MissingTag => .missing,
