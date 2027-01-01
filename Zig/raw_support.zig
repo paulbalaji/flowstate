@@ -13,6 +13,11 @@ pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
         _ = raf.Sensor.read(file) catch |err| return err != error.UnsupportedRaf;
         return false;
     }
+    const orf = @import("orf.zig");
+    if (orf.recognises(data)) {
+        _ = orf.parse(data) catch |err| return err == error.DamagedFile;
+        return false;
+    }
     const rw2 = @import("rw2.zig");
     if (rw2.recognises(data)) {
         _ = rw2.parse(data) catch |err| return err == error.DamagedFile;
@@ -116,10 +121,12 @@ pub fn dngStatus(reason: anyerror) c_int {
     return dng_start + dng_problems.len;
 }
 
+pub const orf_layout = 102;
 pub const rw2_layout = 100;
 pub const too_large = 101;
 
 pub export fn sg_raw_problem(status: c_int) ?[*:0]const u8 {
+    if (status == orf_layout) return "flowstate can’t read this type of ORF file yet.";
     if (status == rw2_layout) return "flowstate can’t read this type of RW2 compression yet.";
     if (status == too_large) return "This RAW exceeds 100 megapixels. Choose a smaller capture or export a smaller TIFF first.";
     if (status == dng_start + dng_problems.len) return "flowstate can’t read the image data in this DNG.";

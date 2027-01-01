@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Import, edit and export Panasonic RW2 photos with V4, 14-bit V6 or V8 compression.
+- Import, edit and export Olympus and OM System ORF photos, including high resolution shots.
 - Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
 - Open larger uncompressed, tiled linear DNGs when memory allows.
 

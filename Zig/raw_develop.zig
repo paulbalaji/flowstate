@@ -287,6 +287,11 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         frame.* = panorama.read(data, record) catch |reason| return @import("raw_support.zig").dngStatus(reason);
         return 0;
     }
+    const orf = @import("orf.zig");
+    if (orf.recognises(data)) {
+        const camera = orf.parse(data) catch |err| return if (err == error.DamagedFile) 17 else @import("raw_support.zig").orf_layout;
+        return prepareBayer(camera, destination, options);
+    }
     const rw2 = @import("rw2.zig");
     if (rw2.recognises(data)) {
         const camera = rw2.parse(data) catch |err| return if (err == error.DamagedFile) 17 else @import("raw_support.zig").rw2_layout;

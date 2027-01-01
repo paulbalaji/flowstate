@@ -176,7 +176,7 @@ pub const Scan = struct {
     buffer: u64 = 0,
     available: u6 = 0,
 
-    inline fn fill(self: *Scan, comptime stuffed: bool, comptime need: u6) !void {
+    pub inline fn fill(self: *Scan, comptime stuffed: bool, comptime need: u6) !void {
         if (self.available >= need) return;
         if (self.rest.len >= 4) {
             const word = std.mem.readInt(u32, self.rest[0..4], .big);

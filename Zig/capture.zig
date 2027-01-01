@@ -114,7 +114,7 @@ pub const Camera = struct {
             const boxes = try @import("r6_container.zig").parse(file);
             return .{ .root = boxes.cmt1, .exif = boxes.cmt2 };
         }
-        const root = if (file.len >= 8 and @import("rw2.zig").recognises(file))
+        const root = if (file.len >= 8 and (@import("rw2.zig").recognises(file) or std.mem.startsWith(u8, file, "IIRO") or std.mem.startsWith(u8, file, "IIRS")))
             try tiff.Ifd.init(file, .little, tiff.word(file[4..], .little))
         else if (std.mem.startsWith(u8, file, "FUJIFILMCCD-RAW "))
             try tiff.jpegExif(try @import("raf.zig").preview(file)) orelse return error.MissingTag
