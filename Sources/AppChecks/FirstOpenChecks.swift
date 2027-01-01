@@ -162,6 +162,10 @@ private final class Dragged: NSObject, NSDraggingInfo {
         guard all.allSatisfy({ $0.width > 40 && $0.height > 20 && CGRect(origin: .zero, size: size).contains($0) }) else { throw Failure("Outside the window in \(look): \(all)") }
         for (i, a) in all.enumerated() { for b in all[(i + 1)...] where a.insetBy(dx: 0.5, dy: 0.5).intersects(b) { throw Failure("\(a) lies on \(b) in \(look)") } }
     }
+    for (i, look) in [(0, "Dark"), (3, "Glow")] {
+        _ = radios()[i].perform(Selector(("accessibilityPerformPress")))
+        try waitFor("VoiceOver can’t choose \(look)") { saved() == look && chosen() == [look] }
+    }
 
     for (code, text, expected) in [(123, "\u{f702}", "Shell"), (126, "\u{f700}", "Islands"), (123, "\u{f702}", "Dark"), (123, "\u{f702}", "Dark"),
                                    (124, "\u{f703}", "Islands"), (125, "\u{f701}", "Shell"), (124, "\u{f703}", "Glow"), (124, "\u{f703}", "Glow")] as [(UInt16, String, String)] {
@@ -217,9 +221,15 @@ private final class Dragged: NSObject, NSDraggingInfo {
         guard PanelsAsked.names[2 + i].hasPrefix("New Project Lake") else { throw Failure("A folder asks for \(PanelsAsked.names[2 + i])") }
     }
 
-    // The first project ends it, also once that is off the list again.
-    projects.open(root.appending(path: "First page.flowstate"), create: true)
-    try waitFor("No first project") { !projects.opening && projects.library != nil }
-    guard !projects.firstOpen else { throw Failure("The page would ask again after the first project") }
+    // Whoever takes their last project off the list gets the same page without the question.
+    var list = ProjectList(home: home)
+    _ = list.opened(URL(fileURLWithPath: "/Volumes/No such drive/Trip.flowstate"), identity: nil, bookmark: nil)
+    let later = Projects(), emptied = try SpokenView(MainView(projects: later, canvasShade: .constant(Style.canvasShade)), size: size)
+    defer { emptied.close() }
+    try waitFor("No project on the list") { !later.opening && emptied.labels.contains { $0.hasPrefix("Trip") } }
+    later.remove(later.list.records[0])
+    try waitFor("An emptied list shows \(emptied.labels)") {
+        emptied.contains("New Project…") && emptied.contains("Undo") && !emptied.all().contains { emptied.read($0, "accessibilityRole") as? String == "AXRadioButton" }
+    }
     return true
 }

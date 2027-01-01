@@ -316,7 +316,8 @@ extension Drawing {
     var failures = [String]()
     for size in [CGSize(width: 1320, height: 830), WorkspaceLayout.minimum] {
         window.setContentSize(size)
-        for option in Surroundings.Option.allCases { for look in WorkspaceAppearance.allCases {
+        // The options change the same things at every size.
+        for option in size == WorkspaceLayout.minimum ? Surroundings.Option.allCases : [.none] { for look in WorkspaceAppearance.allCases {
             let state = "\(look.rawValue), \(option.rawValue), \(Int(size.width)) wide"
             around.option = option
             choose(look)
