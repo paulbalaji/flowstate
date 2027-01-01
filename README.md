@@ -472,7 +472,7 @@ Versions up to 0.12.0 came out under the MIT licence and keep it.
 
 flowstate includes work by others:
 
-- The RW2, ORF and PEF readers use work from [RawSpeed](https://github.com/darktable-org/rawspeed) under the GNU Lesser General Public License, version 2 or 2.1 or later. The RW2 highlight reserve comes from [LibRaw](https://www.libraw.org/) under version 2.1. [Source and changes](docs/ported.md)
+- The RW2, ORF and PEF readers use work from [RawSpeed](https://github.com/darktable-org/rawspeed) under the GNU Lesser General Public License, version 2 or later for some files and 2.1 or later for others. The RW2 highlight reserve comes from [LibRaw](https://www.libraw.org/) under version 2.1. [Source and changes](docs/ported.md)
 - Colour in clipped highlights is rebuilt with a method adapted from [darktable](https://www.darktable.org/), under the GNU General Public License, version 3 or later. [Source and changes](docs/ported.md)
 - Quantisation tables for JPEG export from [jpegli](https://github.com/google/jpegli), under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
 - Matching, camera fit and seams for panoramas from [OpenCV](https://github.com/opencv/opencv), under the [Apache License 2.0](docs/opencv-LICENSE.txt). [What was adapted](docs/ported.md)
