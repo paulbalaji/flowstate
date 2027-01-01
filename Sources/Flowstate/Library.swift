@@ -1099,9 +1099,11 @@ final class Library {
         if scope == .unavailable { refresh() }
     }
 
-    /// A drag of Noise that can't change the photo without its drive. The monitor only looks after a drag.
+    /// A drag of Noise that can't change the photo without its drive. Nobody saw its value, so it
+    /// goes back as with Escape. The monitor only looks after a drag.
     func losesOriginal(_ photo: Photo) {
-        guard draftMixed, draft?.id == photo.id, !originalOffline else { return }
+        guard let draft, draft.id == photo.id, draft.edits.cameraNoise != active?.edits.cameraNoise, !originalOffline else { return }
+        cancelSlider(holdingKeys: true)
         showOriginalIssues(originalIssues.merging([photo.url: .offline]) { $1 }, complete: false)
     }
 

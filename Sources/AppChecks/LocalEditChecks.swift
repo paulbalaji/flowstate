@@ -681,13 +681,13 @@ private let drawingSize = CGSize(width: 480, height: 320)
 @MainActor func checkNoise(_ root: URL) throws -> Bool {
     let folder = root.appending(path: "Noise")
     let project = try Project.fixture(at: folder)
-    let names = ["first.dng", "away.dng", "print.jpg", "gone.dng", "noisy.dng"]
+    let names = ["first.dng", "away.dng", "print.jpg", "gone.dng", "noisy.dng", "softer.dng"]
     let photos = try names.map { name in
         let url = folder.appending(path: name)
-        let bytes = try name.hasSuffix("jpg") ? plainPicture(768, 512, white: 0.5) : greyDNG(["first.dng": 4000, "away.dng": 5000, "gone.dng": 6000][name] ?? 7000)
+        let bytes = try name.hasSuffix("jpg") ? plainPicture(768, 512, white: 0.5) : greyDNG(["first.dng": 4000, "away.dng": 5000, "gone.dng": 6000, "softer.dng": 8000][name] ?? 7000)
         try bytes.write(to: url)
         var photo = try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
-        if name == "noisy.dng" {
+        if ["noisy.dng", "softer.dng"].contains(name) {
             photo.edits.finishing = photo.edits.finishing ?? FinishingEdits()
             photo.edits.finishing?.luminance = 50
         }
@@ -717,9 +717,11 @@ private let drawingSize = CGSize(width: 480, height: 320)
         let wanted = try bytes(reopened.texture)
         try waitFor("Fit isn't the reopened photo \(when)") { try shown().map { try bytes($0) == wanted } == true }
     }
-    func drag(by x: CGFloat, held: () throws -> Void) throws {
+    func saved(_ photo: Photo) throws -> Edits? { try project.afterSaves().savedPhotos().first { $0.id == photo.id }?.edits }
+    func drag(by x: CGFloat, held: () throws -> Void, down: () throws -> Void = {}) throws {
         let box = window.convertFromScreen(stage.spoken.frame(slider)), from = CGPoint(x: box.midX, y: box.midY)
         try window.send(.leftMouseDown, at: from)
+        try down()
         try window.send(.leftMouseDragged, at: CGPoint(x: from.x + x, y: from.y))
         try held()
         try window.send(.leftMouseUp, at: CGPoint(x: from.x + x, y: from.y))
@@ -743,19 +745,31 @@ private let drawingSize = CGSize(width: 480, height: 320)
     // Without room for the original Noise has to read it again. It's gone by then.
     try result("Closing the original") { await lib.viewer.engine.retainOnly(nil) }
     try FileManager.default.removeItem(at: photos[1].url)
-    try drag(by: 20) {}
+    var held: Edits?
+    try drag(by: 20) { held = lib.draft?.edits }
     try waitFor("Nothing says that Noise is approximate") { lib.engineState?.state == .offline && lib.engineState?.cleaning == true || lib.originalOffline }
     guard lib.active?.edits.cameraNoise.mixed == true, try shown() != nil else { throw Failure("Noise without an original lost the edit or the picture") }
+    guard let held, try saved(photos[1]) == held else { throw Failure("The saved Noise isn't what the slider showed") }
 
-    // Opened with Noise, and nothing without it is in memory. The slider can't change the photo, so it stops.
-    lib.select(photos[4])
-    try waitFor("No RAW with Noise") { lib.viewer.hasEngineFrame(photos[4]) }
-    try FileManager.default.removeItem(at: photos[4].url)
-    try result("Closing the original") {
-        await lib.viewer.trimCaches(keeping: photos[4])
-        await lib.viewer.engine.retainOnly(nil)
+    // Opened with Noise, and nothing without it is in memory. The slider can't change the photo, so nothing is saved.
+    for (photo, distance) in [(photos[4], 20.0), (photos[5], -200)] {
+        lib.select(photo)
+        try waitFor("No RAW with Noise") { lib.viewer.hasEngineFrame(photo) }
+        try result("Closing the original") {
+            await lib.viewer.trimCaches(keeping: photo)
+            await lib.viewer.engine.retainOnly(nil)
+        }
+        let steps = UndoManager()
+        lib.undo = steps
+        try drag(by: distance) {
+            try waitFor("A slider that can't change the photo goes on: \(String(describing: lib.engineState))") { lib.originalOffline }
+            guard lib.draft == nil, try saved(photo) == photo.edits else { throw Failure("Noise nobody has seen was saved during the drag") }
+        } down: {
+            try FileManager.default.removeItem(at: photo.url)
+        }
+        guard lib.active?.edits == photo.edits, try saved(photo) == photo.edits, !steps.canUndo else { throw Failure("Noise nobody has seen was saved after the drag") }
     }
-    try drag(by: 20) { try waitFor("A slider that can't change the photo goes on: \(String(describing: lib.engineState))") { lib.originalOffline } }
+    lib.undo = undo
 
     // Not opened yet and its drive is away: it could be a file that still uses both.
     try FileManager.default.removeItem(at: photos[3].url)
