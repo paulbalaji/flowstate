@@ -154,8 +154,8 @@ extension Checks {
         func basic(_ key: WritableKeyPath<BasicEdits, Double>, _ value: Double) -> (inout Edits) -> Void {
             { $0.basic = BasicEdits(); $0.basic?[keyPath: key] = value }
         }
-        func mask(_ setting: String) -> (inout Edits) -> Void {
-            { $0.masks = MaskRecord(json: #"{"version":1,"masks":[{"id":"sky","edits":{\#(setting)},"components":[{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}]}]}"#) }
+        func mask(_ setting: String, enabled: Bool = true) -> (inout Edits) -> Void {
+            { $0.masks = MaskRecord(json: #"{"version":1,"masks":[{"id":"sky","enabled":\#(enabled),"edits":{\#(setting)},"components":[{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}]}]}"#) }
         }
         func mix(mono: Bool) -> (inout Edits) -> Void {
             { edits in
@@ -317,7 +317,7 @@ extension Checks {
         add(9, raw, "lower Exposure", true) { $0.exposure = -1 }
         add(9, jpeg, "no edits", false)
         add(9, jpeg, "lower Exposure", false) { $0.exposure = -1 }
-        // Only saved by a build between two releases.
+        // 0.16.0
         add(10, raw, "Noise", true, finish([\.luminance: 10]))
         add(10, raw, "Noise in a mask", true, mask(#""noise":30"#))
         add(10, raw, "a mask that could only take Noise away", false, mask(#""noise":-30"#))
@@ -327,6 +327,19 @@ extension Checks {
         add(10, raw, "ISO 12,500 on a Leica Q3", true, q3: 12_500)
         add(10, raw, "ISO 8,000 on a Leica Q3", false, q3: 8_000)
         add(10, jpeg, "Noise", false, finish([\.luminance: 10]))
+        add(10, both, "no sharpening", false)
+        add(10, both, "Edge mask alone", false, finish([\.masking: 50]))
+        add(10, both, "positive sharpening", true, finish([\.sharpen: 1]))
+        add(10, raw, "Noise and sharpening", true, finish([\.luminance: 30, \.sharpen: 50]))
+        add(10, both, "local sharpening", true, mask(#""sharpness":25"#))
+        add(10, both, "disabled sharpening", false, mask(#""sharpness":25"#, enabled: false))
+        var snapshot = finished
+        snapshot.rendering = Rendering(version: 10)
+        var printEdits = Edits()
+        finish([\.sharpen: 25])(&printEdits)
+        snapshot.snapshots = [.init(name: "Print", edits: printEdits)]
+        let listed = try Rendering.changes(snapshot, profile: nil, record: Data(), to: Rendering.current)
+        try expect(listed, "After update includes sharpening saved only in a snapshot")
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")

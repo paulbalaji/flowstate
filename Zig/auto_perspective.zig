@@ -110,7 +110,8 @@ fn consensus(peaks: []const Peak, h: usize, aspect: f64) ?Estimate {
     return best;
 }
 
-fn family(pixels: []const u8, w: usize, h: usize, vertical: bool, edges: []Edge, votes: []u16) ?Estimate {
+// The long straight edges that run roughly along the short way of `w`.
+fn trail(pixels: []const u8, w: usize, h: usize, vertical: bool, edges: []Edge, votes: []u16, peaks: *[24]Peak) []Peak {
     @memset(votes, 0);
     @memset(edges, .{});
     const dx: usize = if (vertical) 1 else h;
@@ -138,7 +139,6 @@ fn family(pixels: []const u8, w: usize, h: usize, vertical: bool, edges: []Edge,
             }
         }
     }
-    var peaks: [24]Peak = undefined;
     var n: usize = 0;
     for (0..48) |_| {
         var top: u16 = 0;
@@ -163,7 +163,30 @@ fn family(pixels: []const u8, w: usize, h: usize, vertical: bool, edges: []Edge,
             if (n == peaks.len) break;
         }
     }
-    return consensus(peaks[0..n], h, number(w) / number(h));
+    return peaks[0..n];
+}
+
+fn family(pixels: []const u8, w: usize, h: usize, vertical: bool, edges: []Edge, votes: []u16) ?Estimate {
+    var peaks: [24]Peak = undefined;
+    return consensus(trail(pixels, w, h, vertical, edges, votes, &peaks), h, number(w) / number(h));
+}
+
+/// Two points in pixels on each long upright edge, for a picture up to 512 px.
+pub fn uprights(allocator: std.mem.Allocator, grey: []const u8, w: usize, h: usize) ![][2][2]f64 {
+    if (@min(w, h) < 64 or @max(w, h) > side) return &.{};
+    const edges = try allocator.alloc(Edge, w * h);
+    defer allocator.free(edges);
+    const votes = try allocator.alloc(u16, bins * stride);
+    defer allocator.free(votes);
+    var peaks: [24]Peak = undefined;
+    const found = trail(grey, w, h, true, edges, votes, &peaks);
+    const lines = try allocator.alloc([2][2]f64, found.len);
+    for (lines, found) |*line, p| {
+        const middle = (p.intercept + 0.5) * number(w) - 0.5;
+        const half = number(h) / 2 - 0.5;
+        line.* = .{ .{ middle - half * p.slope, 0 }, .{ middle + half * p.slope, number(h) - 1 } };
+    }
+    return lines;
 }
 
 pub export fn sg_perspective_auto(grey: [*]const u8, w: usize, h: usize, result: *perspective.Matrix) bool {

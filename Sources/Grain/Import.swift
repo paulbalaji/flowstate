@@ -308,7 +308,7 @@ extension Imaging {
 
     func read(_ input: URL, digest: String?, photographer: String, camera: Bool = false) async throws -> Opened {
         let raw = Self.raw.contains(input.pathExtension.lowercased())
-        let limit = raw ? Self.originalLimit : Int(memory / 4)
+        let limit = raw ? Self.originalLimit(input) : Int(memory / 4)
         let bytes = try await PhotoBudget.reading(input, .bytes(limit)) {
             try Self.readCameraFile(raw ? input : input.resolvingSymlinksInPath(), limit: limit)
         }

@@ -219,6 +219,22 @@ package final class EngineFrame: @unchecked Sendable {
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
     }
 
+    /// A small frame of a panorama, which develops like its first photo.
+    init(joined frame: OpaquePointer, width: Int, height: Int, original: CGSize) throws {
+        var settings = sg_raw_settings()
+        guard sg_raw_as_shot(frame, nil, 0, &settings) == 0 else {
+            sg_raw_release(frame)
+            throw Failure("Could not read this photo’s white balance.")
+        }
+        source = nil
+        noise = CameraNoise()
+        staged = false
+        cleaned = OSAllocatedUnfairLock(uncheckedState: .impossible)
+        repairs = nil
+        originalSize = original
+        (handle, self.width, self.height, asShot) = (frame, width, height, settings)
+    }
+
     deinit {
         dropCleaned()
         sg_raw_release(handle)
@@ -858,7 +874,7 @@ package actor EngineQueue {
         if let match = fits.last(where: { $0.source == photo.renderID && $0.edits == photo.edits }) {
             return match.image
         }
-        guard photo.isRaw || photo.needsCropFit, let stamp = try await Self.stamp(photo) else { return nil }
+        guard photo.isRaw || photo.needsCropFit || (!grid && photo.needsSharpFit), let stamp = try await Self.stamp(photo) else { return nil }
         let image: CGImage
         if photo.isRaw {
             let frame: EngineFrame
@@ -1095,7 +1111,7 @@ package actor EngineQueue {
                     // The canvas may have prepared the same RAW during the read.
                     if let frame = ready() { return (.ready, refine ? source : nil, frame) }
                 } else {
-                    let bytes = try await Imaging.originalBytes(photo, limit: Imaging.originalLimit)
+                    let bytes = try await Imaging.originalBytes(photo, limit: Imaging.originalLimit(photo.url))
                     if let frame = ready() { return (.ready, nil, frame) }
                     // The original on screen before goes first, so there are never two at full size.
                     if retain == .native { retainOnly(photo.digest) }
@@ -1274,11 +1290,9 @@ extension Imaging {
 
     package nonisolated func needsFit(_ photo: Photo, prepared: EngineFrame? = nil, canvas: Bool = false) -> Bool {
         guard photo.edits.masks?.needsOriginal != true, !photo.needsDetails, !photo.pendingBalance else { return false }
-        if photo.needsCropFit { return true }
+        // Only the resting canvas and its histogram need the original for sharpening.
+        if photo.needsCropFit || (canvas && photo.needsSharpFit) { return true }
         guard photo.isRaw else { return false }
-        // Sharpening after reduction misses edges that affect the average even at Fit.
-        // Only the resting canvas and its histogram need the original for this.
-        if canvas, max(photo.width, photo.height) > 2048, (photo.edits.finishing?.sharpen ?? 0) > 0 { return true }
         if let frame = prepared ?? engine.frame(photo) { return frame.needsFit || !frame.holds(photo.edits) }
         return sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0) || photo.format != "RAF" && photo.edits.cameraNoise.mix != nil
     }

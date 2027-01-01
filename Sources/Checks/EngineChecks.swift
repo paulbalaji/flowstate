@@ -78,7 +78,7 @@ extension Checks {
         try expect(!backing.hasSuffix("/ricoh.dng") && held == Data(contentsOf: input), "lens data is read and never mapped")
         let large = folder.appending(path: "large.dng")
         try files.copyItem(at: input, to: large)
-        guard truncate(large.path, 257 << 20) == 0 else { throw Failure("Cannot stretch the DNG") }
+        guard truncate(large.path, off_t(Imaging.originalLimit(large)) + 1) == 0 else { throw Failure("Cannot stretch the DNG") }
         try expect(LensCorrections(large) == .unreadable, "a RAW that is too large to read isn't called offline")
         fields["url"] = input.absoluteString
         fields["digest"] = try SHA256.hash(data: Data(contentsOf: input)).map { String(format: "%02x", $0) }.joined()

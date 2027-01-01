@@ -40,7 +40,7 @@ enum Ordering: String, CaseIterable, Codable {
 
 enum Sheet: String, CaseIterable, Identifiable {
     case ingest, classicImport, export, album, credit, time, rename, statistics, findOriginals
-    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective
+    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective, panorama
     var id: String { rawValue }
 }
 
@@ -902,7 +902,7 @@ final class Library {
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
                 whenOpened = (active.map { [$0] } ?? [], active)
-            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective:
+            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective, .panorama:
                 whenOpened = (selection, active)
             default:
                 whenOpened = ([], nil)
@@ -2848,6 +2848,30 @@ final class Library {
         }
     }
 
+    /// Saves the panorama next to its first photo and adds it to the project.
+    /// Stop leaves neither behind.
+    func merge(_ panorama: Panorama) {
+        guard job == nil else { return }
+        sheet = nil
+        let work = UnfinishedWork(kind: .merging, left: 1, total: PhotoCount(files: 1, pairs: 0))
+        run(wait: "Finish merging first", work: work) { [self] in
+            let generation = jobGeneration, revision = selectionRevision
+            incoming = ([], false)
+            defer { if generation == jobGeneration { incoming = nil } }
+            status = "Merging \(PhotoCount(files: panorama.photos.count, pairs: 0).label)…"
+            let file = try await viewer.merge(panorama, avoiding: Set(photos.map { PathKey($0.url.path) }))
+            defer { if model.find(PathKey(file.path)) == nil { try? FileManager.default.removeItem(at: file) } }
+            try Task.checkCancellation()
+            guard generation == jobGeneration else { return }
+            let batch = try await ImportBatch(engine: worker, destination: nil, photographer: panorama.photos[0].photographer, library: photos)
+            try await addReferences([file], batch: batch) { false }
+            guard generation == jobGeneration, let place = model.find(PathKey(file.path)) else { return }
+            let dated = photos[place].capture == panorama.photos[0].displayCapture
+            if error == nil { status = "Saved \(file.lastPathComponent)" + (dated ? "" : ". Couldn’t update the capture time.") }
+            if revision == selectionRevision, model.find(photos[place].id, visible: true) != nil { select(photos[place]) }
+        }
+    }
+
     func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, listed: [URL]? = nil, known: [URL: ImportedPhotos.Copy] = [:], others: String? = nil,
                 photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil,
                 tracking: URL? = nil) {
@@ -2864,7 +2888,7 @@ final class Library {
         final class Folders { var made = [URL]() }
         let folders = Folders()
         let submitted = sheet == .ingest ? importDraft : nil
-        let work = UnfinishedWork(importing: true, left: files.count, total: PhotoCount(urls: files))
+        let work = UnfinishedWork(kind: .importing, left: files.count, total: PhotoCount(urls: files))
         run(wait: "Finish importing first", work: work, finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"

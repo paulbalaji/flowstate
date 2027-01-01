@@ -63,7 +63,7 @@ On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This ste
 
 ### Other RAW notes
 
-RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet.
+RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet. Large uncompressed, tiled linear DNGs need enough memory to edit and export the full picture.
 
 If a Leica Q3 file has missing, unreadable or conflicting ISO values, flowstate estimates sensitivity from noise and tells you why under **Profile**. On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 
@@ -106,6 +106,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
 - New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. The Colour slider stays visible in Detail even at zero. Reset restores these defaults. On most RAWs **Noise Reduction → Amount** works on the sensor’s own data. The first use reads the original again. Existing photos keep their settings. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
+- **Sharpening** measures noise across the photo, even with Noise Reduction off. It adds less contrast to grainy areas and eases off near the lightest and darkest pixels of an edge. Raise **Edge mask** to sharpen only stronger edges. Film grain comes afterwards.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
 - When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. **Preview out of date** on Projects means the saved picture doesn’t yet show your edits. Grid and the filmstrip mark camera previews until your RAW colours are ready.
@@ -294,6 +295,14 @@ Export counts existing files before you start. If an export fails, the report op
 
 Press ⌘' to make a virtual copy. It shares the original file and has its own edits. In Develop, press ⌘N to save a named snapshot. Choose it in Snapshots to apply it, then use ⌘Z to go back. Removing a photo from the project also removes its copies, snapshots and export records. The original file stays in place. Undo restores everything you removed.
 
+### Merge a panorama
+
+This isn’t in a release yet. Select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row or several, in any order. While flowstate reads the originals, it shows a first look if the previews it has saved are enough for one. Check the finished preview, then click **Merge**. Windows or tiles that all look the same can join in the wrong place.
+
+The panorama is one DNG next to the first photo, named after it with `-Panorama`, and joins the same project. White balance and highlights stay adjustable as in any RAW. It starts without the edits of its photos, but photos you turned by 90° say which way is up. It keeps the capture time that Library shows for the first photo, and of the camera settings only those that all its photos share. The originals don’t change. Undo never deletes the file.
+
+If a photo doesn’t fit the others, or the result would be too large for this Mac, flowstate names the reason before it merges anything. If you selected two panoramas at once, it says which photos belong together. Every photo needs something in its overlap to match, so a photo of nothing but clear sky can’t join. JPEGs and ProRAW photos can’t be joined, and panoramas in the selection stay out. Turn the camera without moving it: branches, railings and other things close by can break where two photos meet if you stepped to the side. Hold it level too, or a long horizon can bow.
+
 ### Find the edit behind an export
 
 Open the project you exported from. Drop a JPEG or TIFF on the window or choose **File → Find Exported Edit…**. A single exact match opens in Develop and shows the export date, even after a rename. If several edits match, flowstate selects the one with the same filename first.
@@ -460,6 +469,7 @@ flowstate includes work by others:
 
 - Colour in clipped highlights is rebuilt with a method adapted from [darktable](https://www.darktable.org/), under the GNU General Public License, version 3 or later. [Source and changes](docs/ported.md)
 - Quantisation tables for JPEG export from [jpegli](https://github.com/google/jpegli), under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
+- Matching, camera fit and seams for panoramas from [OpenCV](https://github.com/opencv/opencv), under the [Apache License 2.0](docs/opencv-LICENSE.txt). [What was adapted](docs/ported.md)
 - Camera colour from [rawtoaces-data](https://github.com/AcademySoftwareFoundation/rawtoaces-data), under the [Apache License 2.0](docs/rawtoaces-LICENSE.txt), and colour-matching functions from the CIE, under CC BY 4.0. [Sources](docs/camera-profiles.md#sources-and-licences)
 
 [Issues](https://github.com/paulbalaji/flowstate/issues)

@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
+- Open larger uncompressed, tiled linear DNGs when memory allows.
+
 ### Changed
 
 - Lamps, sunsets and bright skies keep their colour in RAW photos where one or two of the sensor’s three colours were clipped. Before, those areas turned grey or pink, most visibly with a lower **Exposure** or **Highlights**. Where all three are clipped, the photo stays white at **As Shot**. Another white balance tints it like the area around it.
@@ -18,11 +23,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - At the highest ISOs of the Leica Q3, such as 100,000, yellow and green keep more of their colour, and blacks get darker and less violet. flowstate used to take part of the noise for dead pixels and put brighter ones in their place.
 - Very dark areas at high ISO can get darker once you use Noise Reduction, because noise no longer lifts them.
 - Dark greens can look less strong than before with Noise Reduction. flowstate drew them too strong on some cameras, such as the Canon EOS 90D.
-- Projects move to rendering version 11. **After update** lists RAWs with Noise Reduction or with Noise in a mask, and Leica Q3 photos above ISO 8,000. RAF photos aren’t listed. Your adjustments stay the same.
+- Projects move to rendering version 11. **After update** lists photos with sharpening, including in masks and snapshots. It also lists RAWs other than RAF with Noise Reduction or Noise in a mask, and Leica Q3 photos above ISO 8,000. Your adjustments stay the same.
 - **Detail** and **Contrast** no longer show under Noise Reduction for RAW photos that use the new one. Their values stay in your photos, presets and copied settings.
 - The first time you use Noise on a photo, flowstate reads the original again. If its drive is away, the photo stays on screen and a label says that Noise is approximate or still the earlier one. If the photo can’t follow while you hold the slider, the slider goes back to the last value you saw. A quick release keeps the new value, and the label says **Showing the earlier Noise** until the drive is back.
+- Sharpening brings out less noise in skin, skies and walls and leaves a fainter rim along sharp edges. Photos with sharpening can look different at the same Amount.
 
 ### Fixed
+
+- At Fit, JPEGs, HEICs, PNGs and TIFFs now show sharpening applied before the photo is reduced, as on export.
+- **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
+- The info overlay ends without an empty line on photos that have no camera settings.
+
 
 - Blown lamps, skies and windows no longer turn pink in photos from many Canon EOS cameras at certain ISOs, such as ISO 2,500 on the 5D Mark IV or ISO 100 on the 760D.
 - When yesterday’s photos are still on the card but their drive isn’t connected, **Import** marks them **Offline** and leaves them unticked. Before, copying the card again added them to the project a second time. If the drive is away and the camera leaves out its serial number, Import reads the whole file first, so another photo with the same name and time keeps its tick. So does a photo with an XMP file on the card.

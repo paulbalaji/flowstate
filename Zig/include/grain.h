@@ -25,6 +25,7 @@
 #include "jobs.h"
 #include "lens.h"
 #include "meter.h"
+#include "panorama.h"
 
 #ifdef __cplusplus
 extern "C" {

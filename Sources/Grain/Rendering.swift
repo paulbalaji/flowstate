@@ -2,6 +2,14 @@ import CryptoKit
 import Foundation
 import GrainZig
 
+extension Edits {
+    var sharpens: Bool {
+        if (finishing?.sharpen ?? 0) > 0 { return true }
+        guard let masks, let set = try? MaskSet(masks) else { return false }
+        return withExtendedLifetime(set) { sg_masks_sharpen(set.handle) }
+    }
+}
+
 // Which renderer a photo's edits were made with. Version numbers are saved in
 // projects, so never reuse one.
 package struct Rendering: Codable, Hashable, Sendable {
@@ -54,9 +62,10 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 10, in 0.16.0. Clipped colours are rebuilt on every Bayer mosaic.
         // A project cannot tell offline whether anything in a photo clipped.
         { photo, _ in photo.isRaw && photo.format != "RAF" },
-        // 11, in 0.17.0. Noise works on the mosaic, before the profile.
+        // 11, in 0.17.0. Noise works on the mosaic, before the profile. Sharpening leaves more noise alone.
         // The Leica Q3 cuts noise off at zero at high ISOs, which no longer counts as dead pixels.
         { photo, _ in
+            if photo.edits.sharpens || photo.snapshots?.contains(where: { $0.edits.sharpens }) == true { return true }
             guard photo.isRaw, photo.format != "RAF" else { return false }
             return photo.edits.cameraNoise.mixed || photo.displayCamera == "Leica Q3" && (photo.cameraSettings.iso ?? 0) > 8_000
         }

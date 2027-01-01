@@ -105,11 +105,11 @@ fn ascii(exif: tiff.Ifd, tag: u16) ?[*:0]const u8 {
     return bytes[0 .. count - 1 :0].ptr;
 }
 
-const Camera = struct {
+pub const Camera = struct {
     root: tiff.Ifd,
     exif: tiff.Ifd,
 
-    fn read(file: []const u8) !Camera {
+    pub fn read(file: []const u8) !Camera {
         if (file.len >= 12 and std.mem.eql(u8, file[4..12], "ftypcrx ")) {
             const boxes = try @import("r6_container.zig").parse(file);
             return .{ .root = boxes.cmt1, .exif = boxes.cmt2 };

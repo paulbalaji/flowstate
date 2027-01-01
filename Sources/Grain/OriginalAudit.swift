@@ -136,7 +136,7 @@ package actor OriginalAudit {
             try Task.checkCancellation()
             do {
                 let actual: String
-                if photo.isRaw, key.stamp.size <= Imaging.originalLimit {
+                if photo.isRaw, key.stamp.size <= Imaging.originalLimit(url) {
                     let file = try FolderDiscovery.openLocal(url)
                     defer { try? file.close() }
                     guard try FileStamp(descriptor: file.fileDescriptor) == key.stamp,
