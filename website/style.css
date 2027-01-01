@@ -497,7 +497,7 @@ pre { margin: var(--step) 0 0; font: .8125rem/1.7 ui-monospace, Menlo, monospace
 .release .prose ul { margin-block: var(--step) }
 .release .prose li { position: relative; padding-left: var(--step) }
 .release .prose li::before { content: "•"; position: absolute; left: 0 }
-.release .drag-map + p, .release .timings .times + table { margin-top: var(--block) }
+.release .drag-map + p, .release .times + .times, .release .timings .times + table { margin-top: var(--block) }
 .release details { margin-top: var(--step) }
 main { flex: 1; padding-bottom: var(--gap) }
 footer a { white-space: nowrap }

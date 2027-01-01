@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Finer grain in night photos. Merge a panorama from one row of RAWs or several.">
+  <meta name="description" content="Faster exports while you edit. Finer grain in night photos. Panoramas from RAWs.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2027-01-03T08:18:00Z">
   <meta property="og:url" content="https://flowstate.rocks/blog/0-17-0/">
   <meta property="og:title" content="0.17.0 Release Notes · flowstate">
-  <meta property="og:description" content="Finer grain in night photos. Merge a panorama from one row of RAWs or several.">
+  <meta property="og:description" content="Faster exports while you edit. Finer grain in night photos. Panoramas from RAWs.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/0-17-0/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="flowstate 0.17.0. Finer grain in night photos. Merge a panorama from one row of RAWs or several. In 0.16.0 Noise comes after the profile. In 0.17.0 we clean the sensor readings before demosaicing.">
+  <meta property="og:image:alt" content="flowstate 0.17.0. Faster exports while you edit. Finer grain in night photos. Panoramas from RAWs. In 0.16.0 Noise comes after the profile. In 0.17.0 we clean the sensor readings before demosaicing.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="Finer grain in night photos. Merge a panorama from one row of RAWs or several.">
+  <meta name="twitter:description" content="Faster exports while you edit. Finer grain in night photos. Panoramas from RAWs.">
   <meta name="theme-color" content="#0e0e0e">
   <title>0.17.0 Release Notes · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/0-17-0/">
@@ -42,11 +42,16 @@
       <div>
         <p class="when">3 January 2027</p>
         <h1 id="title">0.17.0 Release Notes</h1>
-        <p class="line">Finer grain in night photos. Merge a panorama from one row of RAWs or several.</p>
+        <p class="line">Faster exports while you edit. Finer grain in night photos. Panoramas from RAWs.</p>
       </div>
       <div>
-        <p>Look at the tomato. At ISO 12,800, the same Noise setting now leaves a finer grain in the red shadow. You can still see the ridges in the little green leaves around the stalk.</p>
-        <p>Export takes longer with Noise on. With it off, you can get a batch of JPEGs sooner, especially if you’re editing another photo at the same time.</p>
+        <!-- times: idle0at16ms -->
+        <p>With Noise off and a 16&nbsp;GB memory limit, exporting 20 RAWs as JPEGs took 2.4 seconds instead of 4.6.</p>
+        <!-- /times -->
+        <!-- times: editAll -->
+        <p>While we moved Exposure on another photo, the same batch finished sooner at all three memory limits. Across the runs at 8, 16 and 48&nbsp;GB, the median fell from 19.5 seconds to 6.3.</p>
+        <!-- /times -->
+        <p>With Noise on, export takes longer. Look at the tomato. At ISO 12,800 the same Noise setting leaves a finer grain in the red shadow. You can still see the ridges in the little green leaves around the stalk.</p>
         <p><strong>Back up your projects first.</strong> 0.16.0 can’t open an updated project. <a href="#update">How to go back</a></p>
         <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.17.0/flowstate-0.17.0.zip">Download 0.17.0</a> <span>Free and open source. <a href="#update">Should you update?</a> See <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.17.0">every change in 0.17.0</a></span></p>
       </div>
@@ -107,6 +112,9 @@
         <p>You’ll find one DNG beside the first photo and in the same project. It starts without the edits from the separate photos. You can still adjust white balance and highlights. Undo leaves the DNG on disk.</p>
         <p>To remove dots, dark specks or a strip along the edge of an earlier panorama, merge the originals again. Opening the existing DNG keeps those pixels.</p>
         <p>Turn the camera in place and keep it level. If you step sideways, nearby objects can break at a join. Leave some detail in each overlap. Clear sky alone gives us nothing to match. <a href="/features/raw/#panorama">Which files can I use?</a></p>
+        <!-- times: solve -->
+        <p>The crop now stays inside the photos, even at the corners. For the three photos below, lining them up and choosing the joins and crop took about the same time, 262 ms against 268 ms in an earlier test build.</p>
+        <!-- /times -->
       </div>
     </section>
 
@@ -177,22 +185,23 @@
     <section class="measured" id="gain" aria-labelledby="gain-title">
       <div>
         <h2 id="gain-title">A shorter wait for JPEGs</h2>
-        <p>With Noise at zero, a batch of RAWs from six cameras took less than half the time to export. The biggest saving came while we dragged Exposure on another photo.</p>
-        <p>These are two preliminary tests on a Mac with 48&nbsp;GB. We set a 16&nbsp;GB limit in software and measured each change separately.</p>
+        <p>With Noise at 0, we exported the same 20 RAWs on their own and while moving Exposure on another photo. With a 16&nbsp;GB limit, flowstate allowed three photos to export at once, up from one. The biggest saving came while we edited. In each run of 0.17.0 the graphics chip finished over 1,200 draws of the other photo before the batch ended.</p>
+        <p>We used an M5 Pro with 48&nbsp;GB of memory running macOS 27. We also set the limits for 16 and 8&nbsp;GB in software. We ran each batch three times in each version, alternating which version went first. The bars show the middle result.</p>
+        <p>We also queued ten JPEGs and kept asking for thumbnails for three seconds. With the same 16&nbsp;GB limit, 0.16.0 finished 80 thumbnails and no JPEGs in that time. Now 75 thumbnails and 4 JPEGs were ready. Both versions went on to finish all ten.</p>
       </div>
       <div>
         <!-- times: gain -->
         <figure class="times bars">
-          <div role="img" aria-label="20 RAWs from six cameras, 4.46 s before and 2.11 s now. 19 RAWs while dragging Exposure, 18.5 s before and 7.30 s now.">
-            <p>20 RAWs from six cameras <strong>2.1x faster</strong></p>
-            <div><span>Before</span><svg class="old" width="22.319%"><rect width="100%" height="100%"/></svg><span>4.46 s</span></div>
-            <div><span>After</span><svg class="new" width="10.565%"><rect width="100%" height="100%"/></svg><span>2.11 s</span></div>
-            <p>19 RAWs while dragging Exposure <strong>2.5x faster</strong></p>
-            <div><span>Before</span><svg class="old" width="92.500%"><rect width="100%" height="100%"/></svg><span>18.5 s</span></div>
-            <div><span>After</span><svg class="new" width="36.500%"><rect width="100%" height="100%"/></svg><span>7.30 s</span></div>
+          <div role="img" aria-label="Export alone, 4.61 s before and 2.37 s now. Dragging Exposure, 19.6 s before and 6.27 s now.">
+            <p>Export alone <strong>1.9x faster</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="23.064%"><rect width="100%" height="100%"/></svg><span>4.61 s</span></div>
+            <div><span>0.17.0</span><svg class="new" width="11.849%"><rect width="100%" height="100%"/></svg><span>2.37 s</span></div>
+            <p>Dragging Exposure <strong>3.1x faster</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="97.818%"><rect width="100%" height="100%"/></svg><span>19.6 s</span></div>
+            <div><span>0.17.0</span><svg class="new" width="31.334%"><rect width="100%" height="100%"/></svg><span>6.27 s</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text x="25.000%" y="100%" dy="1.4em">5</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">10</text><line x1="75.000%" x2="75.000%" y2="100%"/><text x="75.000%" y="100%" dy="1.4em">15</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">20 s</text></svg>
           </div>
-          <figcaption>Shorter is better. Seconds to export full-size JPEGs with Noise at 0 and a 16&nbsp;GB limit. Exposure +0.35. The slider moved on a separate photo.</figcaption>
+          <figcaption>Shorter is better. Seconds until the last of 20 JPEGs from six cameras. 16&nbsp;GB limit. Noise 0, Sharpening 40 and Colour Noise 25.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -201,22 +210,69 @@
     <section class="measured" id="batch" aria-labelledby="batch-title">
       <div>
         <h2 id="batch-title">The cost of cleaning a RAW</h2>
-        <p>We work out colour twice, once from the original readings and once from the cleaned ones. Exporting 20 JPEGs with Noise at 50 took about twice as long.</p>
-        <p>For this test we used only 60&nbsp;MP Leica Q3 RAWs. These figures are preliminary too.</p>
+        <p>With Noise on, we work out colour twice, once from the original readings and once from the cleaned ones. That takes longer. At the 16&nbsp;GB limit, the batch also used more memory because several photos could export at once.</p>
+        <p>For this batch we used 60&nbsp;MP Leica Q3 RAWs, with Noise at 50. As in the first test, we set Sharpening to 40 and Colour to 25.</p>
       </div>
       <div>
         <!-- times: batch -->
         <figure class="times bars">
-          <div role="img" aria-label="48 GB, 4.20 s before and 8.70 s now. 16 GB limit, 6.70 s before and 12.4 s now.">
-            <p>48&nbsp;GB <strong>108% more time</strong></p>
-            <div><span>0.16.0</span><svg class="old" width="28.000%"><rect width="100%" height="100%"/></svg><span>4.20 s</span></div>
-            <div><span>0.17.0</span><svg class="new" width="58.000%"><rect width="100%" height="100%"/></svg><span>8.70 s</span></div>
-            <p>16&nbsp;GB limit <strong>86% more time</strong></p>
-            <div><span>0.16.0</span><svg class="old" width="44.667%"><rect width="100%" height="100%"/></svg><span>6.70 s</span></div>
-            <div><span>0.17.0</span><svg class="new" width="82.667%"><rect width="100%" height="100%"/></svg><span>12.4 s</span></div>
+          <div role="img" aria-label="Noise 50, 48 GB, 4.22 s before and 8.98 s now. Noise 50, 16 GB, 6.83 s before and 8.80 s now. Noise 50, 8 GB, 6.74 s before and 13.0 s now.">
+            <p>Noise 50, 48&nbsp;GB <strong>113% more time</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="28.105%"><rect width="100%" height="100%"/></svg><span>4.22 s</span></div>
+            <div><span>0.17.0</span><svg class="new" width="59.898%"><rect width="100%" height="100%"/></svg><span>8.98 s</span></div>
+            <p>Noise 50, 16&nbsp;GB <strong>29% more time</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="45.511%"><rect width="100%" height="100%"/></svg><span>6.83 s</span></div>
+            <div><span>0.17.0</span><svg class="new" width="58.668%"><rect width="100%" height="100%"/></svg><span>8.80 s</span></div>
+            <p>Noise 50, 8&nbsp;GB <strong>93% more time</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="44.940%"><rect width="100%" height="100%"/></svg><span>6.74 s</span></div>
+            <div><span>0.17.0</span><svg class="new" width="86.405%"><rect width="100%" height="100%"/></svg><span>13.0 s</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">5</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">10</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">15 s</text></svg>
           </div>
-          <figcaption>Shorter is better. Seconds to write 20 full-size JPEGs. Each RAW is 60&nbsp;MP. For the final check we’ll use 17 photos, three of them twice. Noise 50 and Sharpening 40.</figcaption>
+          <figcaption>Shorter is better. Seconds for 20 full-size JPEGs. 17 different Q3 RAWs, three of them twice. Sharpening 40 and Colour Noise 25.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+    </section>
+
+    <section class="measured" id="work" aria-labelledby="work-title">
+      <div>
+        <h2 id="work-title">Processor time and memory</h2>
+        <p>These are the same three batches at the 16&nbsp;GB limit. Processor time adds up the work across all the cores. If two cores work together for a second, that counts as two seconds.</p>
+        <p>We measured the most memory flowstate used at any point, including opening the photos and the work on the graphics chip.</p>
+      </div>
+      <div>
+        <!-- times: cpu -->
+        <figure class="times bars">
+          <div role="img" aria-label="Mixed RAWs, Noise 0, 11.8 s before and 12.5 s now. While editing, 19.6 s before and 15.2 s now. Q3 RAWs, Noise 50, 16.8 s before and 28.4 s now.">
+            <p>Mixed RAWs, Noise 0 <strong>6% more</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="29.554%"><rect width="100%" height="100%"/></svg><span>11.8 s</span></div>
+            <div><span>0.17.0</span><svg class="new" width="31.356%"><rect width="100%" height="100%"/></svg><span>12.5 s</span></div>
+            <p>While editing <strong>22% less</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="49.042%"><rect width="100%" height="100%"/></svg><span>19.6 s</span></div>
+            <div><span>0.17.0</span><svg class="new" width="38.110%"><rect width="100%" height="100%"/></svg><span>15.2 s</span></div>
+            <p>Q3 RAWs, Noise 50 <strong>70% more</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="42.028%"><rect width="100%" height="100%"/></svg><span>16.8 s</span></div>
+            <div><span>0.17.0</span><svg class="new" width="71.051%"><rect width="100%" height="100%"/></svg><span>28.4 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">20</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">40 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Processor seconds summed over all cores, including edits. 20 photos, 16&nbsp;GB limit.</figcaption>
+        </figure>
+        <!-- /times -->
+        <!-- times: memory -->
+        <figure class="times bars">
+          <div role="img" aria-label="Mixed RAWs, Noise 0, 731 MB before and 1,372 MB now. More photos can export at once. While editing, 1,267 MB before and 1,280 MB now. Q3 RAWs, Noise 50, 643 MB before and 1,311 MB now. Several photos and their cleaned copies can be in memory together.">
+            <p>Mixed RAWs, Noise 0 <strong>88% more</strong><span>More photos can export at once</span></p>
+            <div><span>0.16.0</span><svg class="old" width="36.536%"><rect width="100%" height="100%"/></svg><span>731 MB</span></div>
+            <div><span>0.17.0</span><svg class="new" width="68.578%"><rect width="100%" height="100%"/></svg><span>1,372 MB</span></div>
+            <p>While editing <strong>level</strong></p>
+            <div><span>0.16.0</span><svg class="old" width="63.364%"><rect width="100%" height="100%"/></svg><span>1,267 MB</span></div>
+            <div><span>0.17.0</span><svg class="new" width="63.997%"><rect width="100%" height="100%"/></svg><span>1,280 MB</span></div>
+            <p>Q3 RAWs, Noise 50 <strong>104% more</strong><span>Several photos and their cleaned copies can be in memory together</span></p>
+            <div><span>0.16.0</span><svg class="old" width="32.154%"><rect width="100%" height="100%"/></svg><span>643 MB</span></div>
+            <div><span>0.17.0</span><svg class="new" width="65.548%"><rect width="100%" height="100%"/></svg><span>1,311 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">1,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">2,000 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. Peak physical footprint in MB for the whole process. 20 photos, 16&nbsp;GB limit.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -225,38 +281,36 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">One 60&nbsp;MP RAW</h2>
-        <p>At Fit, the first change to Noise reads the original again. Further changes reuse the cleaned picture.</p>
-        <!-- times: heldColour -->
-        <p>With Noise at 50, dragging Colour on a Leica Q3 RAW is slower. The median time to draw each change went from 21.0 ms to 45.0 ms.</p>
+        <p>We tried the same Leica Q3 photo at ISO 100,000. Even with Noise off, opening it and exporting it on its own took longer.</p>
+        <!-- times: open -->
+        <p>Opening the photo at Fit took 295 ms, up from 198 ms.</p>
         <!-- /times -->
-        <p>We call differences under 5% level. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.17.0.json">Measurements and method</a></p>
+        <p>The first change to Noise reads the original again. Later changes reuse the cleaned picture.</p>
+        <!-- times: first -->
+        <p>Moving Noise from 0 to 40 at Fit took 506 ms, up from 4.78 ms.</p>
+        <!-- /times -->
+        <p>Once you’re dragging, most changes to Noise draw quickly. Moving Colour with Noise at 50 is slower because we also have to work out the colour of the cleaned picture.</p>
+        <p>For each slider we left out the first step of each drag. The 95th percentile is the time in which at least 95% of the remaining draws finished.</p>
+        <p>A draw ends when the graphics chip finishes, before the picture reaches the screen. We sampled memory during 24 changes to Noise. For each export setting we wrote eight groups of three JPEGs from the same photo.</p>
+        <p>The small numbers under each median show the shortest and longest measurements. We call differences under 5% level. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.17.0.json">Measurements and method</a></p>
       </div>
       <div>
-        <!-- times: first -->
-        <p>The first change took about 420 ms per photo, up from 4.0 ms.</p>
-        <!-- /times -->
-        <!-- times: memory -->
-        <figure class="times bars">
-          <div role="img" aria-label="First change to Noise, 518 MB before and 828 MB now. Holds the cleaned picture too.">
-            <p>First change to Noise <strong>60% more</strong><span>Holds the cleaned picture too</span></p>
-            <div><span>0.16.0</span><svg class="old" width="51.800%"><rect width="100%" height="100%"/></svg><span>518 MB</span></div>
-            <div><span>0.17.0</span><svg class="new" width="82.800%"><rect width="100%" height="100%"/></svg><span>828 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text class="between" x="25.000%" y="100%" dy="1.4em">250</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">500</text><line x1="75.000%" x2="75.000%" y2="100%"/><text class="between" x="75.000%" y="100%" dy="1.4em">750</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">1,000 MB</text></svg>
-          </div>
-          <figcaption>Shorter is better. Peak physical footprint at Fit in MB. One 60&nbsp;MP RAW.</figcaption>
-        </figure>
-        <!-- /times -->
         <!-- times: table -->
         <table>
           <thead><tr><td></td><th scope="col">0.16.0</th><th scope="col">0.17.0</th><th scope="col">Change</th></tr></thead>
           <tbody>
-            <tr><th scope="rowgroup" colspan="4">One JPEG, 48&nbsp;GB</th></tr>
-            <tr><th scope="row">Noise 0<span>Sharpening 40</span></th><td>326 ms</td><td>328 ms</td><td>level</td></tr>
-            <tr><th scope="row">Noise 50<span>Sharpening 40</span></th><td>340 ms</td><td>629 ms</td><td>85% more time</td></tr>
+            <tr><th scope="rowgroup" colspan="4">Q3, 48&nbsp;GB, medians</th></tr>
+            <tr><th scope="row">Noise 0<span>Three JPEGs per run, eight pairs</span></th><td>370 ms<small>351 ms<br>386 ms</small></td><td>462 ms<small>449 ms<br>477 ms</small></td><td>25% more time</td></tr>
+            <tr><th scope="row">Noise 50<span>Three JPEGs per run, eight pairs</span></th><td>383 ms<small>371 ms<br>395 ms</small></td><td>881 ms<small>862 ms<br>896 ms</small></td><td>131% more time</td></tr>
+            <tr><th scope="row">First change, peak</th><td>517 MB<small>517 MB<br>518 MB</small></td><td>903 MB<small>902 MB<br>904 MB</small></td><td>75% more</td></tr>
+            <tr><th scope="row">Open at Fit<span>First canvas and draw after import</span></th><td>198 ms<small>182 ms<br>212 ms</small></td><td>295 ms<small>282 ms<br>308 ms</small></td><td>49% more time</td></tr>
+            <tr><th scope="row">Dragging Noise, peak</th><td>583 MB<small>561 MB<br>583 MB</small></td><td>878 MB<small>877 MB<br>898 MB</small></td><td>51% more</td></tr>
           </tbody>
           <tbody>
-            <tr><th scope="rowgroup" colspan="4">Dragging Colour at Fit, 48&nbsp;GB</th></tr>
-            <tr><th scope="row">Colour with Noise 50<span>Median per draw on a 60&nbsp;MP Leica Q3 RAW</span></th><td>21.0 ms</td><td>45.0 ms</td><td>115% more time</td></tr>
+            <tr><th scope="rowgroup" colspan="4">Q3 at Fit, 48&nbsp;GB, 95th percentile</th></tr>
+            <tr><th scope="row">Noise amount<span>Five draws per drag, ten drags</span></th><td>4.1 ms</td><td>6.5 ms</td><td>59% more time</td></tr>
+            <tr><th scope="row">Noise in a mask<span>Five draws per drag, ten drags</span></th><td>3.1 ms</td><td>5.9 ms</td><td>91% more time</td></tr>
+            <tr><th scope="row">Colour with Noise at 50<span>Five draws per drag, ten drags</span></th><td>21.7 ms</td><td>47.5 ms</td><td>119% more time</td></tr>
           </tbody>
         </table>
         <!-- /times -->
