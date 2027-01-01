@@ -735,7 +735,8 @@ pub fn bayerColour(pixels: []Camera, w: usize, sensor: @import("bayer_colour.zig
 }
 
 /// Read the light of a frame, green up to `most`.
-pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale, width: usize, most: u32) !tone.Meter {
+/// Keep this plan off the stack while the Bayer colour plan is in use.
+pub noinline fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale, width: usize, most: u32) !tone.Meter {
     const cols = width / 8;
     const rows = source.len / width / 8;
     if (cols * rows == 0) return .{};
