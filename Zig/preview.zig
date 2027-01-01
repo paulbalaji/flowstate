@@ -712,9 +712,11 @@ pub export fn sg_export_rgb(source: [*]const u8, count: usize, tiff: bool, displ
     return dst.ptr;
 }
 
+// Keep this plan and meterCamera’s plan in separate stack frames. RAW
+// preparation calls them in sequence and each needs about 70 KB.
 // Keep two strips so that every neighbourhood still reads the original
 // rows. Copy strip N only after N+1 has finished reading its last two rows.
-pub fn bayerColour(pixels: []Camera, w: usize, sensor: @import("bayer_colour.zig").Sensor) !void {
+pub noinline fn bayerColour(pixels: []Camera, w: usize, sensor: @import("bayer_colour.zig").Sensor) !void {
     var plan = Plan{ .overwrites_source = true };
     const h = pixels.len / w;
     // Each thread writes four rows. Only the last of the 32 strips may end early.
@@ -738,7 +740,7 @@ pub fn bayerColour(pixels: []Camera, w: usize, sensor: @import("bayer_colour.zig
 }
 
 /// Read the light of a frame, green up to `most`.
-pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale, width: usize, most: u32) !tone.Meter {
+pub noinline fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale, width: usize, most: u32) !tone.Meter {
     const cols = width / 8;
     const rows = source.len / width / 8;
     if (cols * rows == 0) return .{};
