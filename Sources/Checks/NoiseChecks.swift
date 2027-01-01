@@ -8,6 +8,63 @@ import GrainZig
 // each keep something made from that frame. After every step what they show has to
 // be what a viewer that never saw another step shows.
 extension Checks {
+    /// Light is metered in cells of 8 pixels, cleaning needs 40 and noise is measured in patches of 34. A crop or
+    /// a small file can have less. So every edge up to 40 is held, left alone and exported once, and no two may differ.
+    static func smallNoiseChecks(_ root: URL) async throws {
+        struct Small { let width, height: Int; let cropped, known: Bool }
+        var sizes = [Small]()
+        for edge in 1...40 {
+            for (width, height) in [(edge, 97), (97, edge), (edge, edge)] { for cropped in [false, true] { for known in [false, true] {
+                sizes.append(Small(width: width, height: height, cropped: cropped, known: known))
+            } } }
+            // Fit makes these smaller.
+            for (width, height) in [(edge, 2999), (2999, edge)] { sizes.append(Small(width: width, height: height, cropped: false, known: false)) }
+        }
+        let all = sizes, lanes = 8
+        @Sendable func off(_ a: [UInt8], _ b: [UInt8]) -> Int { a.count == b.count ? zip(a, b).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) } : 255 }
+        let wrong = try await withThrowingTaskGroup(of: [String].self) { group in
+            for lane in 0..<lanes { group.addTask {
+                let files = FileManager.default, folder = root.appending(path: "Small \(lane)"), previews = folder.appending(path: "Previews")
+                try files.createDirectory(at: previews, withIntermediateDirectories: true)
+                let app = Imaging(previews: previews)
+                var wrong = [String]()
+                for i in stride(from: lane, to: all.count, by: lanes) {
+                    let size = all[i], name = "\(size.width) x \(size.height)\(size.cropped ? " of a larger sensor" : "")\(size.known ? " with a noise profile" : "")"
+                    let url = folder.appending(path: "\(i).dng")
+                    try syntheticDNG(model: "Small", at: url, width: size.cropped ? 768 : size.width, height: size.cropped ? 512 : size.height,
+                                     crop: size.cropped ? (size.width, size.height) : nil, noise: size.known ? (1e-4, 1e-6) : nil, grain: 600)
+                    guard var photo = try? await app.ingest(url) else {
+                        // No camera leaves a single row or column.
+                        if size.cropped || min(size.width, size.height) > 1 { wrong.append("\(name) doesn't open") }
+                        continue
+                    }
+                    photo.edits.finishing = photo.edits.finishing ?? FinishingEdits()
+                    func drag(_ noise: Double, _ chroma: Double) async throws -> CanvasFrame {
+                        photo.edits.finishing?.luminance = noise
+                        photo.edits.finishing?.chroma = chroma
+                        return try await app.canvas(photo, revision: 0, scrubbing: true)
+                    }
+                    _ = try await drag(50, 25)
+                    let first = try await pixels(drag(50, 45)), held = try await drag(80, 70)
+                    let rest = try await app.canvas(photo, revision: 0)
+                    let settled = try await pixels(app.settledCanvas(photo, over: rest, main: true) ?? rest)
+                    let moved = off(try await pixels(held), settled)
+                    // Hard edges in Fit of a longer photo move after any drag, without Noise too.
+                    if max(size.width, size.height) < 2048, moved > 3 { wrong.append("\(name) moves by \(moved) after a drag") }
+                    if size.cropped, first == settled { wrong.append("\(name) never changes") }
+                    let file = try await app.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: Imaging.proPhotoSpace() ?? Imaging.rgb).image
+                    let exported = off(try await pixels(CanvasFrame(renderer: held.renderer, context: held.context, image: CIImage(cgImage: file))), settled)
+                    if exported > 1 { wrong.append("\(name) is off by \(exported) in the file") }
+                    await app.engine.retainOnly(nil)
+                    try files.removeItem(at: url)
+                }
+                return wrong
+            } }
+            return try await group.reduce(into: []) { $0 += $1 }
+        }
+        try expect(wrong.isEmpty, "all \(all.count) photos with an edge from 1 to 40 pixels look the same held, at rest and exported with Noise\(wrong.isEmpty ? "" : ": \(wrong.count) don't, like " + wrong.prefix(5).joined(separator: ", "))")
+    }
+
     static func cameraNoiseChecks(_ root: URL) async throws {
         let files = FileManager.default, folder = root.appending(path: "Noise " + UUID().uuidString)
         let drive = folder.appending(path: "Drive"), source = drive.appending(path: "noise.dng")

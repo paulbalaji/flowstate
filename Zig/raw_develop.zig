@@ -848,9 +848,8 @@ pub export fn sg_raw_reduce_stages(src: *const Prepared, w: usize, h: usize, mix
     const clean = mix.clean orelse return 2;
     if (src.source != null) return 2;
     if (!mix.valid()) return 8;
-    if (comptime @import("builtin").os.tag == .macos) {
-        if (!@import("builtin").is_test or clean.colour.buffer != null) return reduce(src, w, h, out, false, mix.filter(src), clean);
-    }
+    // A photo with an edge under 8 pixels is never metered, so it has no buffers.
+    if (src.colour.buffer != null and clean.colour.buffer != null) return reduce(src, w, h, out, false, mix.filter(src), clean);
     var frames: [3]?*Prepared = @splat(null);
     defer for (frames) |frame| sg_raw_release(frame);
     var status = colourReduce(src, w, h, mix.settings(), &frames[0]);

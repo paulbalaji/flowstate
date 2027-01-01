@@ -264,9 +264,11 @@ const Patch = struct {
     fn line(patches: []Patch, clipped: bool) ?[2]f64 {
         const bands = 12;
         if (patches.len < 8 * bands) return null;
+        std.debug.assert(patches.len <= Patches.most);
         std.mem.sortUnstable(Patch, patches, {}, bySignal);
         var a: f64 = 0;
-        var ratios: [512]f64 = undefined;
+        // Room for a whole band, even with all colours of a photo together.
+        var ratios: [std.math.divCeil(usize, Patches.most, bands) catch unreachable]f64 = undefined;
         // Start from read noise alone. Starting from a straight line
         // could settle on none, which no clip can contradict.
         const sample = ratios[0..@min(512, patches.len)];
@@ -419,6 +421,8 @@ pub fn forCleaning(m: Mosaic, body: Body, iso: u32, known: ?Model) !Model {
 /// Plain parts of a mosaic, one colour after the other.
 const Patches = struct {
     const grid = 48;
+    /// Red and blue, and green twice.
+    const most = 4 * grid * grid;
     const allocator = std.heap.c_allocator;
     // 150 KB, too much for the stack of a worker.
     all: []Patch = &.{},
@@ -447,7 +451,7 @@ const Patches = struct {
         const black = m.black;
         const white = m.white;
         if (w < 64 or h < 64 or white <= black) return self;
-        self.all = try allocator.alloc(Patch, 4 * grid * grid);
+        self.all = try allocator.alloc(Patch, most);
         const scale = 1 / @as(f64, @floatFromInt(white - black));
         var below: usize = 0;
         var level: usize = 0;
@@ -630,6 +634,18 @@ test "cleaning always finds a noise model, from the mosaic first and then from t
     @memset(raw, 15000);
     const common = try forCleaning(plain, .raf, 6400, null);
     try std.testing.expectApproxEqRel(1e-3, common.a[0], 1e-9);
+    // One colour at black, far up or blown all over the photo, and every
+    // patch of the other two plain. At any size the grid is the same.
+    for (0..3) |colour| for ([_]u16{ 512, 14000, 15000 }) |code| {
+        for (raw, 0..) |*v, i| {
+            const signal = 0.02 + 0.6 * @as(f64, @floatFromInt(i % w)) / w;
+            const noise = gen.random().floatNorm(f64) * @sqrt(truth.variance(@splat(signal))[0]);
+            v.* = if (i % w % 2 + i / w % 2 == colour) code else @intFromFloat(@round(512 + 14488 * (signal + noise)));
+        }
+        try std.testing.expectEqual(null, try estimateMosaic(plain));
+        const rest = try forCleaning(plain, .raf, 200, null);
+        try std.testing.expectApproxEqRel(truth.variance(@splat(0.3))[0], rest.variance(@splat(0.3))[0], 0.05);
+    };
 }
 
 test "a mosaic gives back its shot and read noise across eight stops, beside texture and clipped lamps" {
