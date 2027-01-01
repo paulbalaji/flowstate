@@ -453,14 +453,24 @@ import SQLite3
 
     enum LocateEdit { case cancel, source, recipient, syncLater, typing }
 
-    func locateDuring(_ edit: LocateEdit) throws -> Bool {
-        let folder = root.appending(path: "Locate \(edit)")
+    func locateDuring(_ edit: LocateEdit, raw: Bool = false, junk: Bool = false) throws -> Bool {
+        let ext = raw ? "dng" : "jpg"
+        let folder = root.appending(path: "Locate \(edit) \(ext) \(junk)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let photos = try ["A", "B", "C"].map { name in
+            if raw && name == "A" {
+                let url = folder.appending(path: "A.dng"), bytes = try greyDNG(4000)
+                try bytes.write(to: url)
+                return try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
+            }
             let url = folder.appending(path: "\(name).jpg"), bytes = try jpeg(1) + Data(name.utf8)
             try bytes.write(to: url)
             return try workspacePhoto(url, bytes: bytes, width: 480, height: 320)
         }
+        let photo = photos[0], file = folder.appending(path: "Moved.\(ext)")
+        try FileManager.default.moveItem(at: photo.url, to: file)
+        let replacement = try junk ? Data([1, 2, 3]) : raw ? greyDNG(8000) : jpeg(6)
+        try replacement.write(to: photo.url)
         let project = try Project.fixture(at: folder.appending(path: "Catalogue"))
         try project.save(photos)
         let lib = try Library(project: project), undo = UndoManager()
@@ -491,12 +501,14 @@ import SQLite3
                 throw Failure("No pending turn on the intended photo")
             }
         }
-        let photo = photos[0], file = photo.url.deletingLastPathComponent().appending(path: "Moved.jpg")
-        try FileManager.default.moveItem(at: photo.url, to: file)
-        try jpeg(1).write(to: photo.url)
         if edit == .source || edit == .recipient {
             // A late Develop read sees the replacement before Locate finishes.
             try run {
+                if raw {
+                    guard try await lib.viewer.prepareEngine(photo) == .failed(Failure.changedOriginal.localizedDescription)
+                    else { throw Failure("The RAW preview missed the replacement") }
+                    return
+                }
                 do { _ = try await lib.viewer.load(photo, edge: 2048, geometryOnly: true) }
                 catch where error.localizedDescription == Failure.changedOriginal.localizedDescription { return }
                 throw Failure("The preview accepted the replacement")
@@ -523,6 +535,11 @@ import SQLite3
             let turns = try lib.project.afterSaves().savedPhotos().map(\.edits.turns)
             guard turns == [1, 1, 0] else { throw Failure("Unexpected synced turns \(turns)") }
             guard !lib.cropTool else { throw Failure("Locate left Crop open after saving both turns") }
+            let moved = lib.photos[0]
+            guard moved.url == file, lib.viewer.canEdit(moved, issue: lib.issue(for: moved)) else {
+                throw Failure("Locate left the new original uneditable")
+            }
+            try run { _ = try await lib.viewer.load(moved, edge: 2048, geometryOnly: true) }
             undo.undo()
         } else {
             guard lib.cropTool, lib.cropEdits.turns == 1 else { throw Failure("Locate interrupted the other crop") }
@@ -535,9 +552,26 @@ import SQLite3
         return true
     }
 
-    func locateDuringEdit(crop: Bool) throws -> Bool {
+    func locateDuringEdit(crop: Bool, raw: Bool = false) throws -> Bool {
         let tool = crop ? "Crop" : "Exposure"
-        let (lib, photo) = try legacy("Locate during \(tool)")
+        let file = root.appending(path: "Located \(tool)." + (raw ? "dng" : "jpg"))
+        let lib: Library, photo: Photo
+        if raw {
+            let old = root.appending(path: "Held \(tool).dng"), bytes = try greyDNG(5000)
+            try bytes.write(to: file)
+            try greyDNG(8000).write(to: old)
+            var pending = try workspacePhoto(old, bytes: bytes, width: 768, height: 512)
+            pending.edits.warmth = 200
+            var copy = pending
+            copy.virtualCopy = "Proof"
+            let project = try Project.fixture(at: root.appending(path: "Held \(tool)"))
+            try project.save([pending, copy])
+            lib = try Library(project: project)
+            photo = lib.photos[0]
+            guard photo.pendingBalance else { throw Failure("Expected a pending RAW balance") }
+        } else {
+            (lib, photo) = try legacy("Locate during \(tool)")
+        }
         lib.select(photo)
         let stage = try Stage(lib), undo = UndoManager()
         defer { stage.close() }
@@ -562,9 +596,15 @@ import SQLite3
             expected = draft.edits
         }
 
-        let file = root.appending(path: "Located \(tool).jpg")
-        try FileManager.default.moveItem(at: photo.url, to: file)
-        try jpeg(1).write(to: photo.url)
+        if raw {
+            try run {
+                guard try await lib.viewer.prepareEngine(photo) == .failed(Failure.changedOriginal.localizedDescription)
+                else { throw Failure("Expected the old RAW path to fail") }
+            }
+        } else {
+            try FileManager.default.moveItem(at: photo.url, to: file)
+            try jpeg(1).write(to: photo.url)
+        }
         let family = try lib.project.relinkForCheck(photo, to: file)
         lib.applyRelinks([photo.url: family])
         guard !lib.cropTool else { throw Failure("Cancel is still offered for a saved crop") }
