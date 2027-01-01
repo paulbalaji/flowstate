@@ -374,7 +374,7 @@ package actor EngineQueue {
         // The reduced frame as decoded, and its latest repairs.
         var frames = [(digest: String, frame: EngineFrame, repaired: EngineFrame?)]()
         var failures = [String: String]()
-        var failedReads = [URL: (digest: String, stamp: FileStamp, retried: Bool)]()
+        var mismatches = [URL: (digest: String, stamp: FileStamp)]()
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
@@ -584,14 +584,7 @@ package actor EngineQueue {
         let digest = PreviewKey.hex(SHA256.hash(data: raw))
         try Task.checkCancellation()
         guard photo.matchesAcceptedBytes(raw, hash: digest) else {
-            if let stamp {
-                cache.withLock {
-                    let previous = $0.failedReads[photo.url]
-                    if previous?.stamp != stamp || previous?.digest != photo.digest {
-                        $0.failedReads[photo.url] = (photo.digest, stamp, false)
-                    }
-                }
-            }
+            if let stamp { cache.withLock { $0.mismatches[photo.url] = (photo.digest, stamp) } }
             throw Failure.changedOriginal
         }
         checked(photo.url)
@@ -601,7 +594,7 @@ package actor EngineQueue {
     // A folder event alone (for instance a new sidecar) leaves the same refusal in place.
     package nonisolated func checked(_ url: URL, unless stamp: FileStamp? = nil) {
         cache.withLock {
-            if let failed = $0.failedReads[url], failed.stamp != stamp { $0.failedReads[url] = nil }
+            if let failed = $0.mismatches[url], failed.stamp != stamp { $0.mismatches[url] = nil }
         }
     }
 
@@ -752,16 +745,8 @@ package actor EngineQueue {
     }
 
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
-    // Only an actual read spends the one retry shared by Grid, filmstrip and Develop.
-    nonisolated func readFailure(_ photo: Photo, retrying stamp: FileStamp? = nil) -> String? {
-        let refused = cache.withLock { cache in
-            guard let failed = cache.failedReads[photo.url], failed.digest == photo.digest else { return false }
-            guard let stamp else { return true }
-            guard failed.stamp == stamp else { cache.failedReads[photo.url] = nil; return false }
-            cache.failedReads[photo.url]?.retried = true
-            return failed.retried
-        }
-        return refused ? Failure.changedOriginal.localizedDescription : nil
+    nonisolated func readFailure(_ photo: Photo) -> String? {
+        cache.withLock { $0.mismatches[photo.url]?.digest == photo.digest } ? Failure.changedOriginal.localizedDescription : nil
     }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
@@ -837,7 +822,8 @@ package actor EngineQueue {
         if frame(photo) != nil { return (.ready, nil) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
         guard let stamp = try await Self.stamp(photo) else { return (.offline, nil) }
-        if let reason = readFailure(photo, retrying: stamp) { return (.failed(reason), nil) }
+        checked(photo.url, unless: stamp)
+        if let reason = readFailure(photo) { return (.failed(reason), nil) }
         var verified = false
         do {
             let full: EngineFrame?
@@ -903,7 +889,7 @@ package actor EngineQueue {
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
                 cache.failures[photo.digest] = nil
-                cache.failedReads[photo.url] = nil
+                cache.mismatches[photo.url] = nil
                 if cache.frames.count == Self.limit { cache.frames.removeFirst() }
                 cache.frames.append((photo.digest, frame, nil))
             }

@@ -974,11 +974,13 @@ final class Library {
             exportedFolder = nil
             reportedMissing = []
             settingsNotice = nil
+            skippedEdit = false
             statusIsAboutEdit = editing
             if !editing { otherStatus = status }
         }
     }
     /// Undo and Redo take back what such a message says, so it goes with them. Anything else on the line stays.
+    @ObservationIgnored private var skippedEdit = false
     @ObservationIgnored private var statusIsAboutEdit = false
     @ObservationIgnored private var otherStatus = "Ready"
     @ObservationIgnored private var editing = false
@@ -1718,6 +1720,7 @@ final class Library {
         if !parts.isEmpty {
             if !reconnecting.isEmpty { edited() }
             status = parts.joined(separator: " ")
+            skippedEdit = message.isEmpty && count.files > 0
         }
     }
 
@@ -2273,6 +2276,7 @@ final class Library {
             burstOffer = nil
             let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
             try save(changed)
+            if editsOnly && skippedEdit { unsay(status) }
             if let inverse {
                 let pending = changed.contains(where: \.needsDetails) ? inverse : nil
                 if let pending { pendingUndo.add(pending) }

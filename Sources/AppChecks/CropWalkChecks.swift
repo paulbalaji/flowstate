@@ -482,15 +482,9 @@ import os
         let stage = try Stage(lib)
         defer { stage.close() }
         try stage.key(2, "d")
-        try waitFor("No Exposure") { stage.spoken.frame("Exposure").width > 0 }
-        let box = stage.window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
-        let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
-        let to = CGPoint(x: from.x + 42, y: from.y)
-        try stage.window.send(.leftMouseDown, at: from)
-        try stage.window.send(.leftMouseDragged, at: to)
-        try stage.window.send(.leftMouseUp, at: to)
+        try dragExposure(stage)
         let saved = try project.afterSaves().savedPhotos().first?.edits.exposure
-        guard grid == 2, develop == 2, !editable, saved == 0, lib.status.contains("Skipped") else {
+        guard grid == 1, develop == 1, !editable, saved == 0, lib.status.contains("Skipped") else {
             throw Failure("Grid read \(grid), Develop \(develop), editable \(editable), Exposure \(saved ?? -10), \(lib.status)")
         }
         try bytes.write(to: url, options: .atomic)
@@ -498,27 +492,55 @@ import os
             guard try await lib.viewer.prepareEngine(photo) == .ready, lib.viewer.canEdit(photo, issue: nil)
             else { throw Failure("The original came back but the refusal stayed") }
         }
+        try waitFor("RAW not restored") { lib.issue(for: photo) == nil && !lib.checkingOriginals }
+        try dragExposure(stage)
+        guard try project.savedPhotos()[0].edits.exposure != 0 else { throw Failure("No Exposure after recovery") }
+        guard !lib.status.contains("Skipped") else { throw Failure("Saved Exposure still says \(lib.status)") }
         return true
     }
 
-    func interruptedRAW() throws -> Bool {
-        let url = root.appending(path: "Interrupted.dng"), bytes = try greyDNG(4000)
+    private func dragExposure(_ stage: Stage) throws {
+        stage.window.passDoubleClickTime()
+        try waitFor("No Exposure") { stage.spoken.frame("Exposure").width > 0 }
+        let box = stage.window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+        let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+        let to = CGPoint(x: from.x + 42, y: from.y)
+        try stage.window.send(.leftMouseDown, at: from)
+        try stage.window.send(.leftMouseDragged, at: to)
+        try stage.window.send(.leftMouseUp, at: to)
+    }
+
+    func interruptedRAW(cancelRetry: Bool) throws -> Bool {
+        let folder = root.appending(path: cancelRetry ? "Cancelled" : "Interrupted")
+        let project = try Project.fixture(at: folder)
+        let url = folder.appending(path: "Card.dng"), bytes = try greyDNG(4000)
         let photo = try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
         try bytes.write(to: url)
-        let viewer = Imaging(previews: root), previous = PhotoBudget.transferred
+        try project.save([photo])
+        let lib = try Library(project: project), previous = PhotoBudget.transferred
         defer { PhotoBudget.transferred = previous }
         PhotoBudget.transferred = { _ in
             let done = DispatchSemaphore(value: 0)
-            Task { await PhotoBudget.unmounted(url.deletingLastPathComponent()); done.signal() }
+            Task { await PhotoBudget.unmounted(folder); done.signal() }
             _ = done.wait(timeout: .now() + 5)
         }
         try run {
-            for _ in 0..<2 {
-                guard case .failed = try await viewer.prepareEngine(photo) else { throw Failure("Expected drive loss") }
+            guard case .failed = try await lib.viewer.prepareEngine(photo) else { throw Failure("Expected drive loss") }
+            let retry = Task { try await lib.viewer.prepareEngine(photo) }
+            if cancelRetry { PhotoBudget.transferred = { _ in retry.cancel() } }
+            switch await retry.result {
+            case .failure(is CancellationError) where cancelRetry, .success(.failed) where !cancelRetry: break
+            default: throw Failure("Expected interruption on retry")
             }
             PhotoBudget.transferred = previous
-            guard try await viewer.prepareEngine(photo) == .ready else { throw Failure("Drive loss condemned the original") }
+            guard try await lib.viewer.prepareEngine(photo) == .ready else { throw Failure("Drive loss condemned the original") }
         }
+        lib.select(photo)
+        let stage = try Stage(lib)
+        defer { stage.close() }
+        try stage.key(2, "d")
+        try dragExposure(stage)
+        guard try project.savedPhotos()[0].edits.exposure != 0 else { throw Failure("Exposure refused after retry") }
         return true
     }
 

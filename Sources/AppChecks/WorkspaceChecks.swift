@@ -323,7 +323,8 @@ private let longerChecks = [
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a queued crop keeps Undo and Redo through refusal and retry") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
-        check("A RAW read resumes after two drive interruptions") { try walks.interruptedRAW() }
+        check("A RAW read resumes after two drive interruptions") { try walks.interruptedRAW(cancelRetry: false) }
+        check("A RAW read resumes after cancelling a retry") { try walks.interruptedRAW(cancelRetry: true) }
         check("Grid pastes to a restored RAW without opening it") { try walks.restoredRAW(locate: false) }
         check("Grid pastes after Locate Original returns to a formerly replaced RAW") { try walks.restoredRAW(locate: true) }
         check("A replaced RAW stops repeated reads and skips Exposure") { try walks.replacedRAW() }
