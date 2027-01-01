@@ -1001,7 +1001,7 @@ fn mosaicCorrection(op: Opcodes.Op, g: Geometry, red: usize, samples: []u16, fir
             // BayerPhase can disagree with the CFA. Work at the CFA's active
             // origin so neither that hint nor the masked margins supply colour.
             const active = samples[g.top * g.width + g.left ..];
-            try @import("q3_render.zig").repairBayer(allocator, active, g.width, g.w, g.h, red, marker);
+            try @import("q3_render.zig").repairBayer(allocator, active, g.width, g.w, g.h, red, marker, 0);
         },
         3 => {
             if (!first or op.data.len != 56) return error.InvalidOpcode;
@@ -1271,7 +1271,8 @@ pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
         };
         if (@abs(baseline + offset) <= 16) baseline += offset else estimated = true;
     }
-    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral, if (recorded) found else null);
+    if (found) |grid| grid.guessed_white = !recorded;
+    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral, found);
     const model = noiseModel(raw, pixels, if (found) |grid| grid.scale else .{}, g);
     return .{
         .model = .{ .dng = if (linear) .linear else .bayer },

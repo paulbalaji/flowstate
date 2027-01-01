@@ -25,7 +25,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 **Try a preset.** Rest the pointer on a Lightroom preset to preview it. Click the arrow to see which settings flowstate adapts or skips. Colour and Monochrome work without Lightroom, but colours and preset effects can differ.
 
-**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the background. Undo works while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If you’re naming a snapshot or collection, the name stays in the field until you can save it. If saving fails, reconnect the drive or make space and choose **Try Again**. **Quit Without Saving** loses unsaved edits. ⌘S won’t write them to a sidecar.
+**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the background. Undo works while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing, Undo and Redo pause at eight changes or three seconds, whichever comes first. If you try Undo or Redo during the pause, try again when saving finishes. You can still browse and zoom. If you’re naming a snapshot or collection, the name stays in the field until you can save it. If saving fails, reconnect the drive or make space and choose **Try Again**. **Quit Without Saving** loses unsaved edits. ⌘S won’t write them to a sidecar.
 
 ## Before you rely on it
 
@@ -105,7 +105,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
-- New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. The Colour slider stays visible in Detail even at zero. Reset restores these defaults. Existing photos keep their settings. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
+- New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. The Colour slider stays visible in Detail even at zero. Reset restores these defaults. On most RAWs **Noise Reduction → Amount** works on the sensor’s own data. The first use reads the original again. Existing photos keep their settings. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
 - When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. **Preview out of date** on Projects means the saved picture doesn’t yet show your edits. Grid and the filmstrip mark camera previews until your RAW colours are ready.
@@ -269,9 +269,9 @@ An eye marks the current proof and each photo shows its export result. A skip sy
 
 A stalled read in Develop lets exports from other drives continue when memory allows. Export can write new files while another drive sleeps. A matching filename can still make it wait. Before replacing a file, flowstate checks every project folder to protect your originals.
 
-In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
+In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Noise Reduction matches and none has brush strokes.
 
-From 0.8.0, export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
+Export can work on up to three photos at once. It checks how much memory each photo needs, so one large photo needn’t slow down the whole batch. Replacements run one at a time. You can keep scrolling through the filmstrip while a batch exports. When you return to Grid after an edit, missing thumbnails start filling in straight away.
 
 For your first export, flowstate suggests **Exports** beside the project if it can write there. Choose **Change…** for another folder. The folder is created only when you click **Export**. Later exports reuse your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace protects moved originals, including RAWs with a corrected clock and DNGs with supported metadata changes. If a RAW doesn’t match a project photo or a previous export, Replace leaves it alone. Choose **Number** to keep both files. It checks linked originals again even if the target folder moved after confirmation. For other files, Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
 
@@ -322,7 +322,7 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v11 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
-0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists photos with Saturation adjustments, including those in active masks and snapshots. Each virtual copy counts separately.
+0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists photos with Saturation changes, RAWs other than RAF with Noise Reduction, and Leica Q3 photos above ISO 8,000. Active masks and snapshots count too. Each virtual copy counts separately.
 
 0.13.0, 0.14.0 and 0.15.0 all use rendering version 9. 0.16.0 uses version 10, because clipped highlights get their colour back. Your saved adjustments stay the same. When updating from before 0.16.0, **After update** also lists every RAW except RAF, including offline photos. Some won’t look different. The project can’t always tell which files have a Bayer pattern without opening the originals. [Changes in earlier versions](https://flowstate.rocks/blog/0-11-0/#different)
 
@@ -447,7 +447,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned for 0.17.0](https://flowstate.rocks/roadmap/#next)** · Noise reduction before colour is rebuilt, sharpening that leaves noise alone, more Saturation without turning skin orange, fewer colour fringes on Sony RAWs, faster exports in strips and panoramas. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[Planned for 0.17.0](https://flowstate.rocks/roadmap/#next)** · Noise reduction before colour is rebuilt, sharpening that leaves noise alone, more Saturation without turning skin orange, fewer colour fringes on Sony RAWs, faster exports while editing and panoramas. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[After that](https://flowstate.rocks/roadmap/#after)** · Film and double exposures are planned for 0.18.0. Parts of a preset and better shadows are also planned.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 

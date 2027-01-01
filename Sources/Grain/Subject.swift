@@ -12,8 +12,8 @@ extension Imaging {
         let image: CGImage
         if photo.isRaw {
             let frame: EngineFrame
-            if let held = engine.frame(photo) { frame = held }
-            else { frame = try EngineFrame(await Self.verifiedOriginal(photo)).reduced(edge: 2048) }
+            if let held = engine.ready(photo) { frame = held }
+            else { frame = try EngineFrame(await engine.read(photo)).reduced(edge: 2048) }
             image = try develop(frame, edits: start, edge: 0)
         } else {
             guard let source = try await picturePreview(photo) else { throw Failure("Reconnect the original to select a subject.") }

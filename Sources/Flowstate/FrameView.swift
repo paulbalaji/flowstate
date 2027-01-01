@@ -13,17 +13,20 @@ struct EngineNote: View {
                 .font(.system(size: Style.small)).foregroundStyle(Color.active)
                 .padding(.horizontal, 3).photoPlate().padding(8)
         } else if !lib.before, let photo = lib.active, let current = lib.engineState, current.request == lib.engineRequest {
-            let name = photo.edits.profile.title
+            let name = current.cleaning ? "Noise" : photo.edits.profile.title
             Group {
                 switch current.state {
                 case nil:
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
                         Text(name)
-                    }.help("Loading \(name). Colours will change when it is ready.")
+                    }.help(current.cleaning ? "Cleaning the original’s noise. The photo changes when it is ready." : "Loading \(name). Colours will change when it is ready.")
                 case .offline:
-                    Label(current.savedProfile ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
-                        .help("Reconnect the original to edit with \(name).")
+                    // The photo itself says how far off Noise is.
+                    if !current.cleaning {
+                        Label(current.savedProfile ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
+                            .help("Reconnect the original to edit with \(name).")
+                    }
                 case .failed(let reason):
                     if photo.rendering?.earlier == nil {
                         Label(reason, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
@@ -297,6 +300,10 @@ private struct DevelopPhoto: View {
                     .font(.system(size: Style.small)).photoPlate()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(4)
                     .allowsHitTesting(false)
+            } else if shown && (source == .approximateNoise || source == .earlierNoise) {
+                Label(source == .approximateNoise ? "Offline · Noise is approximate" : "Offline · Showing the earlier Noise", systemImage: "externaldrive.badge.xmark")
+                    .font(.system(size: Style.small)).photoPlate().help("Reconnect the original to see Noise.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(4)
             } else if shown && source == .outdated {
                 let reason = engine.engineFailure(photo)
                 Label(reason.map { "Preview out of date. " + $0 } ?? "Preview out of date", systemImage: "clock.arrow.circlepath")
@@ -402,6 +409,7 @@ private struct DevelopPhoto: View {
             if size != preview { size = preview }
             if native != full { native = full }
             display.frame = (frame, photo.edits)
+            if main, frame.source == .earlierNoise { openingIn?.losesOriginal(photo) }
             if failure != nil { failure = nil }
         }) { result in
             switch result {
@@ -541,7 +549,7 @@ private struct Thumbnail: View {
                 let result: Imaging.Preview
                 let settle = ContinuousClock.now + Self.settleDelay
                 // A copy that finds its picture in memory needs the saved file too. The grid notes that.
-                if let ready { result = trial == nil && (photo.isRaw || photo.hasEdits) ? (try? await engine.thumbnail(photo)) ?? ready : ready }
+                if let ready { result = trial == nil && (photo.isRaw || photo.hasEdits) ? (try? await engine.thumbnail(photo, revision: originalRevision)) ?? ready : ready }
                 else if let trial { result = try await draw(trial, request: request) }
                 else {
                     if camera == nil, photo.needsDetails, let camera = await ImportPreviews.pending(photo, viewer: engine) {
@@ -549,7 +557,7 @@ private struct Thumbnail: View {
                         draft = (request, camera)
                     }
                     defer { if draft?.request == request { draft = nil } }
-                    result = try await engine.thumbnail(photo, settle: settle)
+                    result = try await engine.thumbnail(photo, revision: originalRevision, settle: settle)
                 }
                 try Task.checkCancellation()
                 #if TIMING
@@ -562,7 +570,7 @@ private struct Thumbnail: View {
                 // or opened in Develop, share the settled picture when idle.
                 if trial == nil, !result.settled, result.source == .rendered, photo.hasEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
                     try await Task.sleep(until: settle)
-                    if let settled = try await engine.settledThumbnail(photo, after: result) {
+                    if let settled = try await engine.settledThumbnail(photo, revision: originalRevision, after: result) {
                         try Task.checkCancellation()
                         rendered = (request, settled, originalRevision)
                     }

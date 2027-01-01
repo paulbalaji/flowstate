@@ -1,6 +1,7 @@
 // As-shot SDR exports, using a caller-supplied standalone DCP.
 const std = @import("std");
 const pages = @import("pages.zig");
+const rebuilt = @import("rebuilt_area.zig");
 const dng = @import("dng_warp.zig");
 const cr2 = @import("cr2_ifd.zig");
 const canon_shadow = @import("canon_shadow.zig");
@@ -246,7 +247,8 @@ pub const Render = struct {
     pixels: []Linear = &.{},
     camera: []Stored,
     codes: Scale,
-    area: ?*const @import("rebuilt_area.zig").Area = null,
+    area: ?*const rebuilt.Area = null,
+    part: ?rebuilt.Part = null,
     averages: []const Linear = &.{},
     rgba: [][4]u16,
     width: usize,
@@ -319,7 +321,8 @@ pub const Render = struct {
     fn rebuiltNear(self: *const Render, i: usize) f64 {
         if (self.codes.headroom() == 1) return 0;
         const area = self.area orelse return 1;
-        return area.at(i, self.width, @max(self.camera.len, self.averages.len) / self.width);
+        const part = self.part orelse return area.at(i, self.width, @max(self.camera.len, self.averages.len) / self.width);
+        return area.at(part.index(i), part.width, part.height);
     }
 
     // Two saturated sites no longer determine a hue. When even the weakest

@@ -54,10 +54,13 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 10, in 0.16.0. Clipped colours are rebuilt on every Bayer mosaic.
         // A project cannot tell offline whether anything in a photo clipped.
         { photo, _ in photo.isRaw && photo.format != "RAF" },
-        // 11, in 0.17.0. Saturation keeps warm colours closer to their original hue.
+        // 11, in 0.17.0. Warm colours, mosaic Noise and the Q3 black level at high ISO.
         { photo, _ in
+            let mosaic = photo.isRaw && photo.format != "RAF"
+            if mosaic && photo.displayCamera == "Leica Q3" && (photo.cameraSettings.iso ?? 0) > 8_000 { return true }
             func affected(_ edits: Edits) -> Bool {
-                !edits.profile.isMonochrome && (edits.saturation != 1 || edits.masks?.changesSaturation == true)
+                (mosaic && edits.cameraNoise.mixed) ||
+                    (!edits.profile.isMonochrome && (edits.saturation != 1 || edits.masks?.changesSaturation == true))
             }
             return affected(photo.edits) || photo.snapshots?.contains { affected($0.edits) } == true
         }

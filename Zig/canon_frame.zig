@@ -198,8 +198,11 @@ pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64
     }
     const rgb = if (pixels.len == active.len) pixels else try allocator.alloc(Camera, active.len);
     defer if (rgb.ptr != pixels.ptr) allocator.free(rgb);
-    if (found) |grid| grid.stop = try clip.level(allocator, .{ .raw = active, .stride = w, .width = w, .height = h }, black, white);
-    const sensor = try Mosaic.init(allocator, active, w, h, black, white, neutral, if (input.neutral == null) null else found);
+    if (found) |grid| {
+        grid.stop = try clip.level(allocator, .{ .raw = active, .stride = w, .width = w, .height = h }, black, white);
+        grid.guessed_white = input.neutral == null;
+    }
+    const sensor = try Mosaic.init(allocator, active, w, h, black, white, neutral, found);
     try @import("bayer.zig").rggb(sensor, rgb);
     if (rgb.ptr != pixels.ptr) {
         for (0..input.h) |y| @memcpy(pixels[y * input.w ..][0..input.w], rgb[(dy + y) * w + dx ..][0..input.w]);

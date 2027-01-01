@@ -412,8 +412,8 @@ float3 mappedColour(float3 rgb, device const Tables &t, float gain, uint index) 
 
 // See rebuilt_area.zig.
 float rebuiltNear(device const Tables &t, uint index) {
-    float2 xy = float2(index % t.map.stride, index / t.map.stride) + .5f;
-    xy = clamp(xy * 128 / float2(t.map.stride, t.map.height) - .5f, 0.f, 127.f);
+    float2 xy = float2(index % t.map.stride + t.map.left, index / t.map.stride + t.map.top) + .5f;
+    xy = clamp(xy * 128 / float2(t.map.width, t.map.height) - .5f, 0.f, 127.f);
     uint2 a = uint2(xy), b = min(a + 1, 127u);
     float2 f = xy - float2(a);
     float top = mix(float(t.rebuilt[a.y * 128 + a.x]), float(t.rebuilt[a.y * 128 + b.x]), f.x);
@@ -3155,6 +3155,50 @@ kernel void cameraRestore(device const Stored *src [[buffer(0)]], device const R
     dst[p.y*f.width + p.x] = restored(src, cells, f, p + origin, features, table);
 }
 
+// See clean_mix.zig. A plane can lie turned, masks belong to the upright photo.
+struct Upright {
+    packed_int2 origin, dx, dy;
+    float amount, shares[5];
+
+    uint2 at(uint2 p) constant { return uint2(int2(origin) + int(p.x) * int2(dx) + int(p.y) * int2(dy)); }
+
+    // What is left of the untouched frame.
+    float left(uint2 p, device const Selection *masks) constant {
+        float noise = amount;
+        if (features & 4) noise += localChanges(masks, at(p), 1u << NoiseAmount).value[NoiseAmount];
+        float place = clamp(noise, 0.f, 100.f) / 25;
+        uint low = min(uint(place), 3u);
+        return shares[low] + (shares[low + 1] - shares[low]) * (place - low);
+    }
+};
+struct MixCodes { cameraNoise::Filter filter; Upright upright; };
+
+kernel void mixCamera(device const Stored *clean [[buffer(0)]], device Stored *out [[buffer(1)]],
+                      device const RGB *cells [[buffer(2)]], device const float4 *table [[buffer(4)]],
+                      constant MixCodes &m [[buffer(5)]], device const Selection *masks [[buffer(6)]],
+                      constant uint2 &origin [[buffer(7)]], uint2 p [[thread_position_in_grid]]) {
+    p += origin;
+    float left = m.upright.left(p, masks);
+    if (left == 1) return;
+    constant cameraNoise::Filter &f = m.filter;
+    uint i = p.y * f.width + p.x;
+    Stored quiet = (features & 2) ? restored(clean, cells, f, p, features & 1, table)
+                                  : clean[(p.y + f.top) * f.stride + p.x + f.left];
+    float3 root = left * sqrt(float3(open(out[i], f.knee))) + (1 - left) * sqrt(float3(open(quiet, f.knee)));
+    out[i] = close(int3(clamp(root * root + .5f, 0.f, brightest(f.knee))), f.knee);
+}
+
+struct MixStages { uint width, count; float middle; Upright upright; };
+
+kernel void mixStages(device const RGB *in [[buffer(0)]], device RGB *out [[buffer(1)]], constant MixStages &m [[buffer(5)]],
+                      device const Selection *masks [[buffer(6)]], uint2 p [[thread_position_in_grid]]) {
+    uint i = p.y * m.width + p.x;
+    float left = m.upright.left(p, masks), s = m.middle;
+    if (left == 1) { out[i] = in[i]; return; }
+    float3 a = in[i], b = in[m.count + i], c = in[2 * m.count + i];
+    out[i] = max(0.f, a * (left * (left - s) / (1 - s)) + b * (left * (1 - left) / (s * (1 - s))) + c * ((1 - left) * (s - left) / s));
+}
+
 // Integer overlap on the native grid. Both moments use the rounded codes
 // seen by Develop. Centre each footprint before conversion to float so
 // the variance of a nearly uniform bright patch survives subtraction.
@@ -3370,3 +3414,235 @@ kernel void rangeRefine(device const uchar4 *guide [[buffer(0)]], device uchar *
     float w = dot(float4(float3(guide[i].rgb),1),model);
     weights[i] = uchar(round(saturate(w)*255.f));
 }
+
+// Cleans a Bayer mosaic, step for step as clean.zig, which explains them.
+// A texel is a block of two by two sites. Half floats are fine enough with
+// the light stored 16 times larger. The result is compared with the
+// reference in parts of the noise, so products may join sums here.
+#pragma STDC FP_CONTRACT ON
+namespace clean {
+constant int margin = 16, reach = 7;
+constant float raised = 16;
+
+// Rows are rows of blocks. The strip begins with rows that only support it
+// and that the strip above has already changed. Their old codes are kept.
+struct Strip {
+    uint width, height;
+    int black, white;
+    float4 a, b;
+    uint first, rows, top, core, kept, down;
+    uint2 shift;
+    uint knee;
+    int most;
+};
+typedef texture2d<half> Read;
+typedef texture2d<half, access::write> Write;
+typedef texture2d<half, access::read_write> Both;
+
+inline int mirror(int i, int count) { i = abs(i); return i >= count ? 2 * count - 2 - i : i; }
+inline float4 sigma(float4 light, constant Strip &s) { return sqrt(s.a * max(light, 0.f) + s.b); }
+
+inline float4 block(device const ushort *raw, device const ushort *kept, int2 p, constant Strip &s) {
+    int w = s.width, begin = s.first + s.top;
+    device const ushort *at = p.y < begin ? kept + 2 * (p.y - (begin - int(s.kept))) * w : raw + 2 * p.y * w;
+    at += 2 * p.x;
+    uint4 v = uint4(at[0], at[1], at[w], at[w + 1]);
+    return (float4(v + 7 * (max(v, s.knee) - s.knee)) - s.black) / float(s.white - s.black);
+}
+
+constant half cosines[16] = {.5h, .5h, .5h, .5h, .653281482h, .270598050h, -.270598050h, -.653281482h,
+                             .5h, -.5h, -.5h, .5h, .270598050h, -.653281482h, .653281482h, -.270598050h};
+inline half4 apart(half4 v) {
+    return half4((v.x + v.y + v.z + v.w) * .5h, (v.x - v.w) * M_SQRT1_2_H, (v.y - v.z) * M_SQRT1_2_H, (v.y + v.z - v.x - v.w) * .5h);
+}
+inline half4 together(half4 t) {
+    return half4(.5h * t.x + M_SQRT1_2_H * t.y - .5h * t.w, .5h * t.x + M_SQRT1_2_H * t.z + .5h * t.w,
+                 .5h * t.x - M_SQRT1_2_H * t.z + .5h * t.w, .5h * t.x - M_SQRT1_2_H * t.y - .5h * t.w);
+}
+inline void turn(thread half4 *v, bool inverse) {
+    half4 t[16];
+    for (int y = 0; y < 4; ++y) for (int k = 0; k < 4; ++k) {
+        t[y * 4 + k] = 0;
+        for (int x = 0; x < 4; ++x) t[y * 4 + k] += v[y * 4 + x] * (inverse ? cosines[x * 4 + k] : cosines[k * 4 + x]);
+    }
+    for (int k = 0; k < 4; ++k) for (int x = 0; x < 4; ++x) {
+        v[k * 4 + x] = 0;
+        for (int y = 0; y < 4; ++y) v[k * 4 + x] += t[y * 4 + x] * (inverse ? cosines[y * 4 + k] : cosines[k * 4 + y]);
+    }
+}
+
+inline float uneven(Read t, uint2 p) {
+    float4 v = float4(t.read(p));
+    float blueSide = (v.z + t.read(p + uint2(1, 0)).z + t.read(p - uint2(0, 1)).z + t.read(uint2(p.x + 1, p.y - 1)).z) * .25f;
+    float redSide = (v.y + t.read(p - uint2(1, 0)).y + t.read(p + uint2(0, 1)).y + t.read(uint2(p.x - 1, p.y + 1)).y) * .25f;
+    return ((v.y - blueSide) + (redSide - v.z)) * .25f;
+}
+constant float smooth[4] = {.399050f, .242036f, .054006f, .004433f};
+constexpr sampler pixels(filter::linear, address::clamp_to_edge, coord::pixel);
+constexpr sampler whole(filter::linear, address::clamp_to_edge, coord::normalized);
+}
+
+kernel void cleanRead(device const ushort *raw [[buffer(0)]], device const ushort *kept [[buffer(1)]],
+                      constant clean::Strip &s [[buffer(2)]], clean::Write light [[texture(0)]],
+                      clean::Write strength [[texture(1)]], uint2 pos [[thread_position_in_grid]]) {
+    using namespace clean;
+    int2 size = int2(s.width / 2, s.height / 2);
+    float4 mean = 0, centre = 0;
+    for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
+        int2 p = int2(pos) - margin + int2(i, j + int(s.first));
+        float4 v = block(raw, kept, int2(mirror(p.x, size.x), mirror(p.y, size.y)), s);
+        if (!i && !j) centre = v;
+        mean += v * ((2 - abs(i)) * (2 - abs(j)) / 16.f);
+    }
+    light.write(half4(centre * raised), pos);
+    strength.write(half4(sigma(mean, s) * raised), pos);
+}
+
+// Two by two blocks at once. They share the differences of their patches,
+// and along a row of the search only one new column is read per step.
+kernel void cleanSearch(clean::Read light [[texture(0)]], clean::Read strength [[texture(1)]],
+                        clean::Write out [[texture(2)]], uint2 pos [[thread_position_in_grid]]) {
+    using namespace clean;
+    int2 o = int2(pos) * 2 + margin;
+    half4 here[16], there[16];
+    for (int y = 0; y < 4; ++y) for (int x = 0; x < 4; ++x) here[y * 4 + x] = light.read(uint2(o + int2(x - 1, y - 1)));
+    float4 sum[4] = {0, 0, 0, 0};
+    half weights[4] = {0, 0, 0, 0}, most[4] = {0, 0, 0, 0};
+    const float2 middle = float2(o) + 1;
+    float4 own = float4(strength.sample(pixels, middle));
+    own *= own;
+    for (int j = -reach; j <= reach; ++j) {
+        for (int x = 1; x < 4; ++x) for (int y = 0; y < 4; ++y)
+            there[y * 4 + x] = light.read(uint2(o + int2(x - 2 - reach, y - 1 + j)));
+        for (int i = -reach; i <= reach; ++i) {
+            for (int y = 0; y < 4; ++y) {
+                for (int x = 0; x < 3; ++x) there[y * 4 + x] = there[y * 4 + x + 1];
+                there[y * 4 + 3] = light.read(uint2(o + int2(2 + i, y - 1 + j)));
+            }
+            if (!i && !j) continue;
+            float4 other = float4(strength.sample(pixels, middle + float2(i, j)));
+            half4 scale = half4(fast::rsqrt((own + other * other) * 36));
+            half rows[8];
+            for (int y = 0; y < 4; ++y) {
+                half d[4];
+                for (int x = 0; x < 4; ++x) {
+                    half4 e = (here[y * 4 + x] - there[y * 4 + x]) * scale;
+                    d[x] = dot(e, e);
+                }
+                for (int x = 0; x < 2; ++x) rows[y * 2 + x] = d[x] + d[x + 1] + d[x + 2];
+            }
+            for (int t = 0; t < 4; ++t) {
+                // exp(-4 max(d - 3, 0))
+                half weight = exp2(-max(rows[t] + rows[t + 2] + rows[t + 4] - 3, 0.h) * 5.77078h);
+                most[t] = max(most[t], weight);
+                sum[t] += float4(weight * there[(t / 2 + 1) * 4 + t % 2 + 1]);
+                weights[t] += weight;
+            }
+        }
+    }
+    for (int t = 0; t < 4; ++t) {
+        float mine = max(float(most[t]), 1e-3f);
+        out.write(half4((sum[t] + mine * float4(here[(t / 2 + 1) * 4 + t % 2 + 1])) / (float(weights[t]) + mine)), uint2(o + int2(t % 2, t / 2)));
+    }
+}
+
+kernel void cleanBorder(clean::Both plane [[texture(0)]], constant clean::Strip &s [[buffer(2)]], uint2 pos [[thread_position_in_grid]]) {
+    using namespace clean;
+    int2 p = int2(pos) - margin, q = int2(mirror(p.x, s.width / 2), mirror(p.y, s.rows));
+    if (any(p != q)) plane.write(plane.read(uint2(q + margin)), pos);
+}
+
+kernel void cleanClear(clean::Write plane [[texture(0)]], uint2 pos [[thread_position_in_grid]]) { plane.write(0, pos); }
+
+// Sixteen rounds, so that no two threads add to the same texel.
+kernel void cleanDetail(clean::Read light [[texture(0)]], clean::Read out [[texture(1)]], clean::Both back [[texture(2)]],
+                        constant clean::Strip &s [[buffer(2)]], uint2 pos [[thread_position_in_grid]]) {
+    using namespace clean;
+    int2 o = int2(pos * 4 + s.shift) - 3 + margin;
+    half4 gone[16];
+    float4 mean = 0;
+    for (int i = 0; i < 16; ++i) {
+        uint2 p = uint2(o + int2(i & 3, i >> 2));
+        half4 c = out.read(p);
+        gone[i] = light.read(p) - c;
+        mean += float4(c);
+    }
+    float4 noise = sigma(mean / (16 * raised), s) * raised;
+    for (int i = 0; i < 16; ++i) gone[i] = apart(half4(float4(gone[i]) / noise));
+    turn(gone, false);
+    const half4 limit = half4(6.25h, 10.5625h, 10.5625h, 10.5625h);
+    bool found = false;
+    for (int i = 0; i < 16; ++i) {
+        half4 power = gone[i] * gone[i];
+        found = found || any(power > limit);
+        gone[i] *= max(0.h, 1 - limit / max(power, 1e-4h));
+    }
+    if (!found) return;
+    turn(gone, true);
+    half4 back16 = half4(noise / 16);
+    for (int i = 0; i < 16; ++i) {
+        uint2 p = uint2(o + int2(i & 3, i >> 2));
+        back.write(back.read(p) + together(gone[i]) * back16, p);
+    }
+}
+
+kernel void cleanAdd(clean::Both back [[texture(0)]], clean::Read out [[texture(1)]], uint2 pos [[thread_position_in_grid]]) {
+    back.write(back.read(pos) + out.read(pos), pos);
+}
+
+kernel void cleanDown(clean::Read light [[texture(0)]], clean::Read out [[texture(1)]], clean::Write low [[texture(2)]],
+                      uint2 pos [[thread_position_in_grid]]) {
+    float4 sum = 0;
+    for (int y = 0; y < 4; ++y) for (int x = 0; x < 4; ++x) {
+        uint2 p = pos * 4 + uint2(x, y);
+        sum += float4(light.read(p)) - float4(out.read(p));
+    }
+    low.write(half4(sum / 16), pos);
+}
+
+kernel void cleanBlur(clean::Read from [[texture(0)]], clean::Write to [[texture(1)]], constant clean::Strip &s [[buffer(2)]],
+                      uint2 pos [[thread_position_in_grid]]) {
+    int2 last = int2(from.get_width(), (s.rows + 2 * clean::margin + 3) / 4) - 1;
+    float4 sum = 0;
+    float total = 0;
+    for (int i = -5; i <= 5; ++i) {
+        float weight = exp(-.5f * i * i / (1.416f * 1.416f));
+        sum += weight * float4(from.read(uint2(clamp(int2(pos) + (s.down ? int2(0, i) : int2(i, 0)), int2(0), last))));
+        total += weight;
+    }
+    to.write(half4(sum / total), pos);
+}
+
+kernel void cleanGreens(clean::Read back [[texture(0)]], clean::Write across [[texture(1)]], uint2 pos [[thread_position_in_grid]]) {
+    using namespace clean;
+    if (any(pos < 4) || any(pos + 4 >= uint2(back.get_width(), back.get_height()))) return across.write(0, pos);
+    float sum = 0;
+    for (int i = -3; i <= 3; ++i) sum += smooth[abs(i)] * uneven(back, uint2(int2(pos) + int2(i, 0)));
+    across.write(half4(half(sum)), pos);
+}
+
+kernel void cleanWrite(device ushort *raw [[buffer(0)]], constant clean::Strip &s [[buffer(2)]], clean::Read back [[texture(0)]],
+                       clean::Read across [[texture(1)]], clean::Read low [[texture(2)]], uint2 pos [[thread_position_in_grid]]) {
+    using namespace clean;
+    uint2 p = pos + uint2(margin, margin + s.top);
+    float2 step = 1 / float2(back.get_width(), back.get_height()), at = (float2(p) + .5f) * step;
+    float4 tone = float4(low.sample(whole, at)), v = (float4(back.read(p)) + tone) / raised;
+    float c = .25f * (tone.y - float(low.sample(whole, at + float2(.5f, -.5f) * step).z) + float(low.sample(whole, at + float2(-.5f, .5f) * step).y) - tone.z);
+    for (int i = -3; i <= 3; ++i) c += smooth[abs(i)] * float(across.read(uint2(int2(p) + int2(0, i))).x);
+    c /= raised;
+    float green = max((v.y + v.z) * .5f, 0.f);
+    float limit = .5f * sqrt((s.a.y + s.a.z) * .5f * green + (s.b.y + s.b.z) * .5f) + .02f * green + 1e-9f;
+    c *= clamp(2 - abs(c) / limit, 0.f, 1.f);
+    v.y -= c;
+    v.z += c;
+    int w = s.width, x0 = 2 * pos.x, y0 = 2 * (pos.y + s.first + s.top);
+    v = round(s.black + float(s.white - s.black) * v);
+    for (int k = 0; k < 4; ++k) {
+        int x = x0 + (k & 1), y = y0 + (k >> 1);
+        device ushort *site = raw + y * w + x;
+        if (*site == 0 && s.black > 0) continue;
+        uint light = uint(clamp(v[k], s.black > 0 ? 1.f : 0.f, float(s.most)));
+        *site = ushort(min(light, s.knee) + (max(light, s.knee) - s.knee + 4) / 8);
+    }
+}
+#pragma STDC FP_CONTRACT OFF

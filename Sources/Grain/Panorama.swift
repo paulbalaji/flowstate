@@ -232,7 +232,7 @@ extension Imaging {
             for (index, photo) in panorama.photos.enumerated() {
                 try Task.checkCancellation()
                 try await withPhoto(photo, .importing) {
-                    var original = try await Self.verifiedOriginal(photo)
+                    var original = try await engine.read(photo)
                     try Task.checkCancellation()
                     let frame = try EngineFrame(original)
                     // The panorama copies its time from here.
@@ -307,7 +307,7 @@ extension Imaging {
         if saved { return }
         try await withPhoto(photo, .importing) {
             try Task.checkCancellation()
-            let frame = try EngineFrame(await Self.verifiedOriginal(photo)).reduced(edge: 1024)
+            let frame = try EngineFrame(await engine.read(photo)).reduced(edge: 1024)
             try Task.checkCancellation()
             try panorama.add(frame, at: index, focal: focal)
         }

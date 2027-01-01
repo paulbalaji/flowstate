@@ -110,6 +110,8 @@ pub const Settings = extern struct {
     grain_type: u32 = 0,
     calibration: @import("develop_calibration.zig").Settings = .{},
     masks: ?*@import("masks.zig").Set = null,
+    /// The camera frame already holds Noise, from the slider and the masks.
+    noise_done: bool = false,
 };
 
 // libdispatch lends the calling thread its current queue's workers. Split
