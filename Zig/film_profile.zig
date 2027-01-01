@@ -37,32 +37,59 @@ pub const Profile = extern struct {
     }
 };
 
-// Apply the mix to the light before exposing the negative. Doing this at
-// the grid points keeps the tint of the paper and shares it with Metal.
-const Mix = struct {
-    wheel: ?mixer.Wheel = null,
-    source: ?PictureLight = null,
+// Every finished picture asks for exactly the same 49³ samples. Keep those
+// and return the 129³ inverse grid as soon as the first table has read it.
+const Finished = struct {
+    const Grid = [film.edge][film.edge][film.edge][3]f32;
+    var points: Grid = undefined;
+    var ready = false;
+    var lock: std.c.pthread_mutex_t = .{};
 
-    pub fn apply(self: *const Mix, sample: [3]f64, at: [3]usize) [3]f64 {
-        // For JPEG, HEIC and TIFF the table runs over the picture's codes.
-        // Undo Colour once per grid point, before exposing the negative.
-        var light = sample;
-        if (self.source) |*source| {
+    fn get() !*const Grid {
+        if (std.c.pthread_mutex_lock(&lock) != .SUCCESS) return error.LockFailed;
+        defer _ = std.c.pthread_mutex_unlock(&lock);
+        if (!ready) {
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const source = try PictureLight.init(arena.allocator(), 0);
+            @import("develop.zig").strips(&source, film.edge, film.edge, rows);
+            ready = true;
+        }
+        return &points;
+    }
+
+    fn rows(source: *const PictureLight, first: usize, end: usize) void {
+        for (first..end) |r| for (0..film.edge) |g| for (0..film.edge) |b| {
+            const at = [3]usize{ r, g, b };
             var code: @Vector(3, f32) = @floatFromInt(@as(@Vector(3, usize), at));
             // The blue edge at zero green is outside P3. There the
             // inverse can return a bright blue for an almost black code.
             // Extend P3's blue to that edge so its neighbours interpolate
             // against the same brightness. Leave the interior untouched.
             if (at[1] == 0 and at[2] > at[0]) {
-                const r, const g, _ = @import("gamut.zig").display_p3;
-                const det = r[0] * g[1] - r[1] * g[0];
-                const red = (r[1] * g[2] - r[2] * g[1]) / det;
-                const green = (r[2] * g[0] - r[0] * g[2]) / det;
+                const red_row, const green_row, _ = @import("gamut.zig").display_p3;
+                const det = red_row[0] * green_row[1] - red_row[1] * green_row[0];
+                const red = (red_row[1] * green_row[2] - red_row[2] * green_row[1]) / det;
+                const green = (red_row[2] * green_row[0] - red_row[0] * green_row[2]) / det;
                 code[0] = @max(code[0], code[2] * @as(f32, @floatCast(@exp2(@log2(red) * (256.0 / 461.0)))));
                 code[1] = code[2] * @as(f32, @floatCast(@exp2(@log2(green) * (256.0 / 461.0))));
             }
-            light = @as(@Vector(3, f64), @floatCast(source.at(code / @as(@Vector(3, f32), @splat(film.edge - 1)))));
-        }
+            points[r][g][b] = source.at(code / @as(@Vector(3, f32), @splat(film.edge - 1)));
+        };
+    }
+};
+
+// Apply the mix to the light before exposing the negative. Doing this at
+// the grid points keeps the tint of the paper and shares it with Metal.
+const Mix = struct {
+    wheel: ?mixer.Wheel = null,
+    source: ?*const Finished.Grid = null,
+
+    pub fn apply(self: *const Mix, sample: [3]f64, at: [3]usize) [3]f64 {
+        const light: [3]f64 = if (self.source) |grid|
+            @as(@Vector(3, f64), @floatCast(@as(@Vector(3, f32), grid[at[0]][at[1]][at[2]])))
+        else
+            sample;
         if (self.wheel == null) return light;
         const guide = @import("sdr_profile.zig").narrow(light);
         const factor = @import("grey_mix.zig").factor(&self.wheel.?, guide, @floatCast(@import("import_scene.zig").luminance(light)));
@@ -74,10 +101,8 @@ pub export fn sg_film_build(name: [*:0]const u8, push: f64, amounts: *const [8]f
     const key = std.meta.stringToEnum(film.Key, std.mem.span(name)) orelse return false;
     if (!(push >= 0 and push <= 2)) return false;
     const mono = @tagName(key)[0] == 'b';
-    var arena = std.heap.ArenaAllocator.init(alloc);
-    defer arena.deinit();
     var adjustment = Mix{};
-    if (finished) adjustment.source = PictureLight.init(arena.allocator(), 0) catch return false;
+    if (finished) adjustment.source = Finished.get() catch return false;
     if (mono and !std.mem.allEqual(f32, amounts, 0)) {
         var controls: [8]@import("develop.zig").Control = undefined;
         for (&controls, amounts) |*c, v| c.* = .{ .hue = 0, .saturation = 0, .luminance = v };

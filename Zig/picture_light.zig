@@ -121,25 +121,26 @@ pub const PictureLight = struct {
     /// it was. White is 1. At 0 a burnt place is as bright as it looks.
     burnt: f32,
 
-    /// The cube root of the light on a grid. All pictures share it, and a place is
-    /// worked out when a picture first needs it.
-    var roots: [grid.side * grid.side * grid.side]u128 = @splat(0);
+    /// Working grid for the inverse. Its owner can discard it after sampling.
+    roots: []u128,
     // Where a picture starts to count as burnt, as in an 8-bit JPEG
     const nearly = 249.0 / 255.0;
 
     pub fn init(arena: std.mem.Allocator, burnt: f32) !PictureLight {
-        return .{ .colour = try .init(arena, &neutral), .burnt = burnt };
+        const roots = try arena.alloc(u128, grid.side * grid.side * grid.side);
+        @memset(roots, 0);
+        return .{ .colour = try .init(arena, &neutral), .burnt = burnt, .roots = roots };
     }
 
     fn root(self: *const PictureLight, index: usize) RGB {
-        var word = @atomicLoad(u128, &roots[index], .monotonic);
+        var word = @atomicLoad(u128, &self.roots[index], .monotonic);
         if (word == 0) {
             var picture: [3]f64 = undefined;
             for (&picture, [_]usize{ index % grid.side, index / grid.side % grid.side, index / (grid.side * grid.side) }) |*v, i| v.* = number(grid.knot(i)) / 65535;
             var cube = [4]f32{ 0, 0, 0, 1 };
             for (cube[0..3], self.colour.undo(picture)) |*v, x| v.* = @floatCast(std.math.cbrt(x));
             word = @bitCast(cube);
-            @atomicStore(u128, &roots[index], word, .monotonic);
+            @atomicStore(u128, &self.roots[index], word, .monotonic);
         }
         return @as([4]f32, @bitCast(word))[0..3].*;
     }
@@ -169,7 +170,7 @@ pub const PictureLight = struct {
 const t = std.testing;
 
 const Test = struct {
-    colour: Colour,
+    pixels: PictureLight,
     /// The furthest channel in steps of 8-bit sRGB, worked out exactly and on the grid
     exact: f64 = 0,
     fast: f64 = 0,
@@ -187,17 +188,16 @@ const Test = struct {
         }
         var picture: [3]f64 = undefined;
         for (&picture, rows) |*v, row| v.* = @min(1, dot(row, linear));
-        const light = self.colour.undo(picture);
+        const light = self.pixels.colour.undo(picture);
         self.end = light[2] == 1;
         self.exact = self.steps(light, rgb);
-        const pixels = PictureLight{ .colour = self.colour, .burnt = 0 };
         const codes: @Vector(3, u16) = @import("import_scene.zig").proPhotoCodes(picture);
-        const fast: [3]f32 = pixels.at(@as(RGB, @floatFromInt(codes)) / @as(RGB, @splat(65535)));
+        const fast: [3]f32 = self.pixels.at(@as(RGB, @floatFromInt(codes)) / @as(RGB, @splat(65535)));
         self.fast = self.steps(.{ fast[0], fast[1], fast[2] }, rgb);
     }
 
     fn steps(self: *const Test, light: [3]f64, rgb: [3]usize) f64 {
-        const shown = self.colour.at(light);
+        const shown = self.pixels.colour.at(light);
         var far: f64 = 0;
         for (@import("gamut.zig").srgb, rgb) |row, c| {
             const x = std.math.clamp(dot(row, shown), 0, 1);
@@ -210,7 +210,7 @@ const Test = struct {
 test "every colour goes back through Colour to light and shows the same again" {
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();
-    var one = Test{ .colour = try .init(arena.allocator(), &neutral) };
+    var one = Test{ .pixels = try .init(arena.allocator(), 0) };
     for (0..256) |i| {
         one.run(@splat(i));
         errdefer std.debug.print("grey {d}: {d:.3}, on the grid {d:.3}\n", .{ i, one.exact, one.fast });
