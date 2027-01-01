@@ -31,6 +31,7 @@ struct FilmPanel: View {
     let photo: Photo
     let width: CGFloat
     @Binding var draft: Profile
+    @ViewState private var cache: FilmCache?
     @ViewState private var showing = false
     @ViewState private var cursor = 0
     @ViewState private var pointed: Profile?
@@ -88,12 +89,16 @@ struct FilmPanel: View {
             }
         }
         .padding(.bottom, expanded || draft.film != nil ? 7 : 0)
+        .onChange(of: expanded || showing || draft.film != nil, initial: true) {
+            cache = expanded || showing || draft.film != nil ? FilmCache.shared() : nil
+        }
+        .onDisappear { cache = nil }
         .onChange(of: photo.id) { showing = false; pointed = nil; endPreview() }
     }
 
     private func slider(_ key: WritableKeyPath<Film, Double>, _ start: Film) -> Binding<Double> {
         Binding(get: { (draft.film ?? start)[keyPath: key] }, set: { value in
-            guard var film = draft.film, film.key == start.key else { return }
+            guard var film = draft.film, key != \.push || film.key != .b3 else { return }
             film[keyPath: key] = value
             draft = .film(film)
         })

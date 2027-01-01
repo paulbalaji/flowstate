@@ -1,16 +1,28 @@
 import Foundation
+import os
 import GrainZig
 
-// One immutable table per negative, Push and B&W Mix. A tile and a
-// full-size render can share the same pages even if the cache evicts them.
-private final class FilmTable {
-    // NSCache synchronises lookup and eviction. Build outside its lock so
-    // an export never blocks a preview of a different film.
-    private final class Cache: @unchecked Sendable {
-        let tables = NSCache<NSString, FilmTable>()
-        init() { tables.countLimit = 12 }
+// A panel owns the cache only while its tiles or film sliders are visible.
+// An in-flight render retains its own table until Metal has finished.
+package final class FilmCache: @unchecked Sendable {
+    private struct Current: Sendable { weak var cache: FilmCache? }
+    private static let current = OSAllocatedUnfairLock(initialState: Current())
+    fileprivate let tables = NSCache<NSString, FilmTable>()
+    private init() { tables.countLimit = 12 }
+
+    package static func shared() -> FilmCache {
+        current.withLock {
+            if let cache = $0.cache { return cache }
+            let cache = FilmCache()
+            $0.cache = cache
+            return cache
+        }
     }
-    private static let cache = Cache()
+
+    fileprivate static var active: FilmCache? { current.withLock { $0.cache } }
+}
+
+private final class FilmTable {
     let profile: sg_film_profile
 
     private init(_ value: sg_film_profile) { profile = value }
@@ -18,13 +30,14 @@ private final class FilmTable {
 
     static func get(_ film: Film, mix: [Float], raw: Bool) throws -> FilmTable {
         let id = "\(raw)/\(film.key.rawValue)/\(film.push)/\(mix)" as NSString
-        if let cached = cache.tables.object(forKey: id) { return cached }
+        let cache = FilmCache.active
+        if let cached = cache?.tables.object(forKey: id) { return cached }
         var profile = sg_film_profile()
         guard sg_film_build(film.key.rawValue, film.push, mix, !raw, &profile) else {
             throw Failure("Could not prepare the \(film.key.title) profile.")
         }
         let table = FilmTable(profile)
-        cache.tables.setObject(table, forKey: id)
+        cache?.tables.setObject(table, forKey: id)
         return table
     }
 }
