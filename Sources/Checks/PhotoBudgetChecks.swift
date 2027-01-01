@@ -56,8 +56,8 @@ extension Checks {
     /// One place even after the draw pause. Every photo occupies it for 250 ms.
     private static func orderChecks(_ viewer: Imaging) throws {
         let limit = PhotoBudget.limit(8 << 30)
-        // First request, draw duration, redraw interval, time between starts (ms), tiles before each other start.
-        let cases = [
+        // First request, draw duration, redraw interval (nil returns to Grid after one tile), time between starts (ms), tiles before each other start.
+        let cases: [(Int, Int, Int?, Int, [Int])] = [
             (0, 25, 100, 250, [1, 1, 1, 1, 1]),
             (0, 30, 100, 700, [1, 1, 1, 1, 1]), // Slow draws cost one place, even when that takes 700 ms.
             (0, 25, 250, 250, [1, 1, 1, 1, 1]), // The pause expires while the tile runs.
@@ -65,6 +65,8 @@ extension Checks {
             (0, 25, 0, 250, [1, 1, 16, 16, 16]), // Still scrolling a second after the edit.
             (749, 25, 0, 250, [1, 16, 16, 16, 16]), // The first export starts at 999 ms.
             (1000, 25, 0, 250, [16, 16, 16, 16, 16]),
+            (0, 25, nil, 250, [17, 16, 16, 16, 16]),
+            (220, 25, nil, 250, [17, 16, 16, 16, 16]),
         ]
         for (age, frame, redraw, interval, tiles) in cases {
             var queue = PhotoBudget()
@@ -86,17 +88,18 @@ extension Checks {
                 for expected in Array(repeating: PhotoBudget.Work.grid, count: count) + [other] {
                     let start = queue.admit(at: at(now))
                     guard start.ready.map(\.work) == [expected] else {
-                        throw Failure("FAIL queue at \(age) ms, draws every \(redraw) ms, expected \(expected) at \(now) ms, got \(start.ready.map(\.work))")
+                        throw Failure("FAIL queue at \(age) ms, redraw \(String(describing: redraw)), expected \(expected) at \(now) ms, got \(start.ready.map(\.work))")
                     }
                     if interval == 700, start.wake != at(now + 700) { throw Failure("FAIL slow draw wake") }
                     if expected == .grid { ask(.grid) }
+                    if redraw == nil, now == age { queue.returnToGrid(viewer) }
                     for elapsed in 1...interval {
                         let time = now + elapsed
                         if elapsed == 250 { queue.release(start.ready[0].id, finishing: true) }
                         if elapsed == 200 || elapsed == interval - 1 {
                             guard queue.admit(at: at(time)).ready.isEmpty else { throw Failure("FAIL early start at \(time) ms") }
                         }
-                        if redraw > 0, (time - age).isMultiple(of: redraw) { draw(time) }
+                        if let redraw, redraw > 0, (time - age).isMultiple(of: redraw) { draw(time) }
                     }
                     now += interval
                 }

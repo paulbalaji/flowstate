@@ -66,8 +66,8 @@ package struct PhotoBudget {
 
     // What background work waits for while somebody uses the window, all in one place:
     //
-    // `pause` is the gap after a picture of a drag. Export, Copy, Grid and previews then run one photo at a time,
-    // because two delay the next picture. Only the last picture can extend it, and returning to Grid ends it.
+    // After a picture of an edit, Export, Copy, Grid and previews run one photo at a time until `pauseUntil`,
+    // because two delay the next picture. Returning to Grid ends both the pause and the edit’s turn taking.
     // If a picture took longer than `slowPicture`, the drag needs the Mac itself, as with a brush on 60 megapixels.
     // The next photo then starts `slowGap` after the last one, or right away if that one took longer.
     //
@@ -76,7 +76,7 @@ package struct PhotoBudget {
     //
     // `lastDraw` is any picture, also for somebody who only looks through photos. A second reader waits for it,
     // because it takes memory and processor time from the next photo.
-    private var pause: (viewer: ObjectIdentifier, until: DispatchTime)?
+    private var edit: (viewer: ObjectIdentifier, pauseUntil: DispatchTime)?
     private static let slowPicture = DispatchTimeInterval.milliseconds(25), slowGap = DispatchTimeInterval.milliseconds(700)
     private var slow = false, lastStart = DispatchTime(uptimeNanoseconds: 1)
     private var editing = Set<ObjectIdentifier>()
@@ -85,8 +85,10 @@ package struct PhotoBudget {
     package static func drag(_ viewer: Imaging, held: Bool) {
         shared.withLock {
             let id = ObjectIdentifier(viewer)
-            if held { $0.editing.insert(id) }
-            else if $0.editing.remove(id) != nil { $0.lastEdit = .now() }
+            if held {
+                $0.editing.insert(id)
+                if $0.edit == nil { $0.edit = (id, .now()) }
+            } else if $0.editing.remove(id) != nil { $0.lastEdit = .now() }
         }
     }
 
@@ -137,14 +139,18 @@ package struct PhotoBudget {
         lastDraw = now
         guard interactive else { return nil }
         let until = now + .milliseconds(200)
-        pause = (viewer, until)
+        edit = (viewer, until)
         lastEdit = now
         if start + Self.slowPicture < now { slow = true }
         return until
     }
 
-    static func returnToGrid(_ viewer: Imaging) {
-        update { if $0.pause?.viewer == ObjectIdentifier(viewer) { $0.pause = nil } }
+    static func returnToGrid(_ viewer: Imaging) { update { $0.returnToGrid(viewer) } }
+
+    mutating func returnToGrid(_ viewer: Imaging) {
+        guard edit?.viewer == ObjectIdentifier(viewer) else { return }
+        edit = nil
+        gridStarts = 0
     }
 
     // Pan frames and cached mask limits can outlive the draw that made them.
@@ -178,19 +184,20 @@ package struct PhotoBudget {
     }
 
     mutating func admit(at now: DispatchTime) -> (ready: [Request], wake: DispatchTime?) {
-        if let pause, pause.until <= now { self.pause = nil }
-        guard screens.isEmpty, !waiting.isEmpty, pause == nil || !slow || lastStart + Self.slowGap <= now else { return ([], nil) }
+        if quiet(for: .seconds(1), at: now) { edit = nil }
+        let paused = edit.map { now < $0.pauseUntil } ?? false
+        guard screens.isEmpty, !waiting.isEmpty, !paused || !slow || lastStart + Self.slowGap <= now else { return ([], nil) }
         var ready = [Request]()
         let mac = ProcessInfo.processInfo
-        let serial = pause != nil || pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        let serial = paused || pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         let slots = serial ? 1 : max(1, mac.activeProcessorCount / 2)
         var usage = rusage_info_v4()
         _ = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
         var count = running.values.reduce(0, +)
-        // Count starts across gaps between draws. Scrolling alone gets a longer run of thumbnails.
-        let gridLimit = pause == nil && quiet(for: .seconds(1), at: now) ? 16 : 1
+        // Keep taking turns across gaps between draws, until Grid or a second without edits.
+        let gridLimit = edit == nil && editing.isEmpty ? 16 : 1
         while count < slots, let index = nextRequest(gridLimit: gridLimit) {
             let next = waiting[index]
             // A cache or silent drive can hold bytes indefinitely. Let
@@ -208,7 +215,7 @@ package struct PhotoBudget {
                 return true
             }
         }
-        return (ready, pause != nil && !ready.isEmpty ? lastStart + Self.slowGap : nil)
+        return (ready, paused && !ready.isEmpty ? lastStart + Self.slowGap : nil)
     }
 
     mutating func take(_ id: UUID, _ place: Place, at now: DispatchTime) {
