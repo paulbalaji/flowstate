@@ -46,8 +46,8 @@
       </div>
       <div>
         <p>Look at the tomato. At ISO 12,800, the same Noise setting now leaves a finer grain in the red shadow. You can still see the ridges in the little green leaves around the stalk.</p>
-        <p>There’s a cost. With Noise at 50, a batch of large RAWs took about twice as long to export. At zero, the time for one JPEG barely changed.</p>
-        <p><strong>Back up your projects first.</strong> <a href="#update">How to go back</a></p>
+        <p>Export takes longer with Noise on. With it off, you can get a batch of JPEGs sooner, especially if you’re editing another photo at the same time.</p>
+        <p><strong>Back up your projects first.</strong> 0.16.0 can’t open an updated project. <a href="#update">How to go back</a></p>
         <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.17.0/flowstate-0.17.0.zip">Download 0.17.0</a> <span>Free and open source. <a href="#update">Should you update?</a> See <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.17.0">every change in 0.17.0</a></span></p>
       </div>
     </section>
@@ -62,7 +62,7 @@
       <h2 id="update-title">Before you update</h2>
       <div>
         <p>Choose <strong>File → Back Up Project…</strong> and back up your originals separately. Export any photos you want to keep exactly as they look today.</p>
-        <p><span class="backup">Before 0.17.0 updates a project, it saves a dated backup beside it, with <strong>before v11</strong> in its name. 0.16.0 can’t open the updated project. Open a copy of the backup to go back, without your later edits.</span></p>
+        <p><span class="backup">Before 0.17.0 updates a project, it saves a dated backup beside it, with <strong>before v11</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
         <p>Your slider values stay the same. 0.17.0 moves projects to rendering version 11. Click <strong>Show photos</strong> in the notice to check the photos that may look different. They stay in <strong>After update</strong> in Library until you close the project.</p>
         <p>From 0.16.0, the list includes every DNG and Sony ARW, other Bayer RAWs above ISO 400 or with no recorded ISO, and photos with sharpening, Saturation or RAW Noise adjustments. Masks and snapshots count too.</p>
         <p>From earlier versions the list also includes every RAW except RAF for <a href="/blog/0-16-0/#highlights">the change to bright skies</a>.</p>
@@ -78,11 +78,21 @@
       </div>
     </section>
 
+    <section class="prose" id="grain" aria-labelledby="grain-title">
+      <h2 id="grain-title">Black specks and fine threads</h2>
+      <div>
+        <p>Even with Noise at 0, you’ll see fewer black specks on a smooth wall or in a night sky. At the highest ISOs the blacks can look slightly deeper. Some of the noise used to lift them.</p>
+        <p>Fine fabric can lose detail too. Two readers compared 26 pairs of crops, each shown both ways round, without knowing which was which. One preferred the new picture in nine pairs and called 17 even. The other preferred it in seven, the old one in two and called 17 even. Both losses were on fine weave. Across 24 checks with identical pictures, neither reader picked a side.</p>
+        <p>Sharpening now measures how noisy the photo is and eases off in those areas. In a test before release, on one patch of wall with Noise at 50, setting Sharpening to 50 brought out 29% more noise than leaving it off. That was still 59% less noise than the same settings in 0.16.0.</p>
+      </div>
+    </section>
+
     <section class="prose" id="panorama" aria-labelledby="panorama-title">
       <h2 id="panorama-title">One photo from several rows</h2>
       <div>
         <p>Select 2 to 32 overlapping RAWs from one camera, in any order. Choose <strong>Photo → Merge to Panorama…</strong> and check the preview, especially where nearby branches or railings cross a join. Click <strong>Merge</strong>.</p>
         <p>You’ll find one DNG beside the first photo and in the same project. It starts without the edits from the separate photos. You can still adjust white balance and highlights. Undo leaves the DNG on disk.</p>
+        <p>To remove dots, dark specks or a strip along the edge of an earlier panorama, merge the originals again. Opening the existing DNG keeps those pixels.</p>
         <p>Turn the camera in place and keep it level. If you step sideways, nearby objects can break at a join. Leave some detail in each overlap. Clear sky alone gives us nothing to match. <a href="/features/raw/#panorama">Which files can I use?</a></p>
       </div>
     </section>
@@ -113,6 +123,7 @@
     <section class="prose" id="details" aria-labelledby="details-title">
       <h2 id="details-title">Checking a shoot</h2>
       <div>
+        <p>Look along a branch against a bright sky. Some Sony RAWs, including those from the original α7, carry a shorter lens correction table. We can now use it to line up the colours at the edge. If the correction would go beyond the photo, Develop skips it and shows a warning.</p>
         <p>In <strong>Shooting Statistics</strong>, each outline shows all the photos in that row. The filled part shows your picks. A RAW and its JPEG count once, even if you picked both.</p>
         <p>After an export, the report puts the numbers exported, skipped and failed side by side. Export both files of a RAW and JPEG pair separately and the report counts both.</p>
       </div>
@@ -127,7 +138,7 @@
           <figcaption>Where we reduce noise on the way to the cleaned picture. We keep the original readings too.</figcaption>
         </figure>
         <p>We now compare blocks of four readings with nearby blocks. We measure the noise in the photo to estimate how much two blocks can differ even if they’re looking at the same flat wall.</p>
-        <p>Amount mixes the two pictures. At 50 we still keep 35% of the original in the mix. Very dark areas can get darker at high ISO. Noise used to lift them because we cut off the part below black and kept the part above it.</p>
+        <p>Amount mixes the two pictures. At 50 we still keep 35% of the original in the mix.</p>
         <p>We got one thing wrong in an early test. To protect highlights, we left any sensor reading at its maximum alone, along with its neighbours. At high ISO, noise alone can push a reading that far. That left islands of noise around a lamp. We now <a href="/blog/0-16-0/#highlights">rebuild the light</a> first, then clean the whole area.</p>
       </div>
     </section>

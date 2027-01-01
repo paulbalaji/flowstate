@@ -6,7 +6,7 @@ Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-b
 
 [0.17.0](https://flowstate.rocks/blog/0-17-0/) cleans up night photos before it works out colour. [Join overlapping RAWs](#merge-a-panorama) from one row or several. Keep editing or scrolling through Grid during export.
 
-**Updating from 0.16.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your settings stay the same. Check night photos and portraits with Saturation adjustments. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
+**Updating from 0.16.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your settings stay the same. Check **After update** for photos whose rendering may have changed, including night photos and portraits. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
