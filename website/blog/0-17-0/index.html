@@ -155,11 +155,35 @@
       </div>
     </section>
 
+    <section class="measured" id="gain" aria-labelledby="gain-title">
+      <div>
+        <h2 id="gain-title">A shorter wait for JPEGs</h2>
+        <p>With Noise at zero, a batch of RAWs from six cameras took less than half the time to export. The biggest saving came while we dragged Exposure on another photo.</p>
+        <p>These are two preliminary tests on a Mac with 48&nbsp;GB. We set a 16&nbsp;GB limit in software and measured each change separately.</p>
+      </div>
+      <div>
+        <!-- times: gain -->
+        <figure class="times bars">
+          <div role="img" aria-label="20 RAWs from six cameras, 4.46 s before and 2.11 s now. 19 RAWs while dragging Exposure, 18.5 s before and 7.30 s now.">
+            <p>20 RAWs from six cameras <strong>2.1x faster</strong></p>
+            <div><span>Before</span><svg class="old" width="22.319%"><rect width="100%" height="100%"/></svg><span>4.46 s</span></div>
+            <div><span>After</span><svg class="new" width="10.565%"><rect width="100%" height="100%"/></svg><span>2.11 s</span></div>
+            <p>19 RAWs while dragging Exposure <strong>2.5x faster</strong></p>
+            <div><span>Before</span><svg class="old" width="92.500%"><rect width="100%" height="100%"/></svg><span>18.5 s</span></div>
+            <div><span>After</span><svg class="new" width="36.500%"><rect width="100%" height="100%"/></svg><span>7.30 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text x="25.000%" y="100%" dy="1.4em">5</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">10</text><line x1="75.000%" x2="75.000%" y2="100%"/><text x="75.000%" y="100%" dy="1.4em">15</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">20 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Seconds to export full-size JPEGs with Noise at 0 and a 16&nbsp;GB limit. Exposure +0.35. The slider moved on a separate photo.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+    </section>
+
     <section class="measured" id="batch" aria-labelledby="batch-title">
       <div>
         <h2 id="batch-title">The cost of cleaning a RAW</h2>
         <p>We work out colour twice, once from the original readings and once from the cleaned ones. Exporting 20 JPEGs with Noise at 50 took about twice as long.</p>
-        <p>These are preliminary measurements on one Mac with 48&nbsp;GB. We set the 16&nbsp;GB limit in software.</p>
+        <p>For this test we used only 60&nbsp;MP Leica Q3 RAWs. These figures are preliminary too.</p>
       </div>
       <div>
         <!-- times: batch -->

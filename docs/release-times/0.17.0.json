@@ -10,13 +10,29 @@
   ],
   "sources": {
     "status": "Preliminary component measurements. The measured build included a correction for red edges that was subsequently removed. Repeat on the release build.",
-    "method": "60 MP Leica Q3 RAWs, full-size JPEGs, Sharpening 40, Colour Noise 25. One Mac with 48 GB. The 16 GB limit selects a different memory budget on the same machine.",
+    "method": "One Mac with 48 GB. The 16 GB limit selects a different memory budget on the same machine. The Noise 50 batch and single exports use 60 MP Leica Q3 RAWs, full-size JPEGs, Sharpening 40 and Colour Noise 25.",
     "single": "One photo after closing the preview and clearing the app caches. From delivery of a planned item to a written file.",
     "batch": "From the start of a planned batch until 20 files are written. The app caches were cleared first.",
     "first": "First Noise adjustment at Fit, including the extra read. Observed range 413 to 428 ms. Peak physical footprint in decimal MB during that adjustment.",
-    "heldColour": "Preliminary median time per held Colour draw on the coming change, measured on a 60 MP Leica Q3 RAW at Fit with Noise 50 and Sharpening 40. This improvement is still separate from the build measured for export."
+    "heldColour": "Preliminary median time per held Colour draw on the coming change, measured on a 60 MP Leica Q3 RAW at Fit with Noise 50 and Sharpening 40. This improvement is still separate from the build measured for export.",
+    "gain": "Two separate preliminary tests with Noise 0 and a 16 GB limit. Before and after refer to each change in isolation. Repeat both on the same 20 RAWs with the release builds.",
+    "mixed": "20 RAWs from six cameras, Exposure +0.35, full-size JPEGs at quality 80. From planning to completed reports. One quiet pair, 360284ea and e0c1decc. One worker before and three after.",
+    "drag": "19 RAWs exported while dragging Exposure on another photo. Medians of three quiet pairs, the 0.16.0 development build and the trial with the 700 ms gap after slow draws."
   },
   "charts": {
+    "gain": {
+      "versions": [
+        "Before",
+        "After"
+      ],
+      "rows": [
+        "mixed",
+        "drag"
+      ],
+      "unit": "s",
+      "step": 5000,
+      "how": "Seconds to export full-size JPEGs with Noise at 0 and a 16 GB limit."
+    },
     "batch": {
       "rows": [
         "noise48",
@@ -46,6 +62,31 @@
     }
   },
   "table": [
+    {
+      "name": "Export at a 16 GB limit",
+      "rows": [
+        {
+          "id": "mixed",
+          "name": "20 RAWs from six cameras",
+          "ms": [
+            4463.75,
+            2112.97
+          ],
+          "includes": "Exposure +0.35.",
+          "hidden": true
+        },
+        {
+          "id": "drag",
+          "name": "19 RAWs while dragging Exposure",
+          "ms": [
+            18500,
+            7300
+          ],
+          "includes": "The slider moved on a separate photo.",
+          "hidden": true
+        }
+      ]
+    },
     {
       "name": "20 RAWs with Noise at 50",
       "rows": [
