@@ -260,6 +260,15 @@ test "Apple lossless Bayer tile predicts each component independently and refuse
     var raw: [4]u16 = undefined;
     try unpack(tiles, std.testing.allocator, &raw);
     try std.testing.expectEqual([4]u16{ 2048, 2049, 2048, 2050 }, raw);
+    for ([_]usize{ 30, 90 }) |percent| {
+        const end = tile.len * percent / 100;
+        var size: [4]u8 = undefined;
+        std.mem.writeInt(u32, &size, @intCast(end), tiles.order);
+        var cut = tiles;
+        cut.bytes = tile[0..end];
+        cut.sizes = &size;
+        if (unpack(cut, std.testing.allocator, &raw)) |_| return error.AcceptedCut else |_| {}
+    }
     tile[98] &= 0xfe;
     try std.testing.expectError(error.InvalidPadding, unpack(tiles, std.testing.allocator, &raw));
 }
