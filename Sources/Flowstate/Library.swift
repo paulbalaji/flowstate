@@ -2603,6 +2603,7 @@ final class Library {
             if let mark = exporting.removeValue(forKey: old.id) { exporting[updated.id] = mark }
             relinked[old.id] = updated
             moved.append(i)
+            viewer.engine.checked(updated.url)
             moveUnread(old, to: updated)
             photos[i] = updated
         }

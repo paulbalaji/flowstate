@@ -427,7 +427,7 @@ package actor Imaging {
     private nonisolated func tileOriginal(_ photo: Photo) async throws -> EngineFrame {
         var plain = photo.edits
         plain.repairs = nil
-        return try EngineFrame(await Self.verifiedOriginal(photo)).preview(plain, edge: 1024)
+        return try EngineFrame(await engine.read(photo)).preview(plain, edge: 1024)
     }
 
     @concurrent package nonisolated func openTrial(_ photo: Photo) async throws -> TrialOriginal {
@@ -621,7 +621,7 @@ package actor Imaging {
     /// A camera thumbnail proves nothing about the compressed pixels. Returns why they can’t be read, or nil once they
     /// have been. Anything that says nothing about them is thrown: a missing or replaced file, or Metal.
     @concurrent package nonisolated func checkCopiedRAW(_ photo: Photo) async throws -> String? {
-        let bytes = try await Self.verifiedOriginal(photo)
+        let bytes = try await engine.read(photo)
         let frame: EngineFrame
         do { frame = try EngineFrame.forImport(bytes) }
         catch let error where error is CancellationError || error is EngineFrame.GraphicsFailure { throw error }
@@ -660,7 +660,7 @@ package actor Imaging {
         do {
             let image: CGImage
             if photo.isRaw {
-                let frame = try EngineFrame(await Self.verifiedOriginal(photo)).forLoupe(photo.edits)
+                let frame = try EngineFrame(await engine.read(photo)).forLoupe(photo.edits)
                 image = try develop(frame, edits: photo.edits, edge: 2048)
                 engine.reductions.write(frame, for: photo, stamp: stamp)
             } else {
@@ -726,19 +726,19 @@ package actor Imaging {
             // Only speculative native reads may overlap. The screen still
             // goes first, and every neighbour holds its own reservation.
             let overlap = native && !visible && focusAhead > 1
-            guard let image = await Self.focusImage(photo, native: native, on: overlap ? nil : engine) else { return }
+            guard let image = await Self.focusImage(photo, native: native, engine: engine, on: overlap ? nil : engine) else { return }
             let frame = Frame(source: key, edits: photo.edits, image: image, kind: photo.isRaw ? .camera : .rendered)
             remember(frame, at: native ? .native : .fit, limit: native ? 1 + focusAhead : 6)
         }
     }
 
-    private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue?) async -> CGImage? {
+    private static func focusImage(_ photo: Photo, native: Bool, engine: EngineQueue, on queue: isolated EngineQueue?) async -> CGImage? {
         let edge = max(photo.width, photo.height)
         guard !Task.isCancelled, let stamp = try? await photo.askStamp(), !stamp.placeholder,
               let data = try? await originalBytes(photo, limit: originalLimit), !Task.isCancelled else { return nil }
         // Decode the same immutable bytes while checking the whole file.
         // Never publish a preview until both the digest and stamp match.
-        async let verified: Void = verifyOriginal(photo, data)
+        async let verified: Void = engine.verify(photo, data)
         let picture = autoreleasepool { loupeJPEG(photo, data: data, edge: native ? edge : 2048) }
         guard (try? await verified) != nil, let image = picture,
               !Task.isCancelled, (try? await photo.askStamp()) == stamp else { return nil }
@@ -849,7 +849,7 @@ package actor Imaging {
     }
 
     nonisolated func decodePicture(_ photo: Photo) async throws -> CIImage {
-        let data = try await Self.verifiedOriginal(photo, limit: Int(memory / 4))
+        let data = try await engine.read(photo, limit: Int(memory / 4))
         return try decodedPicture(photo.url, data: data, readOrientation: false).image
     }
 
@@ -1003,7 +1003,7 @@ package actor Imaging {
             previousPicture?.original = nil
         }
         activePicture = nil
-        let data = try await Self.verifiedOriginal(photo, limit: Int(memory / 4))
+        let data = try await engine.read(photo, limit: Int(memory / 4))
         let (original, orientation) = try decodedPicture(photo.url, data: data, readOrientation: photo.exifOrientation == nil)
         let frame = try reducedPicture(original, edge: 2048)
         // The file can be swapped after it was hashed.
@@ -1343,7 +1343,7 @@ package actor Imaging {
         var painted = painted
         if let input = brushInput, input.frame.suits(edits) {
             if input.record.book === record.book, input.record == record {
-                _ = try await Self.verifiedOriginal(photo)
+                _ = try await engine.read(photo)
                 return try develop(input.frame, edits: edits, edge: 2048, prepared: input.masks)
             }
             // A mask slider changes the masks, not the prepared RAW.
@@ -1354,14 +1354,14 @@ package actor Imaging {
         let frame: EngineFrame
         let masks: MaskSet?
         if let painted {
-            _ = try await Self.verifiedOriginal(photo)
+            _ = try await engine.read(photo)
             try checkMemory(painted.width, painted.height)
             frame = painted
             if record.needsGuide, let guide {
                 masks = try guide.prepared(record)
             } else { masks = try brushMasks(edits, on: painted) }
         } else {
-            let input = try EngineFrame.forExport(await Self.verifiedOriginal(photo), edits: edits, imaging: self)
+            let input = try EngineFrame.forExport(await engine.read(photo), edits: edits, imaging: self)
             frame = try input.0.repaired(edits.repairs)
             masks = input.1
         }
@@ -1385,7 +1385,7 @@ package actor Imaging {
             if let frame = prepared ?? engine.frame(photo) {
                 photo.resolveBalance(frame.asShotWhite)
             } else if let stamp = try? await photo.askStamp(), !stamp.placeholder {
-                let frame = try EngineFrame(await Self.verifiedOriginal(photo)).preview(photo.edits)
+                let frame = try EngineFrame(await engine.read(photo)).preview(photo.edits)
                 photo.resolveBalance(frame.asShotWhite)
                 return Preview(try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly))
             }
@@ -1419,7 +1419,7 @@ package actor Imaging {
                 }
                 if let painted {
                     // As for export, verify the bytes even on a native hit.
-                    _ = try await Self.verifiedOriginal(photo)
+                    _ = try await engine.read(photo)
                     // Fit and Navigator can finish the same read together.
                     // Only the first one needs to develop the original.
                     if let image = cachedPreview(photo, edge: edge) { return image }
@@ -1470,7 +1470,7 @@ package actor Imaging {
                     outdated = true
                     return try developUnedited(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
                 }
-                let frame = try EngineFrame(await Self.verifiedOriginal(photo)).preview(photo.edits)
+                let frame = try EngineFrame(await engine.read(photo)).preview(photo.edits)
                 return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
             }
             if edge == 2048 || edge == 512 || (edge == 640 && photo.mayHaveAlpha && edits != Edits()) {
@@ -1562,7 +1562,7 @@ package actor Imaging {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
-            let data = try await Self.verifiedOriginal(photo)
+            let data = try await engine.read(photo)
             let ((frame, masks), metadata) = try autoreleasepool {
                 let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
                 let prepared: MaskSet?
@@ -1582,7 +1582,7 @@ package actor Imaging {
             return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour)
         }
         let stamp = try await FileStamp.requireOriginal(photo.url)
-        let data = try await Self.verifiedOriginal(photo, limit: Int(memory / 4))
+        let data = try await engine.read(photo, limit: Int(memory / 4))
         let (full, orientation) = try decodedPicture(photo.url, data: data, readOrientation: photo.exifOrientation == nil)
         let image = try develop(full, edits: photo.edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
         let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]

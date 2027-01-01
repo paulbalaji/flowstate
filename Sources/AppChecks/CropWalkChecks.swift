@@ -501,6 +501,79 @@ import os
         return true
     }
 
+    func interruptedRAW() throws -> Bool {
+        let url = root.appending(path: "Interrupted.dng"), bytes = try greyDNG(4000)
+        let photo = try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
+        try bytes.write(to: url)
+        let viewer = Imaging(previews: root), previous = PhotoBudget.transferred
+        defer { PhotoBudget.transferred = previous }
+        PhotoBudget.transferred = { _ in
+            let done = DispatchSemaphore(value: 0)
+            Task { await PhotoBudget.unmounted(url.deletingLastPathComponent()); done.signal() }
+            _ = done.wait(timeout: .now() + 5)
+        }
+        try run {
+            for _ in 0..<2 {
+                guard case .failed = try await viewer.prepareEngine(photo) else { throw Failure("Expected drive loss") }
+            }
+            PhotoBudget.transferred = previous
+            guard try await viewer.prepareEngine(photo) == .ready else { throw Failure("Drive loss condemned the original") }
+        }
+        return true
+    }
+
+    func restoredRAW(locate: Bool) throws -> Bool {
+        let folder = root.appending(path: locate ? "Return" : "Restore")
+        let project = try Project.fixture(at: folder)
+        let url = folder.appending(path: "B.dng"), bytes = try greyDNG(4000)
+        let photo = try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
+        let jpeg = try workspaceJPEG()
+        var source = try workspacePhoto(folder.appending(path: "A.jpg"), bytes: jpeg, width: 24, height: 16)
+        try jpeg.write(to: source.url)
+        source.edits.exposure = 1
+        try project.save([source, photo])
+        let lib = try Library(project: project)
+        lib.select(source)
+        try greyDNG(8000).write(to: url)
+        try run {
+            guard case .failed = try await lib.viewer.prepareEngine(photo) else { throw Failure("Expected a replacement") }
+        }
+        if locate {
+            let copy = folder.appending(path: "Copy.dng")
+            try bytes.write(to: copy)
+            lib.applyRelinks([url: try project.relinkForCheck(photo, to: copy)])
+            let moved = lib.photos[1]
+            try run {
+                guard try await lib.viewer.prepareEngine(moved) == .ready else { throw Failure("Copy unavailable") }
+            }
+            try FileManager.default.removeItem(at: url)
+            try FileManager.default.moveItem(at: copy, to: url)
+            lib.applyRelinks([copy: try project.relinkForCheck(moved, to: url)])
+            try run {
+                guard try await lib.viewer.prepareEngine(photo) == .ready, lib.viewer.canEdit(photo, issue: nil)
+                else { throw Failure("The frame returned but editing stayed blocked") }
+            }
+        }
+        let stage = try Stage(lib)
+        defer { stage.close() }
+        try stage.key(8, "C", [.command, .shift])
+        try stage.click("Modified")
+        try stage.click("Copy")
+        if !locate {
+            try waitFor("Replacement missed") { lib.issue(for: photo) == .changed && !lib.checkingOriginals }
+            try Data().write(to: url.deletingPathExtension().appendingPathExtension("xmp"))
+            lib.monitor?.request()
+            try waitFor("Sidecar check") { !lib.checkingOriginals }
+            guard !lib.viewer.canEdit(photo, issue: nil) else { throw Failure("Sidecar released the replacement") }
+            try bytes.write(to: url, options: .atomic)
+            try waitFor("Restore missed") { lib.issue(for: photo) == nil && !lib.checkingOriginals }
+        }
+        try stage.key(0, "a", .command)
+        try stage.key(9, "V", [.command, .shift])
+        guard try project.savedPhotos()[1].edits.exposure == 1 else { throw Failure("Paste after restore: \(lib.status)") }
+        return true
+    }
+
     enum LocateEdit { case cancel, source, recipient, syncLater, typing }
 
     func locateDuring(_ edit: LocateEdit, raw: Bool = false, junk: Bool = false) throws -> Bool {

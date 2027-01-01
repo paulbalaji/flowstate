@@ -374,7 +374,7 @@ package actor EngineQueue {
         // The reduced frame as decoded, and its latest repairs.
         var frames = [(digest: String, frame: EngineFrame, repaired: EngineFrame?)]()
         var failures = [String: String]()
-        var failedReads = [URL: (digest: String, stamp: FileStamp, reason: String, retried: Bool)]()
+        var failedReads = [URL: (digest: String, stamp: FileStamp, retried: Bool)]()
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
@@ -564,7 +564,7 @@ package actor EngineQueue {
     /// Asks the drive apart from this actor, so that one that says nothing leaves it to the other photos.
     func open(_ photo: Photo, read: Bool) async throws -> (stamp: FileStamp, data: Data?)? {
         guard let stamp = try await Self.stamp(photo) else { return nil }
-        return (stamp, read ? try await Self.read(photo) : nil)
+        return (stamp, read ? try await self.read(photo) : nil)
     }
 
     private func unread(_ photo: Photo) async throws -> Data? {
@@ -573,7 +573,37 @@ package actor EngineQueue {
 
     @concurrent package static func stamp(_ photo: Photo) async throws -> FileStamp? { try await photo.askStamp() }
 
-    @concurrent private static func read(_ photo: Photo) async throws -> Data { try await Imaging.verifiedOriginal(photo) }
+    @concurrent nonisolated func read(_ photo: Photo, limit: Int = Imaging.originalLimit, stamp: FileStamp? = nil) async throws -> Data {
+        let raw = try await Imaging.originalBytes(photo, limit: limit)
+        try verify(photo, raw, stamp: stamp)
+        return raw
+    }
+
+    // Only a completed comparison can refuse a file. A failed read says nothing about its contents.
+    nonisolated func verify(_ photo: Photo, _ raw: Data, stamp: FileStamp? = nil) throws {
+        let digest = PreviewKey.hex(SHA256.hash(data: raw))
+        try Task.checkCancellation()
+        guard photo.matchesAcceptedBytes(raw, hash: digest) else {
+            if let stamp {
+                cache.withLock {
+                    let previous = $0.failedReads[photo.url]
+                    if previous?.stamp != stamp || previous?.digest != photo.digest {
+                        $0.failedReads[photo.url] = (photo.digest, stamp, false)
+                    }
+                }
+            }
+            throw Failure.changedOriginal
+        }
+        checked(photo.url)
+        if photo.isRaw { Imaging.recordBaseline(photo, raw) }
+    }
+
+    // A folder event alone (for instance a new sidecar) leaves the same refusal in place.
+    package nonisolated func checked(_ url: URL, unless stamp: FileStamp? = nil) {
+        cache.withLock {
+            if let failed = $0.failedReads[url], failed.stamp != stamp { $0.failedReads[url] = nil }
+        }
+    }
 
     // Lend a matching native frame to one Fit draw. Never replace the
     // current photo or retain a second original for the brush.
@@ -585,7 +615,7 @@ package actor EngineQueue {
     // A brush may outlive the view. Check the file even on a hit, and let
     // the session retain the frame without changing the current zoom or pan.
     func brushSource(_ photo: Photo) async throws -> EngineFrame {
-        let data = try await Self.read(photo)
+        let data = try await read(photo)
         if let original, original.digest == photo.digest { return original.frame }
         return try EngineFrame(data)
     }
@@ -595,7 +625,7 @@ package actor EngineQueue {
     package func prepareZoom(_ photo: Photo) async {
         guard !underPressure, original == nil, !Task.isCancelled,
               let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
-              let frame = try? await Self.openOriginal(photo, data: Self.read(photo), applyingEdits: true),
+              let frame = try? await Self.openOriginal(photo, data: read(photo), applyingEdits: true),
               !Task.isCancelled, !underPressure, original == nil else { return }
         original = Original(digest: photo.digest, frame: frame)
     }
@@ -647,10 +677,10 @@ package actor EngineQueue {
                 if let held = decoded(photo.digest) {
                     frame = try held.applying(photo.edits)
                 } else {
-                    frame = try await openForGrid(photo, imaging, data: Self.read(photo), refine: true)
+                    frame = try await openForGrid(photo, imaging, data: read(photo), refine: true)
                 }
             } else {
-                let data = decoded(photo.digest) == nil ? try await Self.read(photo) : nil
+                let data = decoded(photo.digest) == nil ? try await read(photo) : nil
                 frame = try native(photo, keep: keep, data: data)
             }
             let result = grid ? try await gridFit(photo, frame, imaging) : try rawFit(photo, frame, imaging)
@@ -692,9 +722,9 @@ package actor EngineQueue {
     package static let limit = 6
 
     nonisolated func frame(_ photo: Photo) -> EngineFrame? {
-        guard let whole = frame(photo.digest, colour: photo.edits.rawColour), let repairs = photo.edits.repairs else {
-            return frame(photo.digest, colour: photo.edits.rawColour)
-        }
+        guard let whole = frame(photo.digest, colour: photo.edits.rawColour) else { return nil }
+        checked(photo.url)
+        guard let repairs = photo.edits.repairs else { return whole }
         let ready = cache.withLock { $0.frames.last { $0.frame === whole }?.repaired }
         if ready?.repairs == repairs { return ready }
         guard let next = try? whole.repaired(repairs, previous: ready) else { return nil }
@@ -722,11 +752,16 @@ package actor EngineQueue {
     }
 
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
-    nonisolated func readFailure(_ photo: Photo) -> String? {
-        cache.withLock {
-            guard let failed = $0.failedReads[photo.url], failed.digest == photo.digest else { return nil }
-            return failed.reason
+    // Only an actual read spends the one retry shared by Grid, filmstrip and Develop.
+    nonisolated func readFailure(_ photo: Photo, retrying stamp: FileStamp? = nil) -> String? {
+        let refused = cache.withLock { cache in
+            guard let failed = cache.failedReads[photo.url], failed.digest == photo.digest else { return false }
+            guard let stamp else { return true }
+            guard failed.stamp == stamp else { cache.failedReads[photo.url] = nil; return false }
+            cache.failedReads[photo.url]?.retried = true
+            return failed.retried
         }
+        return refused ? Failure.changedOriginal.localizedDescription : nil
     }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
@@ -802,13 +837,7 @@ package actor EngineQueue {
         if frame(photo) != nil { return (.ready, nil) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
         guard let stamp = try await Self.stamp(photo) else { return (.offline, nil) }
-        // Grid, filmstrip and Develop share one retry. A verified move has a different URL.
-        if let reason = cache.withLock({ cache -> String? in
-            guard let failed = cache.failedReads[photo.url], failed.digest == photo.digest, failed.stamp == stamp else { return nil }
-            if failed.retried { return failed.reason }
-            cache.failedReads[photo.url]?.retried = true
-            return nil
-        }) { return (.failed(reason), nil) }
+        if let reason = readFailure(photo, retrying: stamp) { return (.failed(reason), nil) }
         var verified = false
         do {
             let full: EngineFrame?
@@ -822,7 +851,7 @@ package actor EngineQueue {
                 if retain == .native { retainOnly(photo.digest) }
             } else if retain == .none, !refine, held == nil, original != nil, !underPressure, unpacking == 0 {
                 full = nil
-                let data = try await Self.read(photo)
+                let data = try await read(photo, stamp: stamp)
                 verified = true
                 if self.frame(photo) != nil { return (.ready, nil) }
                 unpacking += 1
@@ -839,7 +868,7 @@ package actor EngineQueue {
                     verified = true
                     source = refine ? try held.applying(photo.edits) : held
                 } else if let grid {
-                    let data = try await Self.read(photo)
+                    let data = try await read(photo, stamp: stamp)
                     verified = true
                     source = try await openForGrid(photo, grid, data: data, refine: refine)
                     // The canvas may have prepared the same RAW during the read.
@@ -851,7 +880,7 @@ package actor EngineQueue {
                     if retain == .native { retainOnly(photo.digest) }
                     // Decode the same immutable bytes while checking the original.
                     // Publish neither a frame nor a decode error before verification.
-                    async let verification: Void = Imaging.verifyOriginal(photo, data)
+                    async let verification: Void = verify(photo, data, stamp: stamp)
                     let opened = Result { try EngineFrame(data) }
                     try await verification
                     verified = true
@@ -882,16 +911,10 @@ package actor EngineQueue {
         } catch is CancellationError { throw CancellationError() }
         catch {
             try Task.checkCancellation()
-            // A read or verification error describes this path, not the RAW at its new location.
-            cache.withLock { [verified] in
-                if verified {
+            if verified {
+                cache.withLock {
                     $0.failures[photo.digest] = error.localizedDescription
                     if error is UnsupportedByEngine { $0.unsupported.insert(photo.digest) }
-                } else {
-                    let previous = $0.failedReads[photo.url]
-                    if previous?.stamp != stamp || previous?.digest != photo.digest {
-                        $0.failedReads[photo.url] = (photo.digest, stamp, error.localizedDescription, false)
-                    }
                 }
             }
             return (.failed(error.localizedDescription), nil)
@@ -1153,7 +1176,7 @@ extension Imaging {
                 guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0 || edits.repairs != nil,
                       let stamp = try? await photo.askStamp(), !stamp.placeholder else { return nil }
-                let camera = try EngineFrame(await Self.verifiedOriginal(photo))
+                let camera = try EngineFrame(await engine.read(photo))
                 frame = try loupe ? camera.forLoupe(edits) : camera.preview(edits)
             }
             let neutral = Self.baked(edits)
