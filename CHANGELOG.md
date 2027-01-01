@@ -8,8 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW. It keeps the colours rebuilt in clipped highlights.
 - Lay two photos over each other like two exposures on one frame of film, or like two negatives in one enlarger, with **Photo → Merge to Double Exposure…**. Choose how much each one counts, move and size the second photo, and edit the result like any other RAW. **Edit Double Exposure…** opens the two again, and **Update** writes a new file and moves your edits there.
+
+### Fixed
+
+- **Check Originals** no longer takes up several gigabytes of memory with a folder of large RAWs.
+
+## [0.17.0] - 2027-01-01
+
+[See what changed in 0.17.0](https://flowstate.rocks/blog/0-17-0/)
+
+### Added
+
+- Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW. It keeps the colours rebuilt in clipped highlights.
 - Open larger uncompressed, tiled linear DNGs when memory allows.
 
 ### Changed
@@ -29,6 +40,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Noisy Bayer RAW photos, usually taken at high ISO, show fewer dark specks in smooth areas even with **Noise Reduction** at 0. At the highest ISOs, very dark areas look slightly deeper. Fine fabric and fur can look slightly softer.
 - **Noise Reduction** and **Noise** in masks leave finer grain and fewer blotches, and keep more texture in fur, foliage and fabric. They now work on what the sensor recorded, before flowstate works out colour. At the same value they clean more than before. With **Colour** at 0, **Amount** now takes out colour noise too, so those edits change most. RAF, ProRAW, linear DNG, smaller RAWs, JPEG, HEIC, PNG and TIFF photos keep the earlier noise reduction.
 - At the highest ISOs of the Leica Q3, such as 100,000, yellow and green keep more of their colour, and blacks get darker and less violet. flowstate used to take part of the noise for dead pixels and put brighter ones in their place.
+- With a 16 GB limit and Noise at 0, exporting 20 RAWs from six cameras took 2.21 s instead of 4.45 s. While dragging Exposure on another photo, the same batch took 6.36 s instead of 19.5 s. Peak memory for the batch on its own rose from 730 MB to 1,378 MB.
+- With Noise at 50, exporting 20 full-size JPEGs from 60 MP Leica Q3 RAWs took 8.59 s instead of 3.99 s on a Mac with 48 GB, 8.56 s instead of 6.40 s with a 16 GB limit and 12.1 s instead of 6.50 s with an 8 GB limit.
+- With Noise at 50, exporting a single 60 MP Leica Q3 photo at ISO 100,000 took 701 ms instead of 387 ms.
+- On that photo, the first move from Noise 0 to 40 at Fit took 417 ms instead of 4.79 ms. Peak memory for that first change, including opening the photo, rose from 517 MB to 903 MB. While dragging Noise, the peak rose from 583 MB to 878 MB.
+- At Fit on the same photo, the 95th percentile for drawing a change to Noise rose from 3.9 to 5.6 ms, and from 3.3 to 6.2 ms in a mask. With Noise at 50, the same measure for Colour rose from 19.1 to 44.7 ms.
 - Very dark areas at high ISO can get darker once you use Noise Reduction, because noise no longer lifts them.
 - Dark greens can look less strong than before with Noise Reduction. flowstate drew them too strong on some cameras, such as the Canon EOS 90D.
 - Sharpening brings out less noise in skin, skies and walls and leaves a fainter rim along sharp edges. Photos with sharpening can look different at the same Amount.
@@ -38,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Typing a filename prefix as soon as Export opens no longer loses the cursor after the first letter.
 - VoiceOver no longer repeats “folder” in **Find Originals**.
 - **Undo** and **Redo** put the white balance eyedropper away before your next click.
 - With Auto Sync off, you can finish typing a number if another selected photo moves out of the folder during **Locate Original**.
@@ -51,7 +68,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sony ARWs open even when the colour fringing correction would read past the edge of the photo. **Develop** skips it and shows a warning.
 - **Lens Corrections** now reports when flowstate corrected colour fringing in a Canon EOS R6 Mark III CR3. A neutral table no longer counts as a correction.
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
-- **Check Originals** no longer takes up several gigabytes of memory with a folder of large RAWs.
 - The info overlay ends without an empty line on photos that have no camera settings.
 - Reopening **Import** straight after **Copy** leaves the photos just verified unticked, even while the project is still being checked.
 - Fine colours in Grid and the filmstrip no longer fade with repeated visits. Undo can restore a saved preview still in memory even with the drive disconnected.
@@ -808,7 +824,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.16.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/paulbalaji/flowstate/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/paulbalaji/flowstate/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...v0.14.0
