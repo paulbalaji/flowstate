@@ -19,8 +19,9 @@ const Layout = extern struct {
 /// a small photo and what stands at the edge.
 pub export fn sg_double_layout(w: f64, h: f64, ratio: f64, beside: f64, partners: bool) Layout {
     const last: f64 = if (partners) 32 else 24;
-    const tall = @max(1, @round(@min(h - bar - 2 * 12 - 4 * margin - first_row - last, (w - 2 * 16 - 2 * margin) / ratio)));
-    const wide = @round(tall * ratio);
+    const room = w - 2 * 16 - 2 * margin;
+    const tall = @max(1, @round(@min(h - bar - 2 * 12 - 4 * margin - first_row - last, room / ratio)));
+    const wide = @round(std.math.clamp(tall * ratio, 1, room));
     return .{
         .picture_width = wide,
         .picture_height = tall,
@@ -75,6 +76,17 @@ test "the window is as drawn, for a wide and an upright frame" {
     try t.expectEqual([2]f64{ 774, 516 }, .{ small.picture_width, small.picture_height });
     const upright = sg_double_layout(1100, 700, 2.0 / 3.0, 147.2, true);
     try t.expectEqual([2]f64{ 344, 492 }, .{ upright.picture_width, upright.width });
+}
+
+test "a frame of a few pixels by ten thousand still has a picture inside the window" {
+    const t = std.testing;
+    for (1..41) |short| for ([_]bool{ false, true }) |upright| for ([_]bool{ false, true }) |partners| {
+        const wide = 10_000 / @as(f64, @floatFromInt(short));
+        const ratio = if (upright) 1 / wide else wide;
+        const layout = sg_double_layout(1100, 700, ratio, 250, partners);
+        try t.expect(layout.picture_width >= 1 and layout.picture_height >= 1);
+        try t.expect(layout.width <= 1100 - 2 * 16 - 2 * margin and layout.height <= 700 - bar - 2 * 12);
+    };
 }
 
 test "a moved photo catches at the frame, and a scroll keeps the place under the pointer" {

@@ -114,7 +114,7 @@ struct DoubleSheet: View {
     static func partner(_ size: CGSize) -> CGSize { fitted(size, 48, 32) }
     private static func fitted(_ size: CGSize, _ width: CGFloat, _ height: CGFloat) -> CGSize {
         let scale = min(width / size.width, height / size.height)
-        return CGSize(width: size.width * scale, height: size.height * scale)
+        return CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
     }
 }
 

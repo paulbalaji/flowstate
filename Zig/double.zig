@@ -385,8 +385,9 @@ pub const Copy = struct {
         errdefer arena.deinit();
         const keep = arena.allocator();
         const scale = if (edge == 0) 1 else @min(1, number(edge) / number(@max(size[0], size[1])));
-        const w: usize = @round(number(size[0]) * scale);
-        const h: usize = @round(number(size[1]) * scale);
+        // A photo of two rows still has one.
+        const w: usize = @round(@max(1, number(size[0]) * scale));
+        const h: usize = @round(@max(1, number(size[1]) * scale));
         const self = try keep.create(Copy);
         self.* = .{ .arena = undefined, .pixels = try keep.alloc([3]f16, w * h), .width = w, .height = h, .full = full, .peak = peak };
         var job = Filling(@TypeOf(source)){ .source = source, .across = .place(w, size[0], 1, 0), .down = .place(h, size[1], 1, 0), .out = self };
@@ -1456,6 +1457,55 @@ test "an enlarged lamp gets no dark ring, and nothing beside the photo counts" {
             if (mix.size < 1 and (i % 400 < 236 or i / 400 < 57)) try t.expectEqual(0, v);
         };
     }
+}
+
+test "a photo of a few pixels by ten thousand still has a picture, in front or behind" {
+    const plain = try testEven(0.3, .{ 60, 40 });
+    defer sg_light_release(plain);
+    for (1..41) |short| for ([_][2]usize{ .{ 10_000, short }, .{ short, 10_000 } }) |full| {
+        const whole = try testEven(0.3, full);
+        defer sg_light_release(whole);
+        for ([_]usize{ 2048, 640, 48 }) |edge| {
+            const thin = try whole.smaller(edge);
+            defer sg_light_release(thin);
+            try t.expectEqual([2]usize{ edge, edge }, .{ @max(thin.width, thin.height), @max(edge, thin.width * thin.height / edge) });
+            for (thin.pixels) |pixel| try t.expectApproxEqRel(0.3, pixel[1], 0.01);
+            for ([_]bool{ false, true }) |sandwich| for ([_][2]*const Copy{ .{ thin, plain }, .{ plain, thin }, .{ thin, thin } }) |pair| {
+                var mix = Mix{ .amount = 0.5, .x = 0, .y = 0, .size = 1, .sandwich = sandwich };
+                mix.lift = if (sandwich) try liftOf(pair[0], pair[1], mix) else 0;
+                try t.expect(std.math.isFinite(mix.lift));
+                const mixed = try preview(pair[0], pair[1], mix, .{ pair[0].width, pair[0].height }, null);
+                defer develop.sg_raw_release(mixed);
+                const white: f32 = @floatCast(65535 * @exp2(-mixed.headroom.?));
+                const first = mixed.colour.averages[0][1] / white;
+                try t.expect(first > 0.05 and first < 1);
+                for (mixed.colour.averages) |pixel| try t.expectApproxEqRel(first, pixel[1] / white, 0.01);
+            };
+        }
+    };
+}
+
+test "a photo of a few pixels by ten thousand gets a file that opens, in front or behind" {
+    const pixels = try t.allocator.alloc([3]u16, 10_000 * 40 + 60 * 40);
+    defer t.allocator.free(pixels);
+    const plain = testScene(pixels[10_000 * 40 ..], 60, 40, 1);
+    for (1..41) |short| for ([_][2]usize{ .{ 10_000, short }, .{ short, 10_000 } }) |full| for ([_]usize{ 0, 1 }) |front| {
+        const thin = testScene(pixels[0 .. 10_000 * short], full[0], full[1], 3);
+        const frames = if (front == 0) [2]Prepared{ thin, plain } else [2]Prepared{ plain, thin };
+        var small: [2]*const Copy = undefined;
+        for (&small, &frames) |*s, *frame| s.* = try testLight(frame, 0);
+        defer for (small) |s| sg_light_release(@constCast(s));
+        const data = try testFile(&frames, small, .{ 0, 0 }, .{ .amount = 0.5, .x = 0.1, .y = 0, .size = 1, .sandwich = short % 2 == 0 });
+        defer t.allocator.free(data);
+        // The window refuses a frame of one pixel.
+        try t.expectEqual(front == 1 or short > 1, develop.sg_raw_check(data.ptr, data.len) == 0);
+        if (short == 1) continue;
+        var made: ?*Prepared = null;
+        var size: [2]usize = undefined;
+        try t.expectEqual(0, develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &made, &size[0], &size[1]));
+        defer develop.sg_raw_release(made);
+        try t.expectEqual(if (front == 0) full else [2]usize{ 60, 40 }, size);
+    };
 }
 
 test "a lamp at night leaves no black specks in a sandwich" {

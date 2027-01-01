@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 @testable import Flowstate
 @testable import Grain
 
-enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", removal = "Double removal", follows = "Double follows", crash = "Double crash" }
+enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", slivers = "Double slivers", removal = "Double removal", follows = "Double follows", crash = "Double crash" }
 
 /// DOUBLE_PHOTOS and DOUBLE_PICTURES try real photos and keep what the window shows.
 @MainActor func checkDoubles(_ root: URL, _ run: DoubleRun) throws -> Bool {
@@ -25,6 +25,12 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     }
     // A single row of pixels
     if run == .refusals { try plainPicture(768, 1, white: 0.4).write(to: shoot.appending(path: "Line.jpg")) }
+    if run == .slivers {
+        for short in slivers {
+            try plainPicture(10_000, short, white: 0.4).write(to: shoot.appending(path: "Wide \(short).jpg"))
+            try plainPicture(short, 10_000, white: 0.4).write(to: shoot.appending(path: "Tall \(short).jpg"))
+        }
+    }
     let output = base.appending(path: "Double.txt")
     defer { if CommandLine.arguments.last == "double" { print((try? String(contentsOf: output, encoding: .utf8)) ?? "") } }
     if run == .crash { try crashWhileUpdating(base, home: home, shoot: shoot, output: output) }
@@ -38,13 +44,15 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     let files = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil).sorted { $0.lastPathComponent < $1.lastPathComponent }
     let shoot = try Shoot(projects, files)
     defer { shoot.stage.close() }
+    let pictures = environment["DOUBLE_PICTURES"].map { URL(fileURLWithPath: $0) }
     switch run {
-    case .window: try useTheWindow(shoot, pictures: environment["DOUBLE_PICTURES"].map { URL(fileURLWithPath: $0) })
+    case .window: try useTheWindow(shoot, pictures: pictures)
     case .trouble: try meetTrouble(shoot)
     case .afterwards: try editTheResult(shoot)
     case .pictures: try usePictures(shoot)
     case .update: try updateIt(shoot)
     case .refusals: try refuseToWrite(shoot)
+    case .slivers: try showSlivers(shoot, pictures: pictures)
     case .removal: try removeCopy(shoot)
     case .follows: try followIt(shoot)
     case .crash: try crash(shoot, environment["DOUBLE_STEP"] ?? "")
@@ -133,6 +141,37 @@ extension Shoot {
         guard let scroll = NSEvent(cgEvent: event), let view = stage.window.contentView?.hitTest(point) else { throw Failure("No scroll") }
         view.scrollWheel(with: scroll)
         try nextTurn("The scroll did not arrive")
+    }
+}
+
+private let slivers = [1, 2, 13, 40]
+
+/// Photos of a few pixels by ten thousand, in front and behind.
+@MainActor private func showSlivers(_ shoot: Shoot, pictures: URL?) throws {
+    let stage = shoot.stage, lib = shoot.lib, window = stage.window.contentLayoutRect
+    for name in slivers.flatMap({ ["Wide \($0).jpg", "Tall \($0).jpg"] }) {
+        for pair in [[name, "Couple.dng"], ["Couple.dng", name]] where !(pair[0].hasSuffix(" 1.jpg")) {
+            try shoot.double(pair, clicking: false)
+            try shoot.settled()
+            let picture = try shoot.place("Preview of the double exposure")
+            guard let image = try shoot.session.shown?.image, image.width > 0, image.height > 0, try shoot.session.ready, window.insetBy(dx: -1, dy: -1).contains(picture) else {
+                throw Failure("\(pair) shows \(picture) in \(window), \(try shoot.session.problem)")
+            }
+            try shoot.drag(from: CGPoint(x: picture.midX, y: picture.midY), [CGSize(width: 40, height: 25)]) {
+                guard try shoot.session.outlined else { throw Failure("\(pair) doesn’t move") }
+                try shoot.picture("double " + pair.joined(separator: " "), in: pictures)
+            }
+            try shoot.settled()
+            try stage.key(53, "\u{1b}")
+            try shoot.closed("Escape")
+        }
+    }
+    for (frame, second) in [("Wide 2", "Tall 1"), ("Tall 40", "Wide 13")] {
+        try shoot.double([frame + ".jpg", second + ".jpg"], clicking: false)
+        try shoot.confirm()
+        try waitFor("The merge did not end: \(lib.status)") { lib.sheet == nil && lib.job == nil }
+        let size = try shoot.photo(frame + ".jpg").uprightSize
+        guard let made = lib.active, made.name == "\(frame)-\(second).dng", made.uprightSize == size, lib.error == nil else { throw Failure("\(frame) with \(second): \(lib.error ?? lib.status)") }
     }
 }
 
