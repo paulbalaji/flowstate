@@ -1,5 +1,6 @@
 //! Controlled R6 Mark III renders from an original CR3 or its lossless DNG conversion.
 const std = @import("std");
+const pages = @import("pages.zig");
 const sdr = @import("sdr_profile.zig");
 const profile = @import("profile_render.zig");
 const headroom = @import("profile_headroom.zig");
@@ -57,7 +58,7 @@ fn correctionLens(file: cr3.Frame) !@import("r6_lens.zig").Lens {
 // Keep the extra four columns and two rows outside ActiveArea used in
 // the original CR3 interpolation. Both offsets preserve the RGGB phase.
 fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibration, shadows: ?*@import("raw_shadows.zig").Grid) ![]Pixel {
-    defer allocator.free(raw);
+    defer pages.discard(allocator, raw);
     const w = mosaic.sensor_width - 158;
     const h = mosaic.sensor_height - 96;
     const levels = cal.levels;
@@ -67,8 +68,8 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibratio
         const row = raw[(y + 96) * mosaic.sensor_width + 158 ..][0..w];
         for (row, active[y * w ..][0..w]) |sample, *dst| dst.* = @min(sample, levels.white);
     }
-    const rgb = try allocator.alloc(Pixel, active.len);
-    errdefer allocator.free(rgb);
+    const rgb = try pages.buffer(allocator, Pixel, active.len);
+    errdefer pages.discard(allocator, rgb);
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
     const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, cal.neutral, shadows);
     try @import("bayer.zig").r6(sensor, rgb);
@@ -148,8 +149,8 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
         }
     }
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
-    const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
-    defer if (g.corrected) allocator.free(rgb);
+    const rgb = if (g.corrected) try pages.buffer(allocator, Pixel, active.len) else pixels;
+    defer if (g.corrected) pages.discard(allocator, rgb);
     if (shadows) |grid| {
         grid.stop = try clip.level(allocator, .{ .raw = active, .stride = w, .width = w, .height = h }, levels.black, levels.white);
         grid.guessed_white = file.cal.estimated_white;
@@ -296,7 +297,7 @@ pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, sha
     if (file.general) |area| {
         if (lens) return error.UnsupportedLens;
         const raw = try @import("raw_shadows.zig").unpack(shadows, crx.decodeSensor, .{ allocator, file.planes.?, area.sensor_width, area.sensor_height });
-        defer allocator.free(raw);
+        defer pages.discard(allocator, raw);
         try prepareGeneral(allocator, file, area, raw, pixels, shadows);
         if (!try @import("canon_illumination.zig").correct(allocator, file.illumination, pixels, area.width, shadows, .{ .cr3 = file.geometry.corrected })) file.cal.lens_warning = true;
         return 0;
@@ -305,7 +306,7 @@ pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, sha
     const unpack = @import("raw_shadows.zig").unpack;
     const raw = if (file.planes) |planes| try unpack(shadows, crx.decode, .{ allocator, planes }) else try unpack(shadows, mosaic.decode, .{ allocator, data });
     const rgb = try reconstruct(allocator, raw, &file.cal, shadows);
-    defer allocator.free(rgb);
+    defer pages.discard(allocator, rgb);
     const g = file.geometry;
     if (correction) |value| {
         const warped = try allocator.alloc(Pixel, count);

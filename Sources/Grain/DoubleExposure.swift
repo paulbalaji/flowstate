@@ -233,7 +233,7 @@ extension Imaging {
     /// picture of any other photo.
     private nonisolated func exposed(_ photo: Photo, _ original: Data) throws -> EngineFrame {
         guard photo.isRaw else { return try EngineFrame(picture: decodedPicture(photo.url, data: original, readOrientation: false).image, imaging: self) }
-        let frame = try EngineFrame(original)
+        let frame = try EngineFrame(original, memory: memory)
         // Each photo's noise is its own. The mixture couldn't tell which is where.
         try frame.filterInPlace(photo.initialEdits.rawColour)
         return frame.isProcessed ? try developed(frame) : frame

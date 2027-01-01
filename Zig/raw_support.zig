@@ -234,6 +234,14 @@ test "RAW damage excludes unsupported 16-bit RAFs in all three modes" {
     raw[26] = 5;
     for ([_]u16{ 1, 2, 3, 7, 8 }, [_]u32{ 6, 6, 16, 92, 72 }, 0..) |tag, value, i|
         tiff.field(raw, 28 + 12 * i, .little, 0xf000 + tag, 4, 1, value);
+    // The same strip at 14 bits is admitted only when its full length is here.
+    const Raf = @import("raf.zig").Container;
+    raw[60] = 14;
+    _ = try Raf.read(&bytes);
+    for ([_]usize{ 30, 90 }) |percent| {
+        if (Raf.read(bytes[0 .. bytes.len * percent / 100])) |_| return error.AcceptedCut else |_| {}
+    }
+    raw[60] = 16;
     for ([_]u8{ 0, 2, 3 }) |mode| {
         bytes[111] = mode;
         raw[72] = 92;

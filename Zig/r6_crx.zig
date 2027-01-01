@@ -1,6 +1,7 @@
 //! Canon CRX. Lossless planes and the C-RAW low band
 //! share the same adaptive Rice predictor and run coding.
 const std = @import("std");
+const pages = @import("pages.zig");
 
 const mosaic = @import("r6_mosaic.zig");
 const craw = @import("r6_craw.zig");
@@ -65,8 +66,8 @@ pub fn decode(allocator: std.mem.Allocator, planes: Planes) ![]u16 {
 
 pub fn decodeSensor(allocator: std.mem.Allocator, planes: Planes, width: usize, height: usize) ![]u16 {
     if (width < 2 or width > max_width or height < 2 or height > max_width or (width | height) & 1 != 0) return error.InvalidDimensions;
-    const pixels = try allocator.alloc(u16, width * height);
-    errdefer allocator.free(pixels);
+    const pixels = try pages.buffer(allocator, u16, width * height);
+    errdefer pages.discard(allocator, pixels);
     const Jobs = struct {
         data: Strips,
         w: usize,

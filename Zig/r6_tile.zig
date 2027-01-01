@@ -70,6 +70,9 @@ test "R6 tile rejects malformed markers, unsupported tables and bad padding" {
     for (0..header.len + 1) |end| {
         if (decode(tile[0..end], &pixels)) |_| return error.ExpectedRejection else |_| {}
     }
+    for ([_]usize{ 30, 90 }) |percent| {
+        if (decode(tile[0 .. tile.len * percent / 100], &pixels)) |_| return error.AcceptedCut else |_| {}
+    }
     // Wrong frame precision, truncated DHT, duplicate ID, category 16,
     // duplicate symbol, predictor 2, unescaped FF, padding, missing EOI.
     for ([_][2]usize{

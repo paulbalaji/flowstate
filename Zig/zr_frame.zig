@@ -1,5 +1,6 @@
 //! Nikon strip decoding and calibrated ZR reconstruction. Keep the full mosaic for lens correction.
 const std = @import("std");
+const pages = @import("pages.zig");
 const bayer = @import("bayer.zig");
 const Camera = @import("sample.zig").Camera;
 const wrap = @import("sample.zig").wrap;
@@ -73,8 +74,8 @@ pub fn decode(area: Area, payload: []const u8, compression: []const u8, raw: []u
 
 fn reconstruct(allocator: std.mem.Allocator, mosaic: Mosaic, pixels: []Camera, directions: DirectionMode) !void {
     try bayer.demosaic(mosaic, pixels);
-    const relative = try allocator.alloc(Camera, pixels.len);
-    defer allocator.free(relative);
+    const relative = try pages.buffer(allocator, Camera, pixels.len);
+    defer pages.discard(allocator, relative);
     try bayer.relativeWithDirections(mosaic, relative, directions);
     bayer.restore(mosaic, pixels, @splat(1008), relative);
 }
@@ -82,10 +83,10 @@ fn reconstruct(allocator: std.mem.Allocator, mosaic: Mosaic, pixels: []Camera, d
 pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode, noise: ?*?@import("raw_noise.zig").Model, iso: u32, found: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     const sensor = @import("raw_shadows.zig");
     const raw = try sensor.unpack(found, sensor.filled, .{ allocator, area.w * area.h, decode, .{ area, payload, compression } });
-    defer allocator.free(raw);
+    defer pages.discard(allocator, raw);
     const mosaic = try Mosaic.init(allocator, raw, area.w, area.h, 1008, 16383, neutral, found);
     const pixels = try fromMosaic(allocator, mosaic, directions);
-    errdefer allocator.free(pixels);
+    errdefer pages.discard(allocator, pixels);
     if (noise) |model| {
         const n = @import("raw_noise.zig");
         model.* = if (iso >= n.minimum_measured_iso) try n.measure(mosaic, pixels) else n.estimate(mosaic);
@@ -94,8 +95,8 @@ pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8
 }
 
 pub fn fromMosaic(allocator: std.mem.Allocator, mosaic: Mosaic, directions: DirectionMode) ![]Camera {
-    const pixels = try allocator.alloc(Camera, mosaic.samples.len);
-    errdefer allocator.free(pixels);
+    const pixels = try pages.buffer(allocator, Camera, mosaic.samples.len);
+    errdefer pages.discard(allocator, pixels);
     try reconstruct(allocator, mosaic, pixels, directions);
     return pixels;
 }

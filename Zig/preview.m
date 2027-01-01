@@ -209,6 +209,10 @@ static bool completed(id<MTLCommandBuffer> command, const char *pass) {
     return false;
 }
 
+// All passes use absolute sensor coordinates. Only their intermediates
+// are relative to the band and its neighbourhood.
+typedef struct { uint32_t row, green, vote; } BayerBand;
+
 bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, uint32_t mode) {
     @autoreleasepool {
         if (!sg_metal_library()) return false;
@@ -219,30 +223,47 @@ bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, ui
         const NSUInteger start = (uintptr_t)raw % NSPageSize();
         id<MTLBuffer> input = borrowed((void *)((uintptr_t)raw - start), bytes + start);
         id<MTLBuffer> output = borrowed(rgb, 3 * bytes);
-        id<MTLBuffer> green = [device newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
-        const NSUInteger voteBytes = sensor->shared ? ((w + 1) / 2) * h * sizeof(float) : sizeof(float);
+        const NSUInteger bandRows = 512;
+        // Colour reads one neighbouring green row on each side. Green
+        // interpolation with shared directions also needs two vote rows.
+        const NSUInteger greenBytes = w * MIN(h, bandRows + 2) * sizeof(uint16_t);
+        const NSUInteger voteBytes = sensor->shared ? ((w + 1) / 2) * MIN(h, bandRows + 6) * sizeof(float) : sizeof(float);
+        id<MTLBuffer> green = [device newBufferWithLength:greenBytes options:MTLResourceStorageModePrivate];
         id<MTLBuffer> votes = [device newBufferWithLength:voteBytes options:MTLResourceStorageModePrivate];
         id<MTLCommandQueue> queue = nativeQueue;
         if (!input || !output || !green || !votes || !queue) return false;
         const uint32_t bit = sensor->knee == 65535 ? unbent : 0;
         const Pass passes[] = {{"bayerVotes", bit}, {"bayerGreen", mode | bit}, {"bayerColour", (mode == 1) | bit}};
+        const unsigned firstPass = sensor->shared ? 0 : 1;
+        id<MTLComputePipelineState> states[3];
+        for (unsigned i = firstPass; i < 3; ++i) {
+            states[i] = pipeline(&passes[i]);
+            if (!states[i]) return false;
+        }
         for (unsigned attempt = 0; attempt < 2; ++attempt) {
             id<MTLCommandBuffer> command = [queue commandBuffer];
-            id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+            id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoderWithDispatchType:MTLDispatchTypeSerial];
             if (!encoder) continue;
             [encoder setBuffer:input offset:start atIndex:0];
             [encoder setBuffer:output offset:0 atIndex:1];
             [encoder setBuffer:green offset:0 atIndex:2];
             [encoder setBuffer:votes offset:0 atIndex:3];
             [encoder setBytes:sensor length:sizeof(*sensor) atIndex:4];
-            for (unsigned i = sensor->shared ? 0 : 1; i < 3; ++i) {
-                id<MTLComputePipelineState> state = pipeline(&passes[i]);
-                if (!state) { [encoder endEncoding]; return false; }
-                [encoder setComputePipelineState:state];
-                // Votes and green cover a pair, colour covers four adjacent pixels.
-                NSUInteger columns = i < 2 ? (w + 1) / 2 : (w + 3) / 4;
-                [encoder dispatchThreads:MTLSizeMake(columns, h, 1)
-                   threadsPerThreadgroup:groupSize(state, h)];
+            for (NSUInteger row = 0; row < h; row += bandRows) {
+                const NSUInteger end = MIN(h, row + bandRows);
+                const NSUInteger firstGreen = row > 0 ? row - 1 : 0;
+                const NSUInteger lastGreen = MIN(h, end + 1);
+                const NSUInteger firstVote = firstGreen > 2 ? firstGreen - 2 : 0;
+                const NSUInteger rows[] = {MIN(h, lastGreen + 2) - firstVote, lastGreen - firstGreen, end - row};
+                const NSUInteger starts[] = {firstVote, firstGreen, row};
+                for (unsigned i = firstPass; i < 3; ++i) {
+                    const BayerBand band = {(uint32_t)starts[i], (uint32_t)firstGreen, (uint32_t)firstVote};
+                    [encoder setBytes:&band length:sizeof(band) atIndex:5];
+                    [encoder setComputePipelineState:states[i]];
+                    const NSUInteger columns = i < 2 ? (w + 1) / 2 : (w + 3) / 4;
+                    [encoder dispatchThreads:MTLSizeMake(columns, rows[i], 1)
+                       threadsPerThreadgroup:groupSize(states[i], rows[i])];
+                }
             }
             [encoder endEncoding];
             if (completed(command, "Bayer")) return true;

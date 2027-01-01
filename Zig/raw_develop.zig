@@ -545,7 +545,7 @@ noinline fn decodeCamera(data: []const u8, destination: ?*Prepared, options: Inp
             .neutral = cal.neutral,
             .baseline = cal.baseline,
         };
-        frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
+        frame.colour.storage = pages.buffer(allocator, Camera, w * h) catch return 5;
         frame.colour.floor = r6.prepare(data, &file, options.lens, frame.colour.storage, sensor) catch |err| {
             return if (err == error.UnsupportedLens) 1 else cameraFailure(err, 5);
         };
@@ -2780,6 +2780,37 @@ test "a damaged original from any camera is not mistaken for another layout" {
         var w: usize = 0;
         var h: usize = 0;
         try std.testing.expectEqual(5, sg_raw_prepare(copy.ptr, copy.len, null, &slot, &w, &h));
+    }
+}
+
+test "cut RAW files never publish a partial frame or retain decoder pages" {
+    const fixtures = @import("raw_fixtures.zig");
+    const bayer_file = try fixtures.Noisy.init(false);
+    defer std.testing.allocator.destroy(bayer_file);
+    const gr3_file = try fixtures.mosaicDng(false);
+    defer std.testing.allocator.free(gr3_file);
+    const q3_file = try fixtures.mosaicDng(true);
+    defer std.testing.allocator.free(q3_file);
+    const sony = try fixtures.arw();
+    defer std.testing.allocator.free(sony);
+    const nikon = try fixtures.nef();
+    defer std.testing.allocator.free(nikon);
+    const phone = try fixtures.linearDng();
+    defer std.testing.allocator.free(phone);
+    const cr2_file = cr2.fixture();
+
+    for ([_][]const u8{ &bayer_file.bytes, gr3_file, q3_file, sony, nikon, phone, &cr2_file }) |file| {
+        for ([_]usize{ 30, 90 }) |percent| {
+            const before = pages.used.load(.monotonic);
+            const cut = file[0 .. file.len * percent / 100];
+            var frame: ?*Prepared = null;
+            var w: usize = 0;
+            var h: usize = 0;
+            const status = sg_raw_prepare(cut.ptr, cut.len, &.{ .built_in = true, .keeps_sensor = true }, &frame, &w, &h);
+            defer sg_raw_release(frame);
+            try std.testing.expect(status != 0 and frame == null);
+            try std.testing.expectEqual(before, pages.used.load(.monotonic));
+        }
     }
 }
 

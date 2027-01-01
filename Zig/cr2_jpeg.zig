@@ -112,4 +112,9 @@ test "12-bit CR2 starts both components at half range" {
     var pixels: [8]u16 = undefined;
     try (try Mosaic.read(payload)).decodeScan(&pixels);
     try std.testing.expectEqual(@as([8]u16, @splat(2048)), pixels);
+    for ([_]usize{ 30, 90 }) |percent| {
+        const cut = payload[0 .. payload.len * percent / 100];
+        const mosaic = Mosaic.read(cut) catch continue;
+        if (mosaic.decodeScan(&pixels)) |_| return error.AcceptedCut else |_| {}
+    }
 }

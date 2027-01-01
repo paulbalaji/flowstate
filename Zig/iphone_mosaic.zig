@@ -39,7 +39,7 @@ pub const Input = struct {
     pub fn cameraFrame(self: *const Input, allocator: Allocator, warning: *bool, found: ?*@import("raw_shadows.zig").Grid) ![]Camera {
         const sensor = @import("raw_shadows.zig");
         const raw = try sensor.unpack(found, sensor.filled, .{ allocator, self.tiles.width * self.tiles.height, samples, .{ self, allocator } });
-        defer allocator.free(raw);
+        defer @import("pages.zig").discard(allocator, raw);
         const camera = try allocator.alloc(Camera, self.width * self.height);
         errdefer allocator.free(camera);
         const span: u32 = self.white - self.black;

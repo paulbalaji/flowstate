@@ -1,5 +1,6 @@
 // Offline 5D Mark IV probe. Reconstruct only the primary sensor image.
 const std = @import("std");
+const pages = @import("pages.zig");
 const cr2 = @import("cr2_ifd.zig");
 const jpeg = @import("cr2_jpeg.zig");
 const frame = @import("cr2_frame.zig");
@@ -20,10 +21,10 @@ pub fn unslice(scan: []const u16, sensor: []u16, stride: usize, regular: usize, 
 pub fn decode(allocator: std.mem.Allocator, input: cr2.Input) ![]u16 {
     if (input.reduced != null) return error.ExpectedMosaic;
     const size = cr2.sensor_width * cr2.sensor_height;
-    const scan = try allocator.alloc(u16, size);
-    defer allocator.free(scan);
+    const scan = try pages.buffer(allocator, u16, size);
+    defer pages.discard(allocator, scan);
     try jpeg.decode(input.payload, scan);
-    const sensor = try allocator.alloc(u16, size);
+    const sensor = try pages.buffer(allocator, u16, size);
     unslice(scan, sensor, cr2.sensor_width, cr2.slice_width, 1);
     return sensor;
 }
@@ -69,7 +70,7 @@ pub fn main(init: std.process.Init) !void {
         return output.write(io, dir, args[2], pixels, meta);
     }
     const sensor = try decode(allocator, input);
-    defer allocator.free(sensor);
+    defer pages.discard(allocator, sensor);
     const pixels = try allocator.alloc([3]u16, cr2.active_width * cr2.active_height);
     defer allocator.free(pixels);
     const rows = sensor[cr2.top * cr2.sensor_width ..];

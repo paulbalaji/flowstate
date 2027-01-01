@@ -45,8 +45,8 @@ pub fn unpack(found: ?*Grid, read: anytype, args: anytype) ![]u16 {
 
 /// For `unpack`, with a reader that takes its buffer last.
 pub fn filled(allocator: std.mem.Allocator, count: usize, read: anytype, args: anytype) ![]u16 {
-    const samples = try allocator.alloc(u16, count);
-    errdefer allocator.free(samples);
+    const samples = try pages.buffer(allocator, u16, count);
+    errdefer pages.discard(allocator, samples);
     try @call(.auto, read, args ++ .{samples});
     return samples;
 }

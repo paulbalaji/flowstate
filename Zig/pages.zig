@@ -39,12 +39,19 @@ extern "c" const mach_task_self_: u32;
 extern "c" fn mach_vm_remap(target: u32, address: *u64, size: u64, mask: u64, flags: c_int, source: u32, from: u64, copy: c_int, current: *c_int, maximum: *c_int, inheritance: c_uint) c_int;
 
 /// For large buffers whose producer writes each sample before it is read.
-/// Avoid filling them with undefined bytes on both allocation and release.
+/// Leave production pages untouched. Tests and Debug mark unwritten bytes.
 pub fn buffer(a: std.mem.Allocator, comptime T: type, count: usize) ![]T {
     const bytes = std.math.mul(usize, count, @sizeOf(T)) catch return error.OutOfMemory;
     if (bytes == 0) return &.{};
     const ptr = a.rawAlloc(bytes, .of(T), @returnAddress()) orelse return error.OutOfMemory;
+    if (builtin.is_test or builtin.mode == .debug) @memset(ptr[0..bytes], 0xaa);
     return @as([*]T, @ptrCast(@alignCast(ptr)))[0..count];
+}
+
+test "decoder buffers show unwritten bytes in tests" {
+    const samples = try buffer(heap, u16, 32);
+    defer discard(heap, samples);
+    for (samples) |sample| try std.testing.expectEqual(@as(u16, 0xaaaa), sample);
 }
 
 pub fn discard(a: std.mem.Allocator, memory: anytype) void {

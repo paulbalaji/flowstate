@@ -1,5 +1,6 @@
 //! Apply the lens corrections before cropping the Sony Bayer frame.
 const std = @import("std");
+const pages = @import("pages.zig");
 const arw = @import("arw2_input.zig");
 const render = @import("arw2_render.zig");
 const warp = @import("warp_probe.zig");
@@ -29,8 +30,8 @@ pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: re
     if (p) |coeffs| {
         const geometry = input.optics();
         defer allocator.free(intermediate);
-        const camera = try allocator.alloc(Camera, width * height);
-        errdefer allocator.free(camera);
+        const camera = try pages.buffer(allocator, Camera, width * height);
+        errdefer pages.discard(allocator, camera);
         if (lens.sg_lens_profile(bare(intermediate.ptr), width, height, bare(camera.ptr), 0, height, geometry.cx - @as(f64, arw.crop[0]), geometry.cy - @as(f64, arw.crop[1]), geometry.radius, &coeffs, shading, null, 0) != 0)
             return error.InvalidLensCorrection;
         return camera;
@@ -155,9 +156,9 @@ fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: rend
     const w = area[2] + 2 * border;
     const h = area[3] + 2 * border;
     const frame = try render.cameraFrame(allocator, input, mode, retained, noise, shadows);
-    defer allocator.free(frame);
-    const camera = try allocator.alloc(Camera, w * h);
-    errdefer allocator.free(camera);
+    defer pages.discard(allocator, frame);
+    const camera = try pages.buffer(allocator, Camera, w * h);
+    errdefer pages.discard(allocator, camera);
     var corrections = plan(input, border);
     if (shadows) |grid| corrections.map.scale = grid.scale;
     try warp.cameraCrop(allocator, frame, camera, w, corrections.map);

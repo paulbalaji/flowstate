@@ -1,6 +1,7 @@
 //! Stored RGGB codes in lossless Canon DNG conversions.
 //! Keep the entire sensor, including the margins outside ActiveArea.
 const std = @import("std");
+const pages = @import("pages.zig");
 const dng = @import("dng_warp.zig");
 const raw_noise = @import("raw_noise.zig");
 const Camera = @import("sample.zig").Camera;
@@ -189,8 +190,8 @@ fn readTiles(raw: Ifd, comptime n: usize, payloads: ?*[n][]const u8) !void {
 fn decodeTiles(allocator: std.mem.Allocator, raw: Ifd, comptime width: usize, comptime height: usize) ![]u16 {
     const columns = (width + side - 1) / side;
     const rows = (height + side - 1) / side;
-    const pixels = try allocator.alloc(u16, width * height);
-    errdefer allocator.free(pixels);
+    const pixels = try pages.buffer(allocator, u16, width * height);
+    errdefer pages.discard(allocator, pixels);
     const Jobs = struct {
         payloads: [columns * rows][]const u8 = undefined,
         out: []u16,

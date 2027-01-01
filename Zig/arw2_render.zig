@@ -1,5 +1,6 @@
 //! Sony Bayer reconstruction and offline probe. Keep the full visible area for both lens paths.
 const std = @import("std");
+const pages = @import("pages.zig");
 const arw = @import("arw2_input.zig");
 const compressed = @import("arw2_decode.zig");
 const bayer = @import("bayer.zig");
@@ -50,8 +51,8 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: 
     if ((mode == .signed or mode == .colour) and (!tiled or input.iso != 12800)) return error.ExpectedLosslessIso12800;
     const stride, const rows = input.rawSize();
     const width, const height = input.visibleSize();
-    const pixels = try allocator.alloc(Camera, width * height);
-    errdefer allocator.free(pixels);
+    const pixels = try pages.buffer(allocator, Camera, width * height);
+    errdefer pages.discard(allocator, pixels);
     if (input.layout == .reduced) {
         try @import("sony_reduced.zig").decode(input, bare(pixels));
         if (measured) |m| m.* = @import("raw_noise.zig").estimateCamera(pixels, width, .{});
@@ -59,7 +60,8 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: 
     }
     const sensor = @import("raw_shadows.zig");
     const raw = retained orelse try sensor.unpack(shadows, sensor.filled, .{ allocator, stride * rows, decode, .{input} });
-    defer if (retained == null) allocator.free(raw);
+    defer if (retained == null) pages.discard(allocator, raw);
+    if (raw.len != stride * rows) return error.InvalidDimensions;
     if (retained != null) try decode(input, raw);
     const visible = raw[0 .. stride * height];
     const noise = @import("cr2_noise.zig");
@@ -97,7 +99,7 @@ pub fn main(init: std.process.Init) !void {
     const stride, const rows = input.rawSize();
     const width, const height = input.visibleSize();
     const pixels = try cameraFrame(allocator, &input, if (mono) .signed else if (relative) .relative else .directional, null, null, null);
-    defer allocator.free(pixels);
+    defer pages.discard(allocator, pixels);
     const meta = try std.json.Stringify.valueAlloc(arena, .{
         .model = try std.fmt.allocPrint(arena, "Sony {s}", .{input.model}),
         .orientation = input.rotation.tag(),

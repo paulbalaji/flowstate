@@ -191,6 +191,7 @@ pub const Projection = struct {
     radius: f64,
     planes: Radial,
     rotated: bool = false,
+    turn_left: bool = false,
 };
 
 const Rectilinear = extern struct {
@@ -205,6 +206,7 @@ const Rectilinear = extern struct {
     inv_radius_sq: f32,
     rotated: u32,
     knee: u32,
+    turn_left: u32,
     coefficients: [3][4]f32,
     weights: [33][4]f32,
 };
@@ -225,6 +227,7 @@ fn metalCrop(source: []const Camera, target: []Camera, columns: usize, map: Proj
         .inv_radius_sq = @floatCast(1 / (map.radius * map.radius)),
         .rotated = @intFromBool(map.rotated),
         .knee = map.scale.knee,
+        .turn_left = @intFromBool(map.turn_left),
         .coefficients = undefined,
         .weights = undefined,
     };
@@ -264,6 +267,26 @@ pub fn cameraCrop(allocator: std.mem.Allocator, source: []const Camera, target: 
     };
     const job = Job{ .src = source.ptr + map.first, .cols = columns, .p = map };
     try correct(allocator, target, columns, &job, Job.rows, map.scale, storeMany);
+}
+
+/// Copy the crop in upright order without changing a sensor code.
+pub fn turnCrop(allocator: std.mem.Allocator, source: []const Camera, target: []Camera, stride: usize, left: usize, top: usize, columns: usize, rows: usize) !void {
+    if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test) {
+        return cameraCrop(allocator, source, target, columns, .{
+            .scale = .{},
+            .width = stride,
+            .height = source.len / stride,
+            .stride = stride,
+            .left = left,
+            .top = top,
+            .cx = 0,
+            .cy = 0,
+            .radius = 1,
+            .planes = @splat(.{ 1, 0, 0, 0 }),
+            .turn_left = true,
+        });
+    }
+    @import("raw_blocks.zig").rotateLeft(source[top * stride + left ..], target, stride, columns, rows);
 }
 
 /// Upright bicubic camera warp. The source starts at the active origin.

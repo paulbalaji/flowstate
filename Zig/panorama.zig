@@ -150,6 +150,30 @@ pub const Canvas = struct {
     }
 };
 
+// Non-negative finite floats have the same order as their unsigned bits.
+// Count one byte at a time to select the exact rank without sorting a copy.
+fn matchingWhite(grey: []const f32) f32 {
+    var rank = grey.len * 98 / 100;
+    var prefix: u32 = 0;
+    var mask: u32 = 0;
+    for ([_]u5{ 24, 16, 8, 0 }) |shift| {
+        var count: [256]usize = @splat(0);
+        for (grey) |sample| {
+            const bits: u32 = @bitCast(sample);
+            if (bits & mask == prefix) count[@as(u8, @truncate(bits >> shift))] += 1;
+        }
+        for (count, 0..) |n, i| {
+            if (rank < n) {
+                prefix |= @as(u32, @intCast(i)) << shift;
+                break;
+            }
+            rank -= n;
+        }
+        mask |= @as(u32, 255) << shift;
+    }
+    return @bitCast(prefix);
+}
+
 pub const Panorama = struct {
     arena: std.heap.ArenaAllocator,
     lock: std.atomic.Mutex = .unlocked,
@@ -186,7 +210,7 @@ pub const Panorama = struct {
         const h: usize = @round(number(frame.height) * scale);
         var reduced: ?*Prepared = null;
         if (develop.sg_raw_reduce(frame, w, h, &reduced) != 0) return error.OutOfMemory;
-        defer if (self.donor != reduced) develop.sg_raw_release(reduced);
+        defer if (index != 0 or self.donor != reduced) develop.sg_raw_release(reduced);
         const small = reduced.?;
         var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer scratch.deinit();
@@ -226,9 +250,7 @@ pub const Panorama = struct {
         const h = source.height;
         const grey = try temporary.alloc(f32, w * h);
         for (grey, source.small) |*g, p| g.* = @reduce(.Add, p) / 3;
-        const sorted = try temporary.dupe(f32, grey);
-        std.mem.sortUnstable(f32, sorted, {}, std.sort.asc(f32));
-        const white = @max(1e-4, sorted[sorted.len * 98 / 100]);
+        const white = @max(1e-4, matchingWhite(grey));
         for (grey) |*g| g.* = @min(255, @round(@sqrt(g.* / white) * 220));
         const found = try sift.detect(temporary, grey, w, h, limit, 0.012);
         // The search only knows edges along the height of the picture.

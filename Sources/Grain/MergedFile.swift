@@ -51,7 +51,7 @@ extension Imaging {
     /// Reads one original at a time and saves the new photo next to `old`, or else next to the first one. It only
     /// gets a name if the app can open it, right after `naming`. Nothing stays behind when it fails or stops.
     nonisolated func saveMerged(_ photos: [Photo], as stem: String, beside old: Photo? = nil, avoiding taken: Set<PathKey>,
-                                open: (Photo, Data) throws -> EngineFrame = { try EngineFrame($1) },
+                                open: (Photo, Data) throws -> EngineFrame,
                                 write: (_ index: Int, _ frame: EngineFrame, _ original: Data, _ fd: Int32) throws -> Void,
                                 naming: (_ digest: String) async throws -> Void = { _ in }) async throws -> PublishedFile {
         let folder = (old ?? photos[0]).url.deletingLastPathComponent(), location = WriteLocation(folder)
