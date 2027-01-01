@@ -205,7 +205,7 @@ pub const Original = union(enum) {
                 // A spatial response needs the sensor index, even for a
                 // narrow section or the sparse noise grid. Repacking the
                 // samples first would restart the map at every section.
-                if (job.start != null) {
+                if (job.start != null or job.codes.headroom() != 1) {
                     for (0..pic.height) |j| {
                         const y = coordinate(j, size[1], pic.origin[1], grid);
                         for (pic.rows(j, j + 1), 0..) |*pixel, i| {
