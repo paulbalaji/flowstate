@@ -961,6 +961,7 @@ final class Library {
 
     private func reportImport(_ receipt: ImportReceipt) {
         status = receipt.text
+        weigh([receipt.added, receipt.skipped, receipt.failed].filter { $0.files > 0 }.map(\.label))
         showingImportReceipt = !receipt.cancelled && receipt.failed.files == 0 && receipt.added.files > 0
     }
 
@@ -970,12 +971,27 @@ final class Library {
 
     var status = "Ready" {
         didSet {
+            heavyNumbers = []
             showingImportReceipt = false
             exportedFolder = nil
             reportedMissing = []
             settingsNotice = nil
             statusIsAboutEdit = editing
             if !editing { otherStatus = status }
+        }
+    }
+    /// The numbers of a finished import or export in `status`. They carry more weight on the line than its words.
+    private(set) var heavyNumbers = [Range<String.Index>]()
+    /// Each phrase starts with its number, and they come in this order.
+    private func weigh(_ phrases: [String]) {
+        var rest = status.startIndex
+        heavyNumbers = phrases.compactMap { phrase in
+            // 1 photo is no part of 21 photos.
+            guard let place = status.range(of: "(?<![\\d,.])" + NSRegularExpression.escapedPattern(for: phrase), options: .regularExpression,
+                                           range: rest..<status.endIndex),
+                  let end = status[place].firstIndex(of: " ") else { return nil }
+            rest = place.upperBound
+            return place.lowerBound..<end
         }
     }
     /// Undo and Redo take back what such a message says, so it goes with them. Anything else on the line stays.
@@ -1249,7 +1265,7 @@ final class Library {
 
     private(set) var savedFilters: [SavedFilter]
     @ObservationIgnored private var searchStarted = false
-    private var searchPending: Bool { !filter.search.isEmpty && model.search == nil }
+    var searchPending: Bool { !filter.search.isEmpty && model.search == nil }
     var filter = SavedFilter(name: "") {
         didSet {
             burstOffer = nil
@@ -3144,6 +3160,7 @@ final class Library {
                 status += " \(label) copied but not added. Import again to add \(waiting.count == 1 ? "it" : "them")."
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
+            if !new.isEmpty, remaining.isEmpty, !incomplete { weigh([copied.label]) }
             if !missing.isEmpty || !waiting.isEmpty || !failures.isEmpty || error != nil {
                 var details = [error, status].compactMap { $0 }
                 // A vanished drive can produce several errors per photo.
@@ -3248,13 +3265,31 @@ final class Library {
     }
 
     struct ExportSummary {
+        /// One number of the result, such as 2 skipped, and how the report draws each of these photos.
+        struct Tally {
+            let number: Int, label: String, cell: PhotoCell.Kind
+        }
+        /// Files with one reason, such as those that already existed.
+        struct Note: Equatable {
+            var names = [String]()
+            let reason: String
+        }
+
         let title: String
         var batch: DeliveryBatch
         var folder: URL { batch.folder }
+        /// All photos of the batch, whatever became of them.
+        let total: PhotoCount
+        /// The whole result in one sentence.
         let counts: String
+        let tally: [Tally]
+        /// What else `counts` says, such as 1 photo without RAW.
+        let remarks: [String]
+        /// Every photo is in one of the numbers, and only in that one. Otherwise they all count files.
+        let countsPhotos: Bool
         var skippedRaw = Set<Photo.ID>()
         var groups: [(reason: String, items: [DeliveryReport.Missing])]
-        let details: [String]
+        let details: [Note]
         var retry: DeliveryBatch?
         var outcomes: [Photo.ID: ExportOutcome]
 
@@ -3432,15 +3467,11 @@ final class Library {
         status = "Exporting 0 of \(batch.count.formatted())"
         unfinished = UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))
         var results = [DeliveryReport]()
-        // JPEG + RAW can write two outputs from one source. In the other formats,
-        // count only the originals whose outputs are in this part of the receipt.
-        let paired = batch.options.format == .both
-        func resultCount(_ files: Int, where included: (DeliveryReport) -> Bool) -> String {
-            if paired { return PhotoCount.fileLabel(files) }
-            let ids = Set(results.compactMap { included($0) ? $0.photo : nil })
-            return count(ids).label
-        }
-        func exported() -> String { resultCount(results.reduce(0) { $0 + $1.written.count }) { !$0.written.isEmpty } + " exported" }
+        // JPEG + RAW makes two files from one photo, and a RAW and JPEG that don't match are exported one by one. Each file can
+        // end differently, so then all numbers count files. No photo stands in two of them.
+        let total = count(Set(batch.pictures.map(\.id))), countsPhotos = batch.options.format != .both && total.pairs == 0
+        func size(_ number: Int) -> String { countsPhotos ? PhotoCount(files: number, pairs: 0).label : PhotoCount.fileLabel(number) }
+        func exported() -> String { size(results.reduce(0) { $0 + $1.written.count }) + " exported" }
         completed = { (exported() + ".", []) }
         // An in-flight decoder may still be finishing a synchronous call.
         // Drain the cancelled checks before Export can open the same RAW.
@@ -3470,7 +3501,7 @@ final class Library {
         // Stop can come after the last file. Then nothing was left out and the export has finished.
         var cancelled = stopped > 0
         let warnings = results.flatMap(\.warnings)
-        var details = [String]()
+        var details = [ExportSummary.Note]()
         func describe(_ notices: [DeliveryReport.Notice]) {
             for (reason, files) in Dictionary(grouping: notices, by: \.reason).sorted(by: { $0.key < $1.key }) {
                 let heading: String
@@ -3479,18 +3510,23 @@ final class Library {
                 } else {
                     heading = files.count == 1 ? reason : "\(PhotoCount.fileLabel(files.count))  ·  \(reason)"
                 }
-                details.append(([heading] + files.map(\.filename)).joined(separator: "\n"))
+                details.append(.init(names: files.map(\.filename), reason: heading))
             }
         }
         describe(warnings)
         describe(skipped.map { .init($0.filename, $0.reason) } + withoutRaw.map { .init($0.name, "No RAW selected.") })
-        var counts = exported()
-        if !skipped.isEmpty { counts += "  ·  \(skipped.count.formatted()) skipped" }
-        if missing.count > stopped { counts += "  ·  \((missing.count - stopped).formatted()) failed" }
-        if stopped > 0 { counts += "  ·  \(stopped.formatted()) unfinished" }
-        if !withoutRaw.isEmpty { counts += "  ·  \(PhotoCount(withoutRaw).label) without RAW" }
+        var tally = [ExportSummary.Tally]()
+        for (number, word, cell) in [(written, "exported", PhotoCell.Kind.filled), (skipped.count, "skipped", .quiet),
+                                     (missing.count - stopped, "failed", .failed), (stopped, "unfinished", .quiet)] where number > 0 {
+            // The first number says what they all count. Nothing exported leaves that to the failures.
+            tally.append(.init(number: number, label: (tally.isEmpty ? size(number) : number.formatted()) + " " + word, cell: cell))
+        }
+        var remarks = [String]()
+        if !withoutRaw.isEmpty { remarks.append("\(PhotoCount(withoutRaw).label) without RAW") }
         let skippedRaw = Set(results.compactMap(\.skippedRaw))
-        if !skippedRaw.isEmpty { counts += "  ·  " + PhotoCount.skippedRaw(skippedRaw.count) }
+        if !skippedRaw.isEmpty { remarks.append(PhotoCount.skippedRaw(skippedRaw.count)) }
+        func sentence() -> String { (tally.map(\.label) + remarks).joined(separator: "  ·  ") }
+        var counts = sentence()
         let rendered = results.compactMap(\.renderedFile)
         var handoffFailed = false
         let action = batch.options.action
@@ -3498,27 +3534,33 @@ final class Library {
             status = counts
             do {
                 try await action.open(rendered)
-                if case .application(let app) = action { counts += "  ·  Sent \(rendered.count.formatted()) to \(app.name)" }
+                if case .application(let app) = action {
+                    remarks.append("Sent \(rendered.count.formatted()) to \(app.name)")
+                    counts = sentence()
+                }
             } catch is CancellationError { cancelled = true }
             catch {
                 handoffFailed = true
-                details.insert("\(action.title) failed after export. \(error.localizedDescription)", at: 0)
+                details.insert(.init(reason: "\(action.title) failed after export. \(error.localizedDescription)"), at: 0)
             }
         }
         guard generation == jobGeneration else { return }
         if cancelled { counts = "Cancelled  ·  " + counts }
-        for report in results {
-            for url in report.written {
-                if let previous = report.replaced[url] { details.append("Replaced · " + url.lastPathComponent + " · " + previous) }
-                else if cancelled { details.append("Exported · " + url.lastPathComponent) }
+        describe(results.flatMap { report in
+            report.written.compactMap { url in
+                if let previous = report.replaced[url] { .init(url.lastPathComponent, "Replaced. " + previous) }
+                else if cancelled { .init(url.lastPathComponent, "Exported.") }
+                else { nil }
             }
-        }
+        })
         if !cancelled, missing.isEmpty, skipped.isEmpty, skippedRaw.isEmpty, withoutRaw.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             status = counts
+            weigh(tally.map(\.label))
             exportedFolder = batch.folder
             if sheet == .export {
-                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: counts, groups: [], details: [], retry: nil, outcomes: outcomes)
+                viewedExport = ExportSummary(title: "Exported", batch: batch, total: total, counts: counts, tally: tally, remarks: remarks, countsPhotos: countsPhotos,
+                                             groups: [], details: [], retry: nil, outcomes: outcomes)
             }
             return
         }
@@ -3527,13 +3569,15 @@ final class Library {
         else if !missing.isEmpty || handoffFailed { title = "Export incomplete" }
         else if written == 0 {
             title = "Nothing exported"
-            counts = resultCount(skipped.count) { !$0.skippedFiles.isEmpty } + " skipped"
-        } else if !skipped.isEmpty { title = paired ? "Some files skipped" : "Some photos skipped" }
+            remarks = []
+            counts = sentence()
+        } else if !skipped.isEmpty { title = countsPhotos ? "Some photos skipped" : "Some files skipped" }
         else if !skippedRaw.isEmpty { title = "RAW edits skipped" }
         else if !warnings.isEmpty { title = "Exported with warnings" }
         else { title = "Exported" }
         status = counts
-        let summary = ExportSummary(title: title, batch: batch, counts: counts,
+        weigh(tally.map(\.label))
+        let summary = ExportSummary(title: title, batch: batch, total: total, counts: counts, tally: tally, remarks: remarks, countsPhotos: countsPhotos,
                                     skippedRaw: skippedRaw, groups: groups,
                                     details: details, retry: batch.retry(results), outcomes: outcomes)
         if sheet == .export { viewedExport = summary }
@@ -3821,10 +3865,11 @@ extension Library {
     }
 
     var selectionSummary: String {
+        if searchPending { return "Searching…" }
         // The filmstrip has no numbers, so this says where you are.
         let total = PhotoCount(files: visible.count, pairs: visiblePairs)
         let place = visible.count > 1 ? visibleIndex(current).map { "\(($0 + 1).formatted()) of " } ?? "" : ""
-        if !searchPending, model.matched > visible.count {
+        if model.matched > visible.count {
             return place + "\(visible.count.formatted()) shown · \((model.matched - visible.count).formatted()) hidden in stacks · \(selected.count.formatted()) selected"
         }
         if visiblePairs > 0 {

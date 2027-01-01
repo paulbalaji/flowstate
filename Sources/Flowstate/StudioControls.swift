@@ -12,9 +12,9 @@ extension View {
         }
     }
 
-    func dialogueSurface() -> some View {
-        foregroundStyle(Color.ink).modifier(PanelSurface(kind: .floating))
-    }
+    /// A dialogue is as high as what's in it and never higher than the window. Then its `StudioForm` scrolls, and title and buttons stay.
+    /// Without an inset its lines reach the edges.
+    func dialogue(_ width: DialogueWidth, inset: CGFloat = Style.margin) -> some View { modifier(Dialogue(width: width, inset: inset)) }
 
     func studioOverlay<Panel: View>(presented: Bool, keepsEditor: Bool = false, cancel: @escaping () -> Void,
                                     @ViewBuilder panel: () -> Panel) -> some View {
@@ -32,6 +32,53 @@ extension View {
                     }
                 }
             }
+    }
+}
+
+enum DialogueWidth: CGFloat {
+    /// Some sentences or a few fields.
+    case message = 420
+    /// Fields beside each other.
+    case form = 580
+    /// Rows with columns.
+    case table = 680
+    /// Photos, and paths too long for anything else.
+    case wide = 1200
+}
+
+private struct Dialogue: ViewModifier {
+    let width: DialogueWidth
+    let inset: CGFloat
+    @ViewState private var held = DialoguePlace.Held()
+
+    func body(content: Content) -> some View {
+        DialoguePlace(held: held) {
+            content.font(.system(size: Style.body)).foregroundStyle(Color.ink)
+                .padding(inset).frame(maxWidth: width.rawValue)
+                .modifier(PanelSurface(kind: .dialogue))
+                .accessibilityElement(children: .contain).accessibilityIdentifier("dialogue")
+        }
+    }
+}
+
+/// Opens a dialogue in the upper part of the window, with room to grow. From then on its top edge stays, so what changes in it only moves what's below.
+private struct DialoguePlace: Layout {
+    final class Held { var window = CGSize.zero, top: CGFloat? }
+    let held: Held
+    private static let edge: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let dialogue = subviews.first else { return }
+        if held.window != bounds.size { (held.window, held.top) = (bounds.size, nil) }
+        let width = max(1, bounds.width - 2 * Self.edge)
+        let natural = dialogue.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        let top = held.top ?? max(Self.edge, min((bounds.height - natural.height) * 0.4, bounds.height * 0.2).rounded())
+        held.top = top
+        let height = max(1, min(natural.height, bounds.height - top - Self.edge))
+        dialogue.place(at: CGPoint(x: (bounds.midX - natural.width / 2).rounded(), y: bounds.minY + top),
+                       proposal: ProposedViewSize(width: width, height: height))
     }
 }
 
@@ -63,21 +110,26 @@ struct StudioPresentation<Content: View>: View {
     }
 }
 
-/// Keep a short form at its natural height. Only the fields scroll when the
-/// available space shrinks, leaving header and action rows in place.
+/// The part of a dialogue that scrolls once the window has no more room for it. Until then it's as high as its content.
 struct StudioForm<Content: View>: View {
     @ViewBuilder let content: () -> Content
-    @ViewState private var height: CGFloat = 80
 
     var body: some View {
-        ScrollView {
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        ContentHeight {
+            ScrollView { content().frame(maxWidth: .infinity, alignment: .leading) }.scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(idealHeight: height, maxHeight: height)
+    }
+}
+
+/// Asks in the same pass, so a dialogue never shows for a moment at a height that it only guessed.
+private struct ContentHeight: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let content = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: proposal.width ?? content.width, height: min(content.height, proposal.height ?? .infinity))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -279,6 +331,7 @@ struct StudioPicker<T: Hashable>: View {
                     ForEach(options.indices, id: \.self) { i in
                         let item = options[i]
                         let selected = selection == item
+                        let highlight: Color = appearance == .glow || appearance == .shell ? .mount : .selected
                         Button { choose(i) } label: {
                             HStack(spacing: 7) {
                                 Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
@@ -287,9 +340,9 @@ struct StudioPicker<T: Hashable>: View {
                                 Spacer(minLength: 1)
                             }
                             .frame(height: 23).padding(.horizontal, 7)
-                            .chip(i == cursor ? .selected : .clear).padding(.horizontal, 4)
+                            .chip(i == cursor ? highlight : .clear).padding(.horizontal, 4)
                             .contentShape(Rectangle())
-                        }.buttonStyle(BareButtonStyle()).focusable(false).id(i)
+                        }.buttonStyle(BareButtonStyle(ring: false)).focusable(false).id(i)
                         .onHover { inside in
                             if inside { cursor = i }
                             hover?(item, inside)

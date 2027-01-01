@@ -395,6 +395,11 @@ private let longerChecks = [
         for appearance in WorkspaceAppearance.allCases {
             check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
         }
+        check("Every dialogue with little in it is as large as that") { try checkDialogueSizes(root, much: false) }
+        check("Every dialogue with a lot in it fits the smallest window") { try checkDialogueSizes(root, much: true) }
+        check("Nothing in an open dialogue moves away from the pointer") { try checkDialogueStays(root) }
+        check("A long folder name never cuts off the count beside it") { try checkLongNames(root) }
+        check("Shooting Statistics never shows old rows under a new choice") { try checkStatisticsWait(root) }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
@@ -452,6 +457,7 @@ private let longerChecks = [
     check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
     check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
     check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
+    check("An empty Library says how many photos it looked through") { try checkNothingFound(root) }
     check("Library panels stay in place and readable in every appearance") { try checkLibraryAppearance(root) }
     check("Develop panels stay in place and readable in every appearance") { try checkDevelopAppearance(root) }
     check("Masks stays readable in Dark and Shell on any photo") { try checkMaskAppearance(root, transparent: true, in: [.dark, .shell]) }
@@ -623,6 +629,36 @@ private let longerChecks = [
           ShootingStats(lib.photos, by: .iso).overall.picks == 2 else { throw Failure("Picked counts both files of one photo") }
     lib.mark({ $0.flag = .reject }, on: [pair[1].id])
     guard lib.tally[.picks]?.photos == 2, lib.tally[.rejects]?.photos == 1 else { throw Failure("A lone JPEG lost its flag count") }
+    try checkPairStatistics(pair)
+}
+
+/// Three files of two photos. However the two files of the first one differ, it has one row and one flag.
+private func checkPairStatistics(_ photos: [Photo]) throws {
+    func stats(_ flags: [Flag], lengths: [Double?] = [nil, nil, nil], by field: MetadataField = .focalLength) throws -> ShootingStats {
+        let photos = try photos.enumerated().map { i, photo in
+            var photo = photo
+            photo.flag = flags[i]
+            photo.exif = try JSONDecoder().decode(CameraSettings.self, from: Data(lengths[i].map { #"{"focalLength":\#($0)}"# }?.utf8 ?? "{}".utf8))
+            return photo
+        }
+        let stats = ShootingStats(photos, by: field), rows = stats.counts.values
+        guard stats.size == PhotoCount(files: 3, pairs: 1), stats.overall.total == 2, rows.reduce(0, { $0 + $1.total }) == 2,
+              rows.reduce(0, { $0 + $1.picks }) == stats.overall.picks, stats.overall.picks + stats.rejected + stats.unflagged == 2 else {
+            throw Failure("Statistics count a photo twice: \(stats)")
+        }
+        return stats
+    }
+    for flags in [[Flag.pick, .reject, .pick], [.reject, .pick, .pick]] {
+        let divided = try stats(flags)
+        guard divided.overall.picks == 2, divided.rejected == 0, divided.overall.keeperRate == 1, divided.divided else { throw Failure("A pick does not win: \(divided)") }
+    }
+    let raws = try stats([.pick, .none, .pick])
+    guard raws.overall.picks == 2, raws.unflagged == 0, !raws.divided else { throw Failure("Picking only the RAW is not enough: \(raws)") }
+    guard try stats([.none, .reject, .none]).rejected == 1 else { throw Failure("A rejected JPEG is lost") }
+    for (lengths, rows) in [([nil, 35, 50], [35.0, 50]), ([35, nil, 50], [35, 50]), ([28, 35, 50], [28, 50])] as [([Double?], [Double])] {
+        let found = try stats([.none, .none, .none], lengths: lengths).counts.keys.sorted()
+        guard found == rows.map(MetadataValue.number) else { throw Failure("\(lengths) gives the rows \(found)") }
+    }
 }
 
 @MainActor private func checkSliderRail() throws {
@@ -2573,7 +2609,7 @@ func menuStep(_ name: String) {
 
     func close() { lib.stopMonitoring(); spoken.close() }
 
-    /// A new dialogue moves its buttons once more when it knows its height. Nobody clicks that fast, so this waits
+    /// A button can still move while the view around it fills in. Nobody clicks that fast, so this waits
     /// until the place stays the same. If it moves under the mouse, the app would lose the click for a person, too.
     /// The words can change while it waits, as on a project's tile that has just read its photos, so this follows the
     /// button and not its name. `held` runs while the button is down.
@@ -3381,7 +3417,7 @@ private struct LateField: View {
         throw Failure("Escape changed the unknown RAW")
     }
     try send("Export 1 photo")
-    guard lib.exportSummary?.details == ["Unrecognised RAW left in place. Choose Number to keep both.\nraw.CR3"],
+    guard lib.exportSummary?.details == [.init(names: ["raw.CR3"], reason: "Unrecognised RAW left in place. Choose Number to keep both.")],
           try names() == ["raw.CR3"], try Data(contentsOf: unknown) == Data([2]) else {
         throw Failure("Replace did not protect and explain the unknown RAW: \(lib.exportSummary?.details ?? [])")
     }
@@ -3410,7 +3446,7 @@ private struct LateField: View {
     if let ready = try batch?.get() { lib.export(ready) }
     try press("Replace")
     try waitFor("The plain RAW did not finish") { lib.job == nil && lib.replacement == nil }
-    guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == ["Replaced · raw.CR3 · Previous file kept as raw-2.CR3."],
+    guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == [.init(names: ["raw.CR3"], reason: "Replaced. Previous file kept as raw-2.CR3.")],
           try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
         throw Failure("A plain RAW reads \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
@@ -4708,6 +4744,7 @@ private enum SecondDrive: String, CaseIterable {
     guard lib.visible.isEmpty, lib.photos.allSatisfy({ lib.visibleIndex($0.id) == nil }) else {
         throw Failure("An empty grid still finds photos")
     }
+    guard lib.selectionSummary == "Searching…" else { throw Failure("Before the first search has an answer, the window says \(lib.selectionSummary)") }
     lib.selected = Set(lib.visible.map(\.id))
     lib.mark { $0.rating = 4 }
     guard try project.savedPhotos().dropFirst().allSatisfy({ $0.rating == 0 }) else { throw Failure("Pending search rated a hidden photo") }
@@ -7041,6 +7078,40 @@ private func checkImportSafety() throws -> Bool {
     return true
 }
 
+@MainActor private func checkNothingFound(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let project = try Project.fixture(at: root.appending(path: "Nothing"))
+    let photo = try workspacePhoto(root.appending(path: "nothing.jpg"), bytes: Data([1]))
+    try project.save([photo] + (0..<11).map { _ in photo.copyVersion() })
+    let stage = try Stage(Library(project: project)), lib = stage.lib
+    defer { stage.close() }
+    func says(_ sentence: String) throws {
+        try waitFor("Not \(sentence), but \(stage.spoken.texts)") { stage.spoken.texts.contains(sentence) }
+    }
+    lib.filter.search = "harbour"
+    try says("0 of 12 photos match “harbour”")
+    lib.filter.credit = "Alex"
+    try says("0 of 12 photos match the filters")
+    try says("harbour · Alex")
+    try stage.click("Show all photos")
+    guard lib.visible.count == 12 else { throw Failure("Show all photos kept a filter") }
+    try stage.click("Rejected")
+    try says("0 of 12 photos are rejected")
+    try stage.click("Show all photos")
+    lib.selected = [photo.id]
+    lib.mark { $0.flag = .pick }
+    try stage.click("Picked")
+    lib.filter.search = "harbour"
+    try says("0 of 1 picked photo matches “harbour”")
+    // One click leads out of a folder and its search.
+    lib.scope = .folder(photo.url.deletingLastPathComponent().path)
+    guard lib.selectedFolder != nil, lib.visible.isEmpty else { throw Failure("No folder with a search") }
+    try nextTurn("The folder did not show")
+    try stage.click("Show all photos")
+    guard lib.scope == .all, lib.visible.count == 12 else { throw Failure("Show all photos kept the search in a folder") }
+    return true
+}
+
 @MainActor private func checkCreditFilter(_ root: URL) throws -> Bool {
     let project = try Project.fixture(at: root.appending(path: "Credits"))
     var named = try workspacePhoto(root.appending(path: "credit-a.jpg"), bytes: Data([1]))
@@ -7215,7 +7286,7 @@ private func checkImportSafety() throws -> Bool {
         try waitFor("Replacement did not end") { lib.job == nil }
         let retained = folder.appending(path: "Retained-2.jpg")
         guard try Data(contentsOf: retained) == Data([42]),
-              lib.exportSummary?.details.contains(where: { $0.contains(retained.lastPathComponent) }) == true else {
+              lib.exportSummary?.details.contains(where: { $0.reason.contains(retained.lastPathComponent) }) == true else {
             throw Failure("Missing retained filename")
         }
     } else {
@@ -8020,7 +8091,7 @@ private enum GridRead: String { case late, interrupted, both }
     reopened.select(photos[0])
     reopened.exportAgain()
     try waitFor("Export Again did not end") { reopened.job == nil }
-    guard reopened.exportSummary?.details == ["Original photo protected.\none.tif"],
+    guard reopened.exportSummary?.details == [.init(names: ["one.tif"], reason: "Original photo protected.")],
           try Data(contentsOf: first) == Data([42]) else { throw Failure("Export Again targeted a catalogue original") }
 
     repeatOptions.conflict = .skip
