@@ -49,12 +49,13 @@ final class DestinationDirectory: Sendable {
 /// A file that this app has just put in place. Stop can take it back.
 package struct PublishedFile: Sendable {
     package let url: URL
+    package let written: Photo.Written
     private let folder: DestinationDirectory
     private let stamp: FileStamp?
 
     /// Keep the file open across its rename. FAT only gives it a lasting number then.
-    init(_ url: URL, in folder: DestinationDirectory, descriptor: Int32) {
-        (self.url, self.folder) = (url, folder)
+    init(_ url: URL, in folder: DestinationDirectory, descriptor: Int32, written: Photo.Written) {
+        (self.url, self.folder, self.written) = (url, folder, written)
         stamp = try? FileStamp(descriptor: descriptor)
     }
 

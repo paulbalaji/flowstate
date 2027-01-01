@@ -142,10 +142,20 @@ package struct DoubleExposure: Sendable {
     }
 
     /// Both names, the frame's first. Together they still have to fit a file name.
-    var stem: String {
-        var names = photos.map { $0.url.deletingPathExtension().lastPathComponent }
+    var stem: String { Self.stem(photos.map(\.name)) }
+
+    private static func stem(_ photos: [String]) -> String {
+        var names = photos.map { ($0 as NSString).deletingPathExtension }
         while names[0].utf8.count + names[1].utf8.count > 230 { names[names[0].utf8.count < names[1].utf8.count ? 1 : 0].removeLast() }
         return names.joined(separator: "-")
+    }
+
+    /// The name of a double exposure without the number that Update gave it. Its own name can end in one too.
+    static func stem(of photo: Photo) -> String {
+        let name = photo.url.deletingPathExtension().lastPathComponent, parts = photo.recipe?.photos.map(\.name) ?? []
+        return ([photo.written?.stem] + [parts, parts.reversed()].map { $0.isEmpty ? nil : stem($0) }).compactMap(\.self).first { stem in
+            name == stem || name.hasPrefix(stem + "-") && name.dropFirst(stem.count + 1).allSatisfy(\.isNumber)
+        } ?? name
     }
 }
 
@@ -260,39 +270,51 @@ extension Imaging {
         return context.makeImage()
     }
 
-    /// Reads one original at a time and saves the double exposure next to the
-    /// photo that gives the frame.
-    @concurrent package nonisolated func merge(_ double: DoubleExposure, avoiding taken: Set<PathKey>) async throws -> PublishedFile {
+    /// Reads one original at a time and saves the double exposure next to `old`, which it takes over from, or else
+    /// next to the photo that gives the frame. `naming` gets its checksum just before it has a name.
+    @concurrent package nonisolated func merge(_ double: DoubleExposure, over old: Photo? = nil, avoiding taken: Set<PathKey>,
+                                               naming: @Sendable (String) async throws -> Void = { _ in }) async throws -> PublishedFile {
         let exposing = Exposing(double)
-        return try await saveMerged(double.photos, as: double.stem, avoiding: taken, open: exposed) { index, frame, original, fd in
+        return try await saveMerged(double.photos, as: old.map(DoubleExposure.stem(of:)) ?? double.stem, beside: old, avoiding: taken, open: exposed) { index, frame, original, fd in
             try exposing.add(frame, at: index, original: shotData(double.photos[index], original), to: fd)
+        } naming: { digest in
+            guard exposing.intact else { throw Failure("The new file can’t be read back. Nothing has changed.") }
+            try await naming(digest)
         }
     }
 
-    /// Writes a double exposure again under its name. `note` has to save the new file's
-    /// checksum before the two change places, as only that tells them apart after a
-    /// crash. Then the old one goes to the Trash. Returns its name if it can't.
-    @concurrent package nonisolated func update(_ photo: Photo, with double: DoubleExposure, in project: [Photo], note: @Sendable (String) async throws -> Void) async throws -> String? {
-        try await Self.findOriginals([photo])
-        let old = try await Replaceable(photo, project: project), folder = old.url.deletingLastPathComponent(), exposing = Exposing(double)
-        return try await writeMerged(double.photos, in: folder, open: exposed) { index, frame, original, fd in
-            try exposing.add(frame, at: index, original: shotData(double.photos[index], original), to: fd)
-        } publish: { temporary, parent, fd in
-            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: false), staged = folder.appending(path: temporary)
-            try file.seek(toOffset: 0)
-            let digest = try Self.digest(file)
-            guard exposing.intact, let stamp = try FileStamp(staged), try FileStamp(descriptor: fd) == stamp else { throw Failure("The new file can’t be read back. Nothing has changed.") }
-            MergedFile.reach(.written)
-            try await note(digest)
-            MergedFile.reach(.noted)
-            let (_, previous) = try await replace(old, with: staged, stamp: stamp, file: file, digest: digest, parent: parent) {
-                MergedFile.reach(.swapped)
-                try Self.flush(parent.fileDescriptor)
-                MergedFile.reach(.flushed)
-                try Self.moveToTrash($0)
-            }
-            if case .kept(let name) = previous { return name }
-            return nil
+    /// Update has moved a photo on to a new file. Moves the one it had to the Trash, unless it isn't exactly what this
+    /// project wrote, or something else may lead to it.
+    @concurrent package nonisolated func clear(_ old: Photo, in project: [Photo]) async -> PublishedFile.Place {
+        let url = old.url
+        var info = stat()
+        guard lstat(url.path, &info) == 0 || errno != ENOENT else { return .gone }
+        do {
+            guard old.written?.digest == old.digest, info.st_nlink == 1 else { return .left }
+            let stamp = try await FileStamp.requireOriginal(url)
+            // Reading it refuses a link anywhere on its path.
+            guard try await stamp.originalDigest(url) == old.digest,
+                  try await !Self.originals(project.map(\.url.path), beside: url).refreshed(protecting: stamp.identity).names.contains(OriginalFiles.fold(url.lastPathComponent)),
+                  try FileStamp(url) == stamp, lstat(url.path, &info) == 0, info.st_nlink == 1 else { return .left }
+            // Only once the new one is sure to be there after a power cut.
+            try withExtendedLifetime(DestinationDirectory(url.deletingLastPathComponent())) { try Self.flush($0.fileDescriptor) }
+            try Self.moveToTrash(url)
+        } catch { return .left }
+        if !project.contains(where: { $0.digest == old.digest }) { saved.forget(old.digest) }
+        return .trashed
+    }
+
+    // A folder that isn't there can't lead to this file.
+    private static func originals(_ paths: [String], beside url: URL) async throws -> OriginalFiles {
+        var known = [String: Bool]()
+        let found = paths.filter { path in
+            let folder = (path as NSString).deletingLastPathComponent
+            if let known = known[folder] { return known }
+            var info = stat()
+            let gone = stat(folder, &info) != 0 && [ENOENT, ENOTDIR].contains(errno)
+            known[folder] = !gone
+            return !gone
         }
+        return try await OriginalFiles(in: url.deletingLastPathComponent()).checking(found, replacing: true)
     }
 }

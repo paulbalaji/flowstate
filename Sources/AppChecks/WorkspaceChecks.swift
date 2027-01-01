@@ -68,8 +68,8 @@ private let longerChecks = [
     "Bursts from Add, Copy, a later import and one after Stop become a stack only on request": "Each import must see the stacks left by the last one.",
     "One click or key says who took the photos, and nobody is chosen without one": "The next import must retain only a confirmed credit.",
     "Cancel and Stop end a panorama at any moment, and other apps don’t": "Each read of a preview and of a merge is a moment of its own, and the next one follows at once.",
-    "Edit Double Exposure opens it as it was, and Update writes the same photo again with its edits": "Every Update starts from the file that the one before left.",
-    "A crash at any step of Update leaves a whole double exposure that the project knows": "The app starts twice for each step, to end there and to open what is left.",
+    "Edit Double Exposure opens it as it was, and Update moves the photo with its edits to a new file": "Every Update starts from the file that the one before left.",
+    "A crash right before or after Update saves leaves a whole double exposure, and no folder offers the other file": "The app starts twice for each step, to end there and to open what is left.",
 ]
 
 // Exercise the app and its native bridges without opening
@@ -459,10 +459,11 @@ private let longerChecks = [
     check("A double exposure that can’t be read, saved or finished says so and leaves nothing behind") { try checkDoubles(root, .trouble) }
     check("A double exposure takes edits, snapshots and copies like any photo") { try checkDoubles(root, .afterwards) }
     check("JPEG, HEIC and TIFF make a double exposure, and one over itself looks the same") { try checkDoubles(root, .pictures) }
-    check("Edit Double Exposure opens it as it was, and Update writes the same photo again with its edits") { try checkDoubles(root, .update) }
+    check("Edit Double Exposure opens it as it was, and Update moves the photo with its edits to a new file") { try checkDoubles(root, .update) }
     check("A double exposure that the app couldn’t open is refused before it’s written and never gets a name") { try checkDoubles(root, .refusals) }
     check("A virtual copy that comes back after Update has the new file’s frame and recipe, and its own edits") { try checkDoubles(root, .removal) }
-    check("A crash at any step of Update leaves a whole double exposure that the project knows") { try checkDoubles(root, .crash) }
+    check("Copied settings, a held slider and exports follow a double exposure to the file that Update writes") { try checkDoubles(root, .follows) }
+    check("A crash right before or after Update saves leaves a whole double exposure, and no folder offers the other file") { try checkDoubles(root, .crash) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
     check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }

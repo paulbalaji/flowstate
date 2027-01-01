@@ -59,6 +59,9 @@ package final class SavedPreviews: Sendable {
         }
     }
 
+    /// What was drawn here of a file that is in the Trash now.
+    func forget(_ digest: String) { remove(drawn.withLock { $0.removeValue(forKey: digest).map { Array($0.keys) } ?? [] }) }
+
     func drew(_ digest: String) -> Bool { drawn.withLock { $0[digest] != nil } }
 
     // Call once the file is there. The one this photo showed before can go. Grid's finished

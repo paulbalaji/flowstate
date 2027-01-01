@@ -172,11 +172,6 @@ extension Library {
                 guard !Task.isCancelled, let self, let library = self.library else { return }
                 receipts.removeAll()
                 if library.canUpdateOriginals {
-                    var issues = issues
-                    for url in Set(library.photos.filter { $0.updating != nil }.map(\.url)) where issues[url] != .offline {
-                        try? await library.settleUpdate(url)
-                        if !library.photos.contains(where: { $0.url == url && $0.updating != nil }) { issues[url] = nil }
-                    }
                     let changed = try await library.applyDNGUpdates(updates)
                     library.showOriginalIssues(issues)
                     try await library.resolveBalances()

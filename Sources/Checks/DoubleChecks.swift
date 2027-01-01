@@ -26,7 +26,7 @@ extension Checks {
                    "a double exposure that this Mac could not open is refused before the merge: \(DoubleExposure.refusal(large, .double, memory: 8 << 30) ?? "allowed")")
     }
 
-    /// Which file Update may put another one in the place of, and when.
+    /// What Update does with the photo in the project, and with the file that it had.
     static func doubleChecks(_ root: URL) async throws {
         let manager = FileManager.default, root = root.appending(path: "Double")
         func sum(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
@@ -52,66 +52,64 @@ extension Checks {
         try expect(older.rendering?.earlier?.version == 8 && now.rendering == older.rendering && now.edits.exposure == 1 && now.recipe == after.recipe,
                    "Update leaves a photo its rendering version and what it was before")
 
-        /// Update in a folder of its own. `meanwhile` happens after the first look at the old file.
-        func update(_ label: String, _ others: (URL) throws -> [Photo] = { _ in [] }, photo changed: (inout Photo) -> Void = { _ in }, trash: Bool = true,
-                    meanwhile: (URL) throws -> Void = { _ in }) async throws -> (refusal: String?, url: URL, folder: [String]) {
-            let folder = root.appending(path: label), url = folder.appending(path: name), bin = root.appending(path: label + " Trash")
-            for place in [folder, bin] { try manager.createDirectory(at: place, withIntermediateDirectories: true) }
+        // Its name stays what it was, without the number of an earlier Update. A name of its own may end in one.
+        for (name, written, stem) in [("One-Two", nil, "One-Two"), ("One-Two-2", nil, "One-Two"), ("Two-One-13", nil, "Two-One"), ("Cover", "One-Two", "Cover"), ("Cover-2", "Cover", "Cover"),
+                                      ("Cover-2", "One-Two", "Cover-2"), ("One-Two-Three", nil, "One-Two-Three")] as [(String, String?, String)] {
+            var named = photo(root.appending(path: name + ".dng"), before.data, before.recipe)
+            named.written = written.map { .init(digest: "", stem: $0) }
+            try expect(DoubleExposure.stem(of: named) == stem, "\(name) becomes \(DoubleExposure.stem(of: named))")
+        }
+        var burst = before.recipe
+        burst = .init(amount: 0.7, x: 0, y: 0, size: 1, sandwich: false, photos: [.init(sha256: "aa", name: "IMG-1.CR3", turns: 0), .init(sha256: "bb", name: "IMG-2.CR3", turns: 0)])
+        try expect(DoubleExposure.stem(of: photo(root.appending(path: "IMG-1-IMG-2.dng"), before.data, burst)) == "IMG-1-IMG-2", "a number of the photo’s own stays in the name")
+
+        // The file that Update leaves behind
+        let engine = Imaging(previews: root.appending(path: "Previews"))
+        func leaves(_ label: String, _ expected: PublishedFile.Place, _ others: (URL) throws -> [Photo] = { _ in [] }, photo changed: (inout Photo) throws -> Void = { _ in },
+                    prepare: (URL) throws -> Void = { _ in }) async throws {
+            let folder = root.appending(path: label), url = folder.appending(path: name), trash = root.deletingLastPathComponent().appending(path: "Trash")
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
             try before.data.write(to: url)
             var old = photo(url, before.data, before.recipe)
-            changed(&old)
-            var refusal: String?
-            do {
-                let project = [old, old.copyVersion()] + (try others(folder)), previous = try await Replaceable(old, project: project)
-                try meanwhile(url)
-                let staged = folder.appending(path: ".flowstate-new.partial")
-                try after.data.write(to: staged)
-                defer { try? manager.removeItem(at: staged) }
-                let handle = try FileHandle(forUpdating: staged)
-                guard let stamp = try FileStamp(staged) else { throw Failure("No file") }
-                _ = try await replace(previous, with: staged, stamp: stamp, file: handle, digest: sum(after.data), parent: DestinationDirectory(previous.url.deletingLastPathComponent())) {
-                    guard trash else { throw Failure("No Trash") }
-                    try manager.moveItem(at: $0, to: bin.appending(path: "old"))
-                }
-            } catch { refusal = error.localizedDescription }
-            return (refusal, url, try manager.contentsOfDirectory(atPath: folder.path).sorted())
-        }
-        func allowed(_ label: String, _ others: (URL) throws -> [Photo] = { _ in [] }, photo changed: (inout Photo) -> Void = { _ in }) async throws {
-            let (refusal, url, left) = try await update(label, others, photo: changed)
-            try expect(refusal == nil && left == [name] && Data(contentsOf: url) == after.data && Data(contentsOf: root.appending(path: label + " Trash/old")) == before.data,
-                       "Update writes again \(label): \(refusal ?? "\(left)")")
-        }
-        func refused(_ label: String, _ reason: String = "Original photo protected.", now: Data? = nil, _ others: (URL) throws -> [Photo] = { _ in [] },
-                     photo changed: (inout Photo) -> Void = { _ in }, meanwhile: (URL) throws -> Void = { _ in }) async throws {
-            let (refusal, url, left) = try await update(label, others, photo: changed, meanwhile: meanwhile)
-            try expect(refusal == reason && left.filter { $0.hasPrefix("One") } == [name] && Data(contentsOf: url) == now ?? before.data, "Update leaves \(label) alone: \(refusal ?? "written")")
+            old.written = .init(digest: old.digest, stem: "One-Two")
+            try changed(&old)
+            try prepare(url)
+            let thrown = (try? manager.contentsOfDirectory(atPath: trash.path).count) ?? 0, bytes = try? Data(contentsOf: url)
+            let project = [photo(folder.appending(path: "One.CR3")), photo(folder.appending(path: "One-Two-2.dng"), after.data, after.recipe)] + (try others(folder))
+            let place = await engine.clear(old, in: project)
+            setenv("FLOWSTATE_HOME", root.deletingLastPathComponent().path, 1)
+            let now = (try? manager.contentsOfDirectory(atPath: trash.path).count) ?? 0
+            try expect(place == expected && now == thrown + (expected == .trashed ? 1 : 0) && (try? Data(contentsOf: url)) == (expected == .left ? bytes : nil), "after Update the earlier file, \(label), is \(place)")
         }
         func link(_ place: String, to url: URL) throws -> URL {
             let link = root.appending(path: place)
             try manager.createSymbolicLink(at: link, withDestinationURL: url)
             return link
         }
-        let changed = Failure.changedOriginal.localizedDescription
-
-        try await allowed("a double exposure with a virtual copy") { [photo($0.appending(path: "One.CR3")), photo($0.appending(path: "one-two.CR3"))] }
-        try await allowed("one beside photos on a drive that is away") { _ in [photo(URL(filePath: "/Volumes/Away/Shoot/\(name)")), photo(root.appending(path: "Nowhere/\(name)"))] }
-        try await allowed("one that the project knows through a linked folder", photo: { old in
-            if let folder = try? link("Linked own", to: old.url.deletingLastPathComponent()) { old = photo(folder.appending(path: name), before.data, before.recipe) }
+        try await leaves("written here", .trashed)
+        try await leaves("beside one that differs in case", .trashed) { [photo($0.appending(path: "one-two.CR3"))] }
+        try await leaves("with photos on a drive that is away", .trashed) { _ in [photo(URL(filePath: "/Volumes/Away/Shoot/\(name)")), photo(root.appending(path: "Nowhere/\(name)"))] }
+        try await leaves("no longer there", .gone, prepare: { try manager.removeItem(at: $0) })
+        try await leaves("written by another project", .left, photo: { $0.written = nil })
+        try await leaves("with what another app wrote into it", .left, prepare: { try (before.data + Data([0])).write(to: $0) })
+        try await leaves("with what another app wrote and the project knows", .left, photo: { $0.digest = sum(before.data + Data([0])) }, prepare: { try (before.data + Data([0])).write(to: $0) })
+        try await leaves("with a second name", .left, prepare: { try manager.linkItem(at: $0, to: root.appending(path: "Second name.dng")) })
+        try await leaves("in a linked folder", .left, photo: {
+            let written = $0.written
+            $0 = photo(try link("Linked own", to: root).appending(path: "in a linked folder/\(name)"), before.data, before.recipe)
+            $0.written = written
         })
-        try await refused("a photo that flowstate didn’t merge", changed, photo: { $0.recipe = nil })
-        try await refused("one with another recipe", changed, photo: { $0.recipe = after.recipe })
-        try await refused("one that another app has changed", changed, photo: { $0.digest = sum(after.data) })
-        try await refused("one that is another photo through a linked folder") { [photo(try link("Linked other", to: $0).appending(path: name))] }
-        try await refused("one that is another photo through a link") { [photo(try link("Linked file.dng", to: $0.appending(path: name)))] }
-        try await refused("one with a second name") { _ in [] } meanwhile: { try manager.linkItem(at: $0, to: root.appending(path: "Second name.dng")) }
-        try await refused("one that changes while it’s written", "File changed since confirmation.", now: before.data + Data([0])) { _ in [] } meanwhile: { try (before.data + Data([0])).write(to: $0) }
-        // Linked from a folder that the project knows, after the first look.
-        let late = root.appending(path: "Late/\(name)")
-        try manager.createDirectory(at: late.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await refused("one that becomes another photo while it’s written") { _ in [photo(late)] } meanwhile: { try manager.createSymbolicLink(at: late, withDestinationURL: $0) }
-        let kept = try await update("no Trash", trash: false)
-        try expect(kept.refusal == nil && kept.folder == ["One-Two-2.dng", name] && Data(contentsOf: kept.url) == after.data
-                   && Data(contentsOf: kept.url.deletingLastPathComponent().appending(path: "One-Two-2.dng")) == before.data, "without a Trash the old file stays beside the new one")
+        try await leaves("a link itself", .left, prepare: { url in
+            let real = root.appending(path: "Real.dng")
+            try manager.moveItem(at: url, to: real)
+            try manager.createSymbolicLink(at: url, withDestinationURL: real)
+        })
+        try await leaves("that is another photo through a linked folder", .left) { [photo(try link("Linked other", to: $0).appending(path: name))] }
+        try await leaves("that is another photo through a link", .left) { [photo(try link("Linked file.dng", to: $0.appending(path: name)))] }
+        try await leaves("without a Trash", .left, prepare: { setenv("FLOWSTATE_HOME", $0.path, 1) })
+
+        try await moveChecks(root, photo(root.appending(path: name), before.data, before.recipe), photo(root.appending(path: "One-Two-2.dng"), after.data, after.recipe),
+                             beside: photo(root.appending(path: "Other.dng"), before.data))
 
         // The frame can be another photo afterwards.
         let wide = CGSize(width: 6000, height: 4000), upright = CGSize(width: 4000, height: 6000)
@@ -122,5 +120,41 @@ extension Checks {
         try expect(edits.fitted(from: wide, to: CGSize(width: 3000, height: 2000)) == edits, "a frame of the same shape leaves every edit as it was")
         try expect(abs(crop.ratio - 1) < 0.005 && crop.degrees == old.degrees && abs(crop.centre.x / 4000 - old.centre.x / 6000) < 0.01 && abs(crop.centre.y / 6000 - old.centre.y / 4000) < 0.01
                    && stood.exposure == 1, "a square crop stays square on an upright frame: \(crop)")
+    }
+
+    /// Update moves a photo and its virtual copies on in one save, or not at all.
+    @MainActor private static func moveChecks(_ root: URL, _ old: Photo, _ new: Photo, beside other: Photo) async throws {
+        let db = try Project.fixture(at: root.appending(path: "Move"))
+        var master = old, file = new
+        (master.exif, master.correctedCapture, master.requiresLensWarp) = (CameraSettings(legacy: "50 mm f/2"), "2026-01-01", true)
+        (master.dngDigest, file.dngDigest) = (String(repeating: "1", count: 64), String(repeating: "2", count: 64))
+        (master.written, file.written) = (.init(digest: old.digest, stem: "One-Two"), .init(digest: new.digest, stem: "One-Two"))
+        master.edits.exposure = 1
+        var copy = master.copyVersion()
+        copy.edits.exposure = -1
+        try db.save([master, copy, other])
+        try await Project.Journal(db).record(copy, options: ExportOptions(), digest: Data(repeating: 7, count: 32), filename: "One-Two.jpg", bytes: 1, picture: nil)
+        let moved = [master, copy].map { $0.updated(from: file) }
+        try expect(moved.map(\.url) == [new.url, new.url] && moved.map(\.edits.exposure) == [1, -1] && moved.allSatisfy { $0.exif == nil && $0.written == file.written && $0.recipe == new.recipe },
+                   "a photo moves on with its edits and everything that the new file says")
+
+        // Another photo already has the name that its virtual copy needs.
+        try db.save([moved[1]])
+        let whole = try db.load()
+        do {
+            try db.move([master, copy], to: moved)
+            throw Failure("A taken name was moved over")
+        } catch { try expect(error.localizedDescription.hasPrefix("Couldn’t save One-Two-2.dng. "), "a move that can’t be saved says \(error.localizedDescription)") }
+        try expect(db.load() == whole && !db.removedOriginals().contains(old.digest), "a move that can’t be saved leaves the photo, its virtual copy and what was removed")
+        _ = try db.remove([moved[1]], forgetting: true)
+
+        try db.hide(new.digest)
+        try db.move([master, copy], to: moved)
+        try await db.saves.drain()
+        let now = try db.load()
+        try expect(now == moved + [other] && now.map(\.dngDigest) == [file.dngDigest, file.dngDigest, nil], "the project has the new file for both, in their places, and nothing of the old one")
+        try expect(db.removedOriginals() == [old.digest], "a tracked folder offers neither file")
+        let record = try db.records(digest: String(repeating: "07", count: 32))
+        try expect(record.count == 1 && PathKey(record[0].owner) == moved[1].id && record[0].photo.digest == old.digest, "an export before Update still belongs to its virtual copy, with the file of that time")
     }
 }

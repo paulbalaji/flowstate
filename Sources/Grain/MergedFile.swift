@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GrainZig
 import os
@@ -8,11 +9,6 @@ package enum MergedFile {
 
     /// For checks. The drive is full after this many bytes of a merged file.
     package static let room = OSAllocatedUnfairLock(initialState: Int.max)
-
-    /// For checks. What Update has just done, in this order.
-    package enum Step: String, CaseIterable, Sendable { case written, noted, swapped, flushed, saved }
-    package static let reached = OSAllocatedUnfairLock<(@Sendable (Step) -> Void)?>(initialState: nil)
-    package static func reach(_ step: Step) { reached.withLock { $0 }?(step) }
 
     /// Opening the result takes more memory than merging the photos. A size from
     /// small pictures can be off by `error`, so then only a clear case counts.
@@ -52,32 +48,13 @@ package enum MergedFile {
 }
 
 extension Imaging {
-    /// Reads one original at a time and saves the new photo next to the first one.
-    nonisolated func saveMerged(_ photos: [Photo], as stem: String, avoiding taken: Set<PathKey>,
+    /// Reads one original at a time and saves the new photo next to `old`, or else next to the first one. It only
+    /// gets a name if the app can open it, right after `naming`. Nothing stays behind when it fails or stops.
+    nonisolated func saveMerged(_ photos: [Photo], as stem: String, beside old: Photo? = nil, avoiding taken: Set<PathKey>,
                                 open: (Photo, Data) throws -> EngineFrame = { try EngineFrame($1) },
-                                write: (_ index: Int, _ frame: EngineFrame, _ original: Data, _ fd: Int32) throws -> Void) async throws -> PublishedFile {
-        let folder = photos[0].url.deletingLastPathComponent()
-        return try await writeMerged(photos, in: folder, open: open, write: write) { temporary, parent, fd in
-            for suffix in 1... {
-                try Task.checkCancellation()
-                let url = folder.appending(path: (suffix == 1 ? stem : try numbered(stem, suffix)) + ".dng", directoryHint: .notDirectory)
-                if taken.contains(PathKey(url.path)) { continue }
-                do { try Self.publishExclusive(temporary, to: url.lastPathComponent, in: parent.fileDescriptor) }
-                catch let error as POSIXError where error.code == .EEXIST { continue }
-                let file = PublishedFile(url, in: parent, descriptor: fd)
-                try? Self.flush(parent.fileDescriptor)
-                return file
-            }
-            throw CancellationError()
-        }
-    }
-
-    /// Nothing stays behind when it fails or stops. `publish` gives the finished file its name,
-    /// which it only gets if the app can open it.
-    nonisolated func writeMerged<T>(_ photos: [Photo], in folder: URL, open: (Photo, Data) throws -> EngineFrame,
-                                    write: (_ index: Int, _ frame: EngineFrame, _ original: Data, _ fd: Int32) throws -> Void,
-                                    publish: (_ temporary: String, _ parent: DestinationDirectory, _ fd: Int32) async throws -> T) async throws -> T {
-        let location = WriteLocation(folder)
+                                write: (_ index: Int, _ frame: EngineFrame, _ original: Data, _ fd: Int32) throws -> Void,
+                                naming: (_ digest: String) async throws -> Void = { _ in }) async throws -> PublishedFile {
+        let folder = (old ?? photos[0]).url.deletingLastPathComponent(), location = WriteLocation(folder)
         try await Self.findOriginals(photos)
         do {
             let parent = try DestinationDirectory(folder), directory = parent.fileDescriptor
@@ -104,9 +81,20 @@ extension Imaging {
                 }
             }
             try Self.flush(fd)
-            try await self.open(FileHandle(fileDescriptor: fd, closeOnDealloc: false))
+            let digest = try await self.open(FileHandle(fileDescriptor: fd, closeOnDealloc: false))
+            try await naming(digest)
             try parent.checkDirectory(folder, during: "merge")
-            return try await publish(temporary, parent, fd)
+            for suffix in 1... {
+                try Task.checkCancellation()
+                let url = folder.appending(path: (suffix == 1 ? stem : try numbered(stem, suffix)) + ".dng", directoryHint: .notDirectory)
+                if taken.contains(PathKey(url.path)) { continue }
+                do { try Self.publishExclusive(temporary, to: url.lastPathComponent, in: directory) }
+                catch let error as POSIXError where error.code == .EEXIST { continue }
+                let file = PublishedFile(url, in: parent, descriptor: fd, written: .init(digest: digest, stem: stem))
+                try? Self.flush(directory)
+                return file
+            }
+            throw CancellationError()
         } catch is CancellationError { throw CancellationError() }
         catch {
             try await Self.findOriginals(photos)
@@ -115,12 +103,14 @@ extension Imaging {
     }
 
     // Reads all of it and its start as Develop does. Its pixels aren't packed, so they can't fail.
-    private nonisolated func open(_ file: FileHandle) async throws {
+    private nonisolated func open(_ file: FileHandle) async throws -> String {
         let place = await PhotoBudget.start(.importing, bytes: try file.seekToEnd(), memory: memory)
         defer { place() }
         do {
             try file.seek(toOffset: 0)
-            try EngineFrame.checkHeader(Self.readFile(file, limit: Self.dngLimit(memory)))
+            let data = try Self.readFile(file, limit: Self.dngLimit(memory))
+            try EngineFrame.checkHeader(data)
+            return PreviewKey.hex(SHA256.hash(data: data))
         } catch {
             try Task.checkCancellation()
             throw Failure("The new file can’t be opened. Nothing has changed.")
