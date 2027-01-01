@@ -497,7 +497,7 @@ struct Workspace: View {
                         }
                     }.buttonStyle(StudioButtonStyle())
                 }
-                .padding(Style.margin).frame(width: 420).dialogueSurface()
+                .dialogue(.message)
             }
         }
         .studioOverlay(presented: lib.dialogue != nil, cancel: lib.cancelPresentation) {
@@ -536,7 +536,10 @@ struct Workspace: View {
                                 Text("Both files have edits. Export each separately to keep both.")
                             }
                             if !names.isEmpty {
-                                Text("\(names.count.formatted()) in \(batch.folder.path)").lineLimit(1).truncationMode(.middle)
+                                HStack(spacing: 4) {
+                                    Text("\(names.count.formatted()) in").fixedSize()
+                                    Text(batch.folder.path).lineLimit(1).truncationMode(.middle).help(batch.folder.path)
+                                }
                                 ForEach(names.prefix(5), id: \.self) { name in
                                     Text(name).lineLimit(1).truncationMode(.middle)
                                 }
@@ -557,7 +560,7 @@ struct Workspace: View {
                             Button("Replace", role: .destructive) { lib.confirmReplacement() }
                         }
                     }.buttonStyle(StudioButtonStyle())
-                }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
+                }.dialogue(.message)
             }
         }
         .studioOverlay(presented: lib.error != nil, keepsEditor: true, cancel: lib.cancelPresentation) {
@@ -578,7 +581,7 @@ struct Workspace: View {
                             .focusRing(lib.errorButton == .confirm)
                     }
                 }
-                .padding(Style.margin).frame(width: 420).dialogueSurface()
+                .dialogue(.message)
             }
         }
         .environment(lib)
@@ -818,6 +821,14 @@ struct Workspace: View {
     private struct JobStatus: View {
         let lib: Library
 
+        /// One sentence, also while RAWs from Copy are still being read.
+        private var message: String {
+            let text = lib.progressMessage
+            guard lib.job == nil, lib.checkingRAW > 0 else { return text }
+            let reading = "Reading RAW photos, \(lib.checkingRAW.formatted()) left"
+            return text == "Ready" ? reading : (text.hasSuffix(".") ? String(text.dropLast()) : text) + " · " + reading
+        }
+
         var body: some View {
             if lib.job != nil {
                 if lib.exportProgress != nil {
@@ -825,10 +836,14 @@ struct Workspace: View {
                 }
                 ProgressView().controlSize(.small)
                 Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
-            } else if lib.checkingOriginals {
+            } else if lib.checkingOriginals, lib.checkingRAW == 0 {
                 Button { lib.monitor?.cancel() } label: {
                     Label("Checking originals…", systemImage: "stop.circle")
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
+            }
+            if !lib.unreadableCopies.isEmpty {
+                Button("\(lib.unreadableCopies.count.formatted()) copied but couldn’t be read", action: lib.showUnreadableCopies)
+                    .buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
@@ -836,8 +851,10 @@ struct Workspace: View {
             if let notice = lib.project.saves.notice {
                 Text(notice).fixedSize()
             } else if lib.exportProgress == nil, lib.waitingForDrive == nil {
-                let message = lib.progressMessage
-                if message != "Ready" { Text(message).lineLimit(1).help(message).layoutPriority(1) }
+                let message = message
+                if message != "Ready" {
+                    Figures(message, heavy: lib.progressMessage == lib.status ? lib.heavyNumbers : []).lineLimit(1).help(message).layoutPriority(1)
+                }
             }
             if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
                 Text(warning).help(warning)
@@ -1042,20 +1059,23 @@ struct Workspace: View {
                     .padding(.top, appearance.frame.edge - appearance.frame.side)
                     .padding(.bottom, state.toolbar ? appearance.frame.gap : 0)
             }
+        } else if lib.searchPending {
+            EmptyMessage(title: "Searching…") {}
         } else if let folder = lib.selectedFolder {
-            let filtered = lib.filter != SavedFilter(name: "")
-            EmptyMessage(title: (filtered ? "No matching photos in " : "No photos in ") + FolderRow.label(folder)) {
+            let filtered = lib.filter != SavedFilter(name: ""), nothing = FilterPanel(lib: lib).nothing
+            EmptyMessage(title: filtered ? nothing.title : "No photos in " + FolderRow.label(folder), detail: filtered ? nothing.detail : "", counted: filtered) {
                 if !lib.includeSubfolders && lib.hasNestedPhotos {
                     Button("Show photos in subfolders") { lib.includeSubfolders = true }
                 }
                 if filtered {
                     Button("Clear filters") { lib.clearFilters() }
                 }
-                Button("Show all photos") { lib.scope = .all }
+                Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
         } else {
-            let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0
-            EmptyMessage(title: !checked ? "No matching photos" : lib.checkingOriginals ? "Checking originals…" : "Every original is available") {
+            let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0, nothing = FilterPanel(lib: lib).nothing
+            EmptyMessage(title: !checked ? nothing.title : lib.checkingOriginals ? "Checking originals…" : "Every original is available",
+                         detail: checked ? "" : nothing.detail, counted: !checked) {
                 Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
         }

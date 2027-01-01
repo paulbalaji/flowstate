@@ -425,6 +425,7 @@ func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     let made = try merge(pair)
     func exposures() -> [Double] { (pair + [name]).map { name in lib.photos.first { $0.name == name }?.edits.exposure ?? -1 } }
     guard made.name == name, !made.hasEdits, exposures() == [1, 0, 0] else { throw Failure("Merge changed edits: \(exposures())") }
+    guard made.rendering == Rendering() else { throw Failure("It starts as a photo of version \(made.renderingVersion)") }
     // Both had their colour noise reduced before they met, so there it starts at 0.
     func quiet(_ step: String) throws {
         let noise = (pair + [name]).map { name in lib.photos.first { $0.name == name }?.edits.finishing?.chroma ?? -1 }

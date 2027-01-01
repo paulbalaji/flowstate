@@ -112,15 +112,15 @@
     <figcaption>A drawing, not a screenshot: the build was never released. The words on the page and the counts are the ones from the review.</figcaption>
   </figure>
   <p>We’d asked for a number to be added to any name already taken. A second export should have left 24 new files alongside the first 24. There were 24 before and 24 after, with nothing on screen to tell us the edits on disk were stale.</p>
-  <p>The same line caught other cases. With a different photo selected, Export Again showed the old result too, Return closed it, and that photo had no file. After a failed export, ⇧⌘E and Return for the next photo closed the result and wrote nothing. There, at least, the page said that something had failed.</p>
+  <p>The same line caught other cases. With a different photo selected, Export Again showed the old result too, Return closed it, and that photo had no file. After a failed export, Export (<kbd>⇧⌘E</kbd>) and Return for the next photo closed the result and wrote nothing. There, at least, the page said that something had failed.</p>
 
   <figure class="own" id="again">
     <style>
       #again fieldset { min-width: 0; margin: 0 0 var(--step); padding: 0; border: 0 }
       #again legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
       #again label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
-      #again .keys { display: flex; flex-wrap: wrap; gap: .5rem }
-      @media (max-width: 40rem) { #again .keys { display: grid; grid-template-columns: 1fr 1fr } }
+      #again .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem }
+      @media (max-width: 40rem) { #again .keys { grid-template-columns: 1fr 1fr } }
       #again dl { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
       #again dt { color: var(--bright) }
       #again dd { margin: 0 }
@@ -137,7 +137,7 @@
         <label><input type="radio" name="again-build" value="visit">with the fix, a result belongs to one visit</label>
       </fieldset>
       <p class="keys">
-        <button type="button" data-do="export">Export 24 and watch</button>
+        <button type="button" data-do="export">Export 24</button>
         <button type="button" data-do="done">Done</button>
         <button type="button" data-do="escape">Escape</button>
         <button type="button" data-do="edit">Change Exposure</button>
@@ -145,15 +145,15 @@
         <button type="button" data-do="reset">Start over</button>
       </p>
       <dl role="status">
-        <dt>Export page</dt><dd data-out="page"></dd>
+        <dt>Export page</dt><dd data-longest="Exported, 24 photos exported" data-out="page"></dd>
         <dt>Folder</dt><dd data-longest="24 files, 24 with the edits as they are now" data-out="folder"></dd>
-        <dt>Last step</dt><dd data-out="last"></dd>
+        <dt>Last step</dt><dd data-longest="Showed the kept result and wrote nothing" data-out="last"></dd>
       </dl>
     </div>
     <table>
       <thead><tr><th>Step</th><th>Page says</th><th>Files, build under review</th><th>Files, with the fix</th></tr></thead>
       <tbody>
-        <tr><td>Export 24 and watch</td><td>24 photos exported</td><td>24</td><td>24</td></tr>
+        <tr><td>Export 24</td><td>24 photos exported</td><td>24</td><td>24</td></tr>
         <tr><td>Escape, change Exposure</td><td>closed</td><td>24</td><td>24</td></tr>
         <tr><td>Export Again</td><td>under review: 24 photos exported. With the fix: closed, the status line counts the new export</td><td>24, old edits</td><td>48, 24 of them new</td></tr>
       </tbody>
@@ -249,7 +249,7 @@
   <p>We didn’t test real cards, real drives or a drive that stops answering.</p>
 
   <aside>
-    <p><strong>Since then</strong> Reviews before 0.11.0, on 30 December, found two more messages that disagreed with the disk. Import duplicated a photo on the second drive in three out of three runs. In both single-photo runs it estimated “Zero KB” for each drive, then wrote 11,076,102 bytes to the second. And a 91,083 byte JPEG was exported and labelled “Skipped”, because a missing RAW was recorded against the JPEG’s name. Both were fixed before 0.11.0. We haven’t checked whether 0.10.0 had them.</p>
+    <p><strong>Since then, 30 December, 0.11.0.</strong> Reviews before the release found two more messages that disagreed with the disk. Import duplicated a photo on the second drive in three out of three runs. In both single-photo runs it estimated “Zero KB” for each drive, then wrote 11,076,102 bytes to the second. And a 91,083 byte JPEG was exported and labelled “Skipped”, because a missing RAW was recorded against the JPEG’s name. Both were fixed before 0.11.0. We haven’t checked whether 0.10.0 had them.</p>
   </aside>
       <!-- /story -->
       </article>

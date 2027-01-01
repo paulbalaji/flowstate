@@ -7,10 +7,13 @@ const develop = @import("raw_develop.zig");
 const panorama = @import("panorama.zig");
 const seams = @import("panorama_seams.zig");
 const file = @import("merged_file.zig");
+const sample = @import("sample.zig");
+const rebuilt = @import("rebuilt_area.zig");
 const curves = @import("dcp_curve.zig");
 const Colour = @import("picture_light.zig").Colour;
 const PictureLight = @import("picture_light.zig").PictureLight;
-const strips = @import("develop.zig").strips;
+const stages = @import("develop.zig");
+const strips = stages.strips;
 const pages = @import("pages.zig");
 const Prepared = develop.Prepared;
 const Status = panorama.Status;
@@ -153,6 +156,13 @@ fn distance(a: [3]f64, b: [3]f64) f64 {
     return far;
 }
 
+/// What a photo says at one place, where 1 is sensor white.
+const Code = struct {
+    value: RGB,
+    /// How much of its light near and above white was rebuilt, 0 to 1.
+    real: f32 = 0,
+};
+
 /// Turns a photo's values into light on one scale for all photos: linear ProPhoto,
 /// white balanced and exposed as Colour shows that photo, before its curve. 1 is
 /// white.
@@ -164,16 +174,21 @@ const Light = union(enum) {
         return if (frame.finished) .{ .picture = try .init(arena, burnt) } else .{ .camera = try .init(arena, frame) };
     }
 
-    fn at(self: *const Light, code: RGB) RGB {
+    fn at(self: *const Light, code: Code) RGB {
         return switch (self.*) {
-            inline else => |*source| source.at(code),
+            .camera => |*sensor| sensor.at(code),
+            .picture => |*picture| picture.at(code.value),
         };
     }
 
-    /// No value is brighter.
-    fn peak(self: *const Light) f32 {
+    /// No value up to `most` is brighter.
+    fn peak(self: *const Light, most: RGB) f32 {
         var high: f32 = burnt;
-        for (0..8) |i| high = @max(high, @reduce(.Max, self.at(.{ @floatFromInt(i & 1), @floatFromInt(i >> 1 & 1), @floatFromInt(i >> 2) })));
+        for (0..8) |i| {
+            const corner = RGB{ @floatFromInt(i & 1), @floatFromInt(i >> 1 & 1), @floatFromInt(i >> 2) };
+            high = @max(high, @reduce(.Max, self.at(.{ .value = corner })));
+            if (@reduce(.Max, most) > 1) high = @max(high, @reduce(.Max, self.at(.{ .value = corner * most, .real = 1 })));
+        }
         return high;
     }
 };
@@ -197,8 +212,11 @@ const Sensor = struct {
         };
     }
 
-    fn at(self: *const Sensor, code: RGB) RGB {
-        const light: Vec = self.camera.job.matrixLight(@as(Vec, panorama.recovered(code, self.neutral)), 1) catch return all(0);
+    fn at(self: *const Sensor, code: Code) RGB {
+        // Rebuilt light has the colour that clipping took. A second guess would tint it.
+        var value = code.value;
+        if (code.real < 1) value += (panorama.recovered(value, self.neutral) - value) * all(1 - code.real);
+        const light: Vec = self.camera.job.matrixLight(@as(Vec, value), 1, code.real) catch return all(0);
         const high = @reduce(.Max, light);
         var out = light;
         switch (self.camera.job.sensor.matrix_only) {
@@ -224,15 +242,25 @@ const Sensor = struct {
         // Colour treats some cameras a little differently after the curve too. The
         // result has no camera, so its light brings that along.
         if (!self.exact) out = lightFor(&self.plain, out, self.camera.at(light));
-        const cut = @reduce(.Min, seams.cutBy(code));
-        if (cut > 0) out += (@as(Vec, @splat(@max(burnt, high))) - out) * @as(Vec, @splat(cut));
+        // White where every channel stops. Rebuilt light is as bright, but has its own colour.
+        const cut = @reduce(.Min, seams.cutBy(code.value));
+        if (cut > 0) {
+            const top: Vec = @splat(high);
+            const white = @max(@as(Vec, @splat(burnt)), top + (out - top) * @as(Vec, @splat(code.real)));
+            out += (white - out) * @as(Vec, @splat(cut));
+        }
         return @floatCast(out);
     }
 };
 
-/// A photo's camera values as the photographer sees it, with the quarter turns.
+/// A photo's values as the photographer sees it, with the quarter turns.
 const Photo = struct {
-    frame: *const Prepared,
+    codes: []const sample.Camera,
+    averages: []const sdr.Linear,
+    scale: sample.Scale,
+    area: *const rebuilt.Area,
+    /// How its pixels are stored.
+    stored: [2]usize,
     width: usize,
     height: usize,
     origin: isize,
@@ -254,7 +282,11 @@ const Photo = struct {
             @as(isize, @intCast(frame.sensorIndex(0, 1))) - @as(isize, @intCast(frame.sensorIndex(0, 0))),
         };
         return .{
-            .frame = frame,
+            .codes = frame.colour.storage,
+            .averages = frame.colour.averages,
+            .scale = frame.colour.scale,
+            .area = frame.colour.area,
+            .stored = .{ frame.sensorWidth(), w * h / frame.sensorWidth() },
             .width = size[0],
             .height = size[1],
             .origin = @intCast(frame.sensorIndex(corner[0], corner[1])),
@@ -263,15 +295,49 @@ const Photo = struct {
         };
     }
 
+    /// The same photo once its pixels are gone. It can still open codes taken from it.
+    fn kept(self: Photo, arena: std.mem.Allocator) !Photo {
+        const area = try arena.create(rebuilt.Area);
+        area.* = self.area.*;
+        var photo = self;
+        photo.area = area;
+        photo.codes = &.{};
+        photo.averages = &.{};
+        return photo;
+    }
+
     fn index(self: *const Photo, x: usize, y: usize) usize {
         return @intCast(self.origin + @as(isize, @intCast(x)) * self.right + @as(isize, @intCast(y)) * self.down);
     }
 
-    fn code(self: *const Photo, x: usize, y: usize) RGB {
+    fn code(self: *const Photo, x: usize, y: usize) Code {
         const i = self.index(x, y);
-        const plane = &self.frame.colour;
-        const value: RGB = if (plane.averages.len != 0) plane.averages[i] else @floatFromInt(@as(@Vector(3, u16), plane.storage[i]));
-        return value / all(65535);
+        if (self.averages.len != 0) return self.seen(i, self.averages[i]);
+        return self.open(i, self.codes[i]);
+    }
+
+    fn open(self: *const Photo, i: usize, stored: sample.Camera) Code {
+        return self.seen(i, @floatFromInt(self.scale.openRgb(stored)));
+    }
+
+    /// As Develop takes it: outside a rebuilt place light ends at sensor white.
+    fn seen(self: *const Photo, i: usize, light: RGB) Code {
+        const value = light / all(65535);
+        // In the dark it makes no difference, and most of a photo is darker.
+        if (self.scale.headroom() == 1 or @reduce(.Max, value) <= 0.5) return .{ .value = value };
+        const real: f32 = @floatCast(self.area.at(i, self.stored[0], self.stored[1]));
+        return .{ .value = @min(value, all(1 + 3 * real)), .real = real };
+    }
+
+    /// The brightest value of each channel, at least sensor white.
+    fn brightest(self: *const Photo) RGB {
+        var most = all(1);
+        if (self.scale.headroom() == 1) return most;
+        for (self.averages) |v| most = @max(most, @as(RGB, v) / all(65535));
+        if (self.averages.len != 0) return most;
+        var codes: @Vector(3, u16) = @splat(0);
+        for (self.codes) |v| codes = @max(codes, @as(@Vector(3, u16), sample.bare(v)));
+        return @max(most, @as(RGB, @floatFromInt(self.scale.openRgb(@bitCast(codes)))) / all(65535));
     }
 };
 
@@ -307,7 +373,7 @@ pub const Copy = struct {
         defer scratch.deinit();
         const light = try Light.init(scratch.allocator(), frame);
         const photo = Photo.init(frame, turns);
-        return make(Lit{ .photo = photo, .light = &light }, .{ photo.width, photo.height }, edge, if (turns % 2 == 0) full else .{ full[1], full[0] }, light.peak());
+        return make(Lit{ .photo = photo, .light = &light }, .{ photo.width, photo.height }, edge, if (turns % 2 == 0) full else .{ full[1], full[0] }, light.peak(photo.brightest()));
     }
 
     fn smaller(self: *const Copy, edge: usize) !*Copy {
@@ -582,8 +648,7 @@ const Preview = struct {
             self.first.row(from + y, 0, line);
             for (line, over[y * box.width ..][0..box.width], 0..) |*v, second, x| {
                 const part = if (covered) self.lay.part(box, x, y) else 0;
-                // Cut off where the file is.
-                v.* = @min(self.blend.at(v.*, if (part > 0) second else all(0), part) * all(self.held), all(65535));
+                v.* = panorama.capped(self.blend.at(v.*, if (part > 0) second else all(0), part) * all(self.held));
             }
         }
         const rows = Rows{ .pixels = made, .stride = box.width, .top = from };
@@ -714,6 +779,8 @@ pub const Double = struct {
     arena: std.heap.ArenaAllocator,
     mix: Mix,
     size: [2]usize,
+    /// The first photo, without its pixels.
+    first: Photo,
     light: Light,
     turns: u2,
     second: [2]usize,
@@ -756,15 +823,16 @@ pub const Double = struct {
                 const held = 65535 * @exp2(-@as(f32, @floatCast(self.double.headroom)));
                 const blend = Blend.init(self.double.mix);
                 for (0..box.height) |y| for (tile.codes[y * file.edge ..][0..box.width], tile.light[y * file.edge ..][0..box.width], 0..) |*code, second, x| {
-                    const first = self.double.light.at(@as(RGB, @floatFromInt(@as(@Vector(3, u16), code.*))) / all(65535));
+                    const photo = &self.double.first;
+                    const first = self.double.light.at(photo.open(photo.index(left + x, top + y), sample.wrap(code.*)));
                     const part = if (covered) self.lay.part(box, x, y) else 0;
                     const light_ = blend.at(first, if (part > 0) second else all(0), part);
-                    code.* = @as(@Vector(3, u16), @round(@min(light_ * all(held), all(65535))));
+                    code.* = @as(@Vector(3, u16), @round(panorama.capped(light_ * all(held))));
                 };
             } else {
                 @memset(bytes, 0);
                 for (0..box.height) |y| for (tile.codes[y * file.edge ..][0..box.width], left..) |*code, x| {
-                    code.* = self.photo.frame.colour.storage[self.photo.index(x, top + y)];
+                    code.* = sample.bare(self.photo.codes[self.photo.index(x, top + y)]);
                 };
             }
             try self.double.writer.put(bytes, i);
@@ -799,11 +867,13 @@ pub const Double = struct {
         const keep = self.arena.allocator();
         const headroom = mix.headroom(first, second);
         const light = try Light.init(keep, frame);
+        const kept = try photo.kept(keep);
         const header = try file.Header.init(keep, original, &file.neutral, size, headroom, 1, recipe);
         self.* = .{
             .arena = self.arena,
             .mix = mix,
             .size = size,
+            .first = kept,
             .light = light,
             .turns = recipe.photos[1].turns,
             .second = second.full,
@@ -841,7 +911,7 @@ pub export fn sg_picture_create(w: usize, h: usize) ?*Prepared {
     frame.finished = true;
     frame.width = w;
     frame.height = h;
-    frame.colour.storage = pages.buffer(allocator, [3]u16, w * h) catch {
+    frame.colour.storage = pages.buffer(allocator, sample.Camera, w * h) catch {
         allocator.destroy(frame);
         return null;
     };
@@ -849,7 +919,7 @@ pub export fn sg_picture_create(w: usize, h: usize) ?*Prepared {
 }
 
 pub export fn sg_picture_put(frame: *Prepared, pixels: [*]const [4]u16, first: usize, rows: usize) void {
-    for (frame.colour.storage[first * frame.width ..][0 .. rows * frame.width], pixels) |*to, from| to.* = from[0..3].*;
+    for (frame.colour.storage[first * frame.width ..][0 .. rows * frame.width], pixels) |*to, from| to.* = sample.wrap(from[0..3].*);
 }
 
 pub export fn sg_raw_processed(frame: *const Prepared) bool {
@@ -960,7 +1030,7 @@ fn testScene(pixels: [][3]u16, w: usize, h: usize, seed: f64) Prepared {
         .neutral = .{ 0.5, 1, 0.65 },
         .baseline = 0,
         .noise = .{ .a = @splat(1e-5), .b = @splat(1e-8) },
-        .colour = .{ .storage = pixels },
+        .colour = .{ .storage = sample.wrap(pixels) },
     };
     for (pixels, 0..) |*pixel, i| {
         const x = number(i % w) / number(w);
@@ -1043,6 +1113,169 @@ test "the file shows what the sheet showed, with a turned photo that ends inside
 }
 
 const sg_merged_kind = panorama.sg_merged_kind;
+
+/// A sky with a green, a warm and a white part that clipped, from left to right. `part`
+/// is how much light the photo got, and with 1 it was rebuilt.
+fn testClipped(pixels: [][3]u16, w: usize, h: usize, part: f64, area: *const rebuilt.Area) Prepared {
+    var frame = testScene(pixels, w, h, 1);
+    if (part == 1) frame.colour.scale = .rebuilt;
+    frame.colour.area = area;
+    for (pixels, 0..) |*pixel, i| {
+        const sky = [3][3]f64{ .{ 0.45, 3.8, 0.55 }, .{ 1.2, 1.9, 0.7 }, .{ 1.3, 2.2, 1.5 } };
+        const down = 1 - 0.8 * number(i / w) / number(h);
+        for (pixel, sky[3 * (i % w) / w]) |*v, light| v.* = frame.colour.scale.round(65535 * light * down * part).stored;
+    }
+    return frame;
+}
+
+test "rebuilt light keeps its colour under and over another photo, however many channels had clipped" {
+    const w = 300;
+    const h = 200;
+    const pixels = try t.allocator.alloc([3]u16, 4 * w * h);
+    defer t.allocator.free(pixels);
+    const whole = rebuilt.Area{ .cells = @splat(255) };
+    const sky = testClipped(pixels[0 .. w * h], w, h, 1, &whole);
+    // The same sky with two stops less light never clipped.
+    const darker = testClipped(pixels[w * h ..][0 .. w * h], w, h, 0.25, &rebuilt.none);
+    const other = testScene(pixels[2 * w * h ..][0 .. w * h], w, h, 4);
+    const lit = try testLight(&sky, 0);
+    defer sg_light_release(lit);
+    const truth = try testLight(&darker, 0);
+    defer sg_light_release(truth);
+    for (truth.pixels) |*pixel| for (pixel) |*v| {
+        v.* *= 4;
+    };
+    truth.peak = lit.peak;
+    for (lit.pixels, truth.pixels) |a, b| for (a, b) |x, y| {
+        try t.expectApproxEqRel(@as(f32, y), @as(f32, x), 0.004);
+        try t.expect(x <= lit.peak * 1.001);
+    };
+    const over = try testLight(&other, 0);
+    defer sg_light_release(over);
+    const pictures = try t.allocator.alloc([3]f32, 2 * w * h);
+    defer t.allocator.free(pictures);
+    const recovery = stages.Settings{ .highlights = -100 };
+    for ([_]bool{ false, true }) |sandwich| for ([_]bool{ false, true }) |above| {
+        const mix = Mix{ .amount = 0.6, .x = 0, .y = 0, .size = 1, .sandwich = sandwich };
+        const frames = if (above) [2]Prepared{ other, sky } else .{ sky, other };
+        const small = if (above) [2]*const Copy{ over, lit } else .{ lit, over };
+        const shown = try preview(small[0], small[1], mix, .{ w, h }, null);
+        defer develop.sg_raw_release(shown);
+        const should = try preview(if (above) over else truth, if (above) truth else over, mix, .{ w, h }, null);
+        defer develop.sg_raw_release(should);
+        const data = try testFile(&frames, small, .{ 0, 0 }, mix);
+        defer t.allocator.free(data);
+        var made: ?*Prepared = null;
+        var size: [2]usize = undefined;
+        try t.expectEqual(0, develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &made, &size[0], &size[1]));
+        defer develop.sg_raw_release(made);
+        made.?.colour.floor = 0;
+        made.?.colour.pooled = 0;
+        // Highlights asks how bright the photo is, and the window has no edits.
+        should.meter = made.?.meter;
+        shown.meter = made.?.meter;
+        for ([_]develop.Settings{ .{}, .{ .exposure_ev = -2 }, .{ .develop = &recovery } }) |edits| {
+            for ([_]*const Prepared{ should, shown, made.? }, 0..) |frame, i| {
+                const picture = pictures[if (i == 0) 0 else w * h..][0 .. w * h];
+                try t.expectEqual(0, develop.sg_raw_profile_linear(frame, 1, picture.ptr, 3 * picture.len, &edits));
+                if (i == 0) continue;
+                var worst: f64 = 0;
+                for (pictures[0 .. w * h], picture) |a, b| worst = @max(worst, distance(.{ a[0], a[1], a[2] }, .{ b[0], b[1], b[2] }));
+                errdefer std.debug.print("{s} sandwich {} above {} exposure {d} highlights {}: {d:.4}\n", .{ if (i == 1) "window" else "file", sandwich, above, edits.exposure_ev, edits.develop != null, worst });
+                try t.expect(worst < 0.004);
+            }
+        }
+    };
+}
+
+test "a sky that was white before it was rebuilt is white at half exposure, two stops down and with Highlights" {
+    const w = 300;
+    const h = 200;
+    const pixels = try t.allocator.alloc([3]u16, 2 * w * h);
+    defer t.allocator.free(pixels);
+    const whole = rebuilt.Area{ .cells = @splat(255) };
+    const black = testScene(pixels[w * h ..], w, h, 4);
+    @memset(pixels[w * h ..], @splat(0));
+    const night = try testLight(&black, 0);
+    defer sg_light_release(night);
+    const pictures = try t.allocator.alloc([3]f32, w * h);
+    defer t.allocator.free(pictures);
+    const recovery = stages.Settings{ .highlights = -100 };
+    // The second leaves less light than a burnt place counts.
+    for ([_][3]f64{ .{ 0.5, 1, 0.65 }, .{ 0.85, 1, 0.9 } }) |neutral| for ([_]bool{ false, true }) |above| {
+        var sky = testScene(pixels[0 .. w * h], w, h, 1);
+        sky.neutral = neutral;
+        sky.colour.scale = .rebuilt;
+        sky.colour.area = &whole;
+        // Where all three clip they meet at one level, here at the weakest channel's white.
+        for (pixels[0 .. w * h]) |*pixel| for (pixel, neutral) |*v, n| {
+            v.* = sky.colour.scale.round(65535 * n / neutral[0]).stored;
+        };
+        const lit = try testLight(&sky, 0);
+        defer sg_light_release(lit);
+        const mix = Mix{ .amount = 0.5, .x = 0, .y = 0, .size = 1 };
+        const small = if (above) [2]*const Copy{ night, lit } else .{ lit, night };
+        const shown = try preview(small[0], small[1], mix, .{ w, h }, null);
+        defer develop.sg_raw_release(shown);
+        const data = try testFile(&if (above) [2]Prepared{ black, sky } else .{ sky, black }, small, .{ 0, 0 }, mix);
+        defer t.allocator.free(data);
+        var made: ?*Prepared = null;
+        var size: [2]usize = undefined;
+        try t.expectEqual(0, develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &made, &size[0], &size[1]));
+        defer develop.sg_raw_release(made);
+        for ([_]develop.Settings{ .{}, .{ .exposure_ev = -2 }, .{ .develop = &recovery } }) |edits| for ([_]*const Prepared{ shown, made.? }) |frame| {
+            try t.expectEqual(0, develop.sg_raw_profile_linear(frame, 1, pictures.ptr, 3 * pictures.len, &edits));
+            for (pictures) |pixel| {
+                errdefer std.debug.print("above {} exposure {d}: {any}\n", .{ above, edits.exposure_ev, pixel });
+                // No tint, and as bright as white can be there.
+                try t.expect(@reduce(.Max, @as(RGB, pixel)) - @reduce(.Min, @as(RGB, pixel)) < 0.004 * @reduce(.Max, @as(RGB, pixel)));
+                if (edits.exposure_ev == 0 and edits.develop == null) try t.expect(pixel[1] > 0.95);
+            }
+        };
+    };
+}
+
+test "a turned photo that was rebuilt on one side only keeps its light in every tile of the file" {
+    const w = file.edge + 90;
+    const h = file.edge + 170;
+    const pixels = try t.allocator.alloc([3]u16, 2 * w * h);
+    defer t.allocator.free(pixels);
+    var area = rebuilt.Area{ .cells = @splat(0) };
+    for (&area.cells, 0..) |*cell, i| cell.* = if (i % 128 < 40 or i / 128 > 90) 255 else 0;
+    const frames = [2]Prepared{ testClipped(pixels[0 .. w * h], w, h, 1, &area), testClipped(pixels[w * h ..], w, h, 1, &area) };
+    for ([_][2]u2{ .{ 1, 3 }, .{ 2, 0 }, .{ 0, 2 } }) |turns| {
+        var small: [2]*const Copy = undefined;
+        for (&small, &frames, turns) |*s, *frame, turn| s.* = try testLight(frame, turn);
+        defer for (small) |s| sg_light_release(@constCast(s));
+        const mix = Mix{ .amount = 0.7, .x = 0, .y = 0, .size = 1 };
+        const data = try testFile(&frames, small, .{ turns[0], turns[1] }, mix);
+        defer t.allocator.free(data);
+        var made: ?*Prepared = null;
+        var size: [2]usize = undefined;
+        try t.expectEqual(0, develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &made, &size[0], &size[1]));
+        defer develop.sg_raw_release(made);
+        const shown = try preview(small[0], small[1], mix, size, null);
+        defer develop.sg_raw_release(shown);
+        for (shown.colour.averages, sample.bare(made.?.colour.storage[0..shown.colour.averages.len])) |a, b| for (@as([3]f32, a), b) |x, y| {
+            try t.expectApproxEqAbs(x, @as(f32, @floatFromInt(y)), 1 + x / 500);
+        };
+    }
+}
+
+test "where nothing was rebuilt a burnt place is as in any other photo" {
+    const w = 60;
+    const h = 40;
+    var pixels: [2][w * h][3]u16 = undefined;
+    const bent = testClipped(&pixels[0], w, h, 1, &rebuilt.none);
+    var plain = testClipped(&pixels[1], w, h, 1, &rebuilt.none);
+    for (&pixels[1]) |*pixel| pixel.* = @as(@Vector(3, u16), @intCast(@min(sample.Scale.rebuilt.openRgb(sample.wrap(pixel.*)), @as(@Vector(3, u32), @splat(65535)))));
+    plain.colour.scale = .{};
+    const one = try testLight(&bent, 0);
+    defer sg_light_release(one);
+    const two = try testLight(&plain, 0);
+    defer sg_light_release(two);
+    try t.expectEqualSlices([3]f16, two.pixels, one.pixels);
+}
 
 test "swapped at half and half is the same picture, and twice is as before" {
     const pixels = try t.allocator.alloc([3]u16, 2 * 300 * 200);
@@ -1128,7 +1361,7 @@ test "a finished picture over itself looks the same, and its burnt parts stay wh
     frame.finished = true;
     frame.width = 256;
     frame.height = 128;
-    frame.colour.storage = pixels;
+    frame.colour.storage = sample.wrap(pixels);
     const small = try testLight(&frame, 0);
     defer sg_light_release(small);
     const mixed = try preview(small, small, .{ .amount = 0.7, .x = 0, .y = 0, .size = 1 }, .{ 256, 128 }, null);
@@ -1260,7 +1493,7 @@ test "a second photo on black shows no frame, in the window and in the file" {
         defer t.allocator.free(alone);
         const held = 65535 * @exp2(-window.headroom.?);
         try Preview.run(one, one, .{ .amount = amount, .x = 5, .y = 0, .size = 1 }, size, held, null, alone);
-        for (alone, window.colour.averages, made.?.colour.storage[0..alone.len], 0..) |a, b, c, i| {
+        for (alone, window.colour.averages, sample.bare(made.?.colour.storage[0..alone.len]), 0..) |a, b, c, i| {
             // The frame is 300 by 200 around 360, 220. The moon has a third of its height.
             if (std.math.hypot(number(i % 600) - 360, number(i / 600) - 220) < 45) continue;
             for (@as([3]f32, a), @as([3]f32, b), c) |x, y, z| {

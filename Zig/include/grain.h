@@ -140,19 +140,12 @@ bool sg_metal_ready(void);
 // Use one preview per picture and one render at a time. For RAW, lend
 // a reduced frame until release. Leave *input untouched. For RGB, pass
 // NULL for frame and fill *input once with linear ProPhoto f32 triples.
-// edge is the original long edge. A NULL source selects RGB and ProPhoto.
-// With no matrix, output is packed ProPhoto RGBA16. Supply a row-major
-// destination matrix as for sg_deliver to receive linear RGBA16 in that
-// space instead. Recreate on destination changes. Do not convert twice.
+// edge is the original long edge. Output is packed ProPhoto RGBA16.
 // Preparation or rendering returns NULL on failure. Consume the borrowed
 // output before the next render or release. Query size with sg_develop_size.
 typedef struct sg_preview sg_preview;
-typedef struct {
-    const sg_raw_frame *frame;
-    const double *matrix; // nine doubles, copied during prepare
-} sg_preview_source;
 sg_preview *sg_preview_prepare(size_t width, size_t height, size_t edge,
-                               const sg_preview_source *source, float **input);
+                               const sg_raw_frame *frame, float **input);
 const uint16_t *sg_preview_render(sg_preview *preview, const sg_raw_settings *settings,
                                   double *gpu_seconds);
 void sg_preview_release(sg_preview *preview);
@@ -216,7 +209,7 @@ int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
 bool sg_raw_needs_fit(const sg_raw_frame *frame, double iso);
 // Same render before delivery with dimension-preserving settings.
 // Supply width * height * 3 floats for
-// upright linear ProPhoto RGB. Call sg_deliver once after the last edit.
+// upright linear ProPhoto RGB.
 int32_t sg_raw_profile_linear(const sg_raw_frame *frame, int32_t selection,
                               float *pixels, size_t count, const sg_raw_settings *settings);
 

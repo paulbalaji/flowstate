@@ -22,6 +22,13 @@ extension Checks {
         let before = try file(0.7), after = try file(0.3), name = "One-Two.dng"
         try expect(MergedFile.recipe(before.data) == before.recipe && MergedFile.recipe(after.data) == after.recipe && MergedFile.recipe(Data("II*\0".utf8)) == nil, "a file says how it was made")
 
+        var older = photo(root.appending(path: name), before.data, before.recipe), fresh = photo(root.appending(path: name), after.data, after.recipe)
+        (older.rendering, older.edits.exposure, fresh.rendering) = (Rendering(version: 8), 1, Rendering())
+        older.updateRendering(to: 10)
+        let now = older.updated(from: fresh)
+        try expect(older.rendering?.earlier?.version == 8 && now.rendering == older.rendering && now.edits.exposure == 1 && now.recipe == after.recipe,
+                   "Update leaves a photo its rendering version and what it was before")
+
         /// Update in a folder of its own. `meanwhile` happens after the first look at the old file.
         func update(_ label: String, _ others: (URL) throws -> [Photo] = { _ in [] }, photo changed: (inout Photo) -> Void = { _ in }, trash: Bool = true,
                     meanwhile: (URL) throws -> Void = { _ in }) async throws -> (refusal: String?, url: URL, folder: [String]) {

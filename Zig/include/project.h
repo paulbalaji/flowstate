@@ -109,7 +109,8 @@ int64_t sg_brush_version(void);
 int32_t sg_project_brushes(sg_project *, const struct sg_masks *, struct sg_brush_book **out);
 int32_t sg_project_save(sg_project *project, const uint8_t *data, size_t length,
                         const uint8_t *defaults, size_t size, const char *pending, const int64_t *reserved,
-                        const struct sg_brush_book *const *books, size_t count, const char *edited, const char *notice);
+                        const struct sg_brush_book *const *books, size_t count, const char *edited, const char *notice,
+                        const char *unread);
 sg_project_rows *sg_project_update_notice(sg_project *project);
 int32_t sg_project_dismiss_update(sg_project *project);
 void sg_project_rows_close(sg_project_rows *rows);
@@ -117,6 +118,9 @@ void sg_project_rows_close(sg_project_rows *rows);
 sg_project_rows *sg_project_import_destinations(sg_project *project);
 sg_project_rows *sg_project_removed(sg_project *project);
 int32_t sg_project_set_removed(sg_project *project, const char *digests, bool removed);
+sg_project_rows *sg_project_unread(sg_project *project);
+int32_t sg_project_pixels_read(sg_project *project, const char *digest, const char *reason);
+int32_t sg_project_move_unread(sg_project *project, const char *moved);
 int32_t sg_project_save_destination(sg_project *project, const char *credit, const char *record);
 
 // Atomically replace only the tracked folders JSON array.

@@ -38,7 +38,7 @@ enum Style {
 // SF stylistic sets 1 and 2 straighten 6 and 9 and open 4. Set 6
 // distinguishes I, l and 0 in file names and equipment identifiers.
 extension Font {
-    static func figures(_ size: CGFloat) -> Font { Font(NSFont.figures(size)) }
+    static func figures(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font { Font(NSFont.figures(size, weight: weight)) }
 
     static func fileName(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
         Font(NSFont.fileName(size, weight: weight))
@@ -50,8 +50,8 @@ extension NSFont {
         lettering(.systemFont(ofSize: size, weight: weight), [kStylisticAltSixOnSelector])
     }
 
-    static func figures(_ size: CGFloat) -> NSFont {
-        lettering(.monospacedDigitSystemFont(ofSize: size, weight: .regular),
+    static func figures(_ size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+        lettering(.monospacedDigitSystemFont(ofSize: size, weight: weight),
                   [kStylisticAltOneOnSelector, kStylisticAltTwoOnSelector])
     }
 
@@ -125,6 +125,44 @@ extension NSFont {
 
 struct Hairline: View {
     var body: some View { Rectangle().fill(Color.rule).frame(height: 1) }
+}
+
+/// A sentence whose numbers carry the weight, such as 4 photos exported. It stays one text, so VoiceOver reads it as before.
+struct Figures: View {
+    private var words: AttributedString
+
+    /// `quiet` numbers keep the colour of the words, for a place beside a photo.
+    init(_ sentence: String, heavy numbers: [Range<String.Index>], size: CGFloat = Style.body, quiet: Bool = false) {
+        words = AttributedString(sentence)
+        for number in numbers {
+            guard let place = Range(number, in: words) else { continue }
+            words[place].font = .figures(size, weight: .semibold)
+            if !quiet { words[place].foregroundColor = .active }
+        }
+    }
+
+    /// Starts with its number, such as 43% keepers.
+    init(_ phrase: String, size: CGFloat = Style.body) {
+        self.init(phrase, heavy: [phrase.startIndex..<(phrase.firstIndex(of: " ") ?? phrase.endIndex)], size: size)
+    }
+
+    var body: some View { Text(words) }
+}
+
+/// One photo, or a share of many when stretched into a bar. The number beside it says the same, so VoiceOver skips it.
+struct PhotoCell: View {
+    /// Picked or exported, left out, failed, or the outline around all photos.
+    enum Kind { case filled, quiet, failed, outline }
+    let kind: Kind
+
+    var body: some View {
+        switch kind {
+        case .filled: Rectangle().fill(Color.activeFill)
+        case .quiet: Rectangle().fill(Color.quietInk)
+        case .failed: Rectangle().fill(Color.warning)
+        case .outline: Rectangle().strokeBorder(Color.quietInk)
+        }
+    }
 }
 
 /// Words and symbols over a photograph sit on a flat plate instead of a shadow.
@@ -230,6 +268,8 @@ struct ToolButtonStyle: ButtonStyle {
 
 /// No look of its own, only focus and disabled states. For rows and values that draw themselves.
 struct BareButtonStyle: ButtonStyle {
+    /// Rows in a list that takes the keys itself have no focus of their own, but they'd inherit the list's ring.
+    var ring = true
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
 
@@ -237,7 +277,7 @@ struct BareButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(enabled ? Color.ink : .disabledInk)
             .opacity(configuration.isPressed ? 0.95 : 1)
-            .contentShape(Rectangle()).focusRing(focused && enabled)
+            .contentShape(Rectangle()).focusRing(ring && focused && enabled)
     }
 }
 
@@ -266,12 +306,16 @@ struct TabRow<T: Hashable>: View {
 struct EmptyMessage<Actions: View>: View {
     let title: String
     var detail = ""
+    /// The title starts with a number.
+    var counted = false
     @ViewBuilder let actions: Actions
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(title).font(.system(size: Style.title, weight: .medium)).foregroundStyle(Color.ink)
-                .lineLimit(1).truncationMode(.middle)
+            Group {
+                if counted { Figures(title, size: 40).font(.system(size: Style.heading)) }
+                else { Text(title).font(.system(size: Style.title, weight: .medium)) }
+            }.foregroundStyle(Color.ink).lineLimit(1).truncationMode(.middle).help(title)
             if !detail.isEmpty { Text(detail).font(.system(size: Style.body)).captionInk().multilineTextAlignment(.center) }
             HStack(spacing: 6) { actions }.buttonStyle(StudioButtonStyle()).padding(.top, 10)
         }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)

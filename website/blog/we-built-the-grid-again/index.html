@@ -75,7 +75,7 @@
 </span><span class="l" style="--in:16"><span class="in">                </span>…</span></code></pre>
 <figcaption>The grid at the commit we measured. A lazy stack of rows, each row an <code>HStack</code> of tiles, identified by row and column number and not by photo.</figcaption>
 </figure>
-<p>We compute the columns ourselves and give SwiftUI rows. Rows and cells are identified by position, so a filter that changes which photo sits at position 40 reuses the cell, and finding a distant row doesn’t mean asking every photo before it who it is. An arrow key changes the current photo. SwiftUI then updates its view graph, lays out, and a <code>Scroll<wbr>View<wbr>Reader</code> scrolls the new row into view.</p>
+<p>We compute the columns ourselves and give SwiftUI rows. Rows and cells are identified by position, so a filter that changes which photo sits at position 40 reuses the cell, and finding a distant row doesn’t mean asking every photo before it who it is. An arrow key changes the current photo. SwiftUI then updates its view graph, lays out, and a <code>ScrollViewReader</code> scrolls the new row into view.</p>
 <h2 id="what-if-we-remove-grid-altogether">What if we remove Grid altogether?</h2>
 <p>All of this is measured without a person or a screen. A test program opens the real workspace in an offscreen window of 1,320 by 830 points on a synthetic project of 50,000 references to one JPEG, and sends <code>keyDown</code> events through <code>NSApp.sendEvent</code>: one press and 39 repeats. After each it forces layout, display and a Core Animation flush, then checks that the right photo is current. We didn’t wait for presentation. One Mac, an M5 Pro with 48&nbsp;GB. The log doesn’t give the macOS version.</p>
 <figure class="table">
@@ -186,7 +186,7 @@
 <p>And a finished AppKit grid was far away. The prototype adds and removes cells on scroll. We still needed to handle reuse when filtering, resizing or opening a stack, restore the scroll position and check how VoiceOver would reach cells off screen. Drag, context menus, stacks and marks ride along in the hosted tiles, and none of them was checked.</p>
 <h2 id="was-8-3-ms-worth-chasing">Was 8.3&nbsp;ms worth chasing?</h2>
 <p>We kept the way we measured it. Send real key events off screen, check the current photo after each one and time event handling, layout and flush separately. Replacing Grid with a blank view gave us the 6.51&nbsp;ms control.</p>
-<p>Even hitting 8.3&nbsp;ms on all 2,600 arrow keys in our model of culling a 3,000-photo shoot would save 9.9 of 367.7 seconds of waiting, or 2.7%. The estimated savings on three other waits were four to eight times larger. Neither prototype reached 8.3&nbsp;ms so we counted no saving for arrow keys.</p>
+<p>Even hitting 8.3&nbsp;ms on all 2,600 arrow keys in our model of culling a 3,000-photo shoot would save 9.9 of 367.7 seconds of waiting, or 2.7%. That’s 3.8&nbsp;ms a key. The estimated savings on three other waits were four to eight times larger. Neither prototype reached 8.3&nbsp;ms so we counted no saving for arrow keys.</p>
 <h2 id="what-we-dont-know">What we don’t know</h2>
 <ul>
   <li>What reaches the screen. Everything stops at the Core Animation flush. A key that takes 12&nbsp;ms here may or may not miss a frame on a real display.</li>

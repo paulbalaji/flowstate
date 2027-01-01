@@ -21,8 +21,10 @@ struct DoubleSheet: View {
                 lastRow(partners, width: layout.width).frame(height: layout.last_row)
             }
             .frame(width: layout.width).padding(Style.margin)
-            .font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())
-            .dialogueSurface()
+            .font(.system(size: Style.body)).foregroundStyle(Color.ink).buttonStyle(StudioButtonStyle())
+            // As large as the photo allows, where other dialogues stop at a width.
+            .modifier(PanelSurface(kind: .dialogue))
+            .accessibilityElement(children: .contain).accessibilityIdentifier("dialogue")
             .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, 32)
             .onChange(of: Int((max(picture.width, picture.height) * scale).rounded()), initial: true) { session.edge = $1 }
         }

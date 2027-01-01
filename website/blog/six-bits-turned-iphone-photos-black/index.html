@@ -70,12 +70,12 @@
 <p>From 0.3.0 to 0.8.1 flowstate had that shift in its iPhone 18 Pro ProRAW path. A ProRAW is a DNG, Adobe’s RAW format built on TIFF. Tag 259 tells us how the tiles are compressed. Here 7 means lossless JPEG and 52546 means JPEG XL, allowed since <a href="https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf#page=21">DNG 1.7</a>. We hand each JPEG XL tile to ImageIO on macOS and read the samples it returns.</p>
 <h2 id="how-many-bits-does-an-index-need">How many bits does an index need?</h2>
 <figure class="table words">
-  <table>
+  <table class="tall">
     <thead><tr><th>Where</th><th>Field</th><th>Says</th></tr></thead>
     <tbody>
-      <tr><th>DNG</th><td>BitsPerSample, tag 258</td><td>10, 10, 10</td></tr>
-      <tr><th>DNG</th><td>LinearizationTable, tag 50712</td><td>1,024 entries, from 0 to 65,535</td></tr>
-      <tr><th>JPEG XL tile</th><td>its own header, read through <code>k<wbr>CGImage<wbr>Property<wbr>Depth</code> since 0.10.0</td><td>16</td></tr>
+      <tr><th>DNG</th><td data-head="Field">BitsPerSample, tag 258</td><td data-head="Says">10, 10, 10</td></tr>
+      <tr><th>DNG</th><td data-head="Field">LinearizationTable, tag 50712</td><td data-head="Says">1,024 entries, from 0 to 65,535</td></tr>
+      <tr><th>JPEG XL tile</th><td data-head="Field">its own header, read through <code>kCGImage<wbr>Property<wbr>Depth</code> since 0.10.0</td><td data-head="Says">16</td></tr>
     </tbody>
   </table>
   <figcaption>The file we made for the iPhone 18 Pro decoder. In 0.9.0 we check the DNG fields and the decoded depth. The header check came later.</figcaption>
@@ -86,12 +86,12 @@
 <p>We read the bytes of the decoded image through its <code>CGDataProvider</code> and never draw it, because drawing would convert the colours of data that isn’t a picture yet. What arrives is 16 bits per channel, little-endian, four words per pixel, the last one unused.</p>
 <p>The question is whether 1,023 arrives as 1,023 or as 65,535. A decoder asked for 16-bit output may stretch a shallower image to the full range, so that white stays white. ImageIO does both, depending on the tile’s header. We’ve since run three test tiles from our repository through it on macOS 27.3.1.</p>
 <figure class="table words">
-  <table>
+  <table class="tall">
     <thead><tr><th>Tile</th><th>Header says</th><th>Stored</th><th>Handed back</th></tr></thead>
     <tbody>
-      <tr><th>Test file since 0.9.0</th><td>16 bits</td><td>1, 1,023</td><td>1, 1,023</td></tr>
-      <tr><th>Twelve-bit test file, 0.10.0</th><td>12 bits</td><td>1, 64</td><td>16, 1,024</td></tr>
-      <tr><th>Test file until 0.8.1</th><td>16 bits</td><td>4,096, 65,472</td><td>4,096, 65,472</td></tr>
+      <tr><th>Test file since 0.9.0</th><td data-head="Header says">16 bits</td><td data-head="Stored">1 and 1,023</td><td data-head="Handed back">1 and 1,023</td></tr>
+      <tr><th>Twelve-bit test file, 0.10.0</th><td data-head="Header says">12 bits</td><td data-head="Stored">1 and 64</td><td data-head="Handed back">16 and 1,024</td></tr>
+      <tr><th>Test file until 0.8.1</th><td data-head="Header says">16 bits</td><td data-head="Stored">4,096 and 65,472</td><td data-head="Handed back">4,096 and 65,472</td></tr>
     </tbody>
   </table>
   <figcaption>Three lossless tiles made with libjxl 0.11.1, decoded with ImageIO. The twelve-bit example came back stretched. The other two came back as stored.</figcaption>
@@ -134,7 +134,7 @@
   #bits .bits-row i.on { border-color: #6a6a6a; background: #262626; color: var(--bright) }
   #bits .bits-row i:nth-child(n+7):not(.on) { border-style: dashed }
   #bits .bits-swatch { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .375rem 1rem; margin-top: .375rem }
-  #bits .bits-swatch b { width: 4rem; height: 2.75rem; border: 1px solid #8a8a8a }
+  #bits .bits-swatch b { width: 4rem; height: 3.25rem; border: 1px solid #8a8a8a }
   #bits .bits-state + .bits-state { margin-top: var(--block); padding-top: 1.5rem; border-top: 1px solid var(--line) }
   #bits .bits-ramp { margin-top: var(--step) }
   #bits canvas { display: block; width: 100%; height: 2rem; margin-top: .375rem; border: 1px solid #8a8a8a; image-rendering: pixelated }
@@ -161,9 +161,9 @@
     const view = (code, shifted, fixed) => {
       const word = arrives(code, shifted), i = index(word, fixed), out = table(Math.min(i, 1023)), want = table(code)
       return { word, i, out, want, html:
-        `<p class="bits-cap">Index ${show(code)}. ImageIO hands back ${show(word)}</p><p class="bits-row" role="img" aria-label="${word.toString(2).padStart(16, '0')}">${boxes(word, 16)}</p>` +
-        `<p class="bits-cap">${fixed ? 'Kept, at most 1,023' : 'Shifted right by six'}: index ${show(i)}</p><p class="bits-row" role="img" aria-label="${i.toString(2).padStart(16, '0')}">${boxes(i, 10)}</p>` +
-        `<p class="bits-cap">Table entry ${show(Math.min(i, 1023))} gives ${show(out)} of 65,535</p><p class="bits-swatch"><b style="background:rgb(${level(out)} ${level(out)} ${level(out)})"></b><span>What this decoder shows</span><b style="background:rgb(${level(want)} ${level(want)} ${level(want)})"></b><span>What the file means, ${show(want)}</span></p>` }
+        `<p class="bits-cap" data-longest="Index 1,023 of 1,023. ImageIO hands back 65,472">Index ${show(code)} of 1,023. ImageIO hands back ${show(word)}</p><p class="bits-row" role="img" aria-label="${word.toString(2).padStart(16, '0')}">${boxes(word, 16)}</p>` +
+        `<p class="bits-cap" data-longest="Shifted right by six: index 1,023">${fixed ? 'Kept, at most 1,023' : 'Shifted right by six'}: index ${show(i)}</p><p class="bits-row" role="img" aria-label="${i.toString(2).padStart(16, '0')}">${boxes(i, 10)}</p>` +
+        `<p class="bits-cap" data-longest="Table entry 1,023 gives 65,535 of 65,535">Table entry ${show(Math.min(i, 1023))} gives ${show(out)} of 65,535</p><p class="bits-swatch"><b style="background:rgb(${level(out)} ${level(out)} ${level(out)})"></b><span>What this decoder shows</span><b style="background:rgb(${level(want)} ${level(want)} ${level(want)})"></b><span>What the file means, ${show(want)}</span></p>` }
     }
     const figure = document.getElementById('bits')
     const states = [...figure.querySelectorAll('.bits-state')]
@@ -176,11 +176,14 @@
       const shifted = figure.querySelector('[name=bits-store]:checked').value === '1', fixed = figure.querySelector('[name=bits-fix]:checked').value === '1'
       states[0].innerHTML = view(Number(code.value), shifted, fixed).html
       const context = canvas.getContext('2d'), image = context.createImageData(256, 1)
+      let lightest = 0
       for (let x = 0; x < 256; x++) {
         const grey = level(table(Math.min(index(arrives(x * 4, shifted), fixed), 1023)))
+        lightest = Math.max(lightest, grey)
         image.data.set([grey, grey, grey, 255], 4 * x)
       }
       context.putImageData(image, 0, 0)
+      canvas.setAttribute('aria-label', `The same ramp as this decoder shows it. Its lightest grey is ${lightest} of 255`)
     }
     {
       const context = meant.getContext('2d'), image = context.createImageData(256, 1)
@@ -193,7 +196,7 @@
   </script>
 </figure>
 <h2 id="how-dark-does-that-make-the-picture">How dark does that make the picture?</h2>
-<p>We documented nearly black photos after import and in exports. We can show how much of the range we lost using the straight-line table in the test file.</p>
+<p>The changelog for 0.9.0 says the photos came out nearly black after import and in exports. We can show how much of the range we lost using the straight-line table in the test file.</p>
 <p>The largest index, 1,023, became 15. That gives us 960 of 65,535, or 1.5% of full scale. Each group of 64 neighbouring indices now points to the same entry. We’ve turned 1,024 levels into 16.</p>
 
 <h2 id="what-should-the-test-put-in-the-file">What should the test put in the file?</h2>
@@ -220,7 +223,7 @@
 </figure>
 <p>If the drive with the originals isn’t connected, the earlier picture stays until it is.</p>
 <aside>
-  <p><strong>Since then</strong> 0.10.0 reads the depth from the tile’s header and refuses a tile that declares anything but 16 bits, instead of linearising numbers that ImageIO has stretched. Its test is the twelve-bit file in the table above.</p>
+  <p><strong>Since then, 29 December, 0.10.0.</strong> flowstate reads the depth from the tile’s header and refuses a tile that declares anything but 16 bits, instead of linearising numbers that ImageIO has stretched. Its test is the twelve-bit file in the table above.</p>
   <p>A public <a href="https://rawdb.dnglab.org/sets/Apple/iPhone%2015%20Pro">iPhone 15 Pro file from RawDB</a> has the same JPEG XL compression tag. We read it on 31 December. One tile declared 16 bits and we read values up to 28,295. Here BitsPerSample is 16 per channel and the table has zero entries.</p>
   <p>We don’t know whether any iPhone writes tiles declaring ten bits. Since 0.10.0 we’d refuse one. We haven’t compared the results with Lightroom.</p>
 </aside>

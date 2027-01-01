@@ -74,21 +74,31 @@ legend, .pick input { position: absolute; width: 1px; height: 1px; overflow: hid
 .bar label::after { content: ""; position: absolute; left: 0; bottom: .25rem; right: 0; height: 4px }
 .bar label:hover, .bar a:hover { color: var(--bright) }
 .bar a { margin-left: auto; padding: .625rem 0; color: var(--text) }
-input:nth-of-type(1):checked ~ * label:nth-of-type(1), input:nth-of-type(1):checked ~ .bar label:nth-of-type(1),
-input:nth-of-type(2):checked ~ * label:nth-of-type(2), input:nth-of-type(2):checked ~ .bar label:nth-of-type(2),
-input:nth-of-type(3):checked ~ * label:nth-of-type(3), input:nth-of-type(4):checked ~ * label:nth-of-type(4) { color: var(--bright) }
-input:nth-of-type(1):checked ~ * label:nth-of-type(1)::after,
-input:nth-of-type(2):checked ~ * label:nth-of-type(2)::after,
-input:nth-of-type(3):checked ~ * label:nth-of-type(3)::after,
-input:nth-of-type(4):checked ~ * label:nth-of-type(4)::after { background: var(--red) }
-input:nth-of-type(1):focus-visible ~ * label:nth-of-type(1),
-input:nth-of-type(2):focus-visible ~ * label:nth-of-type(2),
-input:nth-of-type(3):focus-visible ~ * label:nth-of-type(3),
-input:nth-of-type(4):focus-visible ~ * label:nth-of-type(4) { outline: 2px solid var(--bright); outline-offset: 2px }
-input:nth-of-type(1):not(:checked) ~ :not(.view) .one, input:nth-of-type(1):not(:checked) ~ .one,
-input:nth-of-type(2):not(:checked) ~ :not(.view) .two, input:nth-of-type(2):not(:checked) ~ .two,
-input:nth-of-type(3):not(:checked) ~ :not(.view) .three, input:nth-of-type(3):not(:checked) ~ .three,
-input:nth-of-type(4):not(:checked) ~ :not(.view) .four, input:nth-of-type(4):not(:checked) ~ .four { display: none }
+.pick > input:nth-of-type(1):checked ~ * label:nth-of-type(1), .pick > input:nth-of-type(1):checked ~ .bar label:nth-of-type(1),
+.pick > input:nth-of-type(2):checked ~ * label:nth-of-type(2), .pick > input:nth-of-type(2):checked ~ .bar label:nth-of-type(2),
+.pick > input:nth-of-type(3):checked ~ * label:nth-of-type(3), .pick > input:nth-of-type(4):checked ~ * label:nth-of-type(4) { color: var(--bright) }
+.pick > input:nth-of-type(1):checked ~ * label:nth-of-type(1)::after,
+.pick > input:nth-of-type(2):checked ~ * label:nth-of-type(2)::after,
+.pick > input:nth-of-type(3):checked ~ * label:nth-of-type(3)::after,
+.pick > input:nth-of-type(4):checked ~ * label:nth-of-type(4)::after { background: var(--chosen, var(--red)) }
+.pick > input:nth-of-type(1):focus-visible ~ * label:nth-of-type(1),
+.pick > input:nth-of-type(2):focus-visible ~ * label:nth-of-type(2),
+.pick > input:nth-of-type(3):focus-visible ~ * label:nth-of-type(3),
+.pick > input:nth-of-type(4):focus-visible ~ * label:nth-of-type(4) { outline: 2px solid var(--bright); outline-offset: 2px }
+/* Safari takes :focus-visible away as soon as an arrow key moves the choice. It never puts the focus there for a click, so
+   :focus says the same. */
+@supports (font: -apple-system-body) {
+  [type=radio]:focus { outline: 2px solid var(--bright); outline-offset: 3px }
+  .pick > input:nth-of-type(1):focus ~ * label:nth-of-type(1),
+  .pick > input:nth-of-type(2):focus ~ * label:nth-of-type(2),
+  .pick > input:nth-of-type(3):focus ~ * label:nth-of-type(3),
+  .pick > input:nth-of-type(4):focus ~ * label:nth-of-type(4),
+  .controls .bar label:has(input:focus) { outline: 2px solid var(--bright); outline-offset: 2px }
+}
+.pick > input:nth-of-type(1):not(:checked) ~ :not(.view) .one, .pick > input:nth-of-type(1):not(:checked) ~ .one,
+.pick > input:nth-of-type(2):not(:checked) ~ :not(.view) .two, .pick > input:nth-of-type(2):not(:checked) ~ .two,
+.pick > input:nth-of-type(3):not(:checked) ~ :not(.view) .three, .pick > input:nth-of-type(3):not(:checked) ~ .three,
+.pick > input:nth-of-type(4):not(:checked) ~ :not(.view) .four, .pick > input:nth-of-type(4):not(:checked) ~ .four { display: none }
 
 .app h2 + p { max-width: 44rem; margin: var(--step) 0 }
 .app .bar { margin-bottom: var(--half) }
@@ -143,9 +153,9 @@ kbd { font: inherit }
 .view { display: grid; overflow: hidden }
 .view picture { grid-area: 1 / 1; visibility: hidden; clip-path: inset(0) }
 .view img { height: 100%; max-height: 92vh; object-fit: cover }
-input:nth-of-type(1):checked ~ .view .one, input:nth-of-type(2):checked ~ .view .two, input:nth-of-type(3):checked ~ .view .three { visibility: visible }
+.pick > input:nth-of-type(1):checked ~ .view .one, .pick > input:nth-of-type(2):checked ~ .view .two, .pick > input:nth-of-type(3):checked ~ .view .three { visibility: visible }
 /* Not quite 100%, or the browser waits with loading until a version is chosen. */
-input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ .view .three { clip-path: inset(0 99.9% 0 0) }
+.pick > input:nth-of-type(1):checked ~ .view .two, .pick > input:not(:nth-of-type(3)):checked ~ .view .three { clip-path: inset(0 99.9% 0 0) }
 .panel { display: flex; flex-direction: column; padding: 0 var(--side) 0 var(--gutter) }
 .panel h2 { margin-top: calc((1cap - 1lh) / 2) }
 .panel .bar { gap: 1.5rem; margin: var(--step) 0 }
@@ -208,7 +218,7 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .controls .bar input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer }
 .controls .bar :checked { pointer-events: none }
 .controls .bar label:has(:checked) { color: var(--bright) }
-.controls .bar label:has(:checked)::after { background: var(--red) }
+.controls .bar label:has(:checked)::after { background: var(--chosen, var(--red)) }
 .controls .bar label:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 2px }
 .controls label:has([type=range]) { display: grid; grid-template-columns: 4.25rem 1fr 2.75rem; gap: 1rem; align-items: center; min-height: 2rem }
 .controls label > span { text-align: right }
@@ -238,7 +248,7 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .step [aria-disabled=true] { background: none; color: #6b6b6b; cursor: default }
 /* The slide before stays hidden on wide screens. The space at the end lets the last one line up too. */
 .slides { position: relative; display: flex; gap: var(--gutter); overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: var(--gutter); margin-left: calc(var(--side) - var(--gutter)); padding: 0 calc(100vw - var(--side) - var(--slide)) .75rem var(--gutter); scrollbar-width: thin; scrollbar-color: #383838 transparent }
-.slides:focus-visible { outline-offset: -2px }
+.slides:focus-visible, .slide:focus-visible { outline-offset: -2px }
 /* The script makes the track as high as the slide it shows. */
 .slides.live { overflow-y: hidden; align-items: flex-start }
 /* The large margin keeps the header in view when a link opens a slide. */
@@ -269,6 +279,10 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 /* Four are two and two, not three and one. */
 .releases ul:has(> li:nth-child(4):last-child) > li:nth-child(odd) { grid-column: 1 }
 .releases ul strong { display: block }
+/* Two versions side by side in one picture, each with its number. */
+.releases picture[data-left] { position: relative }
+.releases picture[data-left]::before, .releases picture[data-right]::after { content: attr(data-left); position: absolute; top: .5rem; left: .5rem; padding: 0 .375rem; background: #0e0e0ecc; color: var(--bright); font-size: .8125rem }
+.releases picture[data-right]::after { content: attr(data-right); left: calc(50% + .5rem) }
 /* The newest one shows its picture across two columns. */
 @media (min-width: 62.51rem) {
   .released:has(> picture) { grid-template-columns: calc(var(--col) - var(--gutter)) calc(2 * var(--col) - var(--gutter)) minmax(0, 1fr) }
@@ -290,7 +304,7 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .topic .line { max-width: 38rem; margin-top: var(--step) }
 .topic p + p:not([class]) { margin-top: var(--step) }
 .when.now::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
-.topic + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
+.topic + .photo { margin-top: var(--gap) }
 .panel p + p:not(.bar, .note), .panel h2 + p:not(.bar) { margin-top: var(--step) }
 figure { margin: 0; padding: var(--gap) var(--side) 0 }
 .raw-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--gutter); padding: var(--block) var(--side) 0 }
@@ -333,6 +347,9 @@ td:last-child { color: var(--bright) }
 .measured p + p, .measured h2 + p { margin-top: var(--step) }
 .measured th span { display: block; font-size: .875rem }
 .measured td { white-space: nowrap }
+.measured td small { display: block; color: var(--text); font-size: .8125rem }
+.prose .fixes td { text-align: left; color: var(--text) }
+.prose .fixes th { width: 25%; color: var(--bright) }
 .measured td:last-child { width: 8.5rem }
 .measured .fine { font-size: .875rem }
 p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) }
@@ -345,7 +362,7 @@ p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) 
 .times p strong + span { flex-basis: 100% }
 .times div > div { position: relative; display: flex; align-items: center; height: 1.5rem; padding: 0 var(--label) 0 var(--version); white-space: nowrap }
 .times div > span:first-child { position: absolute; left: 0; font-size: .875rem }
-.times div > span:last-child { padding-left: .5rem; color: var(--bright); background: var(--ground) }
+.times div > span:last-child { padding-left: .5rem; color: var(--bright); background: var(--ground); box-shadow: .375rem 0 var(--ground) }
 .times svg { flex: none; height: 1rem }
 .times .old { fill: #767676 }
 .times .new { fill: var(--red) }
@@ -364,8 +381,11 @@ p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) 
   .times .between { display: none }
   /* Long names stand above their bars, or the bars would have no room. */
   .times.wordy > div > div { flex-wrap: wrap; height: auto; padding-left: 0 }
-  .times.wordy > div > div > span:first-child { position: static; flex-basis: 100%; line-height: 1.75 }
+  .times.wordy > div > div > span:first-child { position: static; flex-basis: calc(100% + 1px); line-height: 1.75; background: var(--ground) }
+  /* The value has its room at the end of the row, so it never drops below its bar. */
+  .times.wordy > div > div > span:last-child { margin-right: calc(-1 * var(--label)) }
   .times.wordy .axis { left: 0; width: calc(100% - var(--label)) }
+  .times.wordy .axis text:first-of-type { text-anchor: start }
 }
 @media (prefers-contrast: more) { .times .axis { stroke: #6b6b6b } .times .axis text { fill: var(--bright) } .times span { color: var(--bright) } }
 @media (forced-colors: active) { .times .axis { stroke: CanvasText } .times .axis text { fill: CanvasText } .frames svg:not(.axis) { stroke: Canvas } .frames svg:not(.axis) text { fill: #000 } }
@@ -481,10 +501,13 @@ footer a:not(:last-child) { margin-right: 1rem }
 footer p { text-wrap: balance }
 footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .875rem }
 
+/* A control that sets something moving, and every sentence that names it. */
+@media (prefers-reduced-motion: reduce) { .moving { display: none !important } }
+
 /* The next version wipes across while the handles move to its values. */
 @media (prefers-reduced-motion: no-preference) {
   .view picture { transition: clip-path .7s cubic-bezier(.4, 0, .1, 1), visibility 0s .7s }
-  input:nth-of-type(1):checked ~ .view .one, input:nth-of-type(2):checked ~ .view .two, input:nth-of-type(3):checked ~ .view .three { transition-delay: 0s }
+  .pick > input:nth-of-type(1):checked ~ .view .one, .pick > input:nth-of-type(2):checked ~ .view .two, .pick > input:nth-of-type(3):checked ~ .view .three { transition-delay: 0s }
   .slides.loaded { scroll-behavior: smooth }
   .panel i { transition: --at .7s cubic-bezier(.4, 0, .1, 1) }
 }
@@ -507,6 +530,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   :is(.prose, .steps, .measured) > :is(h2, ol, .times), :is(.prose, .measured) > div > :first-child { margin-top: calc((1cap - 1lh) / 2) }
   .measured > figure > p:first-child, .measured .path p { margin-top: calc((1cap - 1lh) / 2) }
   .measured thead :is(th, td) { padding-top: 0 }
+  .prose > .fixes { margin-top: calc((1cap - 1lh) / 2 - .5rem) }
 }
 @media (min-width: 75.01rem) {
   .facts > :is(h2, ul), #install > h1, #install > div > :first-child { margin-top: calc((1cap - 1lh) / 2) }
@@ -528,7 +552,6 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
   /* One column: the heading and what it switches, the picture, its credit, then the rest. */
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 var(--side) }
-  .topic + .photo { margin-top: var(--block) }
   .photo .panel { display: contents }
   .photo .panel > :is(h2, .bar) { order: -1 }
   .photo .panel > h2:not(:has(+ .bar)) { margin-bottom: var(--step) }
@@ -599,7 +622,6 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .release :is(.topic, .prose, .app) p:not([class], figure p), .release .under { color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
 .release h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05 }
 .release .topic { grid-template-columns: minmax(0, 1fr); gap: 0 var(--gutter) }
-.release .topic + .photo { margin-top: var(--gap) }
 .release .topic > div { display: contents }
 .release .topic > div + div > :first-child { margin-top: var(--step) }
 .release .panel .bar { flex-wrap: wrap; gap: 0 1.25rem }
@@ -671,7 +693,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story li::marker { color: var(--text) }
 .story code { font: .875em/1.5 ui-monospace, Menlo, monospace; color: var(--bright); overflow-wrap: break-word }
 .story .option { white-space: nowrap }
-.story kbd { white-space: nowrap; margin-inline-end: .125rem; padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); font-size: .9375em }
+.story kbd { white-space: nowrap; padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); font-size: .9375em }
 .formula { font: 1rem/1.6 ui-monospace, Menlo, monospace; color: var(--bright) }
 .story > .formula { padding-left: var(--step); border-left: 1px solid #4a4a4a }
 .story figure { margin-top: var(--block); padding: 0; font-size: 1rem; line-height: 1.5 }
@@ -684,6 +706,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 /* The line above Previous and Next closes the box too. */
 .story > aside:last-child { padding-bottom: 0; border-bottom: 0 }
 .story aside p + p { margin-top: var(--half) }
+.story aside :is(p + figure, figure + p) { margin-top: var(--step) }
 .story aside strong:first-child { display: block }
 
 /* Before and after. Without the script the two pictures follow each other. With it they lie on top of each other, and their
@@ -714,7 +737,8 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 }
 .compare .both input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none }
 .compare .both::before { content: ""; position: absolute; z-index: 2; inset-block: 0; left: var(--cut); width: 2px; translate: -50%; background: #fff; box-shadow: 0 0 0 1px #0008 }
-.compare .both::after { content: "‹ ›"; position: absolute; z-index: 2; top: 50%; left: var(--cut); translate: -50% -50%; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: #fff; color: #000; font-size: 1.375rem; line-height: 2.5rem; text-align: center; word-spacing: -.125em; box-shadow: 0 0 0 1px #0008 }
+/* The handle stays whole at both ends. */
+.compare .both::after { content: "‹ ›"; position: absolute; z-index: 2; top: 50%; left: clamp(1.375rem, var(--cut), 100% - 1.375rem); translate: -50% -50%; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: #fff; color: #000; font-size: 1.375rem; line-height: 2.5rem; text-align: center; word-spacing: -.125em; box-shadow: 0 0 0 1px #0008 }
 .compare .both:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 3px }
 
 /* Charts. Scripts/stories.py draws them from the table, which stays for screen readers. */
@@ -781,8 +805,9 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story figure button { min-height: 2.75rem; padding: 0 1.125rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
 .story figure button:hover { background: #383838 }
 .story figure button:is([aria-disabled=true], :disabled) { background: #1a1a1a; color: #8a8a8a; cursor: default }
-/* The one of several that is on, as in the row of a picture. */
-.story figure button[aria-pressed=true] { box-shadow: inset 0 -4px var(--red) }
+/* The one of several that is on, button or tab. Not in red: inside a figure red belongs to what the figure is about. */
+.story { --chosen: var(--bright) }
+.story figure button[aria-pressed=true] { box-shadow: inset 0 -4px var(--chosen) }
 .own [hidden] { display: none !important }
 .own label:has(> :is([type=radio], [type=checkbox])) { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
 .own label:has(> :is([type=radio], [type=checkbox]):checked) { color: var(--bright) }
@@ -850,11 +875,10 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 
 .onward { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--step) var(--gutter); width: min(43.5rem, 100% - 2 * var(--side)); margin: var(--gap) var(--side) 0; padding-top: var(--step); border-top: 1px solid var(--line) }
 .onward a { padding: 0; text-decoration: none }
-.onward .next { grid-column: 2; text-align: right }
-.onward .next:only-child { grid-column: 1; text-align: left }
+.onward .next { grid-column: 2 }
+.onward .next:only-child { grid-column: 1 }
 @media (min-width: 62.51rem) {
   .onward { width: var(--text-width); margin-left: calc(var(--side) + var(--col)) }
-  .onward .next { text-align: left }
 }
 .onward span { display: block; font-size: .875rem }
 .onward strong { display: block; margin-top: .25rem; text-wrap: balance }
@@ -904,6 +928,9 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .stories li .about { --dash: calc(1.2em + .625rem); display: flex; flex-wrap: wrap; margin: 0 0 .25rem calc(-1 * var(--dash)); clip-path: inset(0 0 0 var(--dash)); color: #8f8f8f; font-size: .8125rem }
 .stories .about > * { padding-left: var(--dash) }
 .stories .about span { background: linear-gradient(#6b6b6b 0 0) .6em 52% / .625rem 2px no-repeat }
+/* In columns the date and the topic have a line each, on every card, so the titles of a row start at one height. The same on a
+   phone too narrow for the longest topic. In between every entry has both on one line. */
+@media (min-width: 40.01rem), (max-width: 22rem) { .stories li .about { flex-direction: column } }
 /* Wide: the newest takes three quarters of the first row, the second story the rest, then two rows of four. The second
    shows no line, or the row would be that much higher and empty under the newest. */
 @media (min-width: 68.76rem) {
@@ -1042,7 +1069,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .stories:has(#made:target) li:nth-child(1 of .made)) {
     display: block; padding: 0 0 1.5rem; border-top: 0;
     & .about { font-size: .875rem }
-    & img { max-width: 22.5rem; margin: 0 0 .875rem }
+    & img { margin: 0 0 .875rem }
   }
 }
 @media (max-width: 22rem) { .releases .released .when { display: block; margin: .25rem 0 0 } }
@@ -1066,6 +1093,9 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .story { font-size: 1.0625rem }
   .story pre { --pad: var(--gutter); margin-inline: calc(-1 * var(--pad)) }
   .story pre .w { display: inline; white-space: inherit }
+  .story pre :is(del, ins)::before { left: .4375rem }
+  /* Four bytes in a row. */
+  .story .bytes td:nth-child(2) { width: 7rem; min-width: 7rem }
   /* Half the indentation leaves more of each row to the code. */
   .story pre .l { --deep: 2 }
   .story pre .in { font-size: .5em }
@@ -1073,8 +1103,18 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   /* The file above its lines, whether both would fit in one row or not. */
   .from { display: block }
   .from > * { display: block; width: fit-content }
+  /* A table of long words: what names a row, then a line for every other cell with the name of its column. */
+  .story .tall {
+    & thead { position: absolute; clip-path: inset(50%) }
+    & :is(tbody, tr, th, td) { display: block }
+    & tr { padding: .75rem 0; border-bottom: 1px solid var(--line) }
+    & :is(th, td) { padding: 0; border: 0 }
+    & tr > :first-child { color: var(--bright) }
+    & [data-head] { margin-top: .25rem }
+    & [data-head]::before { content: attr(data-head) ": "; color: #8f8f8f }
+  }
   /* A table with three columns of numbers or more gives what names a row or the rows a line of its own. */
-  .story .table:not(.words) table:has(thead :nth-child(4)) {
+  .story .table:not(.words) table:not(.few):has(thead :nth-child(4)) {
     --columns: 3;
     &:has(thead :nth-child(5)) { --columns: 4 }
     &:has(thead :nth-child(6)) { --columns: 5 }

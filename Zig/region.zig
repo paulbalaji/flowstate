@@ -1,6 +1,7 @@
 //! A window on the export, in upright photo coordinates. Never treat the
 //! viewport as a new crop: it has neither its own noise floor nor grain field.
 const std = @import("std");
+const wrap = @import("sample.zig").wrap;
 const d = @import("develop.zig");
 const raw = @import("raw_develop.zig");
 const rgb = @import("rgb_develop.zig");
@@ -10,7 +11,7 @@ const preview = @import("preview.zig");
 const noise = @import("noise.zig");
 const allocator = std.heap.page_allocator;
 const Pixel = [4]u16;
-const Size = [2]usize;
+pub const Size = [2]usize;
 
 pub const Rect = extern struct {
     x: usize = 0,
@@ -107,7 +108,7 @@ pub const Rect = extern struct {
 // Keep at most one developed original. No borrowed settings, curve
 // points or camera pointers survive a call. Keep the whole-photo noise
 // estimate too, since the next section may lie far from the sample grid.
-const Scene = extern struct {
+pub const Scene = extern struct {
     pixels: ?[*]f32 = null,
     rect: Rect = .{ .width = 0, .height = 0 },
     floor: f32 = 0,
@@ -204,7 +205,7 @@ pub const Original = union(enum) {
                 // A spatial response needs the sensor index, even for a
                 // narrow section or the sparse noise grid. Repacking the
                 // samples first would restart the map at every section.
-                if (job.start != null) {
+                if (job.start != null or job.codes.headroom() != 1) {
                     for (0..pic.height) |j| {
                         const y = coordinate(j, size[1], pic.origin[1], grid);
                         for (pic.rows(j, j + 1), 0..) |*pixel, i| {
@@ -219,7 +220,7 @@ pub const Original = union(enum) {
                     job.camera = frame.colour.storage[pic.origin[1] * pic.width ..][0..n];
                     return job.render();
                 }
-                const samples = try allocator.alloc([3]u16, n);
+                const samples = try allocator.alloc(@import("sample.zig").Camera, n);
                 defer allocator.free(samples);
                 for (0..pic.height) |j| {
                     const y = coordinate(j, size[1], pic.origin[1], grid);
@@ -554,7 +555,7 @@ const Native = struct {
         try n.saved.remember(s);
     }
 
-    fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, target: ?*anyopaque) ![*]const Pixel {
+    pub fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, target: ?*anyopaque) ![*]const Pixel {
         const s = (edits.develop orelse return error.Invalidated).*;
         if (s.grain != 0) return error.Invalidated;
         if (!n.matches(edits, s)) return error.Invalidated;
@@ -757,7 +758,7 @@ test "native export delivers rotated bands up to Stop and keeps the final short 
     const frame = raw.Prepared{
         .model = .{ .a7iv = .compressed },
         .camera_profile = @import("camera_profiles.zig").a7iv,
-        .colour = .{ .storage = samples },
+        .colour = .{ .storage = wrap(samples) },
         .width = w,
         .height = h,
         .rotation = .right,
@@ -845,7 +846,7 @@ test "native sections match export across seams, the noise grid and the corners 
         const l = 2000 + (i * 37 % 30500);
         pixel.* = .{ @intCast(l / 2), @intCast(l), @intCast(l / 2 + i % 271) };
     }
-    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 51200, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = codes }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 51200, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = wrap(codes) }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
     const full = try std.testing.allocator.alloc(Pixel, w * h);
     defer std.testing.allocator.free(full);
     const patch = try std.testing.allocator.alloc(Pixel, 47 * 53);
@@ -992,7 +993,7 @@ test "live sections follow a crop, a turn and Transform with every control that 
         const l = 2000 + (i * 37 % 30500);
         pixel.* = .{ @intCast(l / 2), @intCast(l), @intCast(l / 2 + i % 271) };
     }
-    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 800, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = codes }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 800, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = wrap(codes) }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
     const rect = Rect{ .x = 23, .y = 31, .width = 67, .height = 53 };
     const patch = try std.testing.allocator.alloc(Pixel, rect.width * rect.height);
     defer std.testing.allocator.free(patch);

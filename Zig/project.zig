@@ -642,6 +642,39 @@ pub export fn sg_project_set_removed(self: *Project, digests: [*:0]const u8, rem
         "DELETE FROM catalogue_metadata WHERE key IN (SELECT 'removed/'||value FROM json_each(?))", &.{digests}));
 }
 
+// Contents that Copy brought in with the camera's picture. They stay here until the RAW's own pixels have been read, so a
+// lost drive, another project or Quit only pauses that. One that can't be read stays, with the reason as its record.
+// Saved with the photo, see sg_project_save.
+pub export fn sg_project_unread(self: *Project) ?*Rows {
+    return self.prepare("SELECT json_group_object(substr(key,8),record) FROM catalogue_metadata WHERE key GLOB 'unread/*'") catch null;
+}
+
+// Leave out the reason once the pixels have been read. Neither adds a key for a photo that was removed in the meantime.
+pub export fn sg_project_pixels_read(self: *Project, digest: [*:0]const u8, reason: ?[*:0]const u8) i32 {
+    self.beginWrite() catch return -1;
+    defer self.rollback();
+    (if (reason) |text| write(self, "UPDATE catalogue_metadata SET record=?2 WHERE key='unread/'||?1", &.{ digest, text }) else write(self, "DELETE FROM catalogue_metadata WHERE key='unread/'||?1", &.{digest})) catch return -1;
+    return status(self.commit());
+}
+
+// New metadata in a DNG changes its contents but not its pixels. `moved` lists the old and the new contents, after the
+// last sg_project_update_dng or sg_project_relink_photo and before the commit. Another photo can still have the old ones.
+pub export fn sg_project_move_unread(self: *Project, moved: [*:0]const u8) i32 {
+    write(self,
+        \\INSERT OR IGNORE INTO catalogue_metadata(key,record)
+        \\SELECT 'unread/'||(j.value->>1),m.record FROM json_each(?) j JOIN catalogue_metadata m ON m.key='unread/'||(j.value->>0)
+    , &.{moved}) catch return -1;
+    return status(dropUnread(self));
+}
+
+// Two photos can have the same contents, so only the last one takes the key along.
+fn dropUnread(self: *Project) Error!void {
+    try write(self,
+        \\DELETE FROM catalogue_metadata WHERE key GLOB 'unread/*' AND substr(key,8) NOT IN
+        \\ (SELECT record->>'digest' FROM photos WHERE record->>'digest' IS NOT NULL)
+    , &.{});
+}
+
 pub export fn sg_project_query_tracked_folders(self: *Project) ?*Rows {
     return self.prepare("SELECT record FROM catalogue_metadata WHERE key='tracked_folders'") catch null;
 }
@@ -955,7 +988,8 @@ pub export fn sg_project_remove(self: *Project, keys: [*:0]const u8, count: usiz
         \\'id',p.rowid,'record',p.record,'rendering',p.rendering,
         \\ 'exports',(SELECT json_group_array(json_array(x.id,hex(x.fingerprint),a.value,e.value,s.value,x.rendering,x.finished))
         \\ FROM exports x JOIN export_values a ON a.id=x.photo JOIN export_values e ON e.id=x.edits
-        \\ JOIN export_values s ON s.id=x.settings WHERE x.owner=p.rowid))),
+        \\ JOIN export_values s ON s.id=x.settings WHERE x.owner=p.rowid),
+        \\ 'unread',(SELECT u.record FROM catalogue_metadata u WHERE u.key='unread/'||(p.record->>'digest')))),
         \\ (SELECT max(rowid) FROM photos)
         \\FROM json_each(?) k CROSS JOIN photos p WHERE p.path=k.value
     ;
@@ -999,6 +1033,7 @@ fn removeRows(self: *Project, keys: [*:0]const u8, count: usize, classic: bool) 
     }
     try write(self, "DELETE FROM photos WHERE path IN (SELECT value FROM json_each(?))", &.{keys});
     if (c.sqlite3_changes64(self.db) != count) return self.fail("The selection changed. Try again.");
+    try dropUnread(self);
 }
 
 pub export fn sg_project_restore(self: *Project, saved: [*:0]const u8, targets: [*:0]const u8, classic: bool) i32 {
@@ -1052,6 +1087,11 @@ fn restoreRows(self: *Project, saved: [*:0]const u8, targets: [*:0]const u8, cla
         \\JOIN export_values p ON p.value=x.value->>2 JOIN export_values e ON e.value=x.value->>3
         \\JOIN export_values s ON s.value=x.value->>4
     , &.{saved});
+    try write(self,
+        \\INSERT OR IGNORE INTO catalogue_metadata(key,record)
+        \\SELECT 'unread/'||(value->>'record'->>'digest'),value->>'unread' FROM json_each(?) WHERE value->>'unread' IS NOT NULL
+    , &.{saved});
+    try dropUnread(self);
 }
 
 pub export fn sg_project_brushes(self: *Project, set: *const @import("masks.zig").Set, out: *?*Book) i32 {
@@ -1077,7 +1117,7 @@ pub export fn sg_project_dismiss_update(self: *Project) i32 {
     return status(self.commit());
 }
 
-pub export fn sg_project_save(self: *Project, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64, books: [*]const *const Book, count: usize, edited: ?[*:0]const u8, notice: ?[*:0]const u8) i32 {
+pub export fn sg_project_save(self: *Project, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64, books: [*]const *const Book, count: usize, edited: ?[*:0]const u8, notice: ?[*:0]const u8, unread: ?[*:0]const u8) i32 {
     if (sg_project_begin_photos(self) != 0) return -1;
     defer self.rollback();
     if (self.newest >= brushes.version) {
@@ -1146,6 +1186,7 @@ pub export fn sg_project_save(self: *Project, data: [*]const u8, length: usize, 
     }
     if (notice) |record| write(self, "INSERT OR REPLACE INTO catalogue_metadata VALUES('update_notice',?)", &.{record}) catch return -1;
     if (edited) |ids| write(self, "UPDATE classic_imports SET edited=1 WHERE id IN (SELECT value FROM json_each(?))", &.{ids}) catch return -1;
+    if (unread) |digest| write(self, "INSERT OR IGNORE INTO catalogue_metadata(key,record) VALUES('unread/'||?1,'')", &.{digest}) catch return -1;
     return status(self.commit());
 }
 
@@ -1814,4 +1855,66 @@ test "a changed original cannot set its own DNG baseline or update only part of 
         sg_project_rollback(db);
         try testing.expect(scalarEquals(db.db, "SELECT count(*) FROM photos WHERE dng IS NULL AND record->>'digest'='old'", "2"));
     }
+}
+
+test "a RAW stays unread until its pixels or its last photo are gone, through Undo and new DNG metadata" {
+    const db = try testOpen(":memory:", true);
+    defer sg_project_close(db);
+    try db.exec(
+        \\INSERT INTO photos(path,record) VALUES('a','{"digest":"same"}'),('b','{"digest":"same"}'),('c','{"digest":"bad"}'),('d','{"digest":"other"}');
+        \\INSERT INTO catalogue_metadata VALUES('unread/same',''),('unread/bad',''),('future','keep');
+    );
+    const unread = struct {
+        fn expect(project: *Project, text: [:0]const u8) !void {
+            try testing.expect(scalarEquals(project.db, "SELECT group_concat(key||'='||record,' ') FROM (SELECT * FROM catalogue_metadata ORDER BY key)", text));
+        }
+        fn remove(project: *Project, keys: [*:0]const u8) ![]u8 {
+            try testing.expectEqual(0, sg_project_begin_removal(project));
+            defer sg_project_rollback(project);
+            var length: usize = 0;
+            const saved = sg_project_remove(project, keys, 1, &length, false) orelse return error.Remove;
+            try testing.expectEqual(0, sg_project_commit(project));
+            return saved[0..length];
+        }
+        fn restore(project: *Project, saved: []const u8, target: [*:0]const u8) !void {
+            const text = try testing.allocator.dupeSentinel(u8, saved, 0);
+            defer testing.allocator.free(text);
+            try testing.expectEqual(0, sg_project_begin_removal(project));
+            defer sg_project_rollback(project);
+            try testing.expectEqual(0, sg_project_restore(project, text, target, false));
+            try testing.expectEqual(0, sg_project_commit(project));
+        }
+    };
+    // One of two photos with the same contents, then the other one, before anybody has read them.
+    const a = try unread.remove(db, "[\"a\"]");
+    defer alloc.free(a);
+    try unread.expect(db, "future=keep unread/bad= unread/same=");
+    const b = try unread.remove(db, "[\"b\"]");
+    defer alloc.free(b);
+    try unread.expect(db, "future=keep unread/bad=");
+    // A check that ends after the photo is gone leaves nothing behind.
+    try testing.expectEqual(0, sg_project_pixels_read(db, "same", "Damaged."));
+    try unread.expect(db, "future=keep unread/bad=");
+    try unread.restore(db, b, "[[\"b\",\"b\",\"same\",null]]");
+    try unread.expect(db, "future=keep unread/bad= unread/same=");
+    try unread.restore(db, a, "[[\"a\",\"a\",\"same\",null]]");
+
+    // New metadata in one of the two files. The other still has the old contents.
+    const hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    try testing.expectEqual(0, sg_project_begin_dng(db));
+    try testing.expectEqual(0, sg_project_update_dng(db, "a", "same", "same", hash));
+    try testing.expectEqual(0, sg_project_update_dng(db, "a", "same", "new", hash));
+    try testing.expectEqual(0, sg_project_move_unread(db, "[[\"same\",\"new\"]]"));
+    try testing.expectEqual(0, sg_project_commit(db));
+    try unread.expect(db, "future=keep unread/bad= unread/new= unread/same=");
+
+    // A damaged one keeps the reason, also through Remove and Undo. The rest are done once they have been read.
+    try testing.expectEqual(0, sg_project_pixels_read(db, "bad", "Damaged."));
+    for ([_][*:0]const u8{ "new", "same", "other" }) |digest| try testing.expectEqual(0, sg_project_pixels_read(db, digest, null));
+    try unread.expect(db, "future=keep unread/bad=Damaged.");
+    const damaged = try unread.remove(db, "[\"c\"]");
+    defer alloc.free(damaged);
+    try unread.expect(db, "future=keep");
+    try unread.restore(db, damaged, "[[\"c\",\"c\",\"bad\",null]]");
+    try unread.expect(db, "future=keep unread/bad=Damaged.");
 }

@@ -106,25 +106,26 @@ fn unpack(comptime vertical: usize, w: usize, h: usize, regular: usize, count_re
     if (try frame.vertical() != vertical) return error.InvalidDimensions;
     const columns = frame.columns;
     if (regular % 2 != 0 or count_regular * regular >= w or pixels.len != w * h) return error.InvalidDimensions;
-    var tables: [2][1 << 15]jpeg.Code = undefined;
+    const allocator = std.heap.page_allocator;
+    const tables = try allocator.create([2][1 << 15]jpeg.Code);
+    defer allocator.destroy(tables);
     try jpeg.table(15, 15, frame.dc[0], &tables[0]);
     try jpeg.table(15, 15, frame.dc[1], &tables[1]);
     const entropy = frame.entropy;
     // Each group has two or four Y differences and one of each chroma.
     const count = pixels.len + pixels.len / vertical;
-    const allocator = std.heap.page_allocator;
     const scratch = if (count >= 1024 * 1024) allocator.alloc(i16, count) catch null else null;
     if (scratch) |differences| {
         defer allocator.free(differences);
         // The output is untouched by prediction until all ranges join.
         const work: []i16 = @ptrCast(pixels);
-        if (jpeg.scanDeltas(true, 15, 2 * vertical, &tables, entropy, differences, work)) {
+        if (jpeg.scanDeltas(true, 15, 2 * vertical, tables, entropy, differences, work)) {
             var rest: []const i16 = differences;
-            return readSlices(vertical, &rest, &tables, pixels, w, h, regular, count_regular, columns / 2);
+            return readSlices(vertical, &rest, tables, pixels, w, h, regular, count_regular, columns / 2);
         }
     }
     var reader = jpeg.Scan{ .rest = entropy };
-    try readSlices(vertical, &reader, &tables, pixels, w, h, regular, count_regular, columns / 2);
+    try readSlices(vertical, &reader, tables, pixels, w, h, regular, count_regular, columns / 2);
     try reader.finish();
 }
 

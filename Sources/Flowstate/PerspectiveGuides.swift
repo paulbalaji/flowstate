@@ -67,8 +67,7 @@ struct PerspectiveGuides: View {
                 .disabled(result == nil || changed || drawing != nil)
             }
         }
-        .font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())
-        .padding(Style.margin).frame(maxWidth: 1200, maxHeight: 900).dialogueSurface().padding(16)
+        .buttonStyle(StudioButtonStyle()).frame(idealHeight: 900, maxHeight: 900).dialogue(.wide)
         .task {
             lines = drawn.edits.finishing?.perspective?.guides ?? []
             do { image = try await lib.viewer.perspectiveImage(drawn, edge: 2048) }

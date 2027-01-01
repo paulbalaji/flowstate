@@ -67,7 +67,7 @@
 <p>Take the area both masks cover and divide it by the area either covers. Identical masks score 1. Two that don’t overlap score 0.</p>
 <p>We drew a pale sky over dark ground at 2,400 by 1,600 pixels. We worked out how much sky falls in each pixel, then moved the mask up by half a row, one row, two and three. Each time we darkened the sky by one stop through that mask and compared the strip just above the ground with the sky a few rows further up.</p>
 <figure class="table">
-<table>
+<table class="few">
 <thead><tr><th>Mask stops short by</th><th>Overlap</th><th>Line</th><th>Sky above it</th></tr></thead>
 <tbody>
 <tr><th>Nothing</th><td>1.00000</td><td>156</td><td>156</td></tr>
@@ -108,12 +108,12 @@
 <figure class="own" id="paint">
 <style>
 #paint canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; touch-action: none; cursor: crosshair }
-#paint canvas:focus-visible { outline: 2px solid var(--red); outline-offset: 2px }
+#paint canvas:focus-visible { outline: 2px solid var(--bright); outline-offset: 2px }
 #paint div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem }
 #paint p { font-variant-numeric: tabular-nums; margin-top: .75rem }
 #paint [hidden] { display: none !important }
 </style>
-<canvas id="paint-sky" width="240" height="160" tabindex="0" role="img" aria-label="A small drawn sky over dark ground, the sky one stop darker except where the mask is missing. Drag, or use the arrow keys, to move the missing pixels" hidden></canvas>
+<canvas id="paint-sky" width="240" height="160" tabindex="0" role="img" aria-label="A small drawn sky over dark ground, the sky one stop darker except where the mask is missing. Drag, or use the arrow keys, to move the missing pixels" aria-describedby="paint-say" hidden></canvas>
 <div hidden>
 <button type="button" data-start="row">One row at the horizon</button>
 <button type="button" data-start="hole">One hole</button>

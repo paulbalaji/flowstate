@@ -30,10 +30,8 @@ int32_t sg_masks_read(const uint8_t *bytes, size_t len, struct sg_masks **out);
 const uint8_t *sg_masks_json(struct sg_masks *set, size_t *len); // borrowed
 void sg_masks_release(struct sg_masks *set);
 
-// Optional warm-up. Reuse the previous snapshot's unchanged weights.
-// width and height are the uncropped upright input, in pixels.
-int32_t sg_masks_prepare(struct sg_masks *set, const struct sg_masks *previous,
-                         size_t width, size_t height);
+// Optional warm-up. width and height are the uncropped upright input, in pixels.
+int32_t sg_masks_prepare(struct sg_masks *set, size_t width, size_t height);
 
 typedef struct {
     uint32_t style; // 0 diffusion, 1 bloom, 2 halation, 3 motion, 4 streak
@@ -190,14 +188,6 @@ int32_t sg_spots_pick(const struct sg_spots *, const sg_spot_view *, sg_spot_poi
 enum { SG_REPAIR_ADD, SG_REPAIR_UPDATE, SG_REPAIR_DELETE, SG_REPAIR_FIT };
 int32_t sg_spots_edit(struct sg_spots *, const sg_spot_view *, uint32_t action,
                       size_t index, sg_repair, const sg_spot_point *path, size_t count);
-
-// Row-major linear ProPhoto to output RGB, with white mapped to (1,1,1).
-// For display, supply the screen's own matrix in the same convention.
-// Map in place after Develop, before the output transfer function.
-// count is width * height * 3 floats. Result is linear destination RGB.
-// 0 success, 1 null argument, 2 invalid layout or matrix, 7 processing error.
-int32_t sg_deliver(float *pixels, size_t count, size_t width, size_t height,
-                   const double matrix[9]);
 
 #ifdef __cplusplus
 }

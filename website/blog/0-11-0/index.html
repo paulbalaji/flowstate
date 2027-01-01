@@ -45,10 +45,10 @@
         <p class="line">Three new appearances. Limit a mask by brightness or colour. RAWs from more cameras.</p>
       </div>
       <div>
-        <p>We saw flowstate quit once while testing the light in Shell and Glow. <a href="/blog/0-11-1/">0.11.1 fixes it.</a></p>
+        <p>We saw flowstate quit once while testing the light in Shell and Glow. <a href="/blog/0-11-1/">0.11.1 fixes it.</a> On a Mac with 8&nbsp;GB, an export of large photos could wait for ever with Masks open and Limit to set. <a href="/blog/0-11-2/">0.11.2 fixes it.</a></p>
         <p>Give the panels a new look, or stay with Dark. Darken a sky and leave the mountain in front of it alone. Open DNGs from other cameras and ARWs from more Sony cameras.</p>
-        <p id="before"><strong>Back up each project before updating.</strong> Choose File → Back Up Project… and back up your originals separately. Before the update, 0.11.0 saves a dated <a href="/features/projects/#update">backup with <strong>before v8</strong> in its name</a> beside the project. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.11.0/flowstate-0.11.0.zip">Download 0.11.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.11.0">every change in it</a></span></p>
+        <p id="before"><strong>Back up each project before updating.</strong> Choose File → Back Up Project…, or File → Back Up Catalogue… in 0.8.1 and earlier, and back up your originals separately. <span class="backup">Before 0.11.0 updates a project, it saves a dated backup beside it, with <strong>before v8</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.16.0/flowstate-0.16.0.zip">Download 0.16.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.11.0/flowstate-0.11.0.zip">Download 0.11.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.11.0">every change in it</a>. Once 0.16.0 updates your project, versions before 0.16.0 can’t open it. 0.16.0 saves a dated backup first. <a href="/install/#update">How to go&nbsp;back</a></span></p>
       </div>
     </section>
 
@@ -212,32 +212,32 @@
       <div>
         <p>Your adjustments stay as you set them, but some photos will look different. <strong>After update</strong> collects them, even if their drive is away.</p>
         <p><strong>Darkened JPEG, HEIC, PNG and TIFF photos.</strong> Lowering Exposure in Basic or a mask deepens the mid-tones and keeps more colour in bright skies.</p>
-        <p><strong>RAWs at very high ISO.</strong> With Colour under Noise Reduction on, skin and cloth have fewer coloured patches and black hair looks less purple. At Fit, the preview takes longer to update as you drag Colour under Noise Reduction because it also corrects colour casts in deep shadows. The list starts at ISO 6,400 as a guide.</p>
+        <p><strong>RAWs at very high ISO.</strong> With Colour under Noise Reduction on, skin and cloth have fewer coloured patches and black hair looks less purple. At Fit, the preview takes longer to update as you drag Colour under Noise Reduction because it also corrects colour casts in deep shadows. The list starts at ISO 6400 as a guide.</p>
         <p><strong>iPhone ProRAW edited before 0.10.0.</strong> These now start from the same Colour profile as new photos.</p>
         <p><strong>Sony α7 IV RAWs.</strong> See the <a href="#skies">blue skies</a> above.</p>
         <p>To keep a version, export it before you update.</p>
       </div>
     </section>
 
-    <section class="prose" id="small" aria-labelledby="small-title">
+    <section class="facts" id="small" aria-labelledby="small-title">
       <h2 id="small-title">Smaller changes</h2>
-      <div>
-        <p>Drag the Masks panel by its title and let go near a corner of the photo area. It snaps into place.</p>
-        <p>Auto white balance reads the whole photo, even after you crop or straighten it. Photos you’ve already set keep their Temp and Tint.</p>
-        <p>Export can save new files while another drive in the project sleeps.</p>
-        <p>You can type as soon as a name or folder field opens.</p>
-      </div>
+      <ul>
+        <li><strong>Masks panel</strong> Drag it by its title and let go near a corner of the photo area. It snaps into place.</li>
+        <li><strong>Auto white balance</strong> It reads the whole photo, even after you crop or straighten it. Photos you’ve already set keep their Temp and Tint.</li>
+        <li><strong>Export</strong> It can save new files while another drive in the project sleeps.</li>
+        <li><strong>Names and folders</strong> You can type as soon as the field opens.</li>
+      </ul>
     </section>
 
-    <section class="prose" id="fixed" aria-labelledby="fixed-title">
+    <section class="facts" id="fixed" aria-labelledby="fixed-title">
       <h2 id="fixed-title">Fixed</h2>
-      <div>
-        <p>Bright signs and lamps in RAWs show fewer pink specks.</p>
-        <p>Saved presets and pasted settings keep a photo’s framing when Rotate, Scale or an offset would zoom in to fill the corners.</p>
-        <p>The name of a mask stays with its photo when you move on before pressing Return.</p>
-        <p>With Auto Sync on, turning a selection turns each photo by the same amount unless that would change its framing. flowstate tells you which settings it left out.</p>
-        <p>A quick Backspace after Return no longer deletes the mask you’ve just named.</p>
-      </div>
+      <ul>
+        <li><strong>Pink specks</strong> Bright signs and lamps in RAWs show fewer of them.</li>
+        <li><strong>Framing</strong> Saved presets and pasted settings keep a photo’s framing when Rotate, Scale or an offset would zoom in to fill the corners.</li>
+        <li><strong>Mask names</strong> The name of a mask stays with its photo when you move on before pressing Return.</li>
+        <li><strong>Auto Sync</strong> Turning a selection turns each photo by the same amount unless that would change its framing. flowstate tells you which settings it left out.</li>
+        <li><strong>Backspace</strong> Pressing it quickly after Return no longer deletes the mask you’ve just named.</li>
+      </ul>
     </section>
 
     <section class="costs" aria-label="The same jobs in 0.10.0 and 0.11.0">
@@ -248,9 +248,9 @@
         <figure class="times bars">
           <div role="img" aria-label="Release Exposure and move to the next photo, 1,397 ms before and 1,145 ms now.">
             <p>Release Exposure and move to the next photo <strong>18% less</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>1,397 ms</span></div>
-            <div><span>0.11.0</span><svg class="new" width="81.964%"><rect width="100%" height="100%"/></svg><span>1,145 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.803%" x2="35.803%" y2="100%"/><text class="between" x="35.803%" y="100%" dy="1.4em">500</text><line x1="71.607%" x2="71.607%" y2="100%"/><text x="71.607%" y="100%" dy="1.4em">1,000 ms</text></svg>
+            <div><span>0.10.0</span><svg class="old" width="93.101%"><rect width="100%" height="100%"/></svg><span>1,397 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="76.309%"><rect width="100%" height="100%"/></svg><span>1,145 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text class="between" x="33.333%" y="100%" dy="1.4em">500</text><line x1="66.667%" x2="66.667%" y2="100%"/><text class="between" x="66.667%" y="100%" dy="1.4em">1,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">1,500 ms</text></svg>
           </div>
           <figcaption>Shorter is better. Time added across processor cores. The middle of three runs. From letting go of the slider to seeing the next photo at Fit with the right arrow key.</figcaption>
         </figure>
@@ -263,9 +263,9 @@
         <figure class="times bars">
           <div role="img" aria-label="Edit at 100% during a 20-photo export, 2,540 MB before and 2,002 MB now.">
             <p>Edit at 100% during a 20-photo export <strong>21% less</strong></p>
-            <div><span>0.10.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>2,540 MB</span></div>
-            <div><span>0.11.0</span><svg class="new" width="78.799%"><rect width="100%" height="100%"/></svg><span>2,002 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="39.364%" x2="39.364%" y2="100%"/><text class="between" x="39.364%" y="100%" dy="1.4em">1,000</text><line x1="78.729%" x2="78.729%" y2="100%"/><text x="78.729%" y="100%" dy="1.4em">2,000 MB</text></svg>
+            <div><span>0.10.0</span><svg class="old" width="84.679%"><rect width="100%" height="100%"/></svg><span>2,540 MB</span></div>
+            <div><span>0.11.0</span><svg class="new" width="66.726%"><rect width="100%" height="100%"/></svg><span>2,002 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text class="between" x="33.333%" y="100%" dy="1.4em">1,000</text><line x1="66.667%" x2="66.667%" y2="100%"/><text class="between" x="66.667%" y="100%" dy="1.4em">2,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">3,000 MB</text></svg>
           </div>
           <figcaption>Shorter is better. Highest memory footprint of the whole app, including setup, over three runs. We adjusted Exposure and Colour under Noise Reduction and painted a mask during the export.</figcaption>
         </figure>
@@ -280,7 +280,7 @@
         <p>On a 60&nbsp;MP RAW, the slowest steps when dragging Colour under Noise Reduction at Fit took 21.6 ms, up from 15.8 ms.</p>
         <!-- /times -->
         <p>For the other jobs, we show the middle time of three runs per version after a warm-up. We alternated versions on an M5 Pro with 48&nbsp;GB. Differences under 5% count as level. We round gains down and losses up, and show a small gain as a percentage.</p>
-        <p>We measure the older version again for each release, so its figures can differ a little from the post before.</p>
+        <p>We measure the older version again for each release, so its figures can differ from the post before.</p>
       </div>
       <div>
         <!-- times: table -->
@@ -291,7 +291,7 @@
             <tr><th scope="row">Release Exposure and move to the next photo<span>From letting go of the slider to seeing the next photo at Fit with the right arrow key.</span></th><td>391 ms</td><td>231 ms</td><td>1.6x faster</td></tr>
             <tr><th scope="row">Drag Colour under Noise Reduction, slowest steps, 60 MP<span>At Fit on a Leica Q3 RAW at ISO 100,000, we timed each redraw of the 1,920 × 1,280 preview. We left out the first step of each drag. 95% of the 50 remaining steps took this long or less.</span></th><td>15.8 ms</td><td>21.6 ms</td><td>37% more time</td></tr>
             <tr><th scope="row">Edit at 100% during a 20-photo export<span>We adjusted Exposure and Colour under Noise Reduction and painted a mask during the export.</span></th><td>8.72 s</td><td>9.08 s</td><td>level</td></tr>
-            <tr><th scope="row">Start a Brush stroke<span>From the photo at Fit to the first stroke, with Follow Edges off.</span></th><td>174 ms</td><td>165 ms</td><td>5% less time</td></tr>
+            <tr><th scope="row">Start a Brush stroke<span>From the photo at Fit to the first stroke, with Follow edges off.</span></th><td>174 ms</td><td>165 ms</td><td>5% less time</td></tr>
             <tr><th scope="row">16 right arrows at 100%<span>Both versions used full-size previews on 15 of 16 steps.</span></th><td>1.98 s</td><td>2.00 s</td><td>level</td></tr>
           </tbody>
           <tbody>

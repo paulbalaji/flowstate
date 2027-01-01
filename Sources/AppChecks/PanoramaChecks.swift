@@ -56,7 +56,8 @@ private func shot(_ raw: Data, shutter: UInt32, time: String, shared: Bool = fal
 
 enum PanoramaRun: String {
     case merge = "Panorama", trouble = "Panorama trouble", stops = "Panorama stops", limits = "Panorama limits"
-    case afterwards = "Panorama afterwards", time = "Panorama time"
+    case drive = "Panorama drive", quitting = "Panorama quitting"
+    case afterwards = "Panorama afterwards", copies = "Panorama copies", time = "Panorama time"
 }
 
 /// PANORAMA_PHOTOS and PANORAMA_PICTURES try real photos and keep what the window shows.
@@ -77,11 +78,13 @@ enum PanoramaRun: String {
         try shot(turningRAW(yaw: Double(i) * 0.5, scene: 7), shutter: 200, time: "2026:05:01 12:00:0\(i)", shared: true)
             .write(to: shoot.appending(path: "fixed-\(i).dng"))
     }
+    if run == .trouble || run == .drive {
+        try plainPicture(768, 512, white: 0.6).write(to: shoot.appending(path: "turn-1.jpg"))
+    }
     if run == .trouble {
         try turningRAW(yaw: 0.2, scene: 7).write(to: shoot.appending(path: "other.dng"))
         try turningRAW(yaw: 0.7, scene: 7).write(to: shoot.appending(path: "other-2.dng"))
         try plainPicture(768, 512, white: 0.4).write(to: shoot.appending(path: "alone.jpg"))
-        try plainPicture(768, 512, white: 0.6).write(to: shoot.appending(path: "turn-1.jpg"))
         var camera = try turningRAW(yaw: 0.5)
         while let name = camera.prefix(1024).range(of: Data("Synthetic".utf8)) { camera.replaceSubrange(name, with: Data("Different".utf8)) }
         try camera.write(to: shoot.appending(path: "camera.dng"))
@@ -223,10 +226,13 @@ enum PanoramaRun: String {
     defer { shoot.stage.close() }
     switch run {
     case .merge: try mergeTwice(shoot, pictures: environment["PANORAMA_PICTURES"].map { URL(fileURLWithPath: $0) })
-    case .trouble: try meetTrouble(shoot)
+    case .trouble: try rejectSelection(shoot)
+    case .drive: try loseDrive(shoot)
+    case .quitting: try quitDuringMerge(shoot)
     case .stops: try stopEverywhere(shoot)
     case .limits: try meetLimits(shoot)
     case .afterwards: try editAndExport(shoot)
+    case .copies: try turnAndCopy(shoot)
     case .time: try correctTimes(shoot)
     }
 }
@@ -259,20 +265,9 @@ enum PanoramaRun: String {
     try shoot.picture("develop", in: pictures)
 }
 
-@MainActor private func meetTrouble(_ shoot: Shoot) throws {
-    let stage = shoot.stage, lib = shoot.lib, manager = FileManager.default
+@MainActor private func rejectSelection(_ shoot: Shoot) throws {
+    let stage = shoot.stage, lib = shoot.lib
     let raws = ["turn-0.dng", "turn-1.dng", "turn-2.dng"], count = lib.photos.count
-    /// Nothing new in the folder or the project.
-    func clean(_ step: String) throws {
-        guard try shoot.extra().isEmpty, lib.photos.count == count, lib.job == nil else { throw Failure("\(step) left \(try shoot.extra()), \(lib.photos.count) photos") }
-    }
-    func fails(_ step: String, _ sentence: String) throws {
-        guard let error = lib.error, error.hasPrefix(sentence) else { throw Failure("\(step) says \(lib.error ?? lib.status)") }
-        try stage.key(53, "\u{1b}")
-        try waitFor("Escape left the message") { lib.error == nil }
-        try clean(step)
-    }
-
     for (names, sentence) in [(["turn-0.dng", "alone.jpg"], "alone.jpg isn’t a RAW photo. A panorama needs RAW photos."),
                               (["turn-1.dng", "turn-1.jpg"], "Choose at least two different photos."),
                               (["turn-0.dng", "twin.dng"], "Choose at least two different photos."),
@@ -288,7 +283,22 @@ enum PanoramaRun: String {
         guard lib.sheet == .panorama, lib.job == nil else { throw Failure("Merge works for \(names)") }
         try stage.click("Cancel")
         try waitFor("Cancel left the window open") { lib.sheet == nil }
-        try clean(sentence)
+        guard try shoot.extra().isEmpty, lib.photos.count == count, lib.job == nil else { throw Failure("A rejected selection left a file or a job") }
+    }
+}
+
+@MainActor private func loseDrive(_ shoot: Shoot) throws {
+    let stage = shoot.stage, lib = shoot.lib, manager = FileManager.default
+    let raws = ["turn-0.dng", "turn-1.dng", "turn-2.dng"], count = lib.photos.count
+    /// Nothing new in the folder or the project.
+    func clean(_ step: String) throws {
+        guard try shoot.extra().isEmpty, lib.photos.count == count, lib.job == nil else { throw Failure("\(step) left \(try shoot.extra()), \(lib.photos.count) photos") }
+    }
+    func fails(_ step: String, _ sentence: String) throws {
+        guard let error = lib.error, error.hasPrefix(sentence) else { throw Failure("\(step) says \(lib.error ?? lib.status)") }
+        try stage.key(53, "\u{1b}")
+        try waitFor("Escape left the message") { lib.error == nil }
+        try clean(step)
     }
 
     // A RAW stands for the JPEG taken with it.
@@ -337,7 +347,11 @@ enum PanoramaRun: String {
         throw Failure("A full drive says \(lib.error ?? lib.status)")
     }
     try fails("A full drive", "")
+}
 
+@MainActor private func quitDuringMerge(_ shoot: Shoot) throws {
+    let stage = shoot.stage, lib = shoot.lib
+    let raws = ["turn-0.dng", "turn-1.dng", "turn-2.dng"], count = lib.photos.count
     // Stop and Quit while the file is there but not finished.
     let quitting = Quitting()
     quitting.projects = shoot.projects
@@ -363,7 +377,7 @@ enum PanoramaRun: String {
     }
     try waitFor("Stop left \((try? shoot.extra()) ?? [])") { try shoot.extra().isEmpty }
     guard lib.status == "Cancelled", lib.error == nil else { throw Failure("Stop says \(lib.error ?? lib.status)") }
-    try clean("Stop")
+    guard lib.photos.count == count else { throw Failure("Stop left a photo in the project") }
     try hold {
         var answer: Bool?
         quitting.ask = { _ in true }
@@ -575,6 +589,7 @@ enum PanoramaRun: String {
 
     try shoot.click(raws[0])
     try shoot.menu("Copy Settings…")
+    try waitFor("No Copy button") { lib.sheet == .copySettings && stage.spoken.frame("Copy").width > 0 }
     try stage.click("Copy")
     try shoot.click(name)
     try shoot.menu("Paste Settings")
@@ -602,6 +617,7 @@ enum PanoramaRun: String {
         try stage.click("Develop")
         try waitFor("No Sync") { stage.spoken.contains("Sync…") }
         try stage.click("Sync…")
+        try waitFor("No Sync settings") { lib.sheet == .syncSettings && stage.spoken.frame("Modified").width > 0 }
         try stage.click("Modified")
         try stage.click("Sync")
         try waitFor("Sync from \(source) sent \(exposures())") { try shoot.photo(target).edits.exposure == exposure }
@@ -648,6 +664,12 @@ enum PanoramaRun: String {
     try waitFor("Try Again did not finish") { lib.job == nil }
     let written = try manager.contentsOfDirectory(atPath: out.path)
     guard written == ["turn-0-Panorama.jpg"] else { throw Failure("Try Again wrote \(written): \(lib.error ?? lib.status)") }
+}
+
+@MainActor private func turnAndCopy(_ shoot: Shoot) throws {
+    let stage = shoot.stage, lib = shoot.lib, raws = ["turn-0.dng", "turn-1.dng", "turn-2.dng"], name = "turn-0-Panorama.dng"
+    try shoot.preview(raws)
+    try shoot.merge()
 
     // Photos turned by hand say which way is up.
     lib.autoSync = false

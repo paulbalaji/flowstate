@@ -161,7 +161,7 @@ extension Checks {
         let initial = try await ImportBatch(engine: engine, destination: copies, photographer: "", library: [])
         do {
             guard let item = try await initial.transfer(card) else { throw Failure("Missing transfer") }
-            _ = try await initial.open(item) { _ in throw Failure("Catalogue write refused") }
+            _ = try await initial.open(item) { _, _ in throw Failure("Catalogue write refused") }
             throw Failure("Import ignored a failed catalogue save")
         } catch let error as Failure where error.errorDescription == "Catalogue write refused" {}
         let target = copies.appending(path: card.lastPathComponent)
@@ -183,7 +183,7 @@ extension Checks {
         let batchA = try await ImportBatch(engine: engine, destination: folderA, photographer: "  ", library: [])
         do {
             guard let item = try await batchA.transfer(a) else { throw Failure("Missing transfer") }
-            _ = try await batchA.open(item) { _ in throw Failure("Catalogue write refused") }
+            _ = try await batchA.open(item) { _, _ in throw Failure("Catalogue write refused") }
             throw Failure("Import ignored a failed catalogue save")
         } catch let error as Failure where error.errorDescription == "Catalogue write refused" {}
         guard let alex = try await batchA.add(a) else { throw Failure("Missing first frame") }

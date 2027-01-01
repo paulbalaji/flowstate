@@ -12,10 +12,14 @@ import SwiftUI
     let folder = root.appending(path: "Labels " + appearance.rawValue)
     let lib = try localLibrary(folder)
     let projects = Projects(library: lib)
-    let window = PointerWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: WorkspaceLayout.minimum),
-                               styleMask: .borderless, backing: .buffered, defer: false)
+    let screen = CGRect(x: -20000, y: -20000, width: 1024, height: 768)
+    let window = BarWindow(contentRect: CGRect(origin: screen.origin, size: WorkspaceLayout.minimum),
+                           styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+    window.titlebarAppearsTransparent = true
+    window.titleVisibility = .hidden
     let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: window)
     defer { lib.stopMonitoring(); view.close() }
+    window.setFrame(CGRect(origin: screen.origin, size: WorkspaceLayout.minimum), display: false)
     window.orderBack(nil)
     try waitFor("Presets did not finish loading") { !lib.scanning }
     var problems = [String]()
@@ -33,7 +37,8 @@ import SwiftUI
         var visible = [(String, CGRect)]()
         func check(_ text: String, _ frame: CGRect, padding: CGFloat, font: NSFont) {
             let width = (text as NSString).size(withAttributes: [.font: font]).width
-            if frame.width + 1 < width + padding || frame.height > (scene == "Projects" ? 36 : 26) {
+            let large = scene == "Projects" || scene == Sheet.statistics.rawValue && text.first?.isNumber == true
+            if frame.width + 1 < width + padding || frame.height > (large ? 36 : 26) {
                 problems.append("\(scene) “\(text)” needs \(ceil(width + padding)) pt on one line, got \(frame.size)")
             }
         }
@@ -100,7 +105,7 @@ import SwiftUI
     lib.personal = PersonalPresets(root: folder.appending(path: "Presets"))
     let xmp = #"<r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="0.2"/></r:RDF>"#
     let preset = try Preset(url: folder.appending(path: "Winter.xmp"), data: Data(xmp.utf8), source: SG_XMP)
-    for size in [WorkspaceLayout.minimum, CGSize(width: 1100, height: 700)] {
+    for size in [WorkspaceLayout.minimum, WorkspaceLayout.initialSize(available: screen.size), CGSize(width: 1100, height: 700)] {
         window.setContentSize(size)
         lib.presets = []
         try draw("Grid \(size.width)", buttons: ["Compare"], grid: true)

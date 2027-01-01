@@ -62,13 +62,13 @@ For the three cameras with embedded DNG matrices, use the DNG baseline. Interpol
 
 The original α7 keeps black, white, capture gains and a colour matrix in [SR2SubIFD](https://exiftool.org/TagNames/Sony.html#SR2SubIFD). The file supplies the key. See the [directory layout](https://github.com/storytold/photocraft/blob/main/docs/sony-arw-metadata.md). The target primaries of 0x7800 are unknown. The original α7 uses the measured α7 III matrices because they came closest to a chart estimate under warm light. White balance still comes from the photo.
 
-On the original α7 the base matrices turn warm reds pink. Replacing the whole matrix from one studio light shifts greens and cyans. Instead, a second matrix adds a fraction of the red minus green signal to green and subtracts a fraction from blue in linear ProPhoto. It fades out towards magenta and yellow and applies at half strength in daylight. Check a red chart patch, orange fabric and green foliage against the camera JPEG in both Develop and export.
+The original α7 turns warm reds pink. In linear ProPhoto, add part of red minus green to green and subtract a fraction from blue. Fade towards magenta and yellow. Halve the correction in daylight. Compare red, orange and foliage with the camera JPEG in Develop and export.
 
 The [original α7 below ISO 100](https://helpguide.sony.net/gbmig/44840601/v1/eng/contents/TP0000226587.html) exposes longer without lowering sensor gain. Scale the light by ISO divided by 100 before applying the curve. Check the same scene at ISO 50 and 200. Files with no ISO keep their original level.
 
-Other ARWs keep the recorded white balance. Interpreting the file matrix as sRGB left strong colours too pale. Use the average of the four measured Sony sensors at A and D65. Average XYZ-to-camera matrices to estimate the light and white-balanced forward matrices to convert colour to D50. For the standard black level of 512, the estimated curve lifts shadows by up to a quarter stop. The lift fades to zero at a quarter of linear full scale, so it leaves the highlight response alone.
+Other ARWs retain recorded white balance. Average four measured Sony sensors at A and D65, using XYZ-to-camera matrices for illumination and white-balanced forward matrices for D50 colour. At black level 512 lift shadows up to a quarter stop, fading by quarter scale.
 
-Full red correction keeps bright oranges from turning pink but pushes darker reds towards orange. For the same sensor range, start at half strength and reach full strength between 1/16 and 1/8 of the balanced red channel. Use the capture level before the Exposure edit so the correction stays constant while editing. Other black levels keep the previous tone and red response because their shadows were already bright.
+At that black level increase red correction from half to full between 1/16 and 1/8 balanced red before Exposure. This protects dark reds while keeping bright oranges from turning pink. Other black levels retain their original response.
 
 Both the measured α7 IV matrix and the estimate for Sony files with a black level of 512 can turn bright blues violet before the curve. Add 3/16 of the blue above both red and green to green. Fade the correction in from black to half scale using balanced capture blue. This keeps dark blues and leaves neutrals alone.
 
@@ -109,13 +109,25 @@ py=.build/matrices/bin/python
 4. **Curve.** `(1 + 0.074)·y / (0.074 + y)` with `y = x^1.75`. It moves the lightest and darkest channels and keeps the relative position of the middle one. The [fit](https://github.com/paulbalaji/flowstate/commit/591f6c36db1a0b7a08677560332d98a285d84e74) weighted three shoots equally. Extra curve terms barely changed the lightness error.
 5. **Shadow colour.** Where the curve would raise saturation, Colour goes halfway back to a plain gain at the same luminance.
 6. **Sky.** A narrow correction moves blue with nearly equal red and green slightly towards cyan at constant luminance. The iPhone skies leaned violet. It moves a chart's sky patch by less than 0.1°.
-7. **Highlights.** Files with a positive baseline lose weak casts near white. Saturated colours stay.
+7. **Highlights.** Where a mosaic clips, colour is [rebuilt before the demosaic](#clipped-highlights). In every other photo colour fades to grey over the last sixteenth below sensor white. Files with a positive baseline lose weak casts near white. Saturated colours stay.
 8. **Hue.** Saturated colours keep the hue of the same light at midtone. Otherwise one clipped channel turns the hue before the others reach white.
 9. **Working space.** The last 4% of chroma eases towards the edge of real colours in ProPhoto. There is no upper limit on exposure.
 
 Monochrome is the luminance of Colour. B&W Mix uses the original hues. It has no local contrast of its own.
 
-Edits run in linear ProPhoto. The [export preview and file](../Sources/Grain/Delivery.swift) use the same 16-bit ProPhoto image conversion. ProPhoto TIFF keeps those values. For JPEG (sRGB) and TIFF (sRGB or Display P3), [exportRGB](../Zig/preview.metal) converts to linear destination RGB and clips each channel to 0–1 before applying the transfer curve. This can flatten detail and shift the hue of strong colours. The Lab compression used to fit colours into ProPhoto does not run again at the sRGB or Display P3 boundary.
+Edits run in linear ProPhoto. The [export preview and file](../Sources/Grain/Delivery.swift) use the same 16-bit ProPhoto image conversion. ProPhoto TIFF keeps those values. For JPEG (sRGB) and TIFF (sRGB or Display P3), [exportRGB](../Zig/preview.metal) converts to linear destination RGB and clips each channel to 0–1 before applying the transfer curve. This can flatten detail and shift the hue of strong colours. The Lab compression used to fit colours into ProPhoto does not run again at the sRGB or Display P3 boundary. At very strong Saturation, bright yellow can show pale specks.
+
+### Clipped highlights
+
+[raw_rebuild.zig](../Zig/raw_rebuild.zig) uses darktable’s inpaint opposed on the Bayer mosaic. From 98.7% of the range between black and the clipping level, take the cube of the mean cube root of the surrounding two colours. Add each colour’s mean error at nearby unclipped sites. Keep higher measured samples.
+
+Lossy Sony coding and some Canon files leave clipped sites below that threshold. From 96% of the same range, count a site if one of its four nearest same-colour neighbours clips.
+
+- **All three clipped.** Blend from three quarters of the last channel’s range to its clipping level, capped at four times sensor white. This gives a smooth, white core at As Shot.
+- **Room above white.** Sensor white stays 65535. On rebuilt photos each stored step above 37,447 spans eight codes, with maximum error four. [sample.zig](../Zig/sample.zig) enforces decoding. Other photos keep their codes.
+- **Elsewhere** light ends at white and fades to grey. [rebuilt_area.zig](../Zig/rebuilt_area.zig) disables that fade around rebuilt light on a 128 × 128 grid. Allow one border cell, more near corners for lens correction, and restore the fade over three cells.
+- **Metering** caps rebuilt light at the sensor stop. Noise measurement excludes light above white. White balance, Exposure, Highlights and masks use rebuilt light. Changing white balance also tints the core.
+- **Not rebuilt:** files without a Bayer mosaic (linear DNG, X-Trans, mRAW and sRAW, reduced ARW, ProRAW) and photos without a recorded white balance. They fade to grey near white as before.
 
 ### Rejected for Colour
 
@@ -144,7 +156,7 @@ From ISO 1600 it uses per-channel noise to correct the bias from clipping at bla
 
 Where read noise is high, patches of similar colour can span several cells. The filter compares brightness and colour up to 48 sensor pixels away, allowing less difference on the dark side of a bright stroke so that fine lettering keeps its colour. It uses the same fade as the black correction below. Check even skin, fine coloured thread and lettering together at 100%.
 
-When read noise lifts black, [raw_shadows.zig](../Zig/raw_shadows.zig) also averages the signed values in 16 × 16 blocks on the 5D Mark IV, R6 Mark III, α7 IV, GR III and Q3. Cutting off negative readings before averaging raises the floor. White balance can then turn black purple. The filter uses the signed colour where enough sites fell below black and even the strongest channel is close to the noise floor. The correction fades in between half and one 8-bit linear code of read noise. Each pixel keeps its brightness. Check black hair alongside dark coloured fabric at 100%.
+On the 5D Mark IV, R6 Mark III, α7 IV, GR III and Q3, [raw_shadows.zig](../Zig/raw_shadows.zig) averages signed 16 × 16 blocks. This prevents clipped negatives turning black purple after white balance. Use signed colour near the noise floor where enough samples fell below black. Fade in between half and one linear 8-bit code of read noise. Preserve brightness. Inspect black hair and dark fabric at 100%.
 
 A dead pixel below black must not switch off the black correction, and a channel without measurable shot noise must not pull the others along under violet light.
 

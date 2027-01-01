@@ -44,7 +44,7 @@ OURS = re.compile(rf'<i>|</i>|<span class="[ktfns]">|{LINES.pattern}')
 # Brackets with up to SHORT characters stay in one row.
 NARROWEST, BESIDE, SHORT = 31, 48, 32
 # The longest name that fits at 320 pixels, and where a longer one may break.
-SMALL, HUMPS = 26, re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=_)(?=[A-Za-z])")
+SMALL, HUMPS = 26, re.compile(r"(?<=\w\w[a-z0-9])(?=[A-Z])|(?<=\w\w_)(?=[A-Za-z])")
 UNIT = re.compile(r"<[^>]+>|&#?\w+;|.", re.S)
 # Where a long line may break without a space: before the dot of a name in a chain, after what opens a list or separates its parts.
 BREAKS = re.compile(r"(?<=[\w)\]])(?=\.[A-Za-z_])|(?<=[(\[])(?=[^\s()\[\]])|(?<=[,:/=])(?=[^\s,:/=)\]\"'])")

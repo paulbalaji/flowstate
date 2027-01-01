@@ -72,10 +72,9 @@ pub export fn sg_masks_json(ptr: ?*m.Set, len: ?*usize) ?[*]const u8 {
     return set.snapshot.json(len);
 }
 
-pub export fn sg_masks_prepare(ptr: ?*m.Set, previous: ?*const m.Set, w: usize, h: usize) c_int {
+pub export fn sg_masks_prepare(ptr: ?*m.Set, w: usize, h: usize) c_int {
     const set = ptr orelse return 1;
-    if (previous == set) return 2;
-    set.prepare(w, h, previous) catch |err| return switch (err) {
+    set.prepare(w, h) catch |err| return switch (err) {
         error.UnknownVersion => 3,
         error.OutOfMemory => 4,
         else => 2,
@@ -93,12 +92,12 @@ comptime {
     _ = @import("mask_handles.zig");
 }
 
-test "mask snapshots protect newer edits, reuse stable layers and invert twice without a seam" {
+test "mask snapshots protect newer edits and invert twice without a seam" {
     const future = "{\"version\":3,\"future\":42}";
     var old: ?*m.Set = null;
     try std.testing.expectEqual(3, sg_masks_read(future, future.len, &old));
     defer sg_masks_release(old);
-    try std.testing.expectEqual(3, sg_masks_prepare(old, null, 51, 8));
+    try std.testing.expectEqual(3, sg_masks_prepare(old, 51, 8));
     var len: usize = 0;
     const untouched = sg_masks_json(old, &len).?;
     try std.testing.expectEqualSlices(u8, future, untouched[0..len]);
@@ -117,8 +116,7 @@ test "mask snapshots protect newer edits, reuse stable layers and invert twice w
     defer sg_masks_release(second);
     const w = 513;
     const h = 283;
-    try std.testing.expectEqual(0, sg_masks_prepare(first, null, w, h));
-    try std.testing.expectEqual(0, sg_masks_prepare(second, first, w, h));
+    try std.testing.expectEqual(0, sg_masks_prepare(second, w, h));
     const layer = second.?.frame.layers[0];
     var serial = layer.plane;
     serial.weights = try std.testing.allocator.alloc(u16, w * h);

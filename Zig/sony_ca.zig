@@ -2,6 +2,7 @@
 const std = @import("std");
 const warp = @import("warp_probe.zig");
 const Pixel = [3]u16;
+const wrap = @import("sample.zig").wrap;
 const Tables = [2][16]i16;
 
 // Keys a = -0.75 gives exact passthrough at phase zero. Use the full
@@ -112,7 +113,7 @@ pub export fn sg_lens_profile(
             const v = @floor((sy - @floor(sy)) * 32) / 32;
             const dst = &out[(y - start) * w + x];
             for (dst, 0..) |*channel, c| {
-                const value = warp.sampleCubic(camera, w + 4, h + 4, c, @intFromFloat(sx), @intFromFloat(sy), u, v) orelse return 2;
+                const value = warp.sampleCubic(.{}, wrap(camera), w + 4, h + 4, c, @intFromFloat(sx), @intFromFloat(sy), u, v) orelse return 2;
                 channel.* = @intFromFloat(std.math.clamp(@round(value), 0, 65535));
             }
             if (shading) |lens| {
@@ -197,9 +198,9 @@ export fn sg_sony_ca(
                 const i: usize = @intFromFloat(sx);
                 const j: usize = @intFromFloat(sy);
                 const value = (if (plane_filter)
-                    warp.sampleCubic(camera, width, height, c, i, j, @floor(u * 32) / 32, @floor(v * 32) / 32)
+                    warp.sampleCubic(.{}, wrap(camera), width, height, c, i, j, @floor(u * 32) / 32, @floor(v * 32) / 32)
                 else
-                    warp.sample4x4(camera, width, height, c, i, j, weights(u), weights(v))) orelse return 2;
+                    warp.sample4x4(.{}, wrap(camera), width, height, c, i, j, weights(u), weights(v))) orelse return 2;
                 dst[c] = @intFromFloat(std.math.clamp(@round(value), 0, 65535));
             }
             if (shading) |v| {

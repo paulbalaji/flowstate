@@ -481,16 +481,18 @@ pub const Set = struct {
 
     // The update list is built without opening the original. Matching
     // selections have the same weight at every pixel, even on a lost drive.
-    pub fn lowersExposure(self: *const Set) bool {
+    pub fn changesSlider(self: *const Set, comptime name: []const u8, comptime lower_only: bool) bool {
         for (self.masks) |mask| {
-            if (!mask.active() or mask.edits.exposure >= 0) continue;
-            var ev: f32 = 0;
+            const value = @field(mask.edits, name);
+            if (!mask.active() or value == 0 or (lower_only and value > 0)) continue;
+            var amount: f32 = 0;
             for (self.masks) |other| {
-                if (other.active() and other.edits.exposure != 0 and mask.invert == other.invert and
-                    sameComponents(mask.components, other.components))
-                    ev += other.edits.exposure * (other.amount / 100);
+                const change = @field(other.edits, name);
+                if (other.active() and change != 0 and mask.invert == other.invert and
+                    std.meta.eql(mask.limit, other.limit) and sameComponents(mask.components, other.components))
+                    amount += change * other.amount;
             }
-            if (ev < 0) return true;
+            if (if (lower_only) amount < 0 else amount != 0) return true;
         }
         return false;
     }
@@ -508,7 +510,7 @@ pub const Set = struct {
         _ = self.storage.reset(.retain_capacity);
     }
 
-    pub fn prepare(self: *Set, w: usize, h: usize, previous: ?*const Set) !void {
+    pub fn prepare(self: *Set, w: usize, h: usize) !void {
         if (self.locked) return error.UnknownVersion;
         if (self.frame.width == w and self.frame.height == h) return;
         if (w == 0 or h == 0 or w > std.math.maxInt(u32) or h > std.math.maxInt(u32)) return invalid;
@@ -520,25 +522,7 @@ pub const Set = struct {
         const layers = try a.alloc(Layer, self.masks.len);
         // Beyond 256 MiB sample further gradients on demand.
         var available: usize = 128 * 1024 * 1024;
-        var changed: Changes = @splat(0);
-        const retained = try a.alloc(bool, if (previous) |prior| prior.masks.len else 0);
-        @memset(retained, false);
         for (self.masks, layers, 0..) |*mask, *layer, index| {
-            const old: ?*const Layer = match: {
-                const prior = previous orelse break :match null;
-                for (prior.frame.layers, 0..) |*candidate, j| {
-                    if (if (mask.id.len != 0) std.mem.eql(u8, mask.id, candidate.mask.id) else index == j) {
-                        retained[j] = true;
-                        break :match candidate;
-                    }
-                }
-                break :match null;
-            };
-            const same = if (old) |prior| previous.?.orientation == self.orientation and sameComponents(prior.mask.components, mask.components) else false;
-            if (previous != null and (!same or old.?.mask.active() != mask.active() or old.?.mask.invert != mask.invert or !std.meta.eql(old.?.mask.limit, mask.limit) or old.?.mask.amount != mask.amount or !std.meta.eql(old.?.mask.edits, mask.edits))) {
-                include(&changed, mask.*);
-                if (old) |prior| include(&changed, prior.mask.*);
-            }
             if (!mask.active()) {
                 layer.* = .{ .mask = mask, .scale = 0, .plane = .{ .grid = grid, .selections = &.{} } };
                 continue;
@@ -551,32 +535,15 @@ pub const Set = struct {
             if (area <= available and !(selections.len == 1 and selections[0].coverage.len > 0)) {
                 layer.plane.weights = try a.alloc(u16, area);
                 available -= area;
-                if (same and old.?.plane.grid.width == w and old.?.plane.weights.len == area)
-                    @memcpy(layer.plane.weights, old.?.plane.weights)
-                else
-                    d.strips(&layer.plane, h, @min(4, h, 1 + area / 32768), Plane.rows);
+                d.strips(&layer.plane, h, @min(4, h, 1 + area / 32768), Plane.rows);
                 layer.plane.uniform = std.mem.allEqual(u16, layer.plane.weights, layer.plane.weights[0]);
             }
-        }
-        if (previous) |prior| {
-            for (prior.masks, 0..) |mask, i| if (!retained[i]) {
-                include(&changed, mask);
-            };
-            for (&self.changes, prior.changes, changed) |*key, old, diff| if (diff == 0) {
-                key.* = old;
-            };
         }
         self.storage.deinit();
         self.storage = arena;
         self.frame = .{ .layers = layers, .width = w, .height = h };
     }
 };
-
-fn include(dirty: *Changes, mask: Mask) void {
-    if (mask.active()) for (stages(mask.edits), dirty) |used, *flag| {
-        flag.* |= used;
-    };
-}
 
 pub fn sameComponents(a: []const Component, b: []const Component) bool {
     if (a.len != b.len) return false;
@@ -727,4 +694,13 @@ test "mask white balance keeps a neutral ramp ordered through white and into hea
         const mid = data[129];
         if (edits.temperature != 0) try std.testing.expect((mid[0] - mid[2]) * edits.temperature > 0) else try std.testing.expect((mid[0] - mid[1]) * edits.tint > 0);
     }
+}
+
+test "matching Saturation masks with unequal Amounts cancel in After update" {
+    var set = try Set.init(&.{
+        .{ .components = &.{full}, .amount = 75, .edits = .{ .saturation = 40 } },
+        .{ .components = &.{full}, .amount = 60, .edits = .{ .saturation = -50 } },
+    });
+    defer set.deinit();
+    try std.testing.expect(!set.changesSlider("saturation", false));
 }

@@ -142,7 +142,7 @@ extension Checks {
     private static func updateListChecks(_ root: URL) async throws {
         struct Example {
             let version: Int, raw: Bool, name: String, listed: Bool
-            var profile: String?, change: (inout Edits) -> Void = { _ in }
+            var profile: String?, snapshot = false, change: (inout Edits) -> Void = { _ in }
         }
         func finish(_ settings: [WritableKeyPath<FinishingEdits, Double>: Double], _ crop: CropFraming? = nil) -> (inout Edits) -> Void {
             { edits in
@@ -154,8 +154,8 @@ extension Checks {
         func basic(_ key: WritableKeyPath<BasicEdits, Double>, _ value: Double) -> (inout Edits) -> Void {
             { $0.basic = BasicEdits(); $0.basic?[keyPath: key] = value }
         }
-        func mask(_ setting: String) -> (inout Edits) -> Void {
-            { $0.masks = MaskRecord(json: #"{"version":1,"masks":[{"id":"sky","edits":{\#(setting)},"components":[{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}]}]}"#) }
+        func mask(_ setting: String, options: String = "") -> (inout Edits) -> Void {
+            { $0.masks = MaskRecord(json: #"{"version":1,"masks":[{"id":"sky",\#(options)"edits":{\#(setting)},"components":[{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}]}]}"#) }
         }
         func mix(mono: Bool) -> (inout Edits) -> Void {
             { edits in
@@ -169,8 +169,8 @@ extension Checks {
         }
         let inset = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 0), right = CropFraming(rect: [0.5, 0.3, 0.95, 0.8], angle: 0)
         var examples = [Example]()
-        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, _ change: @escaping (inout Edits) -> Void = { _ in }) {
-            examples += kinds.map { Example(version: version, raw: $0, name: name, listed: listed, profile: profile, change: change) }
+        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, snapshot: Bool = false, _ change: @escaping (inout Edits) -> Void = { _ in }) {
+            examples += kinds.map { Example(version: version, raw: $0, name: name, listed: listed, profile: profile, snapshot: snapshot, change: change) }
         }
         let raw = [true], jpeg = [false], both = [true, false]
         // 0.1.0 drew finished pictures with Core Image.
@@ -252,15 +252,19 @@ extension Checks {
         // The same gradient at +2 EV and half Amount cancels −1 EV.
         // At 49% the remaining −0.02 EV still changes the picture.
         for amount in [50, 49] {
-            add(7, jpeg, "matching masks at \(amount)%", amount == 49) { edits in
-                let shape = #"{"linear":{"start":[0.125,0.25],"end":[0.75,0.875]}}"#
-                edits.masks = MaskRecord(json: #"""
-                {"version":1,"masks":[
-                    {"id":"sky","edits":{"exposure":-1},"components":[{"id":"a","shape":\#(shape)}]},
-                    {"id":"copy","amount":\#(amount),"edits":{"exposure":2},"components":[{"id":"b","shape":\#(shape)}]}
-                ]}
-                """#)
+            func opposing(_ setting: String, _ value: Int) -> (inout Edits) -> Void {
+                { edits in
+                    let shape = #"{"linear":{"start":[0.125,0.25],"end":[0.75,0.875]}}"#
+                    edits.masks = MaskRecord(json: #"""
+                    {"version":1,"masks":[
+                        {"id":"sky","edits":{"\#(setting)":-\#(value)},"components":[{"id":"a","shape":\#(shape)}]},
+                        {"id":"copy","amount":\#(amount),"edits":{"\#(setting)":\#(2 * value)},"components":[{"id":"b","shape":\#(shape)}]}
+                    ]}
+                    """#)
+                }
             }
+            add(7, jpeg, "matching masks at \(amount)%", amount == 49, opposing("exposure", 1))
+            add(10, both, "matching Saturation masks at \(amount)%", amount == 49, opposing("saturation", 20))
         }
         let folder = root.appending(path: "Update list"), source = folder.appending(path: "listed.jpg")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -310,6 +314,27 @@ extension Checks {
         add(6, both, "Follow Edges with Heal", true) { $0.repairs = repair; $0.masks = guided }
         add(8, raw, "Bayer detail with Colour Noise off", true, finish([\.chroma: 0]))
         add(8, jpeg, "no edits", false)
+        // 0.13.0 to 0.15.0
+        add(9, raw, "no edits", true)
+        add(9, raw, "clipped highlight and Saturation updates", true) { $0.saturation = 1.4 }
+        add(9, raw, "lower Exposure", true) { $0.exposure = -1 }
+        add(9, jpeg, "no edits", false)
+        add(9, jpeg, "lower Exposure", false) { $0.exposure = -1 }
+        // 0.16.0
+        add(10, both, "no edits", false)
+        add(10, both, "Saturation", true) { $0.saturation = 1.4 }
+        add(10, both, "lower Saturation", true) { $0.saturation = 0.7 }
+        add(10, both, "mask Saturation", true, mask(#""saturation":40"#))
+        add(10, both, "mask Exposure", false, mask(#""exposure":1"#))
+        add(10, both, "Monochrome with stored Saturation", false) {
+            $0.basic = BasicEdits()
+            $0.basic?.profile = .mono
+            $0.saturation = 1.4
+        }
+        add(10, both, "mask at zero Amount", false, mask(#""saturation":-30"#, options: #""amount":0,"#))
+        add(10, both, "disabled mask", false, mask(#""saturation":-30"#, options: #""enabled":false,"#))
+        add(10, both, "Saturation in a snapshot", true, snapshot: true) { $0.saturation = 1.2 }
+        add(10, both, "mask Saturation in a snapshot", true, snapshot: true, mask(#""saturation":40"#))
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
@@ -324,6 +349,10 @@ extension Checks {
                 photo.virtualCopy = "\(index)"
                 photo.edits = Edits()
                 example.change(&photo.edits)
+                if example.snapshot {
+                    photo.snapshots = [.init(name: example.name, edits: photo.edits)]
+                    photo.edits = Edits()
+                }
                 return photo
             }
             let file = folder.appending(path: "Listed-\(target).flowstate")
@@ -337,6 +366,7 @@ extension Checks {
             let wrong = examples.enumerated().filter { slots.contains($0) != $1.listed }.map {
                 "\n  \($1.raw ? "RAW" : "JPEG") from version \($1.version) with \($1.name) is \($1.listed ? "missing" : "listed")"
             }
+            try expect(slots.count == examples.count(where: \.listed), "After update counts each affected photo once")
             try expect(wrong.isEmpty, "After update lists the photos whose picture changes, from every version\(wrong.joined())")
         }
     }

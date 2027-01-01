@@ -135,7 +135,6 @@ These come from full window captures of 0.9.0 with the window’s own buttons, a
 |---|---|---|
 | `export` | Export with six photos and the default settings | None. 2160 wide. Phone 1080 × 734 at (560, 0) of the narrow capture |
 | `import` | In 0.15.0, Import on Copy at 1100 × 700 points, with fifteen samples on a made-up card, a destination and a second copy | 1846 × 968 at (354, 0). Phone 1058 × 904 at (1142, 64) |
-| `export-row` | The same Export | 3024 × 1260 at (0, 0) |
 | `wall` | In 0.15.0, eight projects named after places in the park, with a pick in each | None. Phone 1090 × 1244 at (0, 66) of a window at 820 × 900 points |
 | `wall-two` | Two projects | 1700 × 926 at (0, 64) of the 2560 capture |
 | `top-081`, `top-090` | Library in 0.8.1 and 0.9.0, both 1320 points wide. For 0.8.1, give the capture tool a titled window called flowstate and draw the view around its content | 2640 × 330 at (0, 0) |
@@ -189,6 +188,10 @@ For `limit-panel`, use Golden Valley in Dark at 2640 × 1660. Draw a linear grad
 The [Nikon D5600](https://rawdb.dnglab.org/sets/Nikon/D5600) at ISO 12800 and [Fujifilm X-S20](https://rawdb.dnglab.org/sets/Fujifilm/X-S20) at ISO 160 are from RawDB (CC0). Both use Colour, As Shot and Colour Noise 25. Resize the imports to 1200 × 800. For the release lists, centre a 1320 × 550 crop on the garden after reducing its width to 1320.
 
 For the branches, use [MaySeikatsu’s Nikon ZR FX L](https://rawdb.dnglab.org/sets/Nikon/ZR) at ISO 400 (CC0). From each 6048 × 4032 import, take the same 64 × 45 pixels at (5522, 1418), enlarge them eight times without smoothing and save an sRGB PNG. Use 0.12.0 for the first picture and 0.13.0 for the second.
+
+### 0.16.0
+
+Both comparisons use Colour, As Shot and Exposure −2. For the [Nikon photo by nonophuran](https://discuss.pixls.us/t/55262), take 898 × 798 pixels at (1001, 1950). For the [Canon EOS 700D sunset by dqpcoxeas](https://discuss.pixls.us/t/60662), take 228 × 130 pixels at (2242, 1700) and enlarge three times without smoothing. The Releases page shows a wider comparison of the Nikon photo. The originals and all these crops are [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 ### Pictures on the roadmap and releases pages
 

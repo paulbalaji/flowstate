@@ -24,6 +24,7 @@ RULES = [
     (".github/", JOBS), ("build.zig", JOBS), ("Package.swift", JOBS), ("Zig/", JOBS),
     ("Scripts/zig.sh", JOBS), ("Scripts/host.sh", JOBS), ("Scripts/package.sh", JOBS), ("Scripts/check-swift.sh", JOBS),
     ("Scripts/run_tests.py", JOBS), ("Scripts/ci_jobs.py", JOBS),
+    ("Scripts/stack.py", APP | {"tools"}),
     ("Resources/", APP), ("Scripts/icon.swift", APP), ("Scripts/icon/", APP),
     ("Scripts/install.sh", {"package", "install-15"}),
     ("Scripts/synthetic_dng.py", {"tools", "native"}),

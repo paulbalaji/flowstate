@@ -67,25 +67,15 @@ struct Dialog: View {
 
     var body: some View {
         let plan = timePlan
-        return GeometryReader { area in
-            let space = CGSize(width: max(1, area.size.width - 24), height: max(1, area.size.height - 28))
-            let compact = sheet == .smart || sheet == .album || sheet == .rename || sheet == .credit
-            let normal = min(compact ? 420 : 580, max(390, space.width * 0.47))
-            let width = min(space.width, sheet == .time && mode == .events ? 580 : normal)
-            VStack(alignment: .leading, spacing: 16) {
-                Text(title).font(.system(size: Style.title, weight: .medium))
-                // The name field’s focus ring extends past the scroll view on three sides.
-                StudioForm { fields }.scrollClipDisabled(sheet == .smart)
-                if sheet == .time { timeSummary(plan) }
-                actions(plan)
-            }
-            .padding(Style.margin)
-            .frame(width: width)
-            .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
-            .toggleStyle(StudioToggleStyle())
-            .dialogueSurface()
-            .position(x: area.size.width / 2, y: area.size.height / 2)
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(title).font(.system(size: Style.title, weight: .medium))
+            // The name field’s focus ring extends past the scroll view on three sides.
+            StudioForm { fields }.scrollClipDisabled(sheet == .smart)
+            if sheet == .time { timeSummary(plan) }
+            actions(plan)
         }
+        .buttonStyle(StudioButtonStyle()).toggleStyle(StudioToggleStyle())
+        .dialogue(sheet == .time ? .form : .message)
     }
 
     private func actions(_ plan: TimePlan?) -> some View {

@@ -893,9 +893,20 @@ package final class Project {
 
     package func finishAdding() { importOrder.removeAll() }
 
-    package func admit(_ photo: Photo) throws {
-        try save([photo], admission: "")
+    /// `unread` when only the camera's picture has been read so far, not the RAW's own pixels.
+    package func admit(_ photo: Photo, unread: Bool = false) throws {
+        try save([photo], admission: "", unread: unread ? photo.digest : nil)
     }
+
+    /// The contents of copied RAWs whose own pixels nobody has read yet, with an empty reason, or that can’t be read.
+    package func unreadOriginals() throws -> [String: String] {
+        guard let rows = sg_project_unread(db) else { throw failure() }
+        defer { sg_project_rows_close(rows) }
+        guard let data = try next(rows) else { return [:] }
+        return try JSONDecoder().decode([String: String].self, from: data)
+    }
+
+    package func pixelsRead(_ digest: String, failure reason: String?) throws { try check(sg_project_pixels_read(db, digest, reason)) }
 
     package func saveMarks(_ marks: [Photo.Mark], in photos: [Photo]) throws {
         precondition(marks.count == photos.count)
@@ -908,7 +919,7 @@ package final class Project {
         try check(sg_project_commit(db))
     }
 
-    package func save(_ photos: [Photo], admission pending: String? = nil, notice: UpdateNotice? = nil) throws {
+    package func save(_ photos: [Photo], admission pending: String? = nil, notice: UpdateNotice? = nil, unread: String? = nil) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         var books = [OpaquePointer?]()
@@ -944,7 +955,7 @@ package final class Project {
         try order.withUnsafeBufferPointer { rows in
             try withExtendedLifetime(photos) {
                 try check(sg_project_save(db, data, data.count, defaults, defaults.count, pending,
-                                          rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids, message))
+                                          rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids, message, unread))
             }
         }
     }
@@ -989,9 +1000,16 @@ package final class Project {
             try await Self.checkFiles(moves, relocation: relocation)
             try Task.checkCancellation()
             try await saves.drain()
-            if revision == sg_project_changes(db) {
-                return try writeRelinks(moves, records: records, relocation: relocation)
+            guard revision == sg_project_changes(db) else { continue }
+            // A gesture can start during verification. Finish it under the old
+            // keys, then read the saved families again if it submitted an edit.
+            var moving = Set<Photo.ID>()
+            for move in moves where move.photo.url != move.destination {
+                if let family = records.families[move.photo.url] { moving.formUnion(family.map(\.id)) }
             }
+            if !moving.isEmpty { try saves.beforeRelink?(moving) }
+            if saves.hasPendingChanges { continue }
+            return try writeRelinks(moves, records: records, relocation: relocation)
         }
     }
 
@@ -1048,6 +1066,7 @@ package final class Project {
         let folders = records.folders
         try check(sg_project_begin_relink(db))
         defer { sg_project_rollback(db) }
+        var revised = [[String]]()
         for move in moves {
             let original = move.photo
             guard var family = families[original.url],
@@ -1073,8 +1092,10 @@ package final class Project {
                 }
                 try check(sg_project_relink_photo(db, oldID, family[i].projectKey, move.destination.absoluteString, completed))
             }
+            if family[0].digest != original.digest { revised.append([original.digest, family[0].digest]) }
             families[original.url] = family
         }
+        try moveUnread(revised)
         if relocation != nil {
             let json = String(decoding: try JSONEncoder().encode(folders), as: UTF8.self)
             try check(sg_project_relink_folders(db, json))
@@ -1315,6 +1336,12 @@ extension Project {
         }
     }
 
+    /// The old and the new contents of files with new metadata, before the commit.
+    private func moveUnread(_ moved: [[String]]) throws {
+        guard !moved.isEmpty else { return }
+        try check(sg_project_move_unread(db, String(decoding: JSONEncoder().encode(moved), as: UTF8.self)))
+    }
+
     package func acceptDNGUpdates(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
         let changes = try Self.updated(updates, family)
         try Self.checkFiles(updates)
@@ -1329,6 +1356,7 @@ extension Project {
             guard let update = updates[photo.url] else { throw Failure.changedOriginal }
             try check(sg_project_update_dng(db, photo.projectKey, update.old, update.new, update.picture))
         }
+        try moveUnread(updates.values.filter { $0.old != $0.new }.map { [$0.old, $0.new] })
         try check(sg_project_commit(db))
         for update in updates.values where update.old != update.new {
             NSLog("DNG metadata %@ %@ -> %@", Date().description, update.old, update.new)

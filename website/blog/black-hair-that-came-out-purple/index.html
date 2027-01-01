@@ -158,11 +158,12 @@
     draw()
   }
   </script>
-  <figcaption>Six grey patches from black to white, each the average of 64 blocks of noisy readings. <span class="play">Swap the order, then raise the noise.</span> This is the arithmetic of the cause and nothing else: made-up white balance of 2, 1 and 1.5, bell-shaped noise from a fixed seed, no camera profile and no tone curve.</figcaption>
+  <figcaption>Six grey patches from black to white, each the average of 64 blocks of noisy readings. <span class="play">Swap the order, then raise the noise.</span> This is the arithmetic of the cause and nothing else: made-up white balance of 2, 1 and 1.5, bell-shaped noise from a fixed seed, no camera profile and no tone curve. With a lot of noise the other patches keep a faint tint either way, from what’s left of the noise in an average of 64 blocks.</figcaption>
 </figure>
 <h2 id="why-not-just-swap-the-two-steps">Why not just swap the two steps?</h2>
 <p>Try the second button. That looks like the fix. We’d already tried two versions of it.</p>
-<p>Before 0.4.0 we tried keeping the readings below black through white balance and the colour matrix on five Leica Q3 files from <a href="https://www.fotopolis.pl/">Fotopolis</a>. The shadows in all five went greener and yellower, the opposite of what we’d expected. We compared 16 by 16 blocks in Fit with the same areas in the export. The mean absolute difference went from 2.68 to 3.67 steps on a scale of 0 to 255. Even the export of a <a href="https://foto-download.heise.de/df1904/html/kameras.htm">GR III photo from c’t</a> at ISO 100 changed by up to 13 steps. On two imports per build of one 60&nbsp;MP Q3 file, peak resident memory rose 84%, from 822 to 1,514&nbsp;MiB.</p>
+<p>Before 0.4.0 we tried keeping the readings below black through white balance and the colour matrix on five Leica Q3 files from <a href="https://www.fotopolis.pl/">Fotopolis</a>. The shadows in all five went greener and yellower, the opposite of what we’d expected.</p>
+<p>It cost us elsewhere too. We compared 16 by 16 blocks in Fit with the same areas in the export. The mean absolute difference went from 2.68 to 3.67 steps on a scale of 0 to 255. Even the export of a <a href="https://foto-download.heise.de/df1904/html/kameras.htm">GR III photo from c’t</a> at ISO 100 changed by up to 13 steps. On two imports per build of one 60&nbsp;MP Q3 file, peak resident memory rose 84%, from 822 to 1,514&nbsp;MiB.</p>
 <p>What if we average first and clip the result, as in the example? On flat blocks of 32 by 32 in the hair we got 4, 2, 6. We’d nearly got rid of the cast and made the hair much too dark. The average for red was already below black before we clipped it.</p>
 <h2 id="can-we-keep-the-brightness-and-just-fix-the-colour">Can we keep the brightness and just fix the colour?</h2>
 <p>That’s what we did in 0.11.0. We take blocks of 16 by 16 and average the readings before clipping. We also count how many fell below black.</p>
