@@ -17,6 +17,10 @@
 // Copyright (C) 2025 Kolton Yager
 // LGPL-2.1-or-later. Validate a bounded tile directory and reuse our JPEG
 // difference reader after reversing the bits of each input byte.
+// Ported from LibRaw src/metadata/tiff.cpp 9646d776c7c61976080a8f2be67928df0750493e
+// Copyright 2019-2021 LibRaw LLC (info@libraw.org)
+// dcraw.c is copyright 1997-2018 by Dave Coffin, dcoffin a cybercom o net.
+// LGPL-2.1-only. Apply the linearity reserve only for V6 and V8.
 const std = @import("std");
 const tiff = @import("dng_warp.zig");
 const Rotation = @import("raw_rotation.zig").Rotation;
