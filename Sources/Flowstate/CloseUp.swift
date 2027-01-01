@@ -33,11 +33,15 @@ struct CloseUp: View {
         func sameSpot(as other: Request) -> Bool {
             source == other.source && spot == other.spot
         }
+
+        func matches(_ other: Request) -> Bool {
+            sameSpot(as: other) && edits == other.edits
+        }
     }
 
-    @ViewState private var settling = false
+    @ViewState private var held: (key: Request, image: CGImage, final: Bool)?
     @ViewState private var ahead: (Request, CGImage)?
-    @ViewState private var result: (Request, CGImage?)?
+    @ViewState private var settled: (Request, CGImage?)?
     @ViewState private var retry = false
 
     var body: some View {
@@ -71,19 +75,19 @@ struct CloseUp: View {
         // Draw a matching read-ahead immediately. Never show the previous photo
         // while the task for the current selection gets its first turn.
         let cached = ahead?.0 == request ? ahead?.1 : nil
-        // A new original check restarts the task. Keep the verified pixels
-        // for this digest and spot until the refresh or held edit arrives.
-        let ready = result.map { key, image in
-            if key == request { return true }
-            guard image != nil, key.sameSpot(as: request) else { return false }
-            return request.scrubbing || settling || key.edits == request.edits
-        } ?? false
+        // Escape and a drag back to the starting value can use the settled
+        // pixels even across a clean audit. Only a moving slider may lag.
+        let saved = settled.flatMap { $0.0.matches(request) ? $0.1 : nil }
+        let current = held.flatMap { $0.key.matches(request) ? $0 : nil }
+        let previous = held.flatMap { $0.key.sameSpot(as: request) ? $0.image : nil }
+            ?? settled.flatMap { $0.0.sameSpot(as: request) ? $0.1 : nil }
+        let ready = cached ?? saved ?? (current?.final == true ? current?.image : nil)
         return ZStack {
-            if let image = cached ?? (ready ? result?.1 : nil) {
+            if let image = ready ?? current?.image ?? (request.scrubbing ? previous : nil) {
                 Image(image, scale: scale, label: Text("Close-up, \(photo.name)")).interpolation(.none)
-            } else if ready {
+            } else if settled?.0 == request {
                 Button {
-                    result = nil
+                    settled = nil
                     retry.toggle()
                 } label: {
                     VStack {
@@ -96,37 +100,46 @@ struct CloseUp: View {
             }
         }.task(id: request, priority: request.scrubbing ? .utility : .userInitiated) {
             do {
-                if request.scrubbing {
-                    settling = true
-                    if let live = try? await lib.viewer.dragDetailImage(photo, revision: request.revision, rect: request.spot.pixels) {
-                        try Task.checkCancellation()
-                        result = (request, live)
+                try Task.checkCancellation()
+                if let ready {
+                    if request.scrubbing {
+                        if saved != nil { held = nil }
                         return
                     }
-                    // A slider that needs the whole picture can wait for a pause.
-                    try await Task.sleep(for: .milliseconds(150))
-                }
-                let image: CGImage
-                if let cached {
-                    image = cached
+                    settled = (request, ready)
                 } else {
-                    // A first Fit may still be opening. Wait for its decoded dimensions.
-                    let frame = try await lib.viewer.canvas(photo, revision: request.revision, scrubbing: request.scrubbing)
-                    guard let size = frame.nativeSize else { throw Failure("Preview only") }
-                    let rect = request.spot.pixels(in: size)
-                    guard let patch = try await lib.viewer.detailImage(photo, rect: rect) else { throw Failure("Preview only") }
-                    image = patch
+                    // Mouse-up can overtake the final drag. Draw that step from
+                    // the decoded RAW before asking the drive for full quality.
+                    if current == nil, request.scrubbing || previous != nil,
+                       let live = try? await lib.viewer.dragDetailImage(photo, rect: request.spot.pixels) {
+                        try Task.checkCancellation()
+                        held = (request, live, false)
+                        if request.scrubbing { return }
+                    }
+                    if request.scrubbing { try await Task.sleep(for: .milliseconds(150)) }
+                    // Reuse decoded dimensions. Only the first Fit or a picture
+                    // rendered from a whole-photo mask may need to supply them.
+                    var size = await lib.viewer.nativeSize(photo)
+                    if size == nil {
+                        size = try await lib.viewer.canvas(photo, revision: request.revision, scrubbing: request.scrubbing).nativeSize
+                    }
+                    guard let size, let image = try await lib.viewer.detailImage(photo, rect: request.spot.pixels(in: size)) else {
+                        throw Failure("Preview only")
+                    }
+                    try Task.checkCancellation()
+                    if request.scrubbing {
+                        held = (request, image, true)
+                        return
+                    }
+                    settled = (request, image)
                 }
-                try Task.checkCancellation()
-                result = (request, image)
             } catch {
                 guard !Task.isCancelled, !request.scrubbing else { return }
-                settling = false
-                result = (request, nil)
+                held = nil
+                settled = (request, nil)
                 return
             }
-            guard !request.scrubbing else { return }
-            settling = false
+            held = nil
             ahead = nil
             if photo.isRaw {
                 do { try await Task.sleep(for: .milliseconds(350)) } catch { return }

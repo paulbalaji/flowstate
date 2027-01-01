@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The close-up in the Navigator replaces the fixed preview in Detail. Click anywhere on the photo to choose what to inspect. Double-click to return to the focus area or centre. Restoring a replaced original brings back its focus point. **Z** zooms in on the spot shown.
+- The close-up in the Navigator replaces the fixed preview in Detail. Click anywhere on the photo to choose what to inspect. Double-click to return to the focus area or centre. Press **Esc** while dragging to see the original slider value again at once. Restoring a replaced original brings back its focus point. **Z** zooms in on the spot shown.
 
 ### Fixed
 

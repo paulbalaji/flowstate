@@ -605,6 +605,69 @@ private let drawingSize = CGSize(width: 480, height: 320)
     return nil
 }
 
+private extension Stage {
+    func closeUpSample(_ photo: Photo) throws -> Int {
+        let host = spoken.host, rect = window.convertFromScreen(spoken.frame("Close-up, " + photo.name))
+        guard !rect.isEmpty else { throw Failure("The close-up disappeared during the drag") }
+        let box = host.convert(CGRect(x: rect.midX, y: rect.midY, width: 2, height: 2), from: nil)
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: box) else { throw Failure("No close-up pixels") }
+        host.cacheDisplay(in: box, to: bitmap)
+        guard let image = bitmap.cgImage else { throw Failure("No close-up image") }
+        return try Int(Drawing(image).pixels[0])
+    }
+
+    enum Release { case escape, zero, change }
+
+    func checkExposureRelease(_ photo: Photo, _ release: Release) throws {
+        try waitFor("No Exposure slider") { !spoken.frame("Exposure").isEmpty }
+        let initial = try closeUpSample(photo)
+        let box = window.convertFromScreen(spoken.frame("Exposure")), row = SliderScale.row
+        let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+        let to = CGPoint(x: from.x - 32, y: from.y)
+        try window.send(.leftMouseDown, at: from)
+        try window.send(.leftMouseDragged, at: to)
+        try waitFor("The held close-up did not darken") { try lib.drafting && closeUpSample(photo) < initial - 8 }
+        let dark = try closeUpSample(photo)
+
+        // Leave the drive busy across a clean audit, including the last mouse event.
+        let started = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
+        let reading = Task {
+            try await PhotoBudget.reading(photo.url) {
+                started.signal()
+                Thread.sleep(forTimeInterval: 2)
+                defer { finished.signal() }
+                _ = try FileStamp.original(at: photo.url)
+            }
+        }
+        try waitFor("No pending original check") { started.wait(timeout: .now()) == .success }
+        lib.showOriginalIssues([:])
+        if release == .escape {
+            try key(53, "\u{1b}")
+            guard try closeUpSample(photo) == initial else { throw Failure("Escape kept the held close-up") }
+            try window.send(.leftMouseUp, at: to)
+        } else {
+            let end = release == .zero ? from : CGPoint(x: from.x - 16, y: from.y)
+            try window.send(.leftMouseDragged, at: end)
+            try window.send(.leftMouseUp, at: end)
+        }
+        try nextTurn("No release")
+        guard !lib.drafting else { throw Failure("Exposure still held") }
+        if release == .change {
+            try waitFor("No final Exposure before the drive answered") {
+                guard finished.wait(timeout: .now()) == .timedOut else { throw Failure("The last step waited for the drive") }
+                guard !spoken.frame("Close-up, " + photo.name).isEmpty else { return false }
+                return try (dark + 2 ..< initial - 2).contains(closeUpSample(photo))
+            }
+        } else {
+            guard lib.active?.edits.exposure == 0, try closeUpSample(photo) == initial else {
+                throw Failure("Releasing at zero kept the held close-up")
+            }
+            guard finished.wait(timeout: .now()) == .timedOut else { throw Failure("The patch waited for the drive") }
+        }
+        try result("Finishing the original check") { try await reading.value }
+    }
+}
+
 // A brightness limit draws Fit straight from the original, bypassing the normal picture preview.
 @MainActor func checkSavedCloseUp(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
@@ -652,10 +715,14 @@ private let drawingSize = CGSize(width: 480, height: 320)
         func shown() -> Bool { !stage.spoken.frame("Close-up, " + photo.name).isEmpty }
         try waitFor("No close-up of \(photo.name)") { lib.current == photo.id && shown() }
         if index == 0 {
+            try stage.checkExposureRelease(photo, .escape)
+            try stage.checkExposureRelease(photo, .zero)
             lib.showOriginalIssues([photo.url: .offline])
             try waitFor("Offline kept the close-up") { !shown() && stage.spoken.texts.contains("Offline") }
             lib.showOriginalIssues([:])
             try waitFor("No close-up after reconnect") { shown() }
+        } else if photo.format == "TIF" {
+            try stage.checkExposureRelease(photo, .change)
         }
     }
     return true
@@ -678,15 +745,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     func frame(_ index: Int) -> CGRect {
         window.convertFromScreen(stage.spoken.frame("Close-up, " + photos[index].name))
     }
-    func sample() throws -> Int {
-        let rect = frame(0)
-        guard !rect.isEmpty else { throw Failure("The close-up disappeared during the drag") }
-        let box = host.convert(CGRect(x: rect.midX, y: rect.midY, width: 2, height: 2), from: nil)
-        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: box) else { throw Failure("No close-up pixels") }
-        host.cacheDisplay(in: box, to: bitmap)
-        guard let image = bitmap.cgImage else { throw Failure("No close-up image") }
-        return try Int(Drawing(image).pixels[0])
-    }
+    func sample() throws -> Int { try stage.closeUpSample(photos[0]) }
 
     try stage.key(2, "d")
     try stage.key(45, "n")

@@ -1637,7 +1637,7 @@ extension Imaging {
 
     private func readNative(_ photo: Photo, rect: CGRect, pan: Bool) async throws -> CGImage? {
         try checkDetailMemory(photo, rect: rect)
-        let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo), panning: pan)
+        let image = try await engine.region(photo, rect: rect, imaging: self, panning: pan)
         try Task.checkCancellation()
         return image
     }
@@ -1659,8 +1659,8 @@ extension Imaging {
         }
     }
 
-    package func dragDetailImage(_ photo: Photo, revision: Int, rect: @Sendable (CGSize) -> CGRect) async throws -> CGImage? {
-        guard let base = lastCanvas, base.source == photo.renderID, base.revision == revision,
+    package func dragDetailImage(_ photo: Photo, rect: @Sendable (CGSize) -> CGRect) async throws -> CGImage? {
+        guard let base = lastCanvas, base.source == photo.renderID,
               let size = nativeSize(photo) else { return nil }
         try Task.checkCancellation()
         return try await engine.dragDetail(photo, rect: rect(size), over: base.frame)?.image()
@@ -1682,7 +1682,17 @@ extension Imaging {
 
     private func readDetail(_ photo: Photo, rect: CGRect, pan: Bool) async throws -> CGImage? {
         guard let image = try await readNative(photo, rect: rect, pan: pan) else { return nil }
-        return try photo.mayHaveAlpha ? Self.onWhite(context.convert(image, format: .RGBA8, space: Self.rgb)) : image
+        if photo.mayHaveAlpha { return try Self.onWhite(context.convert(image, format: .RGBA8, space: Self.rgb)) }
+        // A cropped mask render shares the whole photo's storage. Keep only
+        // the patch when the close-up holds two slider positions.
+        guard !pan, photo.edits.masks?.needsPlane == true else { return image }
+        guard let space = image.colorSpace,
+              let bitmap = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: image.bitsPerComponent,
+                                     bytesPerRow: 0, space: space, bitmapInfo: image.bitmapInfo.rawValue) else {
+            throw Failure("Could not draw the preview.")
+        }
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return bitmap.makeImage()
     }
 
     package func detail(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CanvasFrame? {
