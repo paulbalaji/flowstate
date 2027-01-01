@@ -57,7 +57,7 @@ private func shot(_ raw: Data, shutter: UInt32, time: String, shared: Bool = fal
 enum PanoramaRun: String {
     case merge = "Panorama", trouble = "Panorama trouble", stops = "Panorama stops", limits = "Panorama limits"
     case drive = "Panorama drive", quitting = "Panorama quitting"
-    case afterwards = "Panorama afterwards", copies = "Panorama copies", time = "Panorama time"
+    case afterwards = "Panorama afterwards", retry = "Panorama retry", copies = "Panorama copies", time = "Panorama time"
 }
 
 /// PANORAMA_PHOTOS and PANORAMA_PICTURES try real photos and keep what the window shows.
@@ -206,7 +206,8 @@ enum PanoramaRun: String {
     case .quitting: try quitDuringMerge(shoot)
     case .stops: try stopEverywhere(shoot)
     case .limits: try meetLimits(shoot)
-    case .afterwards: try editAndExport(shoot)
+    case .afterwards: try editPanorama(shoot)
+    case .retry: try retryPanorama(shoot)
     case .copies: try turnAndCopy(shoot)
     case .time: try correctTimes(shoot)
     }
@@ -558,7 +559,7 @@ enum PanoramaRun: String {
     menuStep("\(said()[0]), of a photo \(first.display)")
 }
 
-@MainActor private func editAndExport(_ shoot: PanoramaShoot) throws {
+@MainActor private func editPanorama(_ shoot: PanoramaShoot) throws {
     let stage = shoot.stage, lib = shoot.lib, manager = FileManager.default
     let raws = ["turn-0.dng", "turn-1.dng", "turn-2.dng"], name = "turn-0-Panorama.dng"
     lib.change([try shoot.photo(raws[0]).id], editsOnly: true) { $0.edits.exposure = 1 }
@@ -611,6 +612,14 @@ enum PanoramaRun: String {
         try waitFor("Sync from \(source) sent \(exposures())") { try shoot.photo(target).edits.exposure == exposure }
         try stage.click("Library")
     }
+}
+
+@MainActor private func retryPanorama(_ shoot: PanoramaShoot) throws {
+    let stage = shoot.stage, lib = shoot.lib, manager = FileManager.default
+    let raws = ["turn-0.dng", "turn-1.dng", "turn-2.dng"], name = "turn-0-Panorama.dng"
+    try shoot.preview(raws)
+    try shoot.merge()
+    lib.change([try shoot.photo(name).id], editsOnly: true) { $0.edits.exposure = -1.5 }
 
     // A panorama among its photos stays out.
     try shoot.preview(raws + [name])
