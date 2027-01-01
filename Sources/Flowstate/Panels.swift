@@ -118,6 +118,7 @@ struct Inspector: View {
                                 lib.beginSettings(.syncSettings)
                             }
                         } label: { Text("Sync…").fixedSize().padding(.horizontal, 8).frame(maxWidth: .infinity) }
+                        .disabled(lib.originalOffline)
                         .help("Sync selected settings (⇧⌘S). Command-click to toggle Auto Sync.")
                         Toggle(isOn: $lib.autoSync) { Text("Auto Sync").font(.system(size: Style.small)) }
                             .fixedSize().frame(height: 26)
@@ -125,15 +126,14 @@ struct Inspector: View {
                     }
                     let previous = lib.previousPhoto
                     Button { lib.applyPrevious() } label: { Text("Previous").fixedSize().padding(.horizontal, 8).frame(maxWidth: .infinity) }
-                        .disabled(previous == nil)
+                        .disabled(previous == nil || lib.originalOffline)
                         .help(previous.map { "Apply all settings from \($0.name), including crop (⌥⌘V)" } ?? "View another photo in Develop first")
                     DraftContent {
                         Button { lib.commit(photo, Edits(), reset: true) } label: {
                             Text("Reset").fixedSize().padding(.horizontal, 8).frame(maxWidth: .infinity)
-                        }.disabled(edits == photo.initialEdits)
+                        }.disabled(edits == photo.initialEdits || lib.originalOffline)
                     }
                 }
-                .disabled(lib.originalOffline)
                 .buttonStyle(PanelActionStyle()).padding(.horizontal, several ? 4 : Style.edge).frame(height: layout.footer)
             }
         }

@@ -794,6 +794,33 @@ test "exposure on matching masks counts the net reduction for finished pictures"
     try std.testing.expect(sg_masks_change_exposure(&set, true));
 }
 
+test "the red overlay is drawn again for every change of its shape, and only for those" {
+    const area = m.Component{ .shape = .{ .radial = .{ .centre = .{ 0.4, 0.5 }, .radii = .{ 0.2, 0.3 } } } };
+    var moved = area;
+    moved.shape.radial.centre[0] = 0.6;
+    var inverted = area;
+    inverted.invert = true;
+    var taken = area;
+    taken.combine = .subtract;
+    const before = [_]m.Mask{.{ .components = &.{ area, area } }};
+    var old = try m.Set.init(&before);
+    defer old.deinit();
+    for ([_]struct { bool, m.Mask }{
+        .{ true, .{ .components = &.{ area, area }, .amount = 30, .edits = .{ .exposure = 1 } } },
+        .{ false, .{ .components = &.{ area, moved } } },
+        .{ false, .{ .components = &.{ area, inverted } } },
+        .{ false, .{ .components = &.{ area, taken } } },
+        .{ false, .{ .components = &.{area} } },
+        .{ false, .{ .components = &.{ area, area }, .invert = true } },
+        .{ false, .{ .components = &.{ area, area }, .limit = .{} } },
+    }) |change| {
+        const after = [_]m.Mask{change[1]};
+        var new = try m.Set.init(&after);
+        defer new.deinit();
+        try expectEqual(change[0], sg_masks_same_coverage(&old, &new, 0));
+    }
+}
+
 test "mask changes keep IDs through reorder and reshape, and copies get their own" {
     var s = Session{};
     defer record.sg_masks_release(s.set);
@@ -964,7 +991,7 @@ test "Auto Sync moves a mask to the same place on a photo stored another way up"
     try expectEqual(3, sg_masks_count(result));
     const w = 90;
     const h = 61;
-    for ([_]?*m.Set{ after.set, result }) |set| try expectEqual(0, record.sg_masks_prepare(set, null, w, h));
+    for ([_]?*m.Set{ after.set, result }) |set| try expectEqual(0, record.sg_masks_prepare(set, w, h));
     for (after.set.?.frame.layers, result.?.frame.layers[1..]) |want, got| {
         for (0..w * h) |i| try std.testing.expectApproxEqAbs(want.coverage(i), got.coverage(i), 0.0005);
     }
@@ -1030,7 +1057,7 @@ test "a preset's masks keep their place on a photo stored another way up" {
         try expectEqual(0, sg_masks_add(target, added, &both));
         defer record.sg_masks_release(both);
         try expectEqual(@as(u8, @intCast(to)), both.?.orientation);
-        for ([_]?*m.Set{ added, target, both }) |set| try expectEqual(0, record.sg_masks_prepare(set, null, w, h));
+        for ([_]?*m.Set{ added, target, both }) |set| try expectEqual(0, record.sg_masks_prepare(set, w, h));
         for (0..w * h) |i| {
             try expectEqual(target.?.frame.layers[0].coverage(i), both.?.frame.layers[0].coverage(i));
             for (added.?.frame.layers, both.?.frame.layers[1..]) |want, got| try std.testing.expectApproxEqAbs(want.coverage(i), got.coverage(i), 0.0005);

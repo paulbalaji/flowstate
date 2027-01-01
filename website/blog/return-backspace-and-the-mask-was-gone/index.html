@@ -67,8 +67,8 @@
   <figure class="walk" id="keys">
 <style>
 @media (max-width: 40rem) {
-  #keys .shot { overflow: hidden; aspect-ratio: 5 / 4 }
-  #keys .shot img { width: 181.8%; max-width: none; margin-left: -46.1% }
+  #keys .shot { overflow: hidden; aspect-ratio: 4 / 3 }
+  #keys .shot img { width: 272.7%; max-width: none; margin-left: -69.1% }
 }
 </style>
     <ol>
@@ -85,9 +85,9 @@
         <p><strong>One Undo.</strong> The mask is back in the list, in the photo and on disk, with its name field open.</p>
       </li>
     </ol>
-    <figcaption>flowstate 0.10.0 itself, cropped, and on a narrow screen cropped further to the Masks list and the top of the panel. Keys and clicks were sent to the window as events by a test, one run. The mask had no slider moved, so this shows that the mask returns, not that its edits do. <cite>Photo: Jacob W. Frank, National Park Service, public domain</cite></figcaption>
+    <figcaption>flowstate 0.10.0 itself, cropped, and on a narrow screen cropped further to the Masks list. Keys and clicks were sent to the window as events by a test, one run. The mask had no slider moved, so this shows that the mask returns, not that its edits do. <cite>Photo: Jacob W. Frank, National Park Service, public domain</cite></figcaption>
   </figure>
-  <p>When we asked the test to wait 600&nbsp;ms between the two, Backspace went to the name and the mask stayed. We didn’t time the actual gap. The test stopped before it could try 50&nbsp;ms. We don’t know how fast you’d have to type it by hand.</p>
+  <p>When we asked the test to wait 600&nbsp;ms between the two, Backspace went to the name and the mask stayed. We didn’t time the actual gap. We’d planned a run with 50&nbsp;ms and it never ran. We don’t know how fast you’d have to type it by hand.</p>
   <p>Why did the log say “2 named masks” when we’d only drawn one? The test counted every <code>"name"</code> in the saved JSON. The mask has a name field and so does the gradient inside it. That gives us two fields for one mask. After Backspace the count was zero. After Undo it was two again.</p>
 
   <h2 id="who-had-the-keyboard">Who had the keyboard?</h2>

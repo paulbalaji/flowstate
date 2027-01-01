@@ -5,7 +5,10 @@ const std = @import("std");
 const noise = @import("raw_noise.zig");
 const lamp = @import("gamut.zig").light;
 const strips = @import("develop.zig").strips;
-const Pixel = [3]u16;
+const Pixel = @import("sample.zig").Camera;
+const Scale = @import("sample.zig").Scale;
+const bare = @import("sample.zig").bare;
+const wrap = @import("sample.zig").wrap;
 const RGB = @Vector(3, f32);
 const side = 8;
 const shadow = @import("raw_shadows.zig");
@@ -29,6 +32,7 @@ const Guide = struct {
     shadows: shadow.Grid,
     source: []const Pixel,
     pixels: []Pixel,
+    scale: Scale,
     strength: f32,
     tolerance: f32,
     radius: f32,
@@ -66,7 +70,7 @@ const Guide = struct {
                 const right = @min((x + 1) * side, self.w);
                 var s: @Vector(3, u32) = @splat(0);
                 for (y * side..bottom) |j| {
-                    for (self.source[j * self.w + x * side .. j * self.w + right]) |p| s += @as(@Vector(3, u16), p);
+                    for (self.source[j * self.w + x * side .. j * self.w + right]) |p| s += self.scale.openRgb(p);
                 }
                 self.cells[y * self.cols + x] = @as(RGB, @floatFromInt(s)) / all(@floatFromInt((bottom - y * side) * (right - x * side)));
             }
@@ -355,6 +359,7 @@ const Guide = struct {
     // site's channels in RGB order, including at a partial right edge.
     fn restoreSites(self: *const Guide, comptime n: usize, pos: usize, offset: usize, left: RGB, step: RGB) void {
         const V = @Vector(n, f32);
+        const top: f32 = @floatFromInt(self.scale.limit());
         const zero: V = @splat(0);
         const one: V = @splat(1);
         const src = self.source[pos..][0..n];
@@ -366,8 +371,8 @@ const Guide = struct {
         var variance = zero;
         inline for (0..3) |c| {
             var channel: @Vector(n, u16) = undefined;
-            inline for (0..n) |i| channel[i] = src[i][c];
-            values[c] = @floatFromInt(channel);
+            inline for (0..n) |i| channel[i] = src[i][c].stored;
+            values[c] = @floatFromInt(self.scale.many(n, channel));
             light += values[c] * @as(V, @splat(self.weights[c]));
             peak = @max(peak, values[c] * @as(V, @splat(self.gain[c])));
             variance += @as(V, @splat(self.shot[c])) * values[c] + @as(V, @splat(self.read[c]));
@@ -409,17 +414,17 @@ const Guide = struct {
         inline for (0..3) |c| values[c] += delta[c] * weight;
         if (self.shadows.cells.len != 0) {
             inline for (0..n) |i| {
-                const v = @min(all(65535), @max(all(0), RGB{ values[0][i], values[1][i], values[2][i] }));
+                const v = @min(all(top), @max(all(0), RGB{ values[0][i], values[1][i], values[2][i] }));
                 const y = sum(v * self.weights);
                 if (y > 0) {
                     const patch = self.shadows.at(@floatFromInt((pos + i) % self.w), @floatFromInt((pos + i) / self.w));
-                    const pixel: RGB = @floatFromInt(@as(@Vector(3, u16), src[i]));
+                    const pixel: RGB = @floatFromInt(self.scale.openRgb(src[i]));
                     const peak_power = @reduce(.Max, pixel * pixel / (self.shot * pixel + self.read + all(1)));
                     const t = std.math.clamp((peak_power - 9) / 16, 0, 1);
                     const fade = 1 - t * t * (3 - 2 * t);
                     const target = RGB{ patch[0], patch[1], patch[2] };
                     const corrected = v + all(weight[i] * fade) * (all(y) * target - all(patch[3]) * v);
-                    if (@reduce(.Max, corrected) <= 65535) {
+                    if (@reduce(.Max, corrected) <= top) {
                         inline for (0..3) |c| values[c][i] = corrected[c];
                     }
                 }
@@ -427,8 +432,8 @@ const Guide = struct {
         }
         inline for (0..3) |c| {
             const out = values[c];
-            const codes: @Vector(n, u16) = @intFromFloat(@min(@as(V, @splat(65535)), @max(zero, out + @as(V, @splat(0.5)))));
-            inline for (0..n) |i| dst[i][c] = codes[i];
+            const light_codes: @Vector(n, u32) = @intFromFloat(@min(@as(V, @splat(top)), @max(zero, out + @as(V, @splat(0.5)))));
+            inline for (0..n) |i| dst[i][c] = self.scale.close(light_codes[i]);
         }
     }
 };
@@ -527,19 +532,19 @@ pub const Calibration = struct {
     }
 };
 
-fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, model: noise.Model, weights: [3]f32, neutral: [3]f64, iso: u32, settings: *const @import("develop.zig").Settings, camera: ?*?*@import("preview.zig").CameraBuffer) !?[]Pixel {
+fn filter(allocator: std.mem.Allocator, source: []const [3]u16, w: usize, model: noise.Model, weights: [3]f32, neutral: [3]f64, iso: u32, settings: *const @import("develop.zig").Settings, camera: ?*?*@import("preview.zig").CameraBuffer) !?[][3]u16 {
     const cal = Calibration.init(model, weights, neutral, iso) orelse return null;
-    return apply(allocator, source, w, &cal, settings, camera);
+    return bare(try apply(allocator, wrap(source), .{}, w, &cal, settings, camera) orelse return null);
 }
 
-pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal: *const Calibration, settings: *const @import("develop.zig").Settings, camera: ?*?*@import("preview.zig").CameraBuffer) !?[]Pixel {
+pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, scale: Scale, w: usize, cal: *const Calibration, settings: *const @import("develop.zig").Settings, camera: ?*?*@import("preview.zig").CameraBuffer) !?[]Pixel {
     const h = source.len / w;
     const parameters = cal.parameters(w, h, settings) orelse return null;
     const metal = @import("builtin").os.tag == .macos and (!@import("builtin").is_test or (camera != null and camera.?.* != null));
     const pixels = try @import("pages.zig").buffer(allocator, Pixel, source.len);
     errdefer allocator.free(pixels);
     if (metal) {
-        try @import("preview.zig").colourCamera(camera.?, source, pixels, parameters, cal);
+        try @import("preview.zig").colourCamera(camera.?, source, scale, pixels, parameters, cal);
         return pixels;
     }
     const cols = (w + side - 1) / side;
@@ -555,6 +560,7 @@ pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal:
     var guide = Guide{
         .source = source,
         .pixels = pixels,
+        .scale = scale,
         .shadows = if (cal.shadows.len == 0) .{} else .{ .cells = cal.shadows[shadow.header..], .cols = shadow.extent(w) },
         .strength = parameters.strength,
         .tolerance = parameters.tolerance,
@@ -596,7 +602,7 @@ pub fn apply(allocator: std.mem.Allocator, source: []const Pixel, w: usize, cal:
 
 test "native colour noise reduction keeps luminance grain and a one-pixel coloured line" {
     const w = 73;
-    var original: [w * 39]Pixel = undefined;
+    var original: [w * 39][3]u16 = undefined;
     var gen = std.Random.DefaultPrng.init(121);
     for (&original, 0..) |*p, i| {
         const grey: u16 = gen.random().intRangeAtMost(u16, 12000, 14000);
@@ -618,9 +624,9 @@ test "native colour noise reduction keeps luminance grain and a one-pixel colour
 }
 
 test "adjacent Auto ISO values preserve the colour of a dark patch across gain changes" {
-    const original: [32 * 32]Pixel = @splat(.{ 256, 480, 192 });
+    const original: [32 * 32][3]u16 = @splat(.{ 256, 480, 192 });
     inline for (.{ .{ .q3, 25000 }, .{ .gr3, 25600 }, .{ .gr3, 51200 } }) |pair| {
-        var previous: ?Pixel = null;
+        var previous: ?[3]u16 = null;
         for (pair[1] - 1..pair[1] + 1) |iso| {
             const model = noise.measured(pair[0], @intCast(iso)).?;
             const pixels = (try filter(std.testing.allocator, &original, 32, model, .{ 0.25, 0.5, 0.25 }, .{ 0.5, 1, 0.75 }, @intCast(iso), &.{ .chroma = 25 }, null)).?;
@@ -634,7 +640,7 @@ test "adjacent Auto ISO values preserve the colour of a dark patch across gain c
 }
 
 test "a clean sensor gets the same colour noise reduction from ISO 1600 up as a noisier one" {
-    var original: [64 * 64]Pixel = undefined;
+    var original: [64 * 64][3]u16 = undefined;
     var gen = std.Random.DefaultPrng.init(1600);
     for (&original) |*p| for (p) |*v| {
         v.* = @intFromFloat(12000 + 110 * gen.random().floatNorm(f64));
@@ -654,7 +660,7 @@ test "a clean sensor gets the same colour noise reduction from ISO 1600 up as a 
 }
 
 test "deep blue stage light loses its colour noise without black specks" {
-    var original: [64 * 64]Pixel = undefined;
+    var original: [64 * 64][3]u16 = undefined;
     var gen = std.Random.DefaultPrng.init(6400);
     // Camera values of a blue lamp. The weights leave it almost no light.
     const blue = [3]f64{ 1100, 3500, 11600 };
@@ -681,7 +687,7 @@ test "deep blue stage light loses its colour noise without black specks" {
 
 test "dark skin cut off at black keeps its colour under warm light" {
     const w = 256;
-    const original = try std.testing.allocator.alloc(Pixel, w * w);
+    const original = try std.testing.allocator.alloc([3]u16, w * w);
     defer std.testing.allocator.free(original);
     var gen = std.Random.DefaultPrng.init(2560);
     const skin = [3]f64{ 3600, 3600, 1000 };
@@ -705,7 +711,7 @@ test "dark skin cut off at black keeps its colour under warm light" {
 
 test "a freckle stands out from noise that leaves no spots on the skin around it" {
     const w = 512;
-    const original = try std.testing.allocator.alloc(Pixel, w * w);
+    const original = try std.testing.allocator.alloc([3]u16, w * w);
     defer std.testing.allocator.free(original);
     var gen = std.Random.DefaultPrng.init(8);
     const skin = [3]f64{ 9000, 8000, 4500 };
@@ -742,7 +748,7 @@ test "a violet lamp keeps its light through colour noise reduction at low and hi
     // Row of luminance from a camera matrix that puts this lamp below zero.
     const weights = [3]f32{ 0.62, 0.9, -0.38 };
     const white = [3]f64{ 0.5, 1, 0.625 };
-    var original: [64 * 64]Pixel = undefined;
+    var original: [64 * 64][3]u16 = undefined;
     for ([_]noise.Model{ .{ .a = @splat(0.0003), .b = @splat(0) }, .{ .a = @splat(0.004), .b = @splat(0.000001) } }, [_]u32{ 400, 6400 }) |model, iso| {
         var gen = std.Random.DefaultPrng.init(7);
         const lamp_colour = [3]f64{ 3000, 1000, 24000 };
@@ -765,7 +771,7 @@ test "a violet lamp keeps its light through colour noise reduction at low and hi
 
 test "a channel without shot noise does not pull a steady blue lamp along" {
     const w = 128;
-    var original: [w * w]Pixel = undefined;
+    var original: [w * w][3]u16 = undefined;
     for (&original, 0..) |*p, i| p.* = .{ if ((i % w / side + i / w / side) % 2 == 0) 3300 else 2700, 2000, 24000 };
     const model = noise.Model{ .a = .{ 0, 0.0012, 0.0012 }, .b = .{ 300.0 * 300.0 / (65535.0 * 65535.0), 80.0 * 80.0 / (65535.0 * 65535.0), 80.0 * 80.0 / (65535.0 * 65535.0) } };
     for ([_]f32{ 25, 100 }) |amount| {
@@ -796,6 +802,7 @@ pub const Filter = extern struct {
     stride: u32,
     left: u32 = 0,
     top: u32 = 0,
+    knee: u32 = 65535,
 };
 
 test "Metal meters the input before colour noise and lends the filtered plane" {
@@ -804,7 +811,7 @@ test "Metal meters the input before colour noise and lends the filtered plane" {
     if (!gpu.sg_metal_available()) return error.SkipZigTest;
     const allocator = std.heap.page_allocator;
     const width = 131;
-    const source = try allocator.alloc(Pixel, width * 79);
+    const source = try allocator.alloc([3]u16, width * 79);
     defer allocator.free(source);
     var gen = std.Random.DefaultPrng.init(39);
     for (source, 0..) |*p, i| {
@@ -813,9 +820,9 @@ test "Metal meters the input before colour noise and lends the filtered plane" {
         // Exercise the luminance floor on a saturated blue lamp as well as grey.
         if (i % width < 32) p.* = .{ p[0] / 20, p[1] / 6, p[2] };
     }
-    const reference = try @import("develop_tone.zig").estimate(allocator, source, width);
+    const reference = try @import("develop_tone.zig").estimate(allocator, wrap(source), .{}, width, 65535);
     var original: ?*gpu.CameraBuffer = null;
-    const meter = try gpu.meterCamera(&original, source, width);
+    const meter = try gpu.meterCamera(&original, wrap(source), .{}, width, 65535);
     defer if (original) |buffer| buffer.release();
     try std.testing.expect(original != null);
     try std.testing.expectApproxEqAbs(reference.pivot_ev, meter.pivot_ev, 0.0001);
@@ -855,17 +862,18 @@ test "a black surface stays neutral next to dark red cloth after white balance" 
         v.* = @intFromFloat(black + signal + 240 * gen.random().floatNorm(f64));
     }
     const bayer = @import("bayer.zig");
-    var rgb: [raw.len]Pixel = undefined;
-    try bayer.rggb(&raw, w, h, &rgb, neutral, black, white);
-    bayer.restore(&raw, &rgb, w, @splat(black), white, null);
+    var rgb: [raw.len][3]u16 = undefined;
+    try bayer.rggb(.of(&raw, w, h, black, white, neutral), wrap(&rgb));
+    bayer.restore(.of(&raw, w, h, black, white, neutral), wrap(&rgb), @splat(black), null);
     var cal = Calibration.init(model, .{ 0.42, 0.84, -0.08 }, neutral, 51200).?;
-    const original = (try apply(std.testing.allocator, &rgb, w, &cal, &.{ .chroma = 25 }, null)).?;
+    const original = (try apply(std.testing.allocator, wrap(&rgb), .{}, w, &cal, &.{ .chroma = 25 }, null)).?;
     defer std.testing.allocator.free(original);
     var grid = shadow.Grid{};
     try grid.capture(std.testing.allocator, &raw, w, w, h, black, white, false);
-    defer std.testing.allocator.free(grid.cells);
+    defer grid.deinit(std.testing.allocator);
     // A lens can move red and blue across the cloth boundary by different amounts.
     grid.map = .{
+        .scale = .{},
         .width = w,
         .height = h,
         .stride = w,
@@ -878,13 +886,13 @@ test "a black surface stays neutral next to dark red cloth after white balance" 
     };
     try shadow.finish(std.testing.allocator, grid, &cal, w, h);
     defer std.testing.allocator.free(cal.shadows);
-    const pixels = (try apply(std.testing.allocator, &rgb, w, &cal, &.{ .chroma = 25 }, null)).?;
+    const pixels = (try apply(std.testing.allocator, wrap(&rgb), .{}, w, &cal, &.{ .chroma = 25 }, null)).?;
     defer std.testing.allocator.free(pixels);
     var dark: RGB = @splat(0);
     var cloth: RGB = @splat(0);
     for (pixels, 0..) |pixel, i| {
-        const before: RGB = @floatFromInt(@as(@Vector(3, u16), original[i]));
-        const after: RGB = @floatFromInt(@as(@Vector(3, u16), pixel));
+        const before: RGB = @floatFromInt(@as(@Vector(3, u16), bare(original[i])));
+        const after: RGB = @floatFromInt(@as(@Vector(3, u16), bare(pixel)));
         try std.testing.expect(@abs(sum((after - before) * cal.weights)) <= 2);
         const balanced = after * cal.gain;
         if (i % w < 64) dark += balanced;
@@ -912,19 +920,19 @@ test "signed colour follows read noise and keeps faint blue across adjacent ISO 
             const sigma = @sqrt(model.b[c] + model.a[c] * signal);
             v.* = @intFromFloat(@round(black + (white - black) * (signal + sigma * gen.random().floatNorm(f64))));
         }
-        var samples: [raw.len]Pixel = undefined;
-        try bayer.rggb(&raw, w, w, &samples, neutral, black, white);
-        bayer.restore(&raw, &samples, w, @splat(black), white, null);
+        var samples: [raw.len][3]u16 = undefined;
+        try bayer.rggb(.of(&raw, w, w, black, white, neutral), wrap(&samples));
+        bayer.restore(.of(&raw, w, w, black, white, neutral), wrap(&samples), @splat(black), null);
         var cal = Calibration.init(model, .{ 0.42, 0.84, -0.08 }, neutral, iso).?;
         var grid = shadow.Grid{};
         try grid.capture(allocator, &raw, w, w, w, black, white, false);
-        defer allocator.free(grid.cells);
+        defer grid.deinit(allocator);
         try shadow.finish(allocator, grid, &cal, w, w);
         defer allocator.free(cal.shadows);
-        const pixels = (try apply(allocator, &samples, w, &cal, &.{ .chroma = 25 }, null)).?;
+        const pixels = (try apply(allocator, wrap(&samples), .{}, w, &cal, &.{ .chroma = 25 }, null)).?;
         defer allocator.free(pixels);
         var mean: RGB = @splat(0);
-        for (pixels) |pixel| mean += @floatFromInt(@as(@Vector(3, u16), pixel));
+        for (pixels) |pixel| mean += @floatFromInt(@as(@Vector(3, u16), bare(pixel)));
         mean *= cal.gain / all(w * w);
         try std.testing.expect(mean[2] > 2 * mean[1]);
         if (previous) |before| try std.testing.expect(@reduce(.Max, @abs(mean - before)) <= 1);
@@ -934,7 +942,7 @@ test "signed colour follows read noise and keeps faint blue across adjacent ISO 
 
 test "colour noise evens out faint patches larger than the near neighbourhood" {
     const w = 280;
-    var original: [w * w]Pixel = undefined;
+    var original: [w * w][3]u16 = undefined;
     for (&original, 0..) |*p, i| {
         p.* = if ((i % w / 56 + i / w / 56) % 2 == 0) .{ 2270, 2100, 1930 } else .{ 1930, 2100, 2270 };
     }

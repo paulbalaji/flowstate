@@ -6,8 +6,13 @@ const ratio = dng.zrRatio;
 const frame = @import("zr_frame.zig");
 const Lens = @import("zr_lens.zig").Lens;
 const warp = @import("nikon_warp.zig");
-const quantize = @import("warp_probe.zig").quantize;
-const Camera = [3]u16;
+const storeMany = @import("warp_probe.zig").storeMany;
+const evenMany = @import("warp_probe.zig").evenMany;
+const bare = @import("sample.zig").bare;
+const Camera = @import("sample.zig").Camera;
+const Sample = @import("sample.zig").Sample;
+const Scale = @import("sample.zig").Scale;
+const Mosaic = @import("mosaic.zig").Mosaic;
 
 const Codec = union(enum) { info, plain, packed14, packed12, small, predictive: []const u8 };
 
@@ -327,10 +332,9 @@ fn vignetteInfo(records: dng.Ifd) !?[5]f64 {
 
 // The conversions use white 15892. Active shading already returns
 // integral camera codes. Without it the warp may overshoot either end.
-fn scaleWhite(code: f64) u16 {
-    const scale = (16383.0 - 1008.0) / (15892.0 - 1008.0);
-    const sample: f64 = @floatFromInt(quantize(std.math.clamp(code, 0, 65535)));
-    return quantize(@min(65535, sample * scale));
+inline fn scaleWhite(comptime n: usize, codes: Scale, light: @Vector(n, f64)) [n]Sample {
+    const scale: @Vector(n, f64) = @splat((16383.0 - 1008.0) / (15892.0 - 1008.0));
+    return storeMany(n, codes, scale * @as(@Vector(n, f64), @floatFromInt(evenMany(n, light, codes.limit()))));
 }
 
 // High Efficiency NEFs share the strip and TIFF compression tag but have
@@ -454,7 +458,7 @@ fn checkSmall(size: usize, count: usize) !void {
     if (size < expected or size - expected >= 6) return error.InvalidStrip;
 }
 
-fn smallFrame(payload: []const u8, width: usize, pixels: []Camera, neutral: [3]f64) !void {
+fn smallFrame(payload: []const u8, width: usize, pixels: [][3]u16, neutral: [3]f64) !void {
     // Nikon RAW Size S stores two lumas and a shared Cb, Cr pair in
     // little-endian 12-bit codes. Interpolate only within the current row.
     if (width == 0 or width % 2 != 0 or pixels.len % width != 0) return error.InvalidStrip;
@@ -481,14 +485,14 @@ fn smallFrame(payload: []const u8, width: usize, pixels: []Camera, neutral: [3]f
     }
 }
 
-pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@import("raw_noise.zig").Model, iso: u32) ![]Camera {
+pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@import("raw_noise.zig").Model, iso: u32, found: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     const n = @import("raw_noise.zig");
     const area = input.area;
     const payload = try strip(input);
     if (input.codec == .small) {
         const pixels = try allocator.alloc(Camera, area.w * area.h);
         errdefer allocator.free(pixels);
-        try smallFrame(payload, area.w, pixels, input.neutral);
+        try smallFrame(payload, area.w, bare(pixels), input.neutral);
         return pixels;
     }
     const raw = try allocator.alloc(u16, area.w * area.h);
@@ -505,21 +509,25 @@ pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@imp
     if (reflect) for (0..area.h) |y| std.mem.reverse(u16, raw[y * area.w ..][0..area.w]);
     var neutral = input.neutral;
     if (bggr) std.mem.swap(f64, &neutral[0], &neutral[2]);
-    try @import("bayer.zig").rggb(raw, area.w, area.h, full, neutral, input.black, white);
-    noise.* = if (iso >= n.minimum_measured_iso) n.measure(raw, full, area.w, input.black, white) else n.estimate(raw, area.w, input.black, white);
+    const mosaic = try Mosaic.init(allocator, raw, area.w, area.h, input.black, white, neutral, if (input.estimated_white) null else found);
+    try @import("bayer.zig").rggb(mosaic, full);
+    noise.* = if (iso >= n.minimum_measured_iso) try n.measure(mosaic, full) else n.estimate(mosaic);
     if (reflect) for (0..area.h) |y| std.mem.reverse(Camera, full[y * area.w ..][0..area.w]);
-    if (bggr) for (full) |*pixel| {
-        std.mem.swap(u16, &pixel[0], &pixel[2]);
+    if (found) |grid| if (reflect) {
+        grid.setArea(allocator, try grid.area.turned(allocator, .mirror));
     };
-    const crop = try corrected(allocator, area, full, input.lens, input.vignette, .general);
+    if (bggr) for (full) |*pixel| {
+        std.mem.swap(Sample, &pixel[0], &pixel[2]);
+    };
+    const crop = try corrected(allocator, area, full, mosaic.scale, input.lens, input.vignette, .general);
     const bounds = area.active();
     if (bounds[2] == input.size[0] and bounds[3] == input.size[1]) return crop;
     defer allocator.free(crop);
-    return resample(allocator, crop, bounds[2], bounds[3], input.size);
+    return resample(allocator, mosaic.scale, crop, bounds[2], bounds[3], input.size);
 }
 
 // Resample at pixel centres, extending the outer rows for non-square sites.
-fn resample(allocator: std.mem.Allocator, src: []const Camera, w: usize, h: usize, size: [2]usize) ![]Camera {
+fn resample(allocator: std.mem.Allocator, scale: Scale, src: []const Camera, w: usize, h: usize, size: [2]usize) ![]Camera {
     const dst = try allocator.alloc(Camera, size[0] * size[1]);
     const dx_scale = 2 * size[0];
     const dy_scale = 2 * size[1];
@@ -535,36 +543,37 @@ fn resample(allocator: std.mem.Allocator, src: []const Camera, w: usize, h: usiz
             const x1 = @min(x0 + 1, w - 1);
             const dx = sx % dx_scale;
             inline for (0..3) |c| {
-                const a = src[y0 * w + x0][c] * (dx_scale - dx) + src[y0 * w + x1][c] * dx;
-                const b = src[y1 * w + x0][c] * (dx_scale - dx) + src[y1 * w + x1][c] * dx;
-                dst[y * size[0] + x][c] = @intCast((a * (dy_scale - dy) + b * dy + total / 2) / total);
+                const a = scale.open(src[y0 * w + x0][c]) * (dx_scale - dx) + scale.open(src[y0 * w + x1][c]) * dx;
+                const b = scale.open(src[y1 * w + x0][c]) * (dx_scale - dx) + scale.open(src[y1 * w + x1][c]) * dx;
+                dst[y * size[0] + x][c] = scale.close(@intCast((a * (dy_scale - dy) + b * dy + total / 2) / total));
             }
         }
     }
     return dst;
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: frame.DirectionMode, noise: ?*?@import("raw_noise.zig").Model, iso: u32) ![]Camera {
+pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: frame.DirectionMode, noise: ?*?@import("raw_noise.zig").Model, iso: u32, found: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     const compression = try losslessRecord(input);
     const payload = try strip(input);
-    const full = try frame.cameraFrame(allocator, input.area, payload, compression, input.neutral, directions, noise, iso);
+    const full = try frame.cameraFrame(allocator, input.area, payload, compression, input.neutral, directions, noise, iso, found);
     defer allocator.free(full);
-    return corrected(allocator, input.area, full, input.lens, input.vignette, .lossless);
+    return corrected(allocator, input.area, full, if (found) |grid| grid.scale else .{}, input.lens, input.vignette, .lossless);
 }
 
 pub fn heCameraFrame(allocator: std.mem.Allocator, raw: []const u16, neutral: [3]f64, lens: Lens, vignette: [5]f64) ![]Camera {
-    const full = try frame.fromMosaic(allocator, frame.Area.fx, raw, neutral, .local);
+    const full = try frame.fromMosaic(allocator, .of(raw, frame.width, frame.height, 1008, 16383, neutral), .local);
     defer allocator.free(full);
-    return corrected(allocator, frame.Area.fx, full, lens, vignette, .he_star);
+    return corrected(allocator, frame.Area.fx, full, .{}, lens, vignette, .he_star);
 }
 
-fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Camera, lens: Lens, vignette: ?[5]f64, compression: warp.Compression) ![]Camera {
+fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Camera, scale: Scale, lens: Lens, vignette: ?[5]f64, compression: warp.Compression) ![]Camera {
     if (camera.len != area.w * area.h) return error.InvalidDimensions;
     _, _, const width, const height = area.active();
     const crop = try allocator.alloc(Camera, width * height);
     errdefer allocator.free(crop);
     const Projection = struct {
         source: [*]const Camera,
+        scale: Scale,
         sensor: frame.Area,
         optics: Lens,
         shading: ?*const [5]f64,
@@ -572,15 +581,15 @@ fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Cam
 
         fn rows(self: *const @This(), dst: [*][3]f32, y: usize, n: usize) !void {
             const x, const first, _, _ = self.sensor.active();
-            if (warp.warpRows(self.source, self.sensor.w, self.sensor.h, x, first, dst, y, n, &self.optics, self.shading, self.mode) != 0)
+            if (warp.warpRows(self.scale, self.source, self.sensor.w, self.sensor.h, x, first, dst, y, n, &self.optics, self.shading, self.mode) != 0)
                 return error.InvalidLensCorrection;
         }
     };
     const shading = if (vignette) |*v| v else null;
-    const projection = Projection{ .source = camera.ptr, .sensor = area, .optics = lens, .shading = shading, .mode = compression };
+    const projection = Projection{ .source = camera.ptr, .scale = scale, .sensor = area, .optics = lens, .shading = shading, .mode = compression };
     const project = @import("warp_probe.zig").correct;
     if (compression == .general) {
-        project(allocator, crop, width, &projection, Projection.rows, quantize) catch |err| {
+        project(allocator, crop, width, &projection, Projection.rows, scale, storeMany) catch |err| {
             if (err != error.InvalidLensCorrection) return err;
             // A bad projection must not leave a partially warped image.
             for (0..height) |y| {
@@ -588,17 +597,17 @@ fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Cam
                 @memcpy(crop[y * width ..][0..width], camera[start..][0..width]);
             }
         };
-    } else try project(allocator, crop, width, &projection, Projection.rows, scaleWhite);
+    } else try project(allocator, crop, width, &projection, Projection.rows, scale, scaleWhite);
     return crop;
 }
 
 test "ZR white scaling rounds half to even and saturates after shading" {
-    try std.testing.expectEqual(0, scaleWhite(-1.5));
-    try std.testing.expectEqual(65535, scaleWhite(65600));
-    try std.testing.expectEqual(7688, scaleWhite(7442));
-    try std.testing.expectEqual(23062, scaleWhite(22326));
-    try std.testing.expectEqual(15375, scaleWhite(14884));
-    try std.testing.expectEqual(65535, scaleWhite(65535));
+    try std.testing.expectEqual(0, scaleWhite(1, .{}, .{-1.5})[0].stored);
+    try std.testing.expectEqual(65535, scaleWhite(1, .{}, .{65600})[0].stored);
+    try std.testing.expectEqual(7688, scaleWhite(1, .{}, .{7442})[0].stored);
+    try std.testing.expectEqual(23062, scaleWhite(1, .{}, .{22326})[0].stored);
+    try std.testing.expectEqual(15375, scaleWhite(1, .{}, .{14884})[0].stored);
+    try std.testing.expectEqual(65535, scaleWhite(1, .{}, .{65535})[0].stored);
 }
 
 test "ZR controls require matched levels, gains and active even-power shading" {
@@ -624,7 +633,7 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     const input = try metadata(layout);
     try std.testing.expectEqual([3]f64{ 0.5, 1, 0.625 }, input.neutral);
     try std.testing.expectEqual([5]f64{ 1.0 / 16.0, 2.0 / 16.0, -3.0 / 16.0, 4.0 / 16.0, 3.0 / 8.0 }, input.vignette.?);
-    try std.testing.expectError(error.InvalidDimensions, corrected(std.testing.allocator, frame.Area.fx, &.{}, input.lens, input.vignette, .lossless));
+    try std.testing.expectError(error.InvalidDimensions, corrected(std.testing.allocator, frame.Area.fx, &.{}, .{}, input.lens, input.vignette, .lossless));
 
     v[4] = 2;
     try std.testing.expectError(error.UnsupportedNef, vignetteInfo(records));
@@ -659,7 +668,7 @@ test "ZR controls require matched levels, gains and active even-power shading" {
 }
 
 test "NEF small pairs share chroma across columns only and undo capture gains once" {
-    var samples: [8]Camera = undefined;
+    var samples: [8][3]u16 = undefined;
     var encoded: [24]u8 = undefined;
     for ([_]u16{ 2048, 2148, 2048, 2048 }, 0..) |cr, i| {
         const pair: u48 = 1024 | (1024 << 12) | (2048 << 24) | (@as(u48, cr) << 36);

@@ -523,7 +523,7 @@ struct ImportWorkspace: View {
             draft.message = "Choose a photo folder inside this location."
             return
         }
-        selection.scan(roots, folderCount: folderCount, in: lib)
+        CardImport.$testDrives.withValue(draft.testDrives) { selection.scan(roots, folderCount: folderCount, in: lib) }
     }
 
     // The empty screen has its own chooser. Keep the sidebar one after a disconnect.

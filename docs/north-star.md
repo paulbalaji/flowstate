@@ -1,6 +1,6 @@
 # North star
 
-flowstate, the new name of Silvergrain from 0.2.0, takes a shoot from card to delivered photos with the tools you reach for every week, and nothing else. It starts from honest colour, reacts at once and exports what you saw.
+flowstate, the new name of Silvergrain from 0.2.0, takes a shoot from card to delivered photos with the tools you reach for every week, and nothing else. It starts from honest colour, reacts at once and exports what you saw. We stay as faithful to the original photo as we can, even where a smoother picture would please at first glance.
 
 It replaces Lightroom Classic for people who like photographs more than panels. Matching Classic feature by feature is not the goal. **Being better than Lightroom at everything flowstate does is.**
 
@@ -32,7 +32,7 @@ Some presets use settings that few people touch, such as camera calibration. Tho
 
 ## Not planned
 
-Maps, books, slideshows, print and web galleries. Tethered shooting. Merging HDR brackets. Finding faces. Presets from videos or from before and after pictures. Publishing straight to a website.
+Maps, books, slideshows, print and web galleries, light tables and contact sheets. Tethered shooting. Merging HDR brackets. Finding faces. Presets from videos or from before and after pictures. Publishing straight to a website.
 
 If you need tethering or HDR merging for your work, flowstate doesn't replace Lightroom Classic for you.
 

@@ -9,17 +9,20 @@ one of its measures in "work" as id.measure. "settings" lists numbers in the pos
 
 Before you name a row, open the script that measured it. Write what else is inside the number into "includes", such as a
 pause, another job or something prepared in advance, as a sentence for the reader. It is printed beside the row. Leave it
-empty if there is nothing. The table has the rows that no chart shows, except those with a reason under "hidden".
-The tables for cpuMs and peakMB show the cost of every job that has them, including the ones in charts.
+empty if there is nothing. Rows with samples show the range beneath each median, even for jobs in charts.
+For a single table, give processor time and peak memory their own rows with cpuMs and peakMB respectively.
+Other rows with cpuMs or peakMB still appear in separate tables for those measures.
 
 When every number is final, set "preliminary" to false. Until then the check fails as soon as Scripts/host.sh has the
 version of the post."""
 import json
 import re
 from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
 from html import escape
 from math import ceil, floor
 from pathlib import Path
+from statistics import median
 
 ROOT = Path(__file__).resolve().parent.parent
 PART = re.compile(r"(<!-- times: (\w+) -->\n).*?([ ]*<!-- /times -->)", re.S)
@@ -39,10 +42,12 @@ def at_or_before_app_version(version):
     return tuple(map(int, version.split("."))) <= tuple(map(int, released.split(".")))
 
 
-def show(ms, unit):
+def show(ms, unit, sampled=False):
     """Milliseconds as ms or s, or megabytes as they are. Enough decimals to follow the change beside it."""
     value = Decimal(str(ms)) / (1000 if unit == "s" else 1)
     places = "0.01" if unit == "s" and value < 10 else "0.1" if unit == "s" or unit == "ms" and value < 100 else "1"
+    if sampled and unit == "ms" and value < 10:
+        places = "0.01"
     return f"{value.quantize(Decimal(places), ROUND_HALF_UP):,}\N{NO-BREAK SPACE}{unit}"
 
 
@@ -50,11 +55,19 @@ def unit(pair):
     return "s" if max(pair) >= 2000 else "ms"
 
 
-def change(before, after, unit, amount=False):
-    """Follows from the two numbers as shown. A gain is rounded down and a loss up. Processor work and memory are amounts, not waits."""
+def change(before, after, unit, amount=False, sampled=False):
+    """Follows from the two numbers as shown."""
     if abs(after - before) < LEVEL * before:
         return "level"
-    before, after = (float(show(value, unit).split()[0].replace(",", "")) for value in (before, after))
+    return follows(*(show(value, unit, sampled).split()[0] for value in (before, after)), amount)
+
+
+def follows(before, after, amount=False):
+    """The change between two numbers as they are printed. A gain is rounded down and a loss up. Processor work and memory are
+    amounts, not waits."""
+    before, after = (Fraction(value.replace(",", "")) for value in (before, after))
+    if abs(after - before) < LEVEL * before:
+        return "level"
     if after > before:
         return f"{ceil(100 * (after / before - 1))}% {'more' if amount else 'more time'}"
     if amount:
@@ -63,6 +76,11 @@ def change(before, after, unit, amount=False):
     if times < 1.1:
         return f"{floor(100 * (1 - after / before))}% less time"
     return f"{floor(times) if times >= 10 else f'{times:g}'}x faster"
+
+
+def whole(longest, step):
+    """Where an axis ends: at the first round number that no bar passes."""
+    return ceil(longest / step) * step
 
 
 def axis(longest, step, unit):
@@ -89,7 +107,7 @@ def bar(version, name, ms, longest, unit, inside=""):
 def bars(data, chart, rows, amount=False):
     unit = chart["unit"]
     versions = chart.get("versions", data["versions"])
-    longest = max(max(row["ms"]) for row in rows)
+    longest = whole(max(max(row["ms"]) for row in rows), chart["step"])
     drawn, said = [], []
     for row in rows:
         why = f'<span>{escape(row["why"])}</span>' if "why" in row else ""
@@ -121,7 +139,7 @@ def finished(run):
 def frames(data, chart, _):
     """One bar for each version, cut wherever a new picture came late."""
     runs = [finished(run) for run in chart["ms"]]
-    longest = max(done[-1] for done in runs)
+    longest = whole(max(done[-1] for done in runs), chart["step"])
     drawn, waits = [], []
     for version, done, name in zip(data["versions"], runs, ("old", "new")):
         pieces = list(zip([0, *done], done))
@@ -169,23 +187,37 @@ def table_unit(row, measure):
 
 
 def table_times(row, measure="ms"):
-    return [show(value, table_unit(row, measure)) for value in row[measure]]
+    return [show(value, table_unit(row, measure), "samples" in row) for value in row[measure]]
 
 
 def table(data, groups, _, measure="ms"):
-    def line(row):
-        label = escape(row["name"]) + (note(row) if measure == "ms" else "")
-        cells = "".join(f"<td>{value}</td>" for value in table_times(row, measure))
-        return f'            <tr><th scope="row">{label}</th>{cells}<td>{change(*row[measure], table_unit(row, measure), measure != "ms")}</td></tr>'
+    def line(row, metric):
+        label = escape(row["name"]) + (note(row) if metric == "ms" else "")
+        unit = table_unit(row, metric)
+        values = table_times(row, metric)
+        if "samples" in row:
+            values = [f'{value}<small>{show(min(runs), unit, True)}<br>{show(max(runs), unit, True)}</small>'
+                      for value, runs in zip(values, row["samples"])]
+        cells = "".join(f"<td>{value}</td>" for value in values)
+        difference = change(*row[metric], unit, metric != "ms", "samples" in row)
+        return f'            <tr><th scope="row">{label}</th>{cells}<td>{difference}</td></tr>'
 
     head = "".join(f'<th scope="col">{version}</th>' for version in data["versions"])
     bodies = []
     charted = {row for chart in data["charts"].values() for row in chart["rows"]}
     for group in groups:
-        shown = [row for row in group["rows"] if measure in row and (measure != "ms" or row["id"] not in charted) and "hidden" not in row]
-        if not shown:
+        lines = []
+        for row in group["rows"]:
+            if "hidden" in row:
+                continue
+            if "samples" in row:
+                if measure == "ms":
+                    lines.append(line(row, row["metric"]))
+            elif measure in row and (measure != "ms" or row["id"] not in charted):
+                lines.append(line(row, measure))
+        if not lines:
             continue
-        rows = "\n".join(line(row) for row in shown)
+        rows = "\n".join(lines)
         bodies.append(f'          <tbody>\n            <tr><th scope="rowgroup" colspan="4">{escape(group["name"])}</th></tr>\n{rows}\n          </tbody>')
     if not bodies:
         return ""
@@ -195,14 +227,21 @@ def table(data, groups, _, measure="ms"):
 
 def load(version):
     file = ROOT / "docs" / "release-times" / f"{version}.json"
-    return json.loads(file.read_text()) if file.is_file() else None
+    if not file.is_file():
+        return None
+    data = json.loads(file.read_text())
+    for group in data["table"]:
+        for row in group["rows"]:
+            if "samples" in row:
+                row[row["metric"]] = [median(arm) for arm in row["samples"]]
+    return data
 
 
 def parts(data):
     rows = {row["id"]: row for group in data["table"] for row in group["rows"]}
     found = {part.__name__: part(data, data[part.__name__], rows) for part in (boasts, frames, table) if part.__name__ in data}
     for measure in ("cpuMs", "peakMB"):
-        if any(measure in row for row in rows.values()):
+        if any(measure in row and "samples" not in row for row in rows.values()):
             found[measure] = table(data, data["table"], rows, measure)
     for name, row in rows.items():
         if "sentence" in row:
@@ -237,19 +276,20 @@ def problems(version, main):
     if data["preliminary"] and at_or_before_app_version(version):
         yield f"{name} still has preliminary numbers. Replace them before the release, then set preliminary to false"
     # Measure the drawn bars again, apart from the code that drew them.
-    drawn = [(chart["how"], sorted(ms for row in rows for ms in row["ms"])) for _, chart, rows, _ in charts(data)]
+    drawn = [(chart["how"], chart["step"], sorted(ms for row in rows for ms in row["ms"])) for _, chart, rows, _ in charts(data)]
     if "frames" in data:
-        drawn.append((data["frames"]["how"], sorted(finished(run)[-1] for run in data["frames"]["ms"])))
-    for how, wanted in drawn:
+        drawn.append((data["frames"]["how"], data["frames"]["step"], sorted(finished(run)[-1] for run in data["frames"]["ms"])))
+    for how, step, wanted in drawn:
+        full = whole(wanted[-1], step)
         block = next((part[0] for part in PART.finditer(main) if escape(how) in part[0]), "")
         labels = re.findall(r'<svg class="(?:old|new)" width="([\d.]+)%">.*?</svg><span>([\d.,]+)\s(ms|s|MB)</span>', block)
         widths = sorted(float(width) for width, _, _ in labels)
-        if len(widths) != len(wanted) or any(abs(width - 100 * ms / wanted[-1]) > .01 for width, ms in zip(widths, wanted)):
+        if len(widths) != len(wanted) or any(abs(width - 100 * ms / full) > .01 for width, ms in zip(widths, wanted)):
             yield f"A bar in the post for {version} has the wrong length"
         for width, value, unit in labels:
             scale = 1000 if unit == "s" else 1
             ms, half = float(value.replace(",", "")) * scale, scale * .5 / 10 ** len(value.partition(".")[2])
-            if abs(float(width) / 100 * wanted[-1] - ms) > half + .0001 * wanted[-1]:
+            if abs(float(width) / 100 * full - ms) > half + .0001 * full:
                 yield f"The bar for {value} {unit} in the post for {version} doesn’t match its label"
     for row in [*(row for group in data["table"] for row in group["rows"]), *data["work"]["rows"]]:
         if "includes" not in row:

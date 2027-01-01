@@ -49,7 +49,7 @@
             <li><a href="#which-nine-photos-would-you-pick">Which nine photos would you pick?</a></li>
             <li><a href="#what-if-you-took-the-same-photo-twice">What if you took the same photo twice?</a></li>
             <li><a href="#would-the-tile-look-better-with-one-fewer-photo">Would the tile look better with one fewer photo?</a></li>
-            <li><a href="#what-if-the-drives-unplugged">What if the drive’s unplugged?</a></li>
+            <li><a href="#where-does-the-picture-come-from">Where does the picture come from?</a></li>
             <li><a href="#what-if-you-reject-the-last-photo">What if you reject the last photo?</a></li>
           </ol>
         </nav>
@@ -60,14 +60,14 @@
         <p class="line">A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none.</p>
       </div>
       <!-- story -->
-  <p>We managed to fit nine photos into the first project tile in the drawing. We used the same flowers more than once. An early build of flowstate got it down to six photos and still managed to show the flowers twice.</p>
-  <p>We used to give you a list of recent projects by name. To show you the shoots as well we drew three layouts, one project at a time, wide strips and a wall of tiles. We shipped the wall in 0.7.0. Compare the drawing with the early build below, particularly Night Sky. Three photos have become one.</p>
+  <p>Before we built the wall of projects we drew it, and we managed to fit nine photos into the first tile of that drawing. We used the same flowers more than once. An early build of flowstate got it down to six photos and still managed to show the flowers twice.</p>
+  <p>We used to give you a list of recent projects by name. To show you the shoots as well we drew three layouts: one project at a time, wide strips, and a wall of tiles. We shipped the wall in 0.7.0. Compare the drawing with the early build below, particularly Night Sky. Three photos have become one.</p>
   <figure>
-    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/drawing-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/drawing.jpg" width="1344" height="840" alt="A drawn project screen with eight tiles. The first is a mosaic of nine photos in which the same flowers and the same sunset appear several times. Night Sky has three photos, two of them almost the same"></picture>
+    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/drawing-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/drawing.jpg" width="1344" height="840" alt="A drawn project screen. The first tile is a mosaic of nine photos in which the same flowers and the same sunset appear several times. Night Sky has three photos, two of them almost the same"></picture>
     <figcaption>The drawing. Count the flowers in the first tile. Projects and numbers are made up. A narrow screen shows the first tile and Night Sky, and <a href="/blog/a-project-is-a-picture-not-a-name/drawing.jpg">the whole drawing</a> is one tap away. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain. Mirrored, cropped or turned black and white</cite></figcaption>
   </figure>
   <figure>
-    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/app-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/app.jpg" width="1344" height="840" alt="The same screen drawn by the app. The first tile has six larger photos, Night Sky is one photo, one mosaic has a cell of bare brown rock, and the last tile says No photos yet" data-card="6% 20% 1.7"></picture>
+    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/app-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/app.jpg" width="1344" height="840" alt="The same screen drawn by the app. The first tile has six larger photos, and Night Sky is one photo" data-card="6% 20% 1.7"></picture>
     <figcaption>The app, with made-up projects of the same names. Six photos in the first tile, one in Night Sky where the drawing had three, a cell of bare rock in the second tile, and it still shows the flowers twice. Default catalogue, the third tile, is what older installations had. A new one starts without it. A narrow screen shows two of the tiles, <a href="/blog/a-project-is-a-picture-not-a-name/app.jpg">the whole screen</a> has all eight. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
   </figure>
 
@@ -119,8 +119,9 @@
     <style>
       #mosaic label { display: block; margin-top: var(--half) }
       #mosaic label span { color: var(--bright); font-variant-numeric: tabular-nums }
-      #mosaic svg { display: block; width: 100%; max-width: 21rem; height: auto; margin: var(--step) 0; background: #1e1e1e }
+      #mosaic svg { --most: 21rem; --units: 338px; display: block; width: 100%; max-width: var(--most); height: auto; margin: var(--step) 0; background: #1e1e1e }
       #mosaic .wide { fill: #5a5a5a } #mosaic .tall { fill: #8a8a8a }
+      #mosaic text { fill: var(--bright); text-anchor: middle; dominant-baseline: central } #mosaic .tall + text { fill: #0d0d0d }
       #mosaic dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
       #mosaic dt { color: var(--bright) }
       #mosaic dd { margin: 0 }
@@ -137,11 +138,11 @@
       <label>Different photos to choose from: <span data-out="count"></span><input type="range" name="count" min="1" max="9" step="1" value="9"></label>
       <label>Upright ones among them: <span data-out="tall"></span><input type="range" name="tall" min="0" max="9" step="1" value="0"></label>
       <div class="mosaic-pair">
-      <svg viewBox="0 0 338 334" role="img" aria-label="The arrangement the app’s rule picks for these photos"></svg>
-      <dl role="status">
+      <svg viewBox="0 0 338 334" role="img" aria-label="The arrangement the app’s rule picks for these photos" aria-describedby="mosaic-say"></svg>
+      <dl id="mosaic-say" role="status">
         <dt>Shown</dt><dd data-out="shown"></dd>
         <dt>Arranged</dt><dd data-out="lines"></dd>
-        <dt>Cropped</dt><dd data-out="crop"></dd>
+        <dt>Cropped</dt><dd data-longest="each photo loses 33% of its height" data-out="crop"></dd>
       </dl>
       </div>
     </div>
@@ -154,7 +155,7 @@
         <tr><td>1, 3:2 wide</td><td>1</td><td>alone</td><td>33% of the width</td></tr>
       </tbody>
     </table>
-    <figcaption>The arranging function above, in JavaScript, for a picture of 338 by 334 points with gaps of 2. Simplified: every photo is 3:2 or 2:3, all from one day, the upright ones come first, and where fewer are shown the last ones go. In the app, the choice by day and worth decides which. Light cells are upright photos.</figcaption>
+    <figcaption>The arranging function above, in JavaScript, for a picture of 338 by 334 points with gaps of 2. Simplified: every photo is 3:2 or 2:3, all from one day, the upright ones come first, and where fewer are shown the last ones go. In the app, the choice by day and worth decides which. Light cells are upright photos, and the numbers are the photos in order.</figcaption>
     <script>
       {
         const figure = document.getElementById('mosaic'), live = figure.querySelector('div'), svg = live.querySelector('svg')
@@ -223,7 +224,7 @@
           const least = Math.min(count, 5), tried = []
           for (let n = count; n >= 1; n--) if (n >= least || tried.every(t => t.cost >= unfilled)) tried.push(arrange(ratios.slice(0, n), 338, 334, 2))
           const best = tried.reduce((a, b) => b.cost < a.cost ? b : a)
-          svg.innerHTML = best.frames.map((f, i) => '<rect class="' + (ratios[i] < 1 ? 'tall' : 'wide') + '" x="' + f[0].toFixed(1) + '" y="' + f[1].toFixed(1) + '" width="' + f[2].toFixed(1) + '" height="' + f[3].toFixed(1) + '"/>').join('')
+          svg.innerHTML = best.frames.map((f, i) => '<rect class="' + (ratios[i] < 1 ? 'tall' : 'wide') + '" x="' + f[0].toFixed(1) + '" y="' + f[1].toFixed(1) + '" width="' + f[2].toFixed(1) + '" height="' + f[3].toFixed(1) + '"/><text x="' + (f[0] + f[2] / 2).toFixed(1) + '" y="' + (f[1] + f[3] / 2).toFixed(1) + '">' + (i + 1) + '</text>').join('')
           const lost = Math.round((1 - Math.min(best.stretch, 1 / best.stretch)) * 100)
           const side = best.stretch > 1 === best.columns ? 'height' : 'width'
           say('count').textContent = count
@@ -240,7 +241,7 @@
     </script>
   </figure>
 
-  <h2 id="what-if-the-drives-unplugged">What if the drive’s unplugged?</h2>
+  <h2 id="where-does-the-picture-come-from">Where does the picture come from?</h2>
   <p>You can see a project on the wall without opening it. While it’s open we make a single JPEG for it, 338 by 334 points at twice that in pixels. Older projects don’t have one, so while the wall is up we read those projects in the background, one at a time.</p>
   <figure class="code" data-file="Sources/Grain/ProjectPicture.swift" data-lines="186-189" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Grain/ProjectPicture.swift#L186-L189">Sources/Grain/ProjectPicture.swift</a> <span>Lines 186 to 189</span></p><!-- /drawn -->
@@ -269,7 +270,7 @@
   <p>Reject that photo and we have to delete the JPEG. Otherwise the one photo you rejected would be the only one you saw on the wall.</p>
   <p>In the drawing we labelled an empty tile “Preview unavailable”. We use that now when we haven’t read the project yet. An empty project says “No photos yet”. If you’ve rejected everything the project still has photos. You get a grey tile with the name and counts.</p>
   <aside>
-    <p><strong>Since then</strong> 0.9.0, 29 December. The wall got equal margins and two lines of text under each picture where 0.7.0 had three. The code on this page is 0.7.0’s.</p>
+    <p><strong>Since then, 29 December, 0.9.0.</strong> The wall got equal margins and two lines of text under each picture where 0.7.0 had three. The code on this page is 0.7.0’s.</p>
   </aside>
       <!-- /story -->
       </article>

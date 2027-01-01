@@ -50,6 +50,9 @@ package struct Rendering: Codable, Hashable, Sendable {
         },
         // 9, in 0.13.0. Fine Bayer detail can change even with Colour Noise off.
         // A project cannot distinguish a linear or reduced RAW from a mosaic offline.
+        { photo, _ in photo.isRaw && photo.format != "RAF" },
+        // 10, in 0.16.0. Clipped colours are rebuilt on every Bayer mosaic.
+        // A project cannot tell offline whether anything in a photo clipped.
         { photo, _ in photo.isRaw && photo.format != "RAF" }
     ]
 

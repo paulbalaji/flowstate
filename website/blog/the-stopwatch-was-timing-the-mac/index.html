@@ -62,7 +62,7 @@
       <!-- story -->
 <p>We held a release because 102 of 580 slider comparisons came out too slow. About seventy minutes later we got zero. We’d changed the way we timed the sliders. We’d also changed the build.</p>
 <h2 id="what-did-those-sliders-have-in-common">What did those sliders have in common?</h2>
-<p>We tried each of the 145 sliders in Develop on two RAWs, a <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Leica Q3 at ISO 100000</a> and a <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Canon EOS R6 Mark III at ISO 12800</a>. We ran both the 8&nbsp;GB and 48&nbsp;GB memory limits on the same Mac. We timed 20 changes after the first one, from the edit to a finished draw at Fit where there was one. Brush Size, Feather and Flow affect the next stroke. We flagged it if the 95th percentile rose by more than 5% and more than 1&nbsp;ms.</p>
+<p>We tried each of the 145 sliders in Develop on two RAWs, a <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Leica Q3 at ISO 100,000</a> and a <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Canon EOS R6 Mark III at ISO 12,800</a>. We ran both the 8&nbsp;GB and 48&nbsp;GB memory limits on the same Mac. We timed 20 changes after the first one, from the edit to a finished draw at Fit where there was one. Brush Size, Feather and Flow only affect the next stroke, so they have no draw to wait for. We flagged it if the 95th percentile rose by more than 5% and more than 1&nbsp;ms.</p>
 <figure class="table">
   <table>
     <thead><tr><td></td><th>8&nbsp;GB limits</th><th>48&nbsp;GB limits</th></tr></thead>
@@ -73,7 +73,7 @@
   </table>
   <figcaption>Sliders over the limit in the first sweep, 0.8.1 against the candidate for 0.9.0.</figcaption>
 </figure>
-<p>Of the 102, we got 95 on the Canon file. The median increase among those was 1.4&nbsp;ms. Nine tone curve sliders came up in a row, then most of the colour mixer, grading and calibration. On the Q3 the median change over all sliders was −0.15 and −0.02&nbsp;ms.</p>
+<p>Of the 102, we got 95 on the Canon file. The median increase among those was 1.4&nbsp;ms. Nine tone curve sliders came up in a row, then most of the colour mixer, grading and calibration. On the Q3 the median change in the 95th percentile across all 145 sliders was −0.16&nbsp;ms with the 8&nbsp;GB limits and −0.02&nbsp;ms with the 48&nbsp;GB limits.</p>
 <p>One thing neighbouring sliders share is the few minutes when we timed them. We knew there were other programs running on the Mac, including headless browsers. We didn’t know what else was running when any particular slider got slower.</p>
 <p>And how would that explain Heal Threshold on the Q3 under the 8&nbsp;GB limits? It went from 20.6 to 69.3&nbsp;ms.</p>
 <h2 id="how-much-slower-is-the-old-version-than-itself">How much slower is the old version than itself?</h2>
@@ -87,7 +87,7 @@
 </span><span class="l" style="--in:4"><span class="in">    </span>return x, y, control, votes, delta, noise, flag</span></code></pre>
 <figcaption>From the comparison script, which isn’t in the repository. <code>x</code> is the old version, <code>y</code> the new one, <code>control</code> the old one again. Index 2 is the 95th percentile.</figcaption>
 </figure>
-<p>We ran four rounds per slider, alternating which version went first and including a second run of the old version as a control. Each slice took less than a minute. Our queue paused the other jobs it knew about while we timed it.</p>
+<p>We ran four rounds per slider, alternating which version went first and including a second run of the old version as a control. We timed in slices of less than a minute, and our queue paused the other jobs it knew about during each.</p>
 <p>In the code above <code>flag</code> asks whether we crossed the limit with the rounds pooled and in most of the individual rounds. We also compared the difference between builds with the difference between the two runs of the old build. A flagged slider would get six more rounds. None did.</p>
 <p>Could the new test still catch a real slowdown? We tried 0.7.0 against 0.8.0, where Colour Noise had got slower under the 8&nbsp;GB limits. It caught all six cases. We ran 0.8.1 against itself twice. Both passed.</p>
 <p>Against the candidate we got 0 of 580. Five went over the limit in the pooled timings but each only did it in one or two of its four rounds.</p>
@@ -118,9 +118,9 @@
       <!-- drawn --><div class="times" style="--version: 5.75rem; --label: 4rem" aria-hidden="true">
         <div>
           <p>0.11.2 against itself</p>
-          <div><span>Known name</span><svg class="old" width="58.511%"><rect width="100%" height="100%"/></svg><span>165 ms</span></div>
-          <div><span>New name</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>282 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="70.922%" x2="70.922%" y2="100%"/><text x="70.922%" y="100%" dy="1.4em">200 ms</text></svg>
+          <div><span>Known name</span><svg class="old" width="41.250%"><rect width="100%" height="100%"/></svg><span>165 ms</span></div>
+          <div><span>New name</span><svg class="old" width="70.500%"><rect width="100%" height="100%"/></svg><span>282 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">200</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">400 ms</text></svg>
         </div>
       </div><!-- /drawn -->
   <table>
@@ -129,7 +129,7 @@
       <tr><th>0.11.2 against itself</th><td>165</td><td>282</td></tr>
     </tbody>
   </table>
-  <figcaption>Mouse-up to the next picture after an Exposure drag on a 60 megapixel RAW. Median of five runs and the middle of two.</figcaption>
+  <figcaption>Mouse-up to the next picture after an Exposure drag on a 60 megapixel RAW. 165 is the median of five runs. 282 is halfway between two runs, each under a new name.</figcaption>
 </figure>
 <p>That timing wasn’t all wrong either. With the name held still, one of the candidate’s five runs took 433&nbsp;ms, and the same search found a real pause in the app, <a href="https://github.com/paulbalaji/flowstate/commit/835225ef2ea9bf751b8303c1a958015f267811fc">fixed that evening</a>. We haven’t shown that the 433 was that pause.</p>
       <!-- /story -->

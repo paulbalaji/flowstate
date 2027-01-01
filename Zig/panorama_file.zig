@@ -121,7 +121,7 @@ pub fn read(data: []const u8, json: []const u8) !Prepared {
     for (camera.red) |v| if (!(@abs(v) <= 1)) return error.InvalidDirectory;
     const root = try tiff.Ifd.root(data);
     const noise = @import("raw_noise.zig").fromDng(root) catch return error.InvalidDirectory;
-    var frame = try @import("dng_reader.zig").prepare(root);
+    var frame = try @import("dng_reader.zig").prepare(root, null);
     frame.noise = noise;
     camera.apply(&frame) catch |err| {
         @import("pages.zig").discard(std.heap.page_allocator, frame.colour.storage);
@@ -471,7 +471,7 @@ fn testFrame(pixels: *[edge * edge][3]u16, body: measured.Body) Prepared {
         .baseline = 0.2,
         .iso = 800,
         .noise = .{ .a = .{ 0.001, 0.002, 0.003 }, .b = @splat(1e-6) },
-        .colour = .{ .storage = pixels },
+        .colour = .{ .storage = @import("sample.zig").wrap(pixels) },
     };
 }
 

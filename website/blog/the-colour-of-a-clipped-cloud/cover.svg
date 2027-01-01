@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>Two colours give a clipped third one back its cloud</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+
+<defs><clipPath id="sky"><path d="M124 341a99 99 0 0 1 -8 -198A105 105 0 0 1 312 98A95 95 0 0 1 470 171A86 86 0 0 1 488 341Z"/></clipPath></defs>
+<g clip-path="url(#sky)">
+<path fill="#cfcfcf" d="M0 0H201V355H0zM399 0H600V355H399z"/>
+<path fill="#8f8f8f" d="M217 193H383V355H217z"/>
+<path fill="#f01d10" d="M217 0H383V177H217z"/>
+</g>
+</svg>

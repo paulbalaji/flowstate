@@ -49,6 +49,8 @@ for (const figure of document.querySelectorAll('.compare')) {
     follow(event)
     slider.focus({ preventScroll: true })
   })
+  // Safari sends no click after a drag.
+  both.addEventListener('pointerup', () => sideways && slider.focus({ preventScroll: true }))
   both.addEventListener('dragstart', event => event.preventDefault())
   show(50)
 }
@@ -105,7 +107,7 @@ document.querySelectorAll('.toggle').forEach((figure, number) => {
   show(0)
 })
 
-// A byte and its row belong together. Pointing shows it, a click keeps it.
+// A byte and its row belong together. Pointing shows it. A click, Enter or Space keeps it.
 for (const figure of document.querySelectorAll('.bytes')) {
   const cells = [...figure.querySelectorAll('.dump [data-field]')], rows = [...figure.querySelectorAll('tbody tr')]
   figure.classList.add('live')
@@ -120,18 +122,22 @@ for (const figure of document.querySelectorAll('.bytes')) {
   }
   figure.addEventListener('pointerover', event => { const field = fieldAt(event.target); show(field < 0 ? kept : field) })
   figure.addEventListener('pointerleave', () => show(kept))
-  figure.addEventListener('click', event => {
-    const field = fieldAt(event.target)
+  const keep = field => {
     if (field < 0) return
     kept = kept === field ? -1 : field
     show(kept)
-  })
+  }
+  figure.addEventListener('click', event => keep(fieldAt(event.target)))
   // One stop for Tab, then the arrow keys go from field to field.
   rows.forEach((row, at) => { row.tabIndex = at ? -1 : 0 })
   figure.addEventListener('focusin', event => show(fieldAt(event.target)))
   figure.addEventListener('focusout', () => show(kept))
   figure.addEventListener('keydown', event => {
     const at = rows.indexOf(event.target), to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[event.key]
+    if (at >= 0 && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault()
+      if (!event.repeat) keep(at)
+    }
     if (at < 0 || !rows[to]) return
     event.preventDefault()
     rows[at].tabIndex = -1

@@ -310,6 +310,28 @@ package enum CardImport {
     /// Folders that count as drives of their own, for checks on a Mac with one disk.
     @TaskLocal package static var testDrives = [URL]()
 
+    private static func testDrive(_ url: URL) -> URL? {
+        testDrives.first { url.standardizedFileURL.pathComponents.starts(with: $0.standardizedFileURL.pathComponents) }
+    }
+
+    /// Drives that aren't connected still have their photos. A folder missing from a connected drive has lost them.
+    /// Goes by what the system already knows and asks no drive. A card doesn't count, because it gets formatted.
+    struct Absent {
+        private let mounted = ProjectList.mountedDrives()
+
+        func contains(_ original: URL) -> Bool {
+            let root: URL
+            if let drive = testDrive(original) {
+                guard !FileManager.default.fileExists(atPath: drive.path) else { return false }
+                root = drive
+            } else {
+                guard let name = ProjectList.drive(of: original), !mounted.contains(name) else { return false }
+                root = URL(filePath: "/Volumes/" + name)
+            }
+            return original.standardizedFileURL.pathComponents.dropFirst(root.standardizedFileURL.pathComponents.count).first != "DCIM"
+        }
+    }
+
     package static func checkDrives(_ first: URL, _ second: URL?, cards: Set<URL>, sources: Set<URL> = []) throws -> Bool {
         try Task.checkCancellation()
         if cards.isEmpty && second == nil { return true }
@@ -322,8 +344,7 @@ package enum CardImport {
         func distinct(_ folder: URL, from others: Set<URL>, copy: String) throws -> Bool {
             guard !others.isEmpty else { return true }
             if !testDrives.isEmpty {
-                func root(_ url: URL) -> URL? { testDrives.first { url.standardizedFileURL.pathComponents.starts(with: $0.standardizedFileURL.pathComponents) } }
-                guard others.allSatisfy({ root($0) != root(folder) }) else { throw Failure("Choose another drive for the \(copy) copy.") }
+                guard others.allSatisfy({ testDrive($0) != testDrive(folder) }) else { throw Failure("Choose another drive for the \(copy) copy.") }
                 return true
             }
             let target = drive(folder)

@@ -19,6 +19,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
 - The info overlay ends without an empty line on photos that have no camera settings.
 
+## [0.16.0] - 2027-01-01
+
+[See what changed in 0.16.0](https://flowstate.rocks/blog/0-16-0/)
+
+### Changed
+
+- Lamps, sunsets and bright skies keep more colour in most RAW photos when one or two colours clip. This works on Bayer RAWs with a recorded white balance. It skips DNGs that already have all three colours at each pixel and any file where flowstate had to guess the white balance. Before, those areas turned grey or pink, most visibly with a lower **Exposure** or **Highlights**. Where all three are clipped, the photo stays white at **As Shot**. Another white balance tints it like the area around it.
+- Projects move to rendering version 10. **After update** lists every RAW except RAF, because a project can’t tell which photos have clipped highlights. Your adjustments stay the same.
+- **Copy** finishes sooner because RAWs start with their camera preview. On a 48 GB Mac, copying 100 RAWs took 5 seconds instead of 11. With a 16 GB limit it took 7 seconds instead of 17. The last full preview took longer, from 11 to 20 seconds at 48 GB and from 17 to 31 seconds with the 16 GB limit. Total processor time through the last preview rose by 13% and 17% respectively. You can rate, edit, export or import again in the meantime. If you quit, open another project or disconnect the drive, reading goes on when you’re back. If a RAW can’t be read, the report names it, its thumbnail keeps a warning and the photo keeps its rating.
+- Checking a card against a connected drive takes longer when the project has no camera serial numbers. Recognising 1,000 photos took 2.38 seconds instead of 1.87 on the 48 GB Mac.
+- On a RAW with a gradient mask, **Texture** at 100% draws 2.1x faster as you drag it, or 1.2x faster with sharpening on.
+- At 100%, dragging **Vignette** draws the enlarged preview 4.2x to 4.4x faster on a RAW with a gradient mask, Texture, Clarity, Dehaze, noise reduction and Glow.
+- At Fit, the three **Colour Noise** sliders took about 1 ms longer per step on a 60 MP Leica Q3 RAW at ISO 100,000. On the 48 GB Mac, 95% of draws while dragging **Amount** finished within 17.5 ms, up from 16.4 ms.
+
+### Fixed
+
+- Blown lamps, skies and windows no longer turn pink in photos from many Canon EOS cameras at certain ISOs, such as ISO 2,500 on the 5D Mark IV or ISO 100 on the 760D.
+- When yesterday’s photos are still on the card but their drive isn’t connected, **Import** marks them **Offline** and leaves them unticked. Before, copying the card again added them to the project a second time. If the drive is away and the camera leaves out its serial number, Import reads the whole file first, so another photo with the same name and time keeps its tick. So does a photo with an XMP file on the card.
+- Copying a card again no longer adds a second entry for a RAW or JPEG that the project already has on a connected drive, even if the other file of the pair has changed or is missing there.
+- **Import** says **Up to** when it can’t tell how many photos it will copy, for example because the camera leaves out its serial number or an original in the project has changed. Before, it could leave such a photo out of the estimate and copy it anyway. Every number stays an estimate until **Copy** has compared the files.
+- **Locate Original** saves an open crop, slider adjustment or stroke before reconnecting the photo, even if another file has taken the original’s place. Undo removes the edit and keeps the new path.
+- Reconnecting a photo leaves a number you’re typing on another photo open if both stay selected. Turning on Auto Sync before saving a crop includes the reconnected photo.
+- In Develop, editing shortcuts leave all selected photos unchanged when the photo on screen is offline.
+- Grid retries a failed JPEG preview on the next check and again if the file changes.
+- On a RAW photo with a repair, each click with the eyedropper no longer leaves 34 MB of memory in use until you quit.
+
 ## [0.15.0] - 2026-12-31
 
 [See what changed in 0.15.0](https://flowstate.rocks/blog/0-15-0/)
@@ -274,7 +300,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Offline iPhone 18 Pro RAWs show their saved edits, including in Projects. For unedited photos, the camera thumbnail replaces a black preview from 0.8.1.
 - With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.
 - If Show Spots can’t load a preview, the old spots disappear. Moving Threshold tries again.
-- Loading a nearby thumbnail or checking another photo’s white balance keeps the open RAW available at 100%, even offline. Dragging a slider on another photo no longer shows the previous photo’s detail.
+- Checking another photo’s white balance keeps the open RAW available at 100%, even offline.
 - Develop stays responsive while Grid opens RAWs on a slow drive. Returning to Grid ends the pause between slider movements. Grid, import and export keep working while you drag a slider or paint a mask.
 - Crop uses the Auto Sync switch when you save. Changing collections or clicking **Try Again** keeps the photos you chose.
 - Repeating a rating or flag, or leaving Crop by marking a photo, no longer adds an empty Undo step.
@@ -742,7 +768,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.15.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/paulbalaji/flowstate/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/paulbalaji/flowstate/compare/v0.12.0...v0.13.0

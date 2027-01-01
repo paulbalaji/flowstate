@@ -4,8 +4,48 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T16:36:00Z</updated>
+  <updated>2027-01-01T06:27:32Z</updated>
   <author><name>flowstate</name></author>
+  <entry>
+    <title>A clipped channel, rebuilt from the two that held</title>
+    <link href="https://flowstate.rocks/blog/the-colour-of-a-clipped-cloud/"/>
+    <id>https://flowstate.rocks/blog/the-colour-of-a-clipped-cloud/</id>
+    <published>2027-01-01T06:47:00Z</published>
+    <updated>2027-01-01T06:27:00Z</updated>
+    <summary>Pink clouds, grey lamps, and the method we didn’t invent</summary>
+  </entry>
+  <entry>
+    <title>Four times white in sixteen bits</title>
+    <link href="https://flowstate.rocks/blog/four-whites-in-sixteen-bits/"/>
+    <id>https://flowstate.rocks/blog/four-whites-in-sixteen-bits/</id>
+    <published>2027-01-01T06:42:00Z</published>
+    <updated>2027-01-01T06:27:00Z</updated>
+    <summary>Why our numbers bend at 37,447</summary>
+  </entry>
+  <entry>
+    <title>We broke the drawing code to test for stale pixels</title>
+    <link href="https://flowstate.rocks/blog/a-test-for-stale-pixels/"/>
+    <id>https://flowstate.rocks/blog/a-test-for-stale-pixels/</id>
+    <published>2027-01-01T06:37:00Z</published>
+    <updated>2027-01-01T06:27:00Z</updated>
+    <summary>The first count was 17 out of 32. What had the test missed?</summary>
+  </entry>
+  <entry>
+    <title>Unknown is not equal to unknown</title>
+    <link href="https://flowstate.rocks/blog/unknown-is-not-equal/"/>
+    <id>https://flowstate.rocks/blog/unknown-is-not-equal/</id>
+    <published>2027-01-01T06:32:00Z</published>
+    <updated>2027-01-01T06:27:00Z</updated>
+    <summary>A different photo counted as already in</summary>
+  </entry>
+  <entry>
+    <title>0.16.0 Release Notes</title>
+    <link href="https://flowstate.rocks/blog/0-16-0/"/>
+    <id>https://flowstate.rocks/blog/0-16-0/</id>
+    <published>2027-01-01T06:27:32Z</published>
+    <updated>2027-01-01T06:27:32Z</updated>
+    <summary>Bright skies keep more colour in most RAWs. The next shot from a card appears sooner.</summary>
+  </entry>
   <entry>
     <title>We thought we were missing five tests</title>
     <link href="https://flowstate.rocks/blog/five-safeguards-no-test-noticed/"/>
@@ -180,7 +220,7 @@
     <id>https://flowstate.rocks/blog/0-11-2/</id>
     <published>2026-12-30T16:20:19Z</published>
     <updated>2026-12-30T16:20:19Z</updated>
-    <summary>Export, Try and Grid could get stuck on large photos.</summary>
+    <summary>A fix for Export, Try and Grid getting stuck on large photos.</summary>
   </entry>
   <entry>
     <title>0.11.1 Release Notes</title>
@@ -372,7 +412,7 @@
     <id>https://flowstate.rocks/blog/0-8-1/</id>
     <published>2026-12-28T20:56:43Z</published>
     <updated>2026-12-28T20:56:43Z</updated>
-    <summary>A fix for a freeze while photos load. Update if you use 0.8.0. 0.8.1 uses the same projects, so you can go back.</summary>
+    <summary>A fix for a freeze while photos load. Update if you use 0.8.0. 0.8.1 uses the same projects, so you can go from 0.8.1 back to 0.8.0.</summary>
   </entry>
   <entry>
     <title>The next photo got 21 times faster. Zooming in took twice as long</title>
@@ -404,7 +444,7 @@
     <id>https://flowstate.rocks/blog/0-8-0/</id>
     <published>2026-12-28T20:16:41Z</published>
     <updated>2026-12-28T20:16:41Z</updated>
-    <summary>Open, zoom, edit and export with far less waiting. Your photos look the same. You can go back to 0.7.0 whenever you like.</summary>
+    <summary>Open, zoom, edit and export with far less waiting. Your photos look the same. You can go from 0.8.0 back to 0.7.0 whenever you like.</summary>
   </entry>
   <entry>
     <title>We built the grid again, and threw it away</title>
@@ -461,6 +501,22 @@
     <published>2026-12-28T08:52:00Z</published>
     <updated>2026-12-31T14:13:00Z</updated>
     <summary>The smallest thumbnail leaves 44 points under a photo. Five stars take all 44, so two marks had to move.</summary>
+  </entry>
+  <entry>
+    <title>The sky we burnt</title>
+    <link href="https://flowstate.rocks/blog/the-sky-we-burnt/"/>
+    <id>https://flowstate.rocks/blog/the-sky-we-burnt/</id>
+    <published>2026-12-28T08:38:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>At +2 in a gradient, 58.5% of the sky was white in 0.6.0, 34.7% in Lightroom Classic and 0.0% in 0.7.0.</summary>
+  </entry>
+  <entry>
+    <title>We sent Lightroom a black and white photo. It came back in colour</title>
+    <link href="https://flowstate.rocks/blog/black-and-white-came-back-in-colour/"/>
+    <id>https://flowstate.rocks/blog/black-and-white-came-back-in-colour/</id>
+    <published>2026-12-28T08:24:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>Our file said black and white in two places. We’d left out a flag inside the profile.</summary>
   </entry>
   <entry>
     <title>128 checks passed. Then we clicked for real</title>
@@ -524,7 +580,7 @@
     <id>https://flowstate.rocks/blog/0-5-2/</id>
     <published>2026-12-27T21:32:57Z</published>
     <updated>2026-12-27T21:32:57Z</updated>
-    <summary>Edits you can see while the drive is away, and fixes for two crashes. 0.5.2 uses the same catalogue as 0.5.0, so you can go back.</summary>
+    <summary>Edits you can see while the drive is away, and fixes for two crashes. 0.5.2 uses the same catalogue as 0.5.0, so you can go from 0.5.2 back to it.</summary>
   </entry>
   <entry>
     <title>0.5.1 Release Notes</title>
@@ -557,6 +613,14 @@
     <published>2026-12-27T16:55:34Z</published>
     <updated>2026-12-27T16:55:34Z</updated>
     <summary>Masks, Heal and Glow, and import for Lightroom Classic catalogues. Straighten buildings with Auto or your own guides, and check your crops before you update.</summary>
+  </entry>
+  <entry>
+    <title>Dehaze was stronger in a Lightroom mask</title>
+    <link href="https://flowstate.rocks/blog/dehaze-in-a-lightroom-mask/"/>
+    <id>https://flowstate.rocks/blog/dehaze-in-a-lightroom-mask/</id>
+    <published>2026-12-27T16:39:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>Dehaze +50 on the whole photo made 75.5% of the change we measured at +50 in a mask covering it all.</summary>
   </entry>
   <entry>
     <title>Film grain with a weave in it</title>
@@ -701,5 +765,13 @@
     <published>2026-12-26T21:50:00Z</published>
     <updated>2026-12-31T14:48:00Z</updated>
     <summary>We tried a rule for blown highlights again. Every new edge on the plate was grey 254 beside 255.</summary>
+  </entry>
+  <entry>
+    <title>Why we compare Lightroom with itself first</title>
+    <link href="https://flowstate.rocks/blog/lightroom-against-itself/"/>
+    <id>https://flowstate.rocks/blog/lightroom-against-itself/</id>
+    <published>2026-12-26T21:40:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>Two exports of one RAW looked identical. They differed in 171 pixels. Would we use either as a reference?</summary>
   </entry>
 </feed>

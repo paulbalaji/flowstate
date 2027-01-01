@@ -56,7 +56,7 @@
       ],
       "unit": "s",
       "step": 10000,
-      "how": "With Second copy, both versions checked all 100 files in each folder and opened the same 92. They couldn’t open the other eight. Add ends when the project has saved the details of all the originals."
+      "how": "With a second copy, both versions checked all 100 files in each folder and opened the same 92. They couldn’t open the other eight. Add ends when the project has saved the details of all the originals."
     },
     "tiles": {
       "rows": [

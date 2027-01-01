@@ -25,11 +25,33 @@ pub fn smooth(x: f32) f32 {
     return t * t * (3 - 2 * t);
 }
 
+const rebuilt = @import("rebuilt_area.zig");
+const Area = rebuilt.Area;
+
 pub const Grid = struct {
+    // The codes of the frame, for everyone who reads it after the decoder.
+    scale: @import("sample.zig").Scale = .{},
     cells: []Cell = &.{},
     cols: usize = 0,
     rotated: bool = false,
     map: ?Projection = null,
+    // Where this photo's blown samples pile up, if that is below white, and
+    // the same as light in the frame.
+    stop: ?u16 = null,
+    most: u32 = 65535,
+    // Where light was rebuilt, in the order of the frame. The grid owns it
+    // until the frame takes it over.
+    area: *const Area = &rebuilt.none,
+
+    pub fn deinit(self: *Grid, allocator: std.mem.Allocator) void {
+        allocator.free(self.cells);
+        self.setArea(allocator, &rebuilt.none);
+    }
+
+    pub fn setArea(self: *Grid, allocator: std.mem.Allocator, area: *const Area) void {
+        self.area.free(allocator);
+        self.area = area;
+    }
 
     pub fn capture(self: *Grid, allocator: std.mem.Allocator, raw: []const u16, stride: usize, w: usize, h: usize, black: u16, white: u16, rotate: bool) !void {
         // Even origins preserve RGGB. Repeat the last complete footprint
@@ -37,7 +59,7 @@ pub const Grid = struct {
         if (w < side or h < side) return;
         const cols = extent(w);
         const rows = extent(h);
-        self.* = .{ .cells = try allocator.alloc(Cell, cols * rows), .cols = cols, .rotated = rotate };
+        self.* = .{ .scale = self.scale, .area = self.area, .cells = try allocator.alloc(Cell, cols * rows), .cols = cols, .rotated = rotate };
         const job = Read{ .grid = self.*, .raw = raw, .w = w, .h = h, .stride = stride, .black = black, .scale = 65535 / float(white - black) };
         strips(&job, rows, @min(48, rows), Read.rows);
         // Most photos lose nothing at black. Without a cell to correct,
@@ -227,7 +249,7 @@ test "a shadow cell averages every site of its colour, at white and at a partial
     for (&raw, 0..) |*v, i| v.* = if (i % 3 == 0) 65535 else @intCast(i * 7919 % 1500);
     var grid = Grid{};
     try grid.capture(std.testing.allocator, &raw, stride, w, h, black, 65535, false);
-    defer std.testing.allocator.free(grid.cells);
+    defer grid.deinit(std.testing.allocator);
     try std.testing.expectEqual(3 * 2, grid.cells.len);
     for (grid.cells, 0..) |cell, i| {
         // The last cells start at the last even site with 16 left.
@@ -253,7 +275,7 @@ test "cells are kept only if one of them lost enough at black to be corrected" {
     for ([_]usize{ 0, 2 }) |cells| {
         var grid = Grid{};
         try grid.capture(std.testing.allocator, &raw, 32, 32, 16, 512, 16383, false);
-        defer std.testing.allocator.free(grid.cells);
+        defer grid.deinit(std.testing.allocator);
         try std.testing.expectEqual(cells, grid.cells.len);
         raw[1] = 511;
     }

@@ -128,8 +128,8 @@
 </span><span class="l">
 </span><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">captureTime</span>(at url: <span class="t">URL</span>)</b> <b>-&gt;</b> <span class="t">String</span>? {
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> properties = <b>properties(at: url)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> exif = properties[<wbr>k<wbr>CGImage<wbr>Property<wbr>Exif<wbr>Dictionary] <span class="k">as</span>? <b>[<span class="t">CFString</span>: <span class="t">Any</span>]</b>
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> exif?[<wbr>k<wbr>CGImage<wbr>Property<wbr>Exif<wbr>Date<wbr>Time<wbr>Original] <span class="k">as</span>? <span class="t">String</span> <b>??</b> <span class="s">""</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> exif = properties[<wbr>kCGImage<wbr>Property<wbr>Exif<wbr>Dictionary] <span class="k">as</span>? <b>[<span class="t">CFString</span>: <span class="t">Any</span>]</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> exif?[<wbr>kCGImage<wbr>Property<wbr>Exif<wbr>Date<wbr>Time<wbr>Original] <span class="k">as</span>? <span class="t">String</span> <b>??</b> <span class="s">""</span>
 </span><span class="l">}</span></code></pre>
 <figcaption>An image source per file, the whole properties dictionary of its first image, and one string taken out of it.</figcaption>
 </figure>
@@ -141,10 +141,10 @@
       <!-- drawn --><div class="times wordy" style="--version: 8.75rem; --label: 4rem" aria-hidden="true">
         <div>
           <p>1,000 DNG files</p>
-          <div><span>Before</span><svg class="old" width="0.877%"><rect width="100%" height="100%"/></svg><span>6 ms</span></div>
-          <div><span>Date in the list</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>684 ms</span></div>
-          <div><span>Fixed</span><svg class="new" width="1.023%"><rect width="100%" height="100%"/></svg><span>7 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="29.240%" x2="29.240%" y2="100%"/><text x="29.240%" y="100%" dy="1.4em">200</text><line x1="58.480%" x2="58.480%" y2="100%"/><text x="58.480%" y="100%" dy="1.4em">400</text><line x1="87.719%" x2="87.719%" y2="100%"/><text x="87.719%" y="100%" dy="1.4em">600 ms</text></svg>
+          <div><span>Before</span><svg class="old" width="0.750%"><rect width="100%" height="100%"/></svg><span>6 ms</span></div>
+          <div><span>Date in the list</span><svg class="old" width="85.500%"><rect width="100%" height="100%"/></svg><span>684 ms</span></div>
+          <div><span>Fixed</span><svg class="new" width="0.875%"><rect width="100%" height="100%"/></svg><span>7 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text x="25.000%" y="100%" dy="1.4em">200</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">400</text><line x1="75.000%" x2="75.000%" y2="100%"/><text x="75.000%" y="100%" dy="1.4em">600</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">800 ms</text></svg>
         </div>
       </div><!-- /drawn -->
     <table>
@@ -174,14 +174,14 @@
       <!-- drawn --><div class="times wordy" style="--version: 8.75rem; --label: 4rem" aria-hidden="true">
         <div>
           <p>1,000 DNG files</p>
-          <div><span>Before</span><svg class="old" width="55.150%"><rect width="100%" height="100%"/></svg><span>16.6 s</span></div>
-          <div><span>Date in the list</span><svg class="old" width="61.462%"><rect width="100%" height="100%"/></svg><span>18.5 s</span></div>
-          <div><span>Fixed</span><svg class="new" width="56.478%"><rect width="100%" height="100%"/></svg><span>17.0 s</span></div>
+          <div><span>Before</span><svg class="old" width="41.500%"><rect width="100%" height="100%"/></svg><span>16.6 s</span></div>
+          <div><span>Date in the list</span><svg class="old" width="46.250%"><rect width="100%" height="100%"/></svg><span>18.5 s</span></div>
+          <div><span>Fixed</span><svg class="new" width="42.500%"><rect width="100%" height="100%"/></svg><span>17.0 s</span></div>
           <p>DNG, 5 ms added per open</p>
-          <div><span>Before</span><svg class="old" width="75.415%"><rect width="100%" height="100%"/></svg><span>22.7 s</span></div>
-          <div><span>Date in the list</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>30.1 s</span></div>
-          <div><span>Fixed</span><svg class="new" width="78.073%"><rect width="100%" height="100%"/></svg><span>23.5 s</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.223%" x2="33.223%" y2="100%"/><text x="33.223%" y="100%" dy="1.4em">10</text><line x1="66.445%" x2="66.445%" y2="100%"/><text x="66.445%" y="100%" dy="1.4em">20</text><line x1="99.668%" x2="99.668%" y2="100%"/><text x="99.668%" y="100%" dy="1.4em">30 s</text></svg>
+          <div><span>Before</span><svg class="old" width="56.750%"><rect width="100%" height="100%"/></svg><span>22.7 s</span></div>
+          <div><span>Date in the list</span><svg class="old" width="75.250%"><rect width="100%" height="100%"/></svg><span>30.1 s</span></div>
+          <div><span>Fixed</span><svg class="new" width="58.750%"><rect width="100%" height="100%"/></svg><span>23.5 s</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text x="25.000%" y="100%" dy="1.4em">10</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">20</text><line x1="75.000%" x2="75.000%" y2="100%"/><text x="75.000%" y="100%" dy="1.4em">30</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">40 s</text></svg>
         </div>
       </div><!-- /drawn -->
     <table>
@@ -191,7 +191,7 @@
         <tr><th>DNG, 5&nbsp;ms added per open</th><td>22.7</td><td>30.1</td><td>23.5</td></tr>
       </tbody>
     </table>
-    <figcaption>The same runs, until Add was finished. One run per cell here too, so the 0.4&nbsp;s between before and fixed may be nothing.</figcaption>
+    <figcaption>The same runs, until Add was finished. One run per cell here too, so the 0.4 and 0.8&nbsp;s between before and fixed may be nothing.</figcaption>
   </figure>
 
   <h2 id="which-file-do-we-open-first">Which file do we open first?</h2>

@@ -180,7 +180,7 @@ jobs:
     needs: [site, package]
     if: contains(fromJSON(needs.site.outputs.jobs), 'install-15')
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:

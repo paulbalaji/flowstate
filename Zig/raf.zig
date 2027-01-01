@@ -1,6 +1,7 @@
 //! The RAF directory and TIFF strip use different
 //! byte orders and offset origins. No camera name participates in either.
 const std = @import("std");
+const wrap = @import("sample.zig").wrap;
 const tiff = @import("dng_warp.zig");
 const Rotation = @import("raw_rotation.zig").Rotation;
 const xtrans = @import("xtrans.zig");
@@ -121,7 +122,8 @@ pub const Sensor = struct {
         defer pages.discard(alloc, source);
         const out = try pages.buffer(alloc, xtrans.Pixel, w * h);
         errdefer pages.discard(alloc, out);
-        try @import("warp_probe.zig").cameraCrop(alloc, source, out, w, .{
+        try @import("warp_probe.zig").cameraCrop(alloc, wrap(source), wrap(out), w, .{
+            .scale = .{},
             .width = outer.width,
             .height = outer.height,
             .stride = outer.width,

@@ -49,7 +49,7 @@
             <li><a href="#how-much-damage-can-one-byte-do">How much damage can one byte do?</a></li>
             <li><a href="#we-already-had-a-check-for-the-red-photo">We already had a check for the red photo</a></li>
             <li><a href="#did-the-stream-end-where-it-should">Did the stream end where it should?</a></li>
-            <li><a href="#how-did-we-add-half-a-file">How did we add half a file?</a></li>
+            <li><a href="#how-did-add-accept-half-a-file">How did Add accept half a file?</a></li>
             <li><a href="#would-we-still-open-a-good-file">Would we still open a good file?</a></li>
             <li><a href="#which-changes-still-get-through">Which changes still get through?</a></li>
           </ol>
@@ -129,6 +129,8 @@
     const canvas = document.createElement('canvas')
     canvas.width = W; canvas.height = H
     canvas.setAttribute('role', 'img')
+    say.id = 'tear-say'
+    canvas.setAttribute('aria-describedby', say.id)
     figure.querySelector('img').replaceWith(canvas)
     const draw = () => {
       const delta = Number(slider.value) - FIRST - LEN, v = verdict(delta)
@@ -189,7 +191,7 @@
 </span><span class="l"><mark><span class="k">if</span> (<wbr>gains[<span class="n"><wbr>1</span>] &lt; <span class="n">512</span> <span class="k">or</span> gains[<span class="n"><wbr>1</span>] &gt; <span class="n">2048</span>) <span class="k">return</span> <span class="k">error</span><wbr>.InvalidNeutral;</mark>
 </span><span class="l"><mark><span class="k">if</span> ((<wbr>offset <b>!=</b> <span class="n">25</span> <span class="k">and</span> gains[<span class="n"><wbr>1</span>] <b>!=</b> gains[<span class="n"><wbr>2</span>]) <span class="k">or</span> <b><span class="f">@max</span>(gains[<span class="n">0</span>],</b> gains[<span class="n"><wbr>1</span>], gains[<span class="n"><wbr>2</span>], gains[<span class="n"><wbr>3</span>]) &gt; <span class="n">16383</span>) <span class="k">return</span> <span class="k">error</span><wbr>.InvalidNeutral;</mark>
 </span><span class="l"><span class="k">return</span> balance(colour, offset);</span></code></pre>
-<figcaption>In the 5D Mark IV layout the first green must be between 512 and 2,048, the two greens must agree and no gain can exceed 14 bits.</figcaption>
+<figcaption>The shared reader after we removed the one for the 5D Mark IV. In the 5D Mark IV layout the first green must be between 512 and 2,048, the two greens must agree and no gain can exceed 14 bits.</figcaption>
 </figure>
 <p>A plausible gain can still be wrong. Change red from 2,000 to 2,600, for example, and the photo gets a tint without tripping the check.</p>
 <h2 id="did-the-stream-end-where-it-should">Did the stream end where it should?</h2>
@@ -202,11 +204,11 @@
 <figcaption>After the last value, less than one byte may remain, and what remains has to be zero.</figcaption>
 </figure>
 <p>The readers for lossless JPEG, which CR2s and many DNGs use, end with the same kind of call. The sizes are checked the other way round as well: a table of offsets has to have exactly as many entries as the picture has blocks.</p>
-<h2 id="how-did-we-add-half-a-file">How did we add half a file?</h2>
+<h2 id="how-did-add-accept-half-a-file">How did Add accept half a file?</h2>
 <p>We cut a Leica Q3 DNG and a Ricoh GR III DNG in half. In another copy of each we marked all four sites in the sensor’s colour pattern blue. They passed the check that Add used to count a photo as imported. The full reader refused them. We didn’t record links to those two originals.</p>
 <p>The embedded preview is what makes Add quick. We’d assumed an intact preview meant the original was intact too. Since <a href="https://github.com/paulbalaji/flowstate/commit/ef48cc939582ec300ce0bd7353f03a5d328f774f">0.11.0</a>, when Add can use an embedded preview for these cameras, it runs the same header checks as Develop on the bytes it already has. We check the sensor layout and data ranges and stop before decompressing the RAW pixels.</p>
 <h2 id="would-we-still-open-a-good-file">Would we still open a good file?</h2>
-<p>The checks of that round were stricter than the files, and the next review turned that against us. It removed one field from seven healthy 5D Mark IV files, the model number in Canon’s notes. The camera’s name was still there. Seven of seven were called damaged. Three EOS R6 Mark III files were flagged the same way after the review moved either of two directories from byte 8 to byte 12, with every field unchanged. The extra 5D files came from <a href="https://www.photographyblog.com/reviews/canon_eos_5d_mark_iv_review">Photography Blog</a> and <a href="https://froknowsphoto.com/canon-5d-mark-iv-real-world-review/">FroKnowsPhoto</a>, the R6 files from <a href="https://www.photographyblog.com/reviews/canon_eos_r6_mark_iii_review">Photography Blog</a> and <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Lightcraft’s CC0 samples</a>.</p>
+<p>That round of checks refused things a healthy file may do, and the next review turned that against us. It removed one field from seven healthy 5D Mark IV files, the model number in Canon’s notes. The camera’s name was still there. Seven of seven were called damaged. Three EOS R6 Mark III files were flagged the same way after the review moved either of two directories from byte 8 to byte 12, with every field unchanged. The extra 5D files came from <a href="https://www.photographyblog.com/reviews/canon_eos_5d_mark_iv_review">Photography Blog</a> and <a href="https://froknowsphoto.com/canon-5d-mark-iv-real-world-review/">FroKnowsPhoto</a>, the R6 files from <a href="https://www.photographyblog.com/reviews/canon_eos_r6_mark_iii_review">Photography Blog</a> and <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Lightcraft’s CC0 samples</a>.</p>
 <p>We already had a function for optional fields. Just as with the white balance check, this path never reached it. A plain <code>try</code> on the model number treated a missing field as an error.</p>
 <figure class="code" data-file="Zig/dng_warp.zig" data-lines="143-150" data-commit="ea564944607805bdc9dd7d90f3a3d5458ba8a0c7">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/ea564944607805bdc9dd7d90f3a3d5458ba8a0c7/Zig/dng_warp.zig#L143-L150">Zig/dng_warp.zig</a> <span>Lines 143 to 150</span></p><!-- /drawn -->
