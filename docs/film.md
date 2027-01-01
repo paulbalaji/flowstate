@@ -22,4 +22,6 @@ Film Grain scales the stock’s own texture. It and the Grain panel use independ
 
 ## Finished pictures
 
-JPEG, HEIC and TIFF have already been rendered. Their tables use evenly spaced ProPhoto codes. Each point goes back through the same inverse of Colour used for double exposures before it reaches the negative. This happens when building the table, so the preview and export read the same four corners per pixel. Along the zero-green edge, the table extends the blue of Display P3 to avoid interpolating against an impossible bright blue in the shadows. Clipped highlights cannot recover light the file never recorded.
+JPEG, HEIC and TIFF have already been rendered. Their tables use evenly spaced ProPhoto codes. Each point normally goes back through the same inverse of Colour used for double exposures. In saturated blues, reversing the hue correction can print a violet band across a smooth sky. Here the film gradually switches to reversing tone on each channel and reduces excess red as blue approaches violet.
+
+This happens when building the table, so the preview and export read the same four corners per pixel. Along the zero-green edge, the table extends the blue of Display P3 to avoid interpolating against an impossible bright blue in the shadows. Clipped highlights cannot recover light the file never recorded.
