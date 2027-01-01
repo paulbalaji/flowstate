@@ -90,6 +90,17 @@ extension Checks {
             _ = try await draw(after, held: false)
             try expect(await viewer.paintedMaskOwner == nil, "Fit coverage is dropped after " + name)
         }
+        viewer.trackBrushDrag(exposed.digest)
+        _ = try await draw(exposed)
+        try expect(await viewer.paintedMaskOwner != nil, "Fit coverage is ready before export")
+        let destination = folder.appending(path: "Paint export")
+        try file.createDirectory(at: destination, withIntermediateDirectories: true)
+        var options = ExportOptions()
+        options.format = .tiff
+        let batch = try await viewer.prepareExport([exposed], project: [exposed], folder: destination, options: options)
+        let reports = try await viewer.export(batch)
+        let released = await viewer.paintedMaskOwner == nil
+        try expect(reports.first?.written.count == 1 && released, "TIFF export drops the Fit working picture")
     }
 
     @MainActor private static func paintedRAWSlider(_ folder: URL) async throws {

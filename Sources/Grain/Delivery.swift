@@ -1372,8 +1372,11 @@ extension Imaging {
     private nonisolated func exportFiles(_ batch: DeliveryBatch, journal: Project.Journal?,
                                          progress: @MainActor @Sendable (Int, [Photo.ID], DeliveryReport) async -> Void) async throws -> [DeliveryReport] {
         let options = batch.options
-        if memory < 16 << 30, options.format != .raw {
-            await releaseNativeSamples()
+        if options.format != .raw {
+            // The visible frame owns its texture. Return the drag's working
+            // picture before reserving the full-size export.
+            await releasePaintedFit()
+            if memory < 16 << 30 { await releaseNativeSamples() }
         }
         let parent = batch.parent.reconnected(at: batch.location)
         let hold = parent.hold()

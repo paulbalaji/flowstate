@@ -153,6 +153,11 @@ package actor Imaging {
         context.clearCaches()
     }
 
+    func releasePaintedFit() {
+        if livePicture?.paintedMaskOwner != nil { livePicture = nil }
+        paintedRAW = nil
+    }
+
     package func trimCaches(keeping photo: Photo?) async {
         stopBrushDrag()
         livePicture?.discardPaintedMask()
