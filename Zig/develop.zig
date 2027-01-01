@@ -171,7 +171,7 @@ pub fn applyRange(picture: *Picture, settings: Settings, scratch: Allocator, cac
 
     if (settings.masks) |set| {
         if (@backingInt(first) <= @backingInt(restart.Stage.vertical)) {
-            try set.prepare(picture.width, picture.height, null);
+            try set.prepare(picture.width, picture.height);
             picture.local = set.frame;
         }
     }

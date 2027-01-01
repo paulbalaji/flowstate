@@ -221,7 +221,7 @@ pub export fn sg_masks_overlay(ptr: ?*m.Set, index: usize, view: ?*const View, p
     const layer = if (set.frame.width == v.width and set.frame.height == v.height and set.masks[index].active())
         &set.frame.layers[index]
     else blk: {
-        single.prepare(v.width, v.height, null) catch return 4;
+        single.prepare(v.width, v.height) catch return 4;
         break :blk &single.frame.layers[0];
     };
     const job = Overlay{ .map = map, .layer = layer, .pixels = data[0..count] };

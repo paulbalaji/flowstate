@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Projects move to rendering version 10. **After update** lists every RAW except RAF, because a project can’t tell which photos have clipped highlights. Your adjustments stay the same.
 - **Copy** finishes sooner because RAWs start with their camera preview. On a 48 GB Mac, 100 RAWs took about 6 seconds instead of 12. flowstate then reads the RAWs themselves, so the last full preview arrives later, after about 22 seconds instead of 12. With the memory limit of a 16 GB Mac it was 32 seconds instead of 18. You can rate, edit, export or import again in the meantime. If you quit, open another project or disconnect the drive, reading goes on when you’re back. If a RAW can’t be read, the report names it, its thumbnail keeps a warning and the photo keeps its rating.
 - Develop opens a RAW sooner when it has no saved preview. It checks the original while preparing the photo.
+- On a RAW with a gradient mask, **Texture** at 100% draws 2.1x faster as you drag it, or 1.2x faster with sharpening on.
+- Dragging **Vignette** on a RAW with a gradient mask, Texture, Clarity, Dehaze, noise reduction and Glow draws 3.7x to 4.3x faster.
 
 ### Fixed
 

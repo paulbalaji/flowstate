@@ -36,4 +36,5 @@ test {
     _ = @import("raf_stripes.zig");
     _ = @import("xtrans.zig");
     _ = @import("sample_readers.zig");
+    _ = @import("stale.zig");
 }

@@ -30,10 +30,8 @@ int32_t sg_masks_read(const uint8_t *bytes, size_t len, struct sg_masks **out);
 const uint8_t *sg_masks_json(struct sg_masks *set, size_t *len); // borrowed
 void sg_masks_release(struct sg_masks *set);
 
-// Optional warm-up. Reuse the previous snapshot's unchanged weights.
-// width and height are the uncropped upright input, in pixels.
-int32_t sg_masks_prepare(struct sg_masks *set, const struct sg_masks *previous,
-                         size_t width, size_t height);
+// Optional warm-up. width and height are the uncropped upright input, in pixels.
+int32_t sg_masks_prepare(struct sg_masks *set, size_t width, size_t height);
 
 typedef struct {
     uint32_t style; // 0 diffusion, 1 bloom, 2 halation, 3 motion, 4 streak

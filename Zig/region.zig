@@ -11,7 +11,7 @@ const preview = @import("preview.zig");
 const noise = @import("noise.zig");
 const allocator = std.heap.page_allocator;
 const Pixel = [4]u16;
-const Size = [2]usize;
+pub const Size = [2]usize;
 
 pub const Rect = extern struct {
     x: usize = 0,
@@ -108,7 +108,7 @@ pub const Rect = extern struct {
 // Keep at most one developed original. No borrowed settings, curve
 // points or camera pointers survive a call. Keep the whole-photo noise
 // estimate too, since the next section may lie far from the sample grid.
-const Scene = extern struct {
+pub const Scene = extern struct {
     pixels: ?[*]f32 = null,
     rect: Rect = .{ .width = 0, .height = 0 },
     floor: f32 = 0,
@@ -555,7 +555,7 @@ const Native = struct {
         try n.saved.remember(s);
     }
 
-    fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, target: ?*anyopaque) ![*]const Pixel {
+    pub fn drawLive(n: *Native, edits: raw.Settings, fit: ?*preview.Preview, target: ?*anyopaque) ![*]const Pixel {
         const s = (edits.develop orelse return error.Invalidated).*;
         if (s.grain != 0) return error.Invalidated;
         if (!n.matches(edits, s)) return error.Invalidated;

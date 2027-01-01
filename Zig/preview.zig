@@ -135,6 +135,9 @@ const Plan = struct {
     passes: [224]Pass = undefined,
     count: usize = 0,
 
+    // Slot 6 can still hold the horizontal Texture means of slot 4.
+    // The radius is fixed by the preview size. Amount only enters down.
+    texture_rows: bool = false,
     dirty: ?Region = null,
     reuse: ?*Region = null,
 
@@ -455,12 +458,14 @@ const Plan = struct {
             }
         }
         self.sizes[6] = @max(self.sizes[6], w * h * stride);
+        const reuse_rows = self.texture_rows and kind == 0 and self.dirty == null;
+        self.texture_rows = false;
         if (kind == 3) {
             self.add("soften", 0, w, h, .{ src, 6, 0, 0 }, data);
             self.add("soften", 1, w, h, .{ 6, dst, 0, 0 }, data);
             return;
         }
-        self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, noise }, data);
+        if (!reuse_rows) self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, noise }, data);
         self.add("down", mode, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
         if (self.dirty) |rgn| {
             // Running sums restart every eight pixels. Include the rest
@@ -607,6 +612,9 @@ const Plan = struct {
         const stages = Stages.init(s, &self.masks, false, 0);
         if (stages.has(.texture)) {
             self.window(src, w, h, 0, @import("texture.zig").radius * scale, @import("texture.zig").strength(s.texture), 0, 0);
+            // Only the preview owns a stable colour plane. Export reuses
+            // the same plan and slot numbers for different strips.
+            self.texture_rows = src == 4 and self.section == null and self.dirty == null;
             src = next(src);
         }
         src = self.surrounds(src, w, h, s, stages, null, .output);
@@ -641,6 +649,7 @@ const Plan = struct {
             self.sizes[6] = @max(self.sizes[6], w * h * 12);
             const radius: u32 = @intFromFloat(@ceil(2 * data.parameters.spacing));
             if (self.dirty) |r| self.dirty = r.grow(radius);
+            self.texture_rows = false;
             self.add("sharpenRows", 0, w, h, .{ src, 6, 0, 0 }, data);
             if (self.dirty) |r| self.passes[self.count - 1].limit(r.grow(radius), 1, 1);
             self.add("sharpenColumns", 0, w, h, .{ src, 6, dst, 0 }, data);
@@ -962,7 +971,7 @@ const Colour = extern struct {
     sensor: [3]i32 = @splat(0),
 };
 
-const Source = extern struct {
+pub const Source = extern struct {
     frame: ?*const raw.Prepared = null,
     matrix: ?*const gamut.Matrix = null,
 };
@@ -984,6 +993,7 @@ pub const Preview = struct {
     rgb_profile: ?[2]f32 = null,
     grain_key: ?FieldKey = null,
     spatial_slot: u32 = 4,
+    texture_rows: bool = false,
     lent: ?GlowMix = null,
     edits: restart.Cache = .{},
     // Only for a section of the original: the part of the edited photo on
@@ -1387,9 +1397,10 @@ pub const Preview = struct {
             plan.masks.list.items[0].origin = .{ @intCast(self.source.x), @intCast(self.source.y) };
         const bytes = plan.masks.bytes();
         if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, seconds, target)) return error.Metal;
+        self.texture_rows = plan.texture_rows;
     }
 
-    fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque, reuse: ?*Region) !void {
+    pub fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque, reuse: ?*Region) !void {
         if (!(@abs(options.exposure_ev) <= 5)) return error.InvalidAmount;
         var s = if (options.develop) |settings| settings.* else d.Settings{};
         if (options.monochrome) s.black_and_white = true;
@@ -1426,7 +1437,9 @@ pub const Preview = struct {
             return;
         }
         plan.sizes[4] = w * h * 12;
-        if (@backingInt(first) < @backingInt(restart.Stage.texture)) try self.colour(&plan, options, s, 4, false);
+        if (@backingInt(first) < @backingInt(restart.Stage.texture)) {
+            try self.colour(&plan, options, s, 4, false);
+        } else plan.texture_rows = self.texture_rows;
         if (@backingInt(first) < @backingInt(restart.Stage.distortion)) self.spatial_slot = try plan.spatial(w, h, self.edge, s);
         try self.finish(&plan, s, self.spatial_slot, first);
         try self.submit(&plan, seconds, target);
@@ -1472,7 +1485,7 @@ pub const Preview = struct {
         if (!loaded or s.glow.on() or @backingInt(first) < @backingInt(restart.Stage.texture)) {
             try self.borrow(options, s, canvas);
             try self.colour(&plan, options, s, 4, false);
-        }
+        } else plan.texture_rows = self.texture_rows;
         var input = lens(&plan, s, try plan.spatial(self.width, self.height, self.edge, s), self.source, canvas, false);
         if (moved) {
             project(&plan, g, canvas, self.source, target_rect, input);
