@@ -63,6 +63,7 @@
       <h2 id="while-title">While Copy runs</h2>
       <div>
         <p>Rate or edit the first photo while Copy continues. Grid shows each shot once flowstate has checked its files, in both folders if you chose two. Leave the card connected until Copy finishes.</p>
+        <p>From 0.16.0, a RAW can show its camera preview first. Copy finishes sooner and you can export straight away, but the last full preview arrives later. If you quit or disconnect the drive before then, flowstate goes on when you’re back. If a RAW can’t be read, click the warning in the status line for its name.</p>
         <p>If you stop a copy, the report lists the checked files that aren’t in the project yet. Run Copy again to add them. If you choose the same folder, flowstate skips identical copies.</p>
       </div>
     </section>
@@ -85,7 +86,7 @@
         <li><strong>In order</strong> While Add runs, earlier shots can appear at the end of Grid. Choose Capture time again to sort them.</li>
         <li><strong>A lost drive</strong> If a drive disconnects during Add, flowstate tries the missing photos again when it’s back.</li>
         <li><strong>Lossless JPEGs</strong> Some cameras and apps save JPEGs with lossless coding. They open too.</li>
-        <li><strong>Several at once</strong> After the first two photos, Copy can open several RAWs at once on the internal drive, with or without JPEGs: two with 16&nbsp;GB of memory, up to three with 24&nbsp;GB and up to four with 36&nbsp;GB or more. If a file over 128&nbsp;MiB is waiting to open, flowstate opens that batch one at a time.</li>
+        <li><strong>Several at once</strong> After the first two photos, Copy can open several RAWs at once on the internal drive, with or without JPEGs: two with 16&nbsp;GB of memory, up to three with 24&nbsp;GB and up to four with 36&nbsp;GB or more. If a file over 128&nbsp;MiB is waiting to open, flowstate opens that batch one at a time. From 0.16.0, this is for JPEGs and camera previews. The full RAWs follow after Copy, one at a time or two with 24&nbsp;GB or more.</li>
         <li><strong>New photos</strong> Tick <strong>Track this folder</strong> when you add a folder. For a card or USB stick, use File → Track Folder… New photos wait for your review.</li>
       </ul>
     </section>
@@ -94,8 +95,9 @@
       <div>
         <h2 id="already-title">What you already have</h2>
         <p>Photos flowstate recognises in the project normally start without a tick. Choose <strong>Second copy…</strong> and flowstate ticks them to add any missing copies. A stack below the picture marks them. A pair stays ticked if either file is missing.</p>
+        <p>From 0.16.0, photos on a drive that isn’t connected are marked Offline and start without a tick too, also with a second copy. If the drive is away and the camera leaves out its serial number, flowstate reads the whole file first. If it isn’t the photo from the project, it stays ticked. So does a photo with an XMP file on the card.</p>
         <p>To copy them to a new folder as well, tick them or click <strong>Select them</strong>.</p>
-        <p>A photo stays ticked if its drive is away, its original has changed or flowstate hasn’t checked it yet. It also stays ticked if an XMP file on the card has no matching copy beside the original. A TIFF or PNG from a card always starts with a tick, because an edited one can look the same from the outside.</p>
+        <p>A photo stays ticked if its original has changed or flowstate hasn’t checked it yet, and before 0.16.0 if its drive is away. It also stays ticked if an XMP file on the card has no matching copy beside the original. A TIFF or PNG from a card always starts with a tick, because an edited one can look the same from the outside.</p>
         <p>If an original goes missing, choose Copy and select its old folder to restore it from the card. Your edits stay with the photo.</p>
       </div>
       <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/import-ticks-tall.avif"><source type="image/avif" srcset="/photos/import-ticks.avif"><img src="/photos/import-ticks.jpg" loading="lazy" width="1600" height="510" alt="Photos in Import. The new ones are ticked. The others are dimmed, with a stack beside the words In Glacier"></picture>

@@ -84,7 +84,7 @@ extension Checks {
             let retry = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: [])
             guard let item = try await retry.transfer(photo.url, flush: roundTime) else { throw Failure("Skipped retry") }
             try roundFile(copy)
-            guard let recovered = try await retry.open(item, publish: { _ in true }) else { throw Failure("Retry did not publish the recovered copy") }
+            guard let recovered = try await retry.open(item, publish: { _, _ in true }) else { throw Failure("Retry did not publish the recovered copy") }
             try roundFile(copy)
             let failures = await retry.recheck()
             try expect(try recovered.url == copy && recovered.digest == photo.digest && failures.isEmpty &&

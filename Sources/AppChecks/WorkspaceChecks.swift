@@ -188,6 +188,9 @@ private let longerChecks = [
         }
         check("Stop, drive loss and swapped copies agree with the saved photos") { try checkCopyInterruptions(root); return true }
         check("Copy keeps a rating across card removal and retry") { try checkEarlyCopy(root) }
+        check("Copied RAWs are still read after their drive was away") { try checkUnreadCopies(root, .drive) }
+        check("Copied RAWs are still read after another project was open") { try checkUnreadCopies(root, .project) }
+        check("Copied RAWs are still read after Quit") { try checkUnreadCopies(root, .quit) }
         check("Stop in the middle of a copy says what it leaves, and the next one uses it") {
             try checkStoppedCopy(root)
             return true
@@ -3845,7 +3848,7 @@ private struct LateField: View {
     }
     lib.ingest(more + [card.appending(path: "gone.jpg")], destination: shoot, subfolder: "Cy", photographer: "Cy")
     try waitFor("The copy with a failure did not finish") { lib.job == nil }
-    guard log.texts.contains(where: { $0.hasSuffix("Finished copying, 1 photo failed") }) else { throw Failure("Opening hides a failed copy: \(log.texts.sorted().suffix(4)), \(lib.status)") }
+    guard log.texts.contains(where: { $0.hasSuffix("Transfers finished, 1 photo failed") }) else { throw Failure("Opening hides a failed copy: \(log.texts.sorted().suffix(4)), \(lib.status)") }
     lib.error = nil
 
     // Once copying has finished, the import goes on without the card.
@@ -3858,7 +3861,7 @@ private struct LateField: View {
     // This card is on the same drive as the folder, which Import would refuse at the start.
     try waitFor("The copy did not start") { other.status.hasPrefix("Copying") }
     other.importCards = [card]
-    try waitFor("Import does not say that it has finished copying: \(other.status)") { other.status.hasSuffix("Finished copying") }
+    try waitFor("Import does not say that the transfers have finished: \(other.status)") { other.status.hasSuffix("Transfers finished") }
     let opened = other.photos.count
     try manager.moveItem(at: card, to: base.appending(path: "Card gone"))
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: card])
@@ -3886,8 +3889,11 @@ private struct LateField: View {
     guard let source = try CGImageSourceCreateWithData(workspaceJPEG() as CFData, nil),
           let target = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { throw Failure("No photo") }
     let date = String(format: "2026:01:12 09:%02d:%02d", n / 60, n % 60)
+    var camera = [CFString: Any]()
+    if serial != nil { camera[kCGImagePropertyTIFFModel] = "Test Camera" }
     CGImageDestinationAddImageFromSource(target, source, 0, [
-        kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date].merging(serial.map { [kCGImagePropertyExifBodySerialNumber: $0] } ?? [:]) { $1 }
+        kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date].merging(serial.map { [kCGImagePropertyExifBodySerialNumber: $0] } ?? [:]) { $1 },
+        kCGImagePropertyTIFFDictionary: camera
     ] as CFDictionary)
     guard CGImageDestinationFinalize(target) else { throw Failure("No photo") }
     if xmp { try Data(url.lastPathComponent.utf8).write(to: url.deletingPathExtension().appendingPathExtension("xmp")) }
@@ -3953,12 +3959,12 @@ private struct LateField: View {
         throw Failure("DROP 1 was copied again: \(try names(drop2)), \(lib.status)")
     }
 
-    // The drive with DROP 1 goes away and comes back.
+    // The folder DROP 1 goes away and comes back. Its drive stays, so its photos count as lost.
     let away = base.appending(path: "Away")
     try manager.moveItem(at: drop1, to: away)
     try stage.open(card, "Import 2 photos")
     guard spoken.texts.contains("2 photos are already in DROP 2"), spoken.isSelected(pair), !spoken.isSelected("6.jpg") else {
-        throw Failure("Import trusts a drive that is away: \(spoken.texts)")
+        throw Failure("Import trusts a folder that is gone: \(spoken.texts)")
     }
     try stage.click("Library")
     try manager.moveItem(at: away, to: drop1)
@@ -4215,7 +4221,7 @@ private enum SecondDrive: String, CaseIterable {
         return url
     }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
-    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, submit: Bool = false) throws {
+    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, upTo: URL? = nil, submit: Bool = false) throws {
         try stage.open(source.deletingLastPathComponent(), "Import " + PhotoCount(files: new, pairs: 0).short)
         try stage.click("Copy")
         lib.importDraft?.testDrives = [source, main, spare]
@@ -4231,7 +4237,7 @@ private enum SecondDrive: String, CaseIterable {
         @MainActor func matches(_ folder: URL, _ count: Int) -> Bool {
             guard let text = line(folder) else { return false }
             let number = PhotoCount(files: count, pairs: 0).short + ", "
-            return text.contains("\n" + number)
+            return text.contains("\n" + (folder == upTo ? "Up to " : "") + number)
         }
         guard matches(first, a), matches(second, b) else {
             throw Failure("Expected \(a) and \(b) copies, got \(line(first) ?? "none") and \(line(second) ?? "none")")
@@ -4251,7 +4257,7 @@ private enum SecondDrive: String, CaseIterable {
     switch situation {
     case .gaps:
         let shots = try folder(base, "Card 2/DCIM")
-        let old = try (1...5).map { try cardPhoto(shots.appending(path: "s\($0).jpg"), 200 + $0, xmp: $0 == 1) }
+        let old = try (1...5).map { try cardPhoto(shots.appending(path: "s\($0).jpg"), 200 + $0, xmp: $0 == 1, serial: "7") }
         let family: Set = ["s1.jpg", "s1.xmp", "s2.jpg", "s3.jpg", "s4.jpg", "s5.jpg"]
 
         /// As Import does it, with what it lists and ticks.
@@ -4309,7 +4315,7 @@ private enum SecondDrive: String, CaseIterable {
               repaired.contains("XMP"), !repaired.contains("nothing new") else { throw Failure("Missing XMP: \(repaired)") }
 
         // Two more on the card, and one second copy was lost.
-        for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i) }
+        for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i, serial: "7") }
         try manager.removeItem(at: spare4.appending(path: "s2.jpg"))
         // Two new photos for the first drive, and the lost copy as well for the second.
         try estimates(shots, selected: 7, new: 2, first: drop4, 2, second: spare4, 3)
@@ -4332,6 +4338,9 @@ private enum SecondDrive: String, CaseIterable {
         guard try names(main6) == ["t1.jpg", "t1.xmp"], try names(spare6).isEmpty else {
             throw Failure("One drive has both copies: \(try names(main6)), \(try names(spare6))")
         }
+
+        // Without a serial number, the listing has compared the project's original. Nobody has compared the other copy yet.
+        try estimates(shots5, selected: 1, new: 0, first: main6, 1, second: spare6, 0, upTo: main6)
 
         // One format of a shot is on each drive. Each file has to end up on both.
         let shots7 = try folder(base, "Card 4/DCIM"), jpeg = try cardPhoto(shots7.appending(path: "u1.jpg"), 400), png = shots7.appending(path: "u1.png")
@@ -4390,11 +4399,12 @@ private enum SecondDrive: String, CaseIterable {
         guard lib.error == nil else { throw Failure("Copy: \(lib.error ?? "")") }
     }
     /// What Import leaves without a tick when the card comes back.
-    func unticked(_ files: [URL]? = nil, secondCopy: Bool = false) throws -> [String] {
+    func unticked(_ files: [URL]? = nil, secondCopy: Bool = false, then click: (ImportSelection) -> Void = { _ in }) throws -> [String] {
         let grid = ImportSelection()
         grid.secondCopy = secondCopy
         grid.scan(files ?? few, folderCount: 1, in: lib)
         try waitFor("The scan did not finish") { !grid.scanning }
+        click(grid)
         return grid.files.filter { !grid.isSelected($0) }.map(\.lastPathComponent)
     }
     func expect(_ names: [String], _ what: String, secondCopy: Bool = false) throws {
@@ -4407,6 +4417,24 @@ private enum SecondDrive: String, CaseIterable {
     func note(_ work: () throws -> Void) { do { try work() } catch { wrong.append(error.localizedDescription) } }
     note { try expect(["a.jpg", "b.jpg", "c.jpg"], "All copied") }
     note { try expect([], "A second copy that nobody has checked", secondCopy: true) }
+    // The drive stays at home. The card still has yesterday's photos, and a second copy doesn't bring them back either.
+    // Only c still has an XMP file on the card, and nobody can look for that beside its original.
+    let home = shoot.appending(path: "Home"), sidecars = ["a.xmp", "b.xmp"].map { (card.appending(path: $0), base.appending(path: $0)) }
+    try manager.moveItem(at: out, to: home)
+    for (file, aside) in sidecars { try manager.moveItem(at: file, to: aside) }
+    for second in [false, true] {
+        note { try CardImport.$testDrives.withValue([out]) { try expect(["a.jpg", "b.jpg"], "The drive is away", secondCopy: second) } }
+    }
+    note {
+        let names = try CardImport.$testDrives.withValue([out]) { try unticked { $0.selectKnown(true); $0.secondCopy = true } }
+        guard names.isEmpty else { throw Failure("Choosing a second copy takes away ticks made by hand: \(names)") }
+    }
+    note { try expect([], "The folder is gone from a connected drive") }
+    try manager.moveItem(at: home, to: out)
+    for (file, aside) in sidecars { try manager.moveItem(at: aside, to: file) }
+    // Import trusts them again once the monitor has checked them.
+    lib.monitor?.request()
+    try waitFor("The originals were not checked") { !lib.checkingOriginals }
 
     try manager.removeItem(at: out.appending(path: "a.xmp"))
     note { try expect(["b.jpg", "c.jpg"], "An XMP file is missing") }

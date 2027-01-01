@@ -10,10 +10,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Lamps, sunsets and bright skies keep their colour in RAW photos where one or two of the sensor’s three colours were clipped. Before, those areas turned grey or pink, most visibly with a lower **Exposure** or **Highlights**. Where all three are clipped, the photo stays white at **As Shot**. Another white balance tints it like the area around it.
 - Projects move to rendering version 10. **After update** lists every RAW except RAF, because a project can’t tell which photos have clipped highlights. Your adjustments stay the same.
+- **Copy** finishes sooner because RAWs start with their camera preview. On a 48 GB Mac, 100 RAWs took about 6 seconds instead of 12. flowstate then reads the RAWs themselves, so the last full preview arrives later, after about 22 seconds instead of 12. With the memory limit of a 16 GB Mac it was 32 seconds instead of 18. You can rate, edit, export or import again in the meantime. If you quit, open another project or disconnect the drive, reading goes on when you’re back. If a RAW can’t be read, the report names it, its thumbnail keeps a warning and the photo keeps its rating.
+- Develop opens a RAW sooner when it has no saved preview. It checks the original while preparing the photo.
 
 ### Fixed
 
 - Blown lamps, skies and windows no longer turn pink in photos from many Canon EOS cameras at certain ISOs, such as ISO 2,500 on the 5D Mark IV or ISO 100 on the 760D.
+- When yesterday’s photos are still on the card but their drive isn’t connected, **Import** marks them **Offline** and leaves them unticked. Before, copying the card again added them to the project a second time. If the drive is away and the camera leaves out its serial number, Import reads the whole file first, so another photo with the same name and time keeps its tick. So does a photo with an XMP file on the card.
+- Copying a card again no longer adds a second entry for a RAW or JPEG that the project already has on a connected drive, even if the other file of the pair has changed or is missing there.
+- **Import** says **Up to** when it can’t tell how many photos it will copy, for example because the camera leaves out its serial number or an original in the project has changed. Before, it could leave such a photo out of the estimate and copy it anyway. Every number stays an estimate until **Copy** has compared the files.
 
 ## [0.15.0] - 2026-12-31
 

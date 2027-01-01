@@ -78,22 +78,42 @@ package struct PhotoBudget {
 
     private var nextStart: DispatchTime?
 
-    // A held slider or brush can go quiet between draws. A second
-    // reader must wait a full second after the last edit or release.
+    // A held slider or brush can go quiet between draws. Its last picture and its release are edits.
+    // Copied RAWs wait for those alone, because each one that’s read redraws the window. A second
+    // reader waits for every picture.
     private var editing = Set<ObjectIdentifier>()
-    private var idleAfter = DispatchTime.now()
+    private var lastEdit = DispatchTime(uptimeNanoseconds: 1), lastDraw = DispatchTime(uptimeNanoseconds: 1)
 
     package static func drag(_ viewer: Imaging, held: Bool) {
         shared.withLock {
             let id = ObjectIdentifier(viewer)
             if held { $0.editing.insert(id) }
-            else if $0.editing.remove(id) != nil { $0.idleAfter = .now() + .seconds(1) }
+            else if $0.editing.remove(id) != nil { $0.lastEdit = .now() }
         }
     }
 
-    package static var idle: Bool {
-        shared.withLock { $0.editing.isEmpty && $0.screens.isEmpty && $0.idleAfter <= .now() }
+    /// Nobody has edited for that long.
+    private func quiet(for pause: DispatchTimeInterval) -> Bool { editing.isEmpty && lastEdit + pause <= .now() }
+
+    /// Give way to somebody who edits, until `pause` after the last change. After `limit` it’s this work’s turn anyway,
+    /// also if the end of a drag got lost.
+    package static func giveWay(for pause: DispatchTimeInterval, atMost limit: DispatchTimeInterval) async {
+        let latest = DispatchTime.now() + limit
+        while shared.withLock({ !$0.quiet(for: pause) }), .now() < latest, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
     }
+
+    /// A new row redraws the window. While a slider is held, and until the picture after it is there,
+    /// only one gets through each second.
+    package static func rowDuringEdit() async { await giveWay(for: .milliseconds(200), atMost: .seconds(1)) }
+
+    /// Reading a copied RAW, which nobody waits for. Even one start a second can be felt in a drag.
+    package static func afterEdits() async { await giveWay(for: .seconds(1), atMost: .seconds(10)) }
+
+    /// Nobody edits or waits for a photo.
+    package static var unedited: Bool { shared.withLock { $0.screens.isEmpty && $0.quiet(for: .seconds(1)) } }
+
+    /// Nothing has been drawn for a second either.
+    package static var idle: Bool { unedited && shared.withLock { $0.lastDraw + .seconds(1) <= .now() } }
 
     @TaskLocal static var spare = false
 
@@ -114,8 +134,8 @@ package struct PhotoBudget {
         // from Export) needs its turn, but no gap for another pointer sample.
         let until = interactive ? DispatchTime.now() + .milliseconds(200) : nil
         shared.withLock {
-            if let until { $0.pause = (viewer, until) }
-            $0.idleAfter = .now() + .seconds(1)
+            $0.lastDraw = .now()
+            if let until { ($0.pause, $0.lastEdit) = ((viewer, until), $0.lastDraw) }
         }
         guard let until else { return }
         DispatchQueue.global().asyncAfter(deadline: until) {

@@ -72,9 +72,12 @@ package final class EngineFrame: @unchecked Sendable {
         (handle, width, height, asShot) = (frame, dimensions[0], dimensions[1], settings)
     }
 
-    private static func graphicsFailure() -> Failure {
+    /// Metal stopped. That says nothing about the file.
+    struct GraphicsFailure: LocalizedError { let errorDescription: String? = "Couldn’t finish this photo. Try again." }
+
+    private static func graphicsFailure() -> GraphicsFailure {
         Logger().error("Metal could not finish RAW processing")
-        return Failure("Couldn’t finish this photo. Try again.")
+        return GraphicsFailure()
     }
 
     static func checkDamage(_ raw: Data, status: Int32 = 0) throws {
@@ -713,6 +716,10 @@ package actor EngineQueue {
         }
     }
 
+    nonisolated func recordFailure(_ reason: String?, for photo: Photo) {
+        cache.withLock { $0.failures[photo.digest] = reason }
+    }
+
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
@@ -819,16 +826,24 @@ package actor EngineQueue {
                     source = try await openForGrid(photo, grid, refine: refine)
                     // The canvas may have prepared the same RAW during the read.
                     if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, refine ? source : nil) }
-                } else if retain != .native {
-                    let data = try await Self.read(photo)
-                    if self.frame(photo) != nil { return (.ready, nil) }
-                    source = try EngineFrame(data)
-                    if retain == .fit, !underPressure, source.width * source.height <= 65_000_000 {
-                        try Task.checkCancellation()
-                        original = Original(digest: photo.digest, frame: source, fitOnly: true)
-                    }
                 } else {
-                    source = try native(photo, data: await Self.read(photo))
+                    let data = try await Imaging.originalBytes(photo, limit: Imaging.originalLimit)
+                    if self.frame(photo) != nil { return (.ready, nil) }
+                    // The original on screen before goes first, so there are never two at full size.
+                    if retain == .native { retainOnly(photo.digest) }
+                    // Decode the same immutable bytes while checking the original.
+                    // Publish neither a frame nor a decode error before verification.
+                    async let verified: Void = Imaging.verifyOriginal(photo, data)
+                    let opened = Result { try EngineFrame(data) }
+                    try await verified
+                    try Task.checkCancellation()
+                    if self.frame(photo) != nil { return (.ready, nil) }
+                    let camera = try opened.get()
+                    source = retain == .native ? try camera.applying(photo.edits) : camera
+                    if retain != .none, !underPressure, source.width * source.height <= 65_000_000 {
+                        retainOnly(photo.digest)
+                        original = Original(digest: photo.digest, frame: source, fitOnly: retain == .fit)
+                    }
                 }
                 full = refine ? source : nil
                 frame = try source.preview(plain)

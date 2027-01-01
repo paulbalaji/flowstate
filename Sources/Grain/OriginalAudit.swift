@@ -75,14 +75,25 @@ package actor OriginalAudit {
         return key.volume.isEmpty ? nil : known[key]
     }
 
-    /// Match the current stamp against Add or the last completed audit without reading the original again.
-    package func intact(_ photos: [Photo]) -> [URL: FileStamp] {
+    /// How large each original was when it was last here, by contents.
+    func sizes() -> [String: Int64] {
+        var found = [String: Int64]()
+        for (key, hash) in load() { found[hash] = key.stamp.size }
+        for receipt in receipts.values { found[receipt.hash] = receipt.stamp.size }
+        return found
+    }
+
+    package typealias Checked = [URL: (stamp: FileStamp, intact: Bool?)]
+
+    /// Match the current stamp against Add or the last completed audit without reading the original again. `intact` is nil if
+    /// nobody has read the original since the file last changed, or if its drive can’t be told from another.
+    package func checked(_ photos: [Photo]) -> Checked {
         let known = load()
-        var volumes = [dev_t: String](), found = [URL: FileStamp]()
+        var volumes = [dev_t: String](), found = Checked()
         for photo in photos {
             guard let stamp = try? FileStamp(photo.url) else { continue }
             let key = Self.key(photo.url, stamp, &volumes)
-            if !key.volume.isEmpty, previousHash(photo.url, key, known) == photo.digest { found[photo.url] = stamp }
+            found[photo.url] = (stamp, key.volume.isEmpty ? nil : previousHash(photo.url, key, known).map { $0 == photo.digest })
         }
         return found
     }
@@ -162,6 +173,12 @@ package actor OriginalAudit {
             }
         }
         try Task.checkCancellation()
+        // Import asks for the size of an original whose drive is away. Without a volume, its stamp proves nothing later.
+        let away = Set(photos.lazy.filter { results[$0.url] == .offline }.map(\.digest))
+        if !away.isEmpty {
+            for (key, hash) in known where away.contains(hash) { verified[CacheKey(stamp: key.stamp, volume: "")] = hash }
+            for receipt in receipts.values where away.contains(receipt.hash) { verified[CacheKey(stamp: receipt.stamp, volume: "")] = receipt.hash }
+        }
         receipts.removeAll()
         if known != verified {
             self.known = verified

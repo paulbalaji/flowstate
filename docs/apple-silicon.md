@@ -86,6 +86,8 @@ Copies that verify the same digest can render together as soon as the first deco
 
 ### Opening RAWs
 
+When Develop has no saved reduction, it checks the original’s digest while preparing the RAW from the same bytes. Only after verification can it keep the frame, save a reduction or report a decode error.
+
 Bayer reconstruction pairs neighbouring estimates of green but keeps each site’s direction and noise decisions. Check every Bayer sample’s range before writing any RGB.
 
 The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark IV decodes reduced JPEG ranges into spare RGB storage. Uncertain joins use serial decoding.
@@ -93,12 +95,13 @@ The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark
 ### Copying a card
 
 Copy checks each file on every chosen drive before opening a shot. A RAW, its selected JPEG and any XMP wait for each other. While the card reader continues, the next reader takes the verified copies in selection order. The report uses the same per-file results, so a later drive failure cannot undo an admission. On retry, check each selected format against the project on either drive before adding it. A folder review still publishes its selection together for Undo.
+Copy prepares JPEGs and camera previews first. After publication, a separate reader checks the RAW pixels. It waits for one second without edits, at most ten seconds, then starts even if editing continues. A redraw alone does not restart that wait.
 
 Copy opens the first two photos one at a time so multiple reads cannot race the first edit. From 24 GiB, verified RAWs and accompanying JPEGs can then open together on the internal drive. Each reserves room for 64 MP plus the file, or more if a JPEG header says it is larger. Publish in order before reusing a reader.
 
 From 16 to under 24 GiB, open a pair at a time while the canvas is idle. Check for a held drag in any window and wait a second after release or a canvas draw. If editing starts, the second reader yields before its next expensive step. Reopen that file in order on the single reader. Below 16 GiB always open one at a time.
 
-After publication Copy can keep the first selected RAW reduction in memory for Develop until the final photo takes its place. Reuse it only with the same file stamp, digest, rendering version, decoder and Colour Noise settings. Skip full-size Loupe frames and coarse timestamps. Memory pressure clears the handoff.
+When Copy makes a reduced RAW frame, it can keep one in memory for Develop until another takes its place. Reuse it only with the same file stamp, digest, rendering version, decoder and Colour Noise settings. Skip full-size Loupe frames and coarse timestamps. Memory pressure clears the handoff.
 
 ### Adding photos
 
