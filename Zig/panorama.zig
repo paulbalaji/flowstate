@@ -104,6 +104,11 @@ pub const View = struct {
     corner: f64,
     bend: f64,
 
+    pub fn contains(self: *const View, ray: Vec) bool {
+        const x, const y = self.at(ray) orelse return false;
+        return @min(x, y, 2 * self.middle[0] - x, 2 * self.middle[1] - y) >= -0.5;
+    }
+
     /// Where a ray of the panorama meets the photo. Null behind it or far outside,
     /// where a bend would lead back in.
     pub inline fn at(self: *const View, ray: Vec) ?[2]f64 {
@@ -156,6 +161,10 @@ pub const Panorama = struct {
     canvas: Canvas = undefined,
     /// Which photo every canvas pixel comes from.
     owners: []u8 = &.{},
+    /// Whole-cell contributors. Check each output pixel on a rim.
+    covered: []u32 = &.{},
+    /// Additional photos that supply part of a rim cell in the file.
+    rim: u32 = 0,
     /// One per photo, for the canvas before it was cropped by `crop`.
     lights: []seams.Light = &.{},
     crop: [2]f64 = .{ 0, 0 },
@@ -319,7 +328,7 @@ pub const Panorama = struct {
             try seams.meet(temporary, layers, self.lights, found, self.canvas.width);
             break :cut found;
         };
-        const box = seams.rectangle(temporary, owners, self.canvas.width) catch |err| return if (err == error.Empty) .invalid else err;
+        self.trim(temporary, layers, owners) catch |err| return if (err == error.Empty) .invalid else err;
         // Room for the brightest place. Every channel stays below 15/16 of its
         // white, where Develop starts to take the colour out of highlights.
         var top: f32 = 1;
@@ -327,21 +336,74 @@ pub const Panorama = struct {
             for (layer.pixels) |p| top = @max(top, @reduce(.Max, p / self.neutral()));
         }
         self.headroom = @log2(top * 16.0 / 15.0);
-        const w = box[2] - box[0];
-        const h = box[3] - box[1];
-        self.owners = try keep.alloc(u8, w * h);
-        for (0..h) |y| @memcpy(self.owners[y * w ..][0..w], owners[(box[1] + y) * self.canvas.width + box[0] ..][0..w]);
-        self.crop = .{ number(box[0]), number(box[1]) };
-        self.canvas.left += number(box[0]);
-        self.canvas.top += number(box[1]);
-        self.canvas.width = w;
-        self.canvas.height = h;
+        return .ok;
+    }
+
+    // A cell on a rim may span two photos. Start with those cells included.
+    // Each rejected crop removes at least one cell. Rounding a new crop to
+    // output pixels moves their centres, so check the surviving rims again.
+    fn trim(self: *Panorama, temporary: std.mem.Allocator, layers: []const seams.Layer, owners: []u8) !void {
         const ratios = try temporary.alloc(f64, self.sources.len);
         for (ratios, self.sources) |*r, s| r.* = 2 * number(s.full[0]) / number(s.width);
         std.mem.sort(f64, ratios, {}, std.sort.asc(f64));
         const factor = ratios[ratios.len / 2];
-        self.size = .{ @round(number(w) * factor), @round(number(h) * factor) };
-        return .ok;
+        const original = self.canvas;
+        var rims: std.ArrayList(usize) = .empty;
+        for (layers, 0..) |layer, index| for (layer.cover, 0..) |cover, k| {
+            if (cover >= 0) continue;
+            const at = (layer.top + k / layer.width) * original.width + layer.left + k % layer.width;
+            if (owners[at] != seams.nobody) continue;
+            owners[at] = @intCast(index);
+            try rims.append(temporary, at);
+        };
+        while (true) {
+            const box = try seams.rectangle(temporary, owners, original.width);
+            const l, const top, const right, const bottom = box;
+            const w = right - l;
+            const h = bottom - top;
+            self.canvas = .{ .left = original.left + number(l), .top = original.top + number(top), .width = w, .height = h, .scale = original.scale };
+            self.size = .{ @round(number(w) * factor), @round(number(h) * factor) };
+            const window = self.shown(2400);
+            self.rim = 0;
+            var valid = true;
+            for (rims.items) |at| {
+                const x = at % original.width;
+                const y = at / original.width;
+                if (x < l or y < top or x >= right or y >= bottom) continue;
+                const mask = self.cell(x - l, y - top, self.size, false) orelse 0;
+                if (mask == 0 or self.cell(x - l, y - top, window, true) == null) {
+                    owners[at] = seams.nobody;
+                    valid = false;
+                } else {
+                    owners[at] = @intCast(@ctz(mask));
+                    self.rim |= mask & ~bit(owners[at]);
+                }
+            }
+            if (!valid) continue;
+            const keep = self.arena.allocator();
+            self.covered = try seams.coverage(keep, layers, box);
+            self.owners = try keep.alloc(u8, w * h);
+            for (0..h) |y| @memcpy(self.owners[y * w ..][0..w], owners[(top + y) * original.width + l ..][0..w]);
+            self.crop = .{ number(l), number(top) };
+            return;
+        }
+    }
+
+    // Null if even one output pixel misses all photos.
+    fn cell(self: *const Panorama, x: usize, y: usize, size: [2]usize, small: bool) ?u32 {
+        const w = self.canvas.width;
+        const h = self.canvas.height;
+        var mask: u32 = 0;
+        for (firstPixel(y, h, size[1])..firstPixel(y + 1, h, size[1])) |row| {
+            const v = positionOnCanvas(row, h, size[1]);
+            for (firstPixel(x, w, size[0])..firstPixel(x + 1, w, size[0])) |col| {
+                const ray = self.canvas.ray(positionOnCanvas(col, w, size[0]), v);
+                const held = seams.holding(self.sources, ray, small);
+                if (held == 0) return null;
+                mask |= held;
+            }
+        }
+        return mask;
     }
 
     fn position(self: *const Panorama, index: usize) usize {
@@ -612,6 +674,15 @@ fn cubic(t: f32) [4]f32 {
     };
 }
 
+// A cell contains the output centres in [cell - 0.5, cell + 0.5).
+fn firstPixel(cell: usize, count: usize, pixels: usize) usize {
+    return (2 * cell * pixels + count - 1) / (2 * count);
+}
+
+fn positionOnCanvas(pixel: usize, count: usize, pixels: usize) f64 {
+    return (number(pixel) + 0.5) * number(count) / number(pixels) - 0.5;
+}
+
 const Box = struct { left: usize, top: usize, width: usize, height: usize };
 
 // One photo's share of the panorama at a certain size.
@@ -635,10 +706,9 @@ fn Compose(comptime Pixel: type) type {
             return .{ .left = left, .top = top, .width = @min(file.edge, self.size[0] - left), .height = @min(file.edge, self.size[1] - top) };
         }
 
-        // From a pixel of the result to the canvas.
         fn place(self: *const @This(), axis: u1, v: usize) f64 {
-            const canvas = if (axis == 0) self.panorama.canvas.width else self.panorama.canvas.height;
-            return (number(v) + 0.5) * number(canvas) / number(self.size[axis]) - 0.5;
+            const canvas = self.panorama.canvas;
+            return positionOnCanvas(v, if (axis == 0) canvas.width else canvas.height, self.size[axis]);
         }
 
         /// A bit for every photo that may show in this box.
@@ -650,7 +720,11 @@ fn Compose(comptime Pixel: type) type {
             const bottom = @min(canvas.height, @as(usize, @intFromFloat(@max(0, self.place(1, box.top + box.height - 1)))) + 3);
             var photos: u32 = 0;
             for (top..bottom) |y| {
-                for (self.panorama.owners[y * canvas.width + left .. y * canvas.width + right]) |owner| photos |= bit(owner);
+                for (y * canvas.width + left..y * canvas.width + right) |k| {
+                    // A rim pixel can come from a photo with no cell of its own.
+                    if (self.panorama.covered[k] == seams.rim) photos |= self.panorama.rim;
+                    photos |= bit(self.panorama.owners[k]);
+                }
             }
             return photos;
         }
@@ -673,9 +747,14 @@ fn Compose(comptime Pixel: type) type {
                 const down = (canvas.top + y) / canvas.scale;
                 const up = [2]f64{ @sin(down), @cos(down) };
                 for (out[row * stride ..][0..box.width], places[0..box.width], turns[0..box.width]) |*o, x, turn| {
-                    const share = seams.share(self.panorama.owners, canvas.width, canvas.height, x, y, @intCast(self.index));
+                    const ray = Vec{ turn[0] * up[1], up[0], turn[1] * up[1] };
+                    const column: usize = @intFromFloat(x + 0.5);
+                    const line: usize = @intFromFloat(y + 0.5);
+                    const mask = self.panorama.covered[line * canvas.width + column];
+                    const held = if (mask == seams.rim) seams.holding(self.panorama.sources, ray, Pixel == RGB) else mask;
+                    const share = seams.share(self.panorama.owners, held, canvas.width, canvas.height, x, y, @intCast(self.index));
                     if (share == 0) continue;
-                    const at = self.view.at(.{ turn[0] * up[1], up[0], turn[1] * up[1] }) orelse continue;
+                    const at = self.view.at(ray) orelse continue;
                     const u: f32 = @floatCast(at[0]);
                     const v: f32 = @floatCast(at[1]);
                     const r = ((u - cx) * (u - cx) + (v - cy) * (v - cy)) * corner;
@@ -860,6 +939,7 @@ test "photos of different light join without a step, a blown out one included" {
     var alone: [3]*Prepared = undefined;
     for (&alone, 0..) |*f, i| {
         @memset(self.owners, @intCast(self.position(i)));
+        @memset(self.covered, bit(self.position(i)));
         f.* = sg_panorama_preview(self, 4096, &size).?;
     }
     defer for (alone) |f| develop.sg_raw_release(f);
@@ -1071,4 +1151,43 @@ fn mergedFile(scene: enum { plain, equal, bracket }) !void {
     };
     if (rebuilt) try t.expect(@as(f64, peak) * @exp2(self.headroom) > 1.4 * 65535 * @exp2(if (scene == .bracket) @as(f64, -0.5) else 0));
     try t.expect(worst < 0.01);
+}
+
+test "panorama keeps both sides of a narrow overlap that leans across one cell" {
+    const t = std.testing;
+    var sources: [3]Source = undefined;
+    var p = Panorama{ .arena = .init(t.allocator), .sources = &sources };
+    defer p.arena.deinit();
+    const a = p.arena.allocator();
+    const yaw = (std.math.atan(@as(f64, 0.5)) + std.math.atan(@as(f64, 0.479))) / 2;
+    const roll = std.math.degreesToRadians(@as(f64, 1.8));
+    for (&sources, [_]f64{ -1, 0, 1 }, 0..) |*s, side, i| {
+        const h: usize = if (i == 1) 64 else 128;
+        const pixels = try a.alloc(RGB, 192 * h);
+        @memset(pixels, @splat(0.1 * float(i + 1)));
+        s.* = .{
+            .small = pixels,
+            .width = 192,
+            .height = h,
+            .full = .{ 192, h },
+            .camera = .{ .focal = 192, .turn = perspective.product(align_.rotation(.{ 0, side * yaw, 0 }), align_.rotation(.{ 0, 0, -side * roll })) },
+        };
+    }
+    p.canvas = .{ .width = 177, .height = 55, .left = -88, .top = -27, .scale = 96 };
+    const layers = try seams.roll(a, &sources, 0, @splat(1), p.canvas);
+    p.lights = try seams.unchanged(a, layers);
+    const labels = try seams.owners(a, layers, p.canvas, null);
+    try p.trim(a, layers, labels);
+    try t.expect(p.canvas.width >= 173 and p.canvas.height >= 53);
+
+    // At the bottom of the overlap, the left and right pixels in the
+    // very same cell can only come from the left and right photo respectively.
+    const w, const h = p.size;
+    const out = try a.alloc(RGB, w * h);
+    p.draw(w, h, out);
+    const x: usize = @intFromFloat(-p.canvas.left);
+    const y: usize = @intFromFloat(26 - p.canvas.top);
+    const k = 2 * (y * w + x);
+    try t.expectApproxEqAbs(@as(f32, 0.1), out[k][0], 1e-5);
+    try t.expectApproxEqAbs(@as(f32, 0.3), out[k + 1][0], 1e-5);
 }
