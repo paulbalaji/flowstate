@@ -975,7 +975,7 @@ fn mergedFile(rebuilt: bool) !void {
             for (&pixels[k], frame.neutral, [3]f64{ 0.3, 1.2, 0.4 }) |*code, n, light|
                 code.* = frame.colour.scale.round((v * n + light * lamp) * 65535);
         };
-        if (rebuilt) frame.colour.area.cells = @splat(255);
+        if (rebuilt) frame.colour.area = &.{ .cells = @splat(255) };
         try t.expectEqual(0, sg_panorama_add(self, i, frame, w, h, 1, 0, 0));
     }
     var apart: u32 = undefined;

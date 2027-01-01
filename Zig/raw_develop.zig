@@ -1137,7 +1137,7 @@ pub fn joined(src: *const Prepared, w: usize, h: usize, full: usize, headroom: f
     dst.headroom = headroom;
     // The joined plane already holds linear light at the scale of the DNG.
     dst.colour.scale = .{};
-    dst.colour.area = .{};
+    dst.colour.area = &rebuilt.none;
     dst.spread = null;
     dst.cache = null;
     dst.cube = null;
