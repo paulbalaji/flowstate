@@ -26,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Raising **Shadows** reveals more of the foreground in dark RAW photos and keeps more contrast in backlit subjects.
 - Projects move to rendering version 12. **After update** lists photos and virtual copies where **Shadows** can rise above zero, including inside masks. flowstate 0.17.0 and earlier can’t open the updated project.
 - At Fit, the photo starts updating as soon as you move a Develop slider.
-- At Fit on JPEGs, adjusting painted masks reuses the brush coverage while you drag.
+- At Fit, adjusting painted masks reuses brush coverage while you drag.
 
 ### Fixed
 

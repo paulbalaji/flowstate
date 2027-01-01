@@ -92,6 +92,38 @@ extension Checks {
         }
     }
 
+    @MainActor private static func paintedRAWSlider(_ folder: URL) async throws {
+        let path = folder.appending(path: "slider.dng")
+        let away = path.appendingPathExtension("away")
+        try syntheticDNG(model: "Synthetic", at: path, width: 900, height: 600)
+        let viewer = Imaging(previews: folder)
+        let original = try await viewer.ingest(path)
+        _ = try await viewer.canvas(original, revision: 0)
+        var plain = tip
+        plain.followEdges = false
+        let brush = try BrushSession(recording: original, width: original.width, height: original.height, target: .new)
+        try brush.down(plain)
+        try brush.input(CGPoint(x: 140, y: 150), in: size)
+        var painted = try brush.lift()
+        guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }) else { throw Failure("No Exposure") }
+        painted.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, -1), to: painted.edits.masks).record
+        viewer.trackBrushDrag(original.digest)
+        let still = try await viewer.canvas(painted, revision: 1, scrubbing: true, onScreen: true)
+        guard let stamp = still.1, let owner = await viewer.paintedMaskOwner else { throw Failure("No held RAW mask coverage") }
+        let file = FileManager.default
+        try file.moveItem(at: path, to: away)
+        defer { try? file.moveItem(at: away, to: path) }
+        painted.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, -2), to: painted.edits.masks).record
+        let held = try await viewer.canvas(painted, revision: 1, scrubbing: true, onScreen: true)
+        let next = try await pixels(held.0), previous = try await pixels(still.0)
+        let kept = await viewer.paintedMaskOwner
+        try expect(held.1 == stamp && next != previous && kept == owner,
+                   "a held RAW mask adjustment reuses verified samples and coverage")
+        let current = try await viewer.stillCurrent(painted, stamp: stamp)
+        let dropped = await viewer.paintedMaskOwner == nil
+        try expect(!current && dropped, "losing the RAW original withdraws the held mask coverage")
+    }
+
     // Run only in the child. The parent kills it inside the UPDATE trigger.
     @MainActor static func brushCrash() async throws {
         let folder = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
@@ -223,6 +255,7 @@ extension Checks {
         let source = folder.appending(path: "photo.jpg")
         let engine = Imaging(previews: folder)
         try await paintedSlider(folder)
+        try await paintedRAWSlider(folder)
         try await brushReplay(folder, engine: engine)
         try fixture(at: source, stripes: false)
         let original = try await engine.ingest(source)
