@@ -66,7 +66,7 @@ extension Imaging {
                 do { try Self.publishExclusive(temporary, to: url.lastPathComponent, in: directory) }
                 catch let error as POSIXError where error.code == .EEXIST { continue }
                 published = true
-                let file = try PublishedFile(url, in: parent, descriptor: fd)
+                let file = PublishedFile(url, in: parent, descriptor: fd)
                 try? Self.flush(directory)
                 return file
             }
