@@ -1,5 +1,6 @@
 //! Upright camera RGB for EOS 5D Mark IV SDR comparisons.
 const std = @import("std");
+const pages = @import("pages.zig");
 const cr2 = @import("cr2_ifd.zig");
 const render = @import("cr2_render.zig");
 const frame = @import("cr2_frame.zig");
@@ -49,14 +50,14 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         for (pixels, 0..) |pixel, i| out[(w - 1 - i % w) * h + i / w] = pixel;
         return .{ .pixels = out, .high_pedestal = false };
     }
-    const active = try allocator.alloc(Camera, cr2.active_width * cr2.active_height);
+    const active = try pages.buffer(allocator, Camera, cr2.active_width * cr2.active_height);
     var retain = false;
     var high_pedestal = false;
     var noise: ?raw_noise.Model = null;
-    defer if (!retain) allocator.free(active);
+    defer if (!retain) pages.discard(allocator, active);
     {
         const sensor = try render.decode(allocator, input);
-        defer allocator.free(sensor);
+        defer pages.discard(allocator, sensor);
         // Keep the masked columns for optical black and the active margins
         // for reconstruction. The final crop is active-relative.
         const rows = sensor[cr2.top * cr2.sensor_width ..];
@@ -85,8 +86,8 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         if (shadows) |pair| {
             // The second frame below reads the samples as the decoder left them.
             std.debug.assert(guide == null);
-            const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
-            errdefer allocator.free(upright);
+            const upright = try pages.buffer(allocator, Camera, cr2.width * cr2.height);
+            errdefer pages.discard(allocator, upright);
             crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
             pair.weight = shadow.strength(bare(upright), cr2.width, input.neutral);
             if (pair.weight > 0) {
@@ -112,7 +113,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
     if (guide) |grid| if (input.grid() == 8) {
         grid.setArea(allocator, try grid.area.turned(allocator, .left));
     };
-    const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
+    const upright = try pages.buffer(allocator, Camera, cr2.width * cr2.height);
     crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
     return .{ .pixels = upright, .high_pedestal = high_pedestal, .noise = noise };
 }

@@ -1,5 +1,6 @@
 // GR III camera RGB. Interpolate the active margins in sensor coordinates.
 const std = @import("std");
+const pages = @import("pages.zig");
 const dng = @import("gr3_dng.zig");
 const jpeg = @import("gr3_jpeg.zig");
 const bayer = @import("bayer.zig");
@@ -68,8 +69,8 @@ fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: In
         std.mem.copyForwards(u16, raw[y * dng.active_width ..][0..dng.active_width], raw[src..][0..dng.active_width]);
     }
     const n = dng.active_width * dng.active_height;
-    const camera = try allocator.alloc(Camera, n);
-    errdefer allocator.free(camera);
+    const camera = try pages.buffer(allocator, Camera, n);
+    errdefer pages.discard(allocator, camera);
     if (shadows) |grid| try grid.capture(allocator, raw[input.crop.y * dng.active_width + input.crop.x ..], dng.active_width, input.crop.w, input.crop.h, input.black, input.white, input.portrait());
     const mosaic = try reconstruct(allocator, raw[0..n], dng.active_width, dng.active_height, camera, input.neutral, input.black, input.white, interpolation, shadows);
     if (noise) |m| m.* = try @import("raw_noise.zig").measure(mosaic, camera);
@@ -91,9 +92,9 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation
     // Portrait tags share the orientation 8 grid and Bayer phase.
     // Finish the turn or reflection after the strip filters.
     if (input.portrait()) {
-        defer allocator.free(camera);
+        defer pages.discard(allocator, camera);
         if (shadows) |grid| grid.setArea(allocator, try grid.area.turned(allocator, .left));
-        const upright = try allocator.alloc(Camera, input.crop.w * input.crop.h);
+        const upright = try pages.buffer(allocator, Camera, input.crop.w * input.crop.h);
         crop(camera, dng.active_width, upright, input.crop, true);
         return upright;
     }

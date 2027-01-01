@@ -435,7 +435,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .neutral = cal.neutral,
             .baseline = cal.baseline,
         };
-        frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
+        frame.colour.storage = pages.buffer(allocator, Camera, w * h) catch return 5;
         frame.colour.floor = r6.prepare(data, &file, options.lens, frame.colour.storage, sensor) catch |err| {
             return if (err == error.UnsupportedLens) 1 else cameraFailure(err, 5);
         };
