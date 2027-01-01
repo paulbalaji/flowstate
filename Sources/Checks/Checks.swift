@@ -102,7 +102,7 @@ import UniformTypeIdentifiers
         try await previewIdentityChecks(root: root)
         try await comparisonTIFFChecks(photo, engine: engine, root: root)
         try await exportFailureChecks(engine: engine, root: root)
-        try panoramaChecks(root)
+        try await panoramaChecks(root)
         try await doubleChecks(root)
         try await engineChecks(photo, root: root)
         try await savedTileChecks(root)

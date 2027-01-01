@@ -7,14 +7,6 @@ import os
 private func sum(_ url: URL) throws -> String { SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined() }
 
 private extension Shoot {
-    /// Beside the folder of the photos, in place of the real one.
-    var trash: URL { folder.deletingLastPathComponent().appending(path: "Trash") }
-
-    func useTrash() throws {
-        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-        MergedFile.trash.withLock { [trash] in $0 = { try FileManager.default.moveItem(at: $0, to: trash.appending(path: UUID().uuidString + ".dng")) } }
-    }
-
     func thrown() throws -> [URL] { try FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil) }
 
     func merged(_ names: [String], as name: String) throws -> Photo {
@@ -61,7 +53,6 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
 
 @MainActor func updateIt(_ shoot: Shoot) throws {
     let stage = shoot.stage, lib = shoot.lib, name = "Couple-Swans.dng"
-    try shoot.useTrash()
     let originals = try shoot.files.map { try sum($0) }
     // Swans stands upright, and that counts even after it's turned back.
     try shoot.pick(["Swans.dng"])
@@ -313,7 +304,6 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
 @MainActor func crash(_ shoot: Shoot, _ run: String) throws {
     let stage = shoot.stage, lib = shoot.lib, name = "Couple-Cove.dng", at = run.split(separator: " ").dropFirst().first.map(String.init) ?? ""
     func quit() throws { try shoot.finished("The project was not saved") { try await lib.project.saves.drain() } }
-    try shoot.useTrash()
     if run == "prepare" {
         let made = try shoot.merged(["Couple.dng", "Cove.dng"], as: name)
         lib.change([made.id], editsOnly: true) { $0.edits.exposure = 1 }

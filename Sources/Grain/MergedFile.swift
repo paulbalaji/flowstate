@@ -13,8 +13,6 @@ package enum MergedFile {
     package enum Step: String, CaseIterable, Sendable { case written, noted, swapped, flushed, saved }
     package static let reached = OSAllocatedUnfairLock<(@Sendable (Step) -> Void)?>(initialState: nil)
     package static func reach(_ step: Step) { reached.withLock { $0 }?(step) }
-    /// Where Update puts the old file. Checks have a folder of their own for it.
-    package static let trash = OSAllocatedUnfairLock<@Sendable (URL) throws -> Void>(initialState: { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) })
 
     /// Turns what the engine says into an error. Call it before anything else can
     /// change errno.
@@ -92,7 +90,6 @@ extension Imaging {
                     try write(index, frame, original, fd)
                 }
             }
-            PublishedFile.setTime(fd)
             try Self.flush(fd)
             try parent.checkDirectory(folder, during: "merge")
             return try await publish(temporary, parent, fd)
