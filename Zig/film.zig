@@ -28,8 +28,34 @@ fn power(x: f64, comptime p: f64) f64 {
     return std.math.copysign(@exp2(@log2(@abs(x)) * p), x);
 }
 
+// At a given print density the paper has one tint, even after a channel
+// curve or a local colour edit. Sample it by final lightness, independently
+// of the negative and the hue of whatever was printed on it.
+pub const Tint = [257]Pixel;
+
+pub fn paperTint(key: Key, push: f64) Tint {
+    const silver = switch (key) {
+        inline .b2, .b4 => |k| Silver.init(@embedFile("films/" ++ @tagName(k) ++ ".dat"), k, push),
+        else => return @splat(@splat(0)),
+    };
+    const p = silver.paper;
+    const black = mix(silver.a.black, silver.b.black, silver.t);
+    const scale = mix(silver.a.scale, silver.b.scale, silver.t);
+    var table: Tint = undefined;
+    var i: usize = 511;
+    for (&table, 0..) |*delta, k| {
+        const x = @as(f64, @floatFromInt(k)) / 256;
+        const y = std.math.clamp(x * x / scale + black, p.luminance[512], p.luminance[0]);
+        while (i > 0 and p.luminance[i] < y) i -= 1;
+        const t = (p.luminance[i] - y) / (p.luminance[i] - p.luminance[i + 1]);
+        for (delta, p.colour[i], p.colour[i + 1]) |*v, a, b| v.* = @floatCast(mix(a, b, t) / y - 1);
+    }
+    return table;
+}
+
 pub const Table = struct {
     points: [edge * edge * edge]Pixel,
+    paper: Tint = undefined,
 
     pub fn build(self: *Table, key: Key, push: f64) void {
         self.generate(key, push, edge);
@@ -62,7 +88,7 @@ pub const Table = struct {
         };
         for (first..end) |r| for (0..edge) |g| for (0..edge) |b| {
             const input = RGB{ light[r], light[g], light[b] };
-            const value = ctx.job.print(if (@TypeOf(ctx.adjustment) == @TypeOf(null)) input else ctx.adjustment.apply(input));
+            const value = ctx.job.print(if (@TypeOf(ctx.adjustment) == @TypeOf(null)) input else ctx.adjustment.apply(input, .{ r, g, b }));
             const out = &ctx.table.points[(r * edge + g) * edge + b];
             inline for (0..3) |c| out[c] = @floatCast(power(value[c], 1.0 / 2.2));
         };
@@ -71,15 +97,18 @@ pub const Table = struct {
     /// The four corners on a path through the cell in descending order of
     /// fractional distance. Equal channels cross their faces together.
     pub fn read(self: *const Table, light: Pixel) Pixel {
-        return self.blend(light, 1, false);
+        return self.blend(light, 1, false, false);
     }
 
-    pub fn blend(self: *const Table, light: Pixel, strength: f32, mono: bool) Pixel {
+    pub fn blend(self: *const Table, light: Pixel, strength: f32, mono: bool, finished: bool) Pixel {
         var index: usize = 0;
         var f: Pixel = undefined;
         var stride = [_]usize{ edge * edge, edge, 1 };
         inline for (0..3) |c| {
-            const u = @log2(1 + 512 * std.math.clamp(light[c], 0, 8)) * (48.0 / @log2(4097.0));
+            const u: f32 = if (finished)
+                @floatCast(48 * power(std.math.clamp(light[c], 0, 1), 256.0 / 461.0))
+            else
+                @log2(1 + 512 * std.math.clamp(light[c], 0, 8)) * (48.0 / @log2(4097.0));
             const i: usize = @min(@as(usize, @intFromFloat(u)), edge - 2);
             index += i * stride[c];
             f[c] = u - @as(f32, @floatFromInt(i));
@@ -102,7 +131,8 @@ pub const Table = struct {
             if (strength < 1) {
                 const x = if (mono) 0.28803705 * @max(light[0], 0) + 0.71187732 * @max(light[1], 0) + 0.00008563 * @max(light[2], 0) else light[i];
                 const y = power(std.math.clamp(x, 0, 1), 1.75);
-                encoded = @floatCast(mix(power(1.074 * y / (0.074 + y), 1.0 / 2.2), @max(0, v), strength));
+                const plain = if (finished) std.math.clamp(x, 0, 1) else 1.074 * y / (0.074 + y);
+                encoded = @floatCast(mix(power(plain, 1.0 / 2.2), @max(0, v), strength));
             }
             out[i] = @floatCast(power(encoded, 2.2));
         }

@@ -60,9 +60,9 @@ typedef struct {
     const struct sg_film_table *table;
     uint64_t serial;
     float strength;
-    uint32_t mono;
+    const float *paper; // borrowed with the table, null on colour films
 } sg_film_profile;
-bool sg_film_build(const char *key, double push, const float *mix, sg_film_profile *out);
+bool sg_film_build(const char *key, double push, const float *mix, bool finished, sg_film_profile *out);
 void sg_film_release(const struct sg_film_table *table);
 
 // Use sg_develop_defaults before setting individual sliders. All amounts in

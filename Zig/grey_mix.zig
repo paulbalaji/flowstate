@@ -7,6 +7,10 @@ const scene = @import("import_scene.zig");
 const hueSector = @import("dcp_map.zig").hueSector;
 
 pub fn apply(picture: *d.Picture, settings: d.Settings, _: std.mem.Allocator) !void {
+    // B&W Mix has already exposed the negative. Take the edited lightness
+    // onto the paper here so that Colour Grading can still tone the print.
+    if (settings.film.paper != null)
+        return d.parallel(picture, settings.film, @import("film_profile.zig").Profile.paperRows);
     if (!settings.black_and_white and std.mem.allEqual(f32, &settings.grey_mix, 0)) return;
     if (picture.colour_guide) |guide| {
         if (guide.len != picture.width * picture.height) return error.InvalidPicture;

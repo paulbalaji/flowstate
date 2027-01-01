@@ -931,6 +931,7 @@ const Tables = extern struct {
     spans: [2][16384][2]Span,
     film_strength: f32,
     film_mono: u32,
+    paper: @import("film.zig").Tint,
     map: GainMap,
 };
 
@@ -987,7 +988,7 @@ pub const Preview = struct {
         var response: raw.ProfileTables = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{}, &t.camera_matrix);
         t.film_strength = job.film.strength;
-        t.film_mono = job.film.mono;
+        t.film_mono = @intFromBool(job.film.paper != null);
         t.map.rows = 0;
         if (job.start) |start| {
             const field = start.field;
@@ -1050,12 +1051,16 @@ pub const Preview = struct {
         const t = self.tables;
         plan.film = s.film.table;
         t.film_strength = s.film.strength;
-        t.film_mono = s.film.mono;
+        t.film_mono = @intFromBool(s.film.paper != null);
+        if (s.film.paper) |paper| t.paper = paper.*;
         var flags: u32 = if (encode) 1 else 0;
         const grey = !std.mem.allEqual(f32, &s.grey_mix, 0);
         if (encode and self.linear) flags |= 1 << 27;
         var sensor: ?tone.Camera = null;
         const cached = plan.section != null;
+        const print_picture = 1 << 21;
+        // Native RGB sections have already gone through Source.rows.
+        if (self.frame == null and !plan.native and !cached and s.film.table != null) flags |= print_picture;
         if (self.frame) |frame| {
             // A cached section starts after Contrast, Whites and Blacks.
             if (!cached) {
@@ -1103,7 +1108,9 @@ pub const Preview = struct {
         inline for (point.tables, 0..) |table, i| {
             if (table != null) flags |= 64 << i;
         }
-        if (grey) {
+        if (s.film.paper != null) {
+            flags |= 2048;
+        } else if (grey) {
             var controls: [8]d.Control = undefined;
             for (&controls, s.grey_mix) |*control, amount| control.* = .{ .hue = 0, .saturation = 0, .luminance = amount };
             t.grey = try mixer.wheel(controls);
@@ -1114,7 +1121,7 @@ pub const Preview = struct {
             flags |= 2048;
         }
         if (s.vibrance != 0 and !grey and !options.monochrome and !s.black_and_white) flags |= 4096;
-        if (s.saturation != 0 or active.saturation != 0) flags |= 8192;
+        if (s.film.paper == null and (s.saturation != 0 or active.saturation != 0)) flags |= 8192;
         for (s.grading) |zone| {
             if (zone.saturation != 0 or zone.luminance != 0) {
                 t.grade = try grading.gains(s);
@@ -1160,7 +1167,7 @@ pub const Preview = struct {
         const local = Stages.init(s, &plan.masks, false, 0).has(.tone);
         if (local or s.glow.on()) {
             // Camera, RGB lighting and profiles, masks, Calibration, Contrast and endpoints.
-            const early = 2 | 4 | 8 | 16 | in_place | packed_sensor | (1 << 26) | (1 << 17) | (3 << 29);
+            const early = 2 | 4 | 8 | 16 | print_picture | in_place | packed_sensor | (1 << 26) | (1 << 17) | (3 << 29);
             if (!plan.native) plan.sizes[3] = self.width * self.height * 12;
             // Highlights and Shadows measure the scene as it is without masks.
             const masked: u32 = flags & (1 << 17);
@@ -3443,13 +3450,15 @@ test "film Soft and Frost match on CPU, Metal and native export, including a ret
     var original: [w * h]Pixel = undefined;
     for ([_]?[*:0]const u8{ null, "n1", "b4", null }, 0..) |name, pass| {
         settings.film = .{};
-        if (name) |key| try std.testing.expect(profiles.sg_film_build(key, 0.5, &@splat(15), &settings.film));
+        if (name) |key| try std.testing.expect(profiles.sg_film_build(key, 0.5, &@splat(15), false, &settings.film));
         defer if (settings.film.table) |t| profiles.sg_film_release(t);
         if (pass == 2) settings.film.strength = 0.5;
         try std.testing.expectEqual(0, raw.sg_raw_profile_linear(&frame, 1, &expected, expected.len * 3, &options));
         try profileNative(&frame, options, output);
+        // Native profile output still goes through Develop. The linear
+        // export above has already had its paper tint restored.
         for (expected, output) |a, b| {
-            for (a, b) |x, y| try std.testing.expectApproxEqAbs(x, y, 5.0 / 65535.0);
+            for (a, settings.film.paperColour(b)) |x, y| try std.testing.expectApproxEqAbs(x, y, 5.0 / 65535.0);
         }
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, rgba.ptr, w, h, &options));
         var seconds: f64 = 0;
@@ -3460,5 +3469,51 @@ test "film Soft and Frost match on CPU, Metal and native export, including a ret
         if (pass == 0) @memcpy(&original, rgba) else if (name != null) {
             try std.testing.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(&original), std.mem.sliceAsBytes(rgba)));
         } else try std.testing.expectEqualSlices(Pixel, &original, rgba);
+    }
+}
+
+test "film finished pictures match in a Metal preview and a CPU export" {
+    const profiles = @import("film_profile.zig");
+    const w = 31;
+    const h = 17;
+    var pixels: [*]f32 = undefined;
+    const preview = sg_preview_prepare(w, h, w, null, &pixels) orelse return unavailable();
+    defer sg_preview_release(preview);
+    var src: [w * h]Pixel = undefined;
+    for (&src, 0..) |*pixel, i| {
+        pixel.* = .{ @truncate(337 * i), @truncate(571 * i), @truncate(263 * i), 65535 };
+        for (pixel[0..3], 0..) |x, c| pixels[i * 3 + c] = @floatCast(sdr.tables().decode[x]);
+    }
+    var s = d.Settings{};
+    var export_pixels: [w * h]Pixel = undefined;
+    const m = @import("masks.zig");
+    var mask = try m.Set.init(&.{.{ .components = &.{.{ .shape = .{ .linear = .{ .start = .{ 0, 0 }, .end = .{ 1, 0 } } } }}, .edits = .{ .temperature = 50, .tint = 40, .saturation = 60 } }});
+    defer mask.deinit();
+    for ([_]?[*:0]const u8{ "n1", "b4", "b1", "b2", null }, 0..) |name, j| {
+        s = .{};
+        if (j == 2 or j == 3) {
+            s.masks = &mask;
+            s.grading[0] = .{ .hue = 40, .saturation = 40, .luminance = 0 };
+        }
+        if (name) |key| try std.testing.expect(profiles.sg_film_build(key, 0, &@splat(0), true, &s.film));
+        defer if (s.film.table) |t| profiles.sg_film_release(t);
+        try std.testing.expectEqual(0, rgb_source.sg_rgb_look(&src, w, h, w, &.{ .develop = &s }, &export_pixels, w, h));
+        var seconds: f64 = 0;
+        // Use the same direct ProPhoto encoding as the canvas. The
+        // generic buffer target applies the camera gamut compression.
+        var plan = Plan{};
+        defer plan.masks.deinit();
+        try plan.masks.encode(s, w, h, .{});
+        try preview.colour(&plan, .{ .develop = &s }, s, 1, true);
+        plan.passes[plan.count - 1].features |= 1 << 31;
+        try preview.submit(&plan, &seconds, null);
+        for (export_pixels, preview.output[0 .. w * h], 0..) |a, b, i| {
+            for (a, b) |x, y| {
+                errdefer std.debug.print("pixel {d}: expected {any}, got {any}\n", .{ i, a, b });
+                try std.testing.expect(@max(x, y) - @min(x, y) <= 5);
+            }
+        }
+        const equal = std.mem.eql(u8, std.mem.sliceAsBytes(&src), std.mem.sliceAsBytes(&export_pixels));
+        try std.testing.expectEqual(name == null, equal);
     }
 }

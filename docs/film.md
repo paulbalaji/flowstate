@@ -8,14 +8,18 @@ A black and white film has a Print followed by its development curves in order o
 
 ## Saved edits
 
-A film profile saves its stable key, data version, Strength, Push and Film Grain together. The version covers the calculation as well as the data. A film can be suspended by V and restored with the same settings. A saved film replaces the current profile. A preset that asks only for colour or black and white keeps a compatible film. Grain in a preset changes the separate Grain panel.
+A film profile saves its stable key, data version, Strength, Push and Film Grain together. The version covers the calculation as well as the data. A film can be suspended by V and restored with the same settings. With Auto Sync, V suspends or restores each selected photo’s own film. Photos without film stay as they are. Copy, Sync and Previous transfer the whole profile, including a suspended film. A preset that asks only for colour or black and white keeps a compatible film. Grain in a preset changes the separate Grain panel.
 
 ## RAW colour
 
 The print replaces the camera tone curve. The processor and Metal read the same page-aligned table. They estimate missing channels before the camera matrix and recover the exposure gain from the response, including any shadow lift. A camera with its own embedded starting profile cannot use this path.
 
-B&W Mix changes the light at the table points before the negative, preserving the paper tint. Strength blends the print with a plain response in signed 1/2.2 powers. At zero the app can skip the table and use its regular Colour or Monochrome profile.
+B&W Mix changes the light at the table points before the negative, preserving the paper tint. At the Monochrome step the print takes its tint from the paper at the edited lightness. This keeps channel curves, saturation and local white balance from recolouring the paper. Colour Grading can then tone the print. Strength blends the print with a plain response in signed 1/2.2 powers. At zero the app can skip the table and use its regular Colour or Monochrome profile.
 
 ## Grain
 
 Film Grain scales the stock’s own texture. It and the Grain panel use independent patterns, measured on the same ungrained pixel. Add the changes before compressing the tails. Both follow the final crop, including on transparent pictures and offline previews. A brush can still redraw a small region because the film textures do not soften neighbouring pixels.
+
+## Finished pictures
+
+JPEG, HEIC and TIFF have already been rendered. Their tables use evenly spaced ProPhoto codes. Each point goes back through the same inverse of Colour used for double exposures before it reaches the negative. This happens when building the table, so the preview and export read the same four corners per pixel. Along the zero-green edge, the table extends the blue of Display P3 to avoid interpolating against an impossible bright blue in the shadows. Clipped highlights cannot recover light the file never recorded.

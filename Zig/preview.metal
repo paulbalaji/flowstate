@@ -27,6 +27,7 @@ struct Tables {
     Span spans[2][16384][2];
     float filmStrength;
     uint filmMono;
+    RGB paper[257];
     GainMap map;
 };
 struct Colour {
@@ -411,8 +412,8 @@ float3 filmLight(float3 codes, float3 white) {
 }
 
 // Walk the same four grid points as film.Table.blend.
-float3 filmPrint(float3 light, device const Tables &t, device const RGB *film) {
-    float3 u = log2(1 + 512 * clamp(light, 0.f, 8.f)) * (48.f / log2(4097.f));
+float3 filmPrint(float3 light, device const Tables &t, device const RGB *film, bool finished) {
+    float3 u = finished ? 48 * pow(saturate(light), 256.f / 461.f) : log2(1 + 512 * clamp(light, 0.f, 8.f)) * (48.f / log2(4097.f));
     uint3 cell = min(uint3(u), 47u);
     float3 f = u - float3(cell);
     uint index = cell.x * 2401 + cell.y * 49 + cell.z;
@@ -425,7 +426,8 @@ float3 filmPrint(float3 light, device const Tables &t, device const RGB *film) {
     if (t.filmStrength < 1) {
         float3 x = t.filmMono ? float3(grey(max(light, 0.f))) : light;
         float3 y = pow(saturate(x), 1.75f);
-        v = mix(pow(1.074f * y / (.074f + y), 1.f / 2.2f), max(v, 0.f), t.filmStrength);
+        float3 plain = finished ? saturate(x) : 1.074f * y / (.074f + y);
+        v = mix(pow(plain, 1.f / 2.2f), max(v, 0.f), t.filmStrength);
     }
     return sign(v) * pow(abs(v), 2.2f);
 }
@@ -485,7 +487,7 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index, devi
         }
         float x = clamp(peak, 1.f / 4096, .25f);
         float y = linear(t.sourceTone, x * 4096);
-        return filmPrint(scene * (y * (1 - x) / (x * (1 - y))), t, film);
+        return filmPrint(scene * (y * (1 - x) / (x * (1 - y))), t, film, false);
     }
     float3 v = saturate(scene);
     float a = low(v), b = high(v);
@@ -741,6 +743,7 @@ kernel void colour(device const RGB *film [[buffer(8)]],
         if (features & (1u << 29)) v = transform(t.cameraMatrix, v);
         if (p.exposure < 1) v = darken(v, p.exposure);
         if (p.exposure > 1) v = composite(t.sourceTone, v, false);
+        if (features & (1u << 21)) v = filmPrint(v, t, film, true);
     }
     if (features & (1u << 30)) {
         for (uint c = 0; c < 3; ++c) v[c] = lookup(t.profileTone, v[c], false);
@@ -802,7 +805,15 @@ kernel void colour(device const RGB *film [[buffer(8)]],
         v = grey(v);
         v = monochrome(v, original, t.grey);
     }
-    if (features & 2048) v = grey(v);
+    if (features & 2048) {
+        float y = grey(v);
+        v = y;
+        if (t.filmMono) {
+            float u = 256 * sqrt(saturate(y));
+            uint k = min(uint(u), 255u);
+            v = y * (1 + t.filmStrength * mix(float3(t.paper[k]), float3(t.paper[k + 1]), u - float(k)));
+        }
+    }
     if (features & 8192) {
         float y = grey(v);
         float factor = clamp(p.saturation + edits.value[Saturation] / 100, 0.f, 2.f);

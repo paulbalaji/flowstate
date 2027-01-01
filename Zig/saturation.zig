@@ -3,6 +3,8 @@ const d = @import("develop.zig");
 const scene = @import("import_scene.zig");
 
 pub fn apply(picture: *d.Picture, settings: d.Settings, _: std.mem.Allocator) !void {
+    // As for Monochrome, saturation cannot colour the grey. Preserve the paper.
+    if (settings.film.paper != null) return;
     const amount = settings.saturation;
     const variable = picture.local.has("saturation");
     if (amount == 0 and !variable) return;

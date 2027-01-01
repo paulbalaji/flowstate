@@ -16,11 +16,11 @@ private final class FilmTable {
     private init(_ value: sg_film_profile) { profile = value }
     deinit { sg_film_release(profile.table) }
 
-    static func get(_ film: Film, mix: [Float]) throws -> FilmTable {
-        let id = "\(film.key.rawValue)/\(film.push)/\(mix)" as NSString
+    static func get(_ film: Film, mix: [Float], raw: Bool) throws -> FilmTable {
+        let id = "\(raw)/\(film.key.rawValue)/\(film.push)/\(mix)" as NSString
         if let cached = cache.tables.object(forKey: id) { return cached }
         var profile = sg_film_profile()
-        guard sg_film_build(film.key.rawValue, film.push, mix, &profile) else {
+        guard sg_film_build(film.key.rawValue, film.push, mix, !raw, &profile) else {
             throw Failure("Could not prepare the \(film.key.title) profile.")
         }
         let table = FilmTable(profile)
@@ -49,19 +49,19 @@ extension Edits {
         if let reason = masks?.brushFailure { throw Failure(reason) }
         tone(&settings)
         let film = profile.film
-        let printFilm = (raw || profileApplied) && (film?.strength ?? 0) > 0
+        let printFilm = (film?.strength ?? 0) > 0
         colour(&settings, printFilm: printFilm)
         var table: FilmTable?
         defer { withExtendedLifetime(table) {} }
         if let film {
             settings.film_grain = sg_film_grain(film.key.rawValue, Float(film.grain))
-            if profileApplied && film.key.monochrome { settings.film.mono = 1 }
         }
-        if printFilm, !profileApplied, let film {
+        if printFilm, let film, !profileApplied || film.key.monochrome {
             let mix = ColourEdits.names.map { Float(film.key.monochrome ? colour?.grayMixer?[$0] ?? 0 : 0) }
-            let active = try FilmTable.get(film, mix: mix)
+            let active = try FilmTable.get(film, mix: mix, raw: raw)
             table = active
             settings.film = active.profile
+            if profileApplied { settings.film.table = nil } // Only the paper tint remains.
             settings.film.strength = Float(film.strength / 100)
         }
         finish(&settings)

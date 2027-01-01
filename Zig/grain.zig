@@ -333,7 +333,7 @@ pub const Plan = struct {
         const coarse = amount * mix * 0.044 / std.math.pow(f32, 0.08 + 0.92 * t, 0.42);
         // Rotate the two independent fields a quarter turn for dye clouds.
         // This gives colour a different pattern without a third noise pass.
-        const dye = if (s.film.mono != 0 or s.black_and_white or !std.mem.allEqual(f32, &s.grey_mix, 0)) 0 else texture.colour;
+        const dye = if (s.film.paper != null or s.black_and_white or !std.mem.allEqual(f32, &s.grey_mix, 0)) 0 else texture.colour;
         const softness = @max(texture.softness, @min(0.85, 2 * coarse_size));
         // A common pitch keeps the two grain diameters close at large
         // sizes. The remaining spread sets their response to Roughness.

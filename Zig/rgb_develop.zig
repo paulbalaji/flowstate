@@ -267,6 +267,7 @@ pub const Source = struct {
     pixels: []const Pixel,
     light: ?[3]@Vector(3, f32),
     response: ?*const tone.Table,
+    film: @import("film_profile.zig").Profile = .{},
     exposure: f32 = 0,
 
     pub fn rows(self: *const Source, picture: *stages.Picture, first: usize, end: usize) void {
@@ -291,6 +292,9 @@ pub const Source = struct {
             tone.endpointRows(response, picture, first, end);
         } else if (self.exposure < 0) {
             for (picture.rows(first, end)) |*rgb| expose(rgb, self.exposure);
+        }
+        if (self.film.table != null) {
+            for (picture.rows(first, end)) |*rgb| rgb.* = self.film.picture(rgb.*);
         }
     }
 };
