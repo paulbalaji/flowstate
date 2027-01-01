@@ -209,3 +209,5 @@ CI enforces 30 seconds per workspace check except where [WorkspaceChecks.swift](
 To save time, CI compiles Swift once for each job, in groups of files and beside the engine, and then only links. [host.sh](../Scripts/host.sh) lists what each job needs. `Scripts/release.sh` builds the app as one module, runs the workspace and controls checks on it and refuses a tag that CI hasn't passed.
 
 Each tag rebuilds and tests the app. The release uses that run’s Metal library and stops if the commit, shader source or library differs. Local builds without the Metal compiler use source.
+
+For the local release gate, verify both SHA-256 sums in the CI `shaders` artifact, then run `Scripts/zig.sh test -Dmetallib=/absolute/path/to/preview.metallib`. Keep both CI engine jobs for their GPU and OS combinations.

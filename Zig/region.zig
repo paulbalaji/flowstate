@@ -1013,6 +1013,9 @@ test "native sections match export across seams, the noise grid and the corners 
         // Native detail projects in f64. Check tile boundaries against a
         // single native viewport too when Metal projects in f32.
         const warped = s.distortion != 0 or s.straighten != 0 or s.rotation != 0;
+        // Masked sections run spatial passes on the CPU. The Metal export's
+        // floating-point evaluation can put Shadows two delivery codes apart.
+        const tolerance: u16 = if (warped) 8 else if (s.masks != null and preview.nativeAvailable(&frame)) 2 else 1;
         const reference = try std.testing.allocator.alloc(Pixel, if (warped) plan.width * plan.height else 0);
         defer std.testing.allocator.free(reference);
         if (warped) {
@@ -1044,7 +1047,6 @@ test "native sections match export across seams, the noise grid and the corners 
             }
             for (patch, 0..) |pixel, i| {
                 const at = (rect.y + i / rect.width) * plan.width + rect.x + i % rect.width;
-                const tolerance: u16 = if (warped) 8 else 1;
                 try check.pixel(case_name, index_in_case, rect, i, pixel, repeated[i], 0, "repeated");
                 try check.pixel(case_name, index_in_case, rect, i, full[at], pixel, tolerance, "full export");
                 if (warped) try check.pixel(case_name, index_in_case, rect, i, reference[at], pixel, 1, "full native viewport");
