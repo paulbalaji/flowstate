@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- You can close **Shooting Statistics** as soon as it opens, even while it counts photos.
 - A long folder name no longer cuts off the number beside it in **Shooting Statistics** or before you replace existing files.
 - An open menu marks one choice and no longer draws lines around all of them.
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.

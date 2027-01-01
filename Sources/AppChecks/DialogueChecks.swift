@@ -341,13 +341,18 @@ extension DialogueTour {
         while held.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
         return ShootingStats(photos, by: field)
     })
-    // It starts empty, and a window without a fixed size would shrink to that.
-    let view = try SpokenView(sheet.frame(width: 900, height: 700), size: CGSize(width: 900, height: 700))
+    // Check the first layout, before even a slow count shows its spinner. Give VoiceOver
+    // the workspace behind it to find even if the whole dialogue is missing.
+    var size = WorkspaceLayout.minimum
+    size.height -= TopBar.height
+    let view = try SpokenView(Button("Workspace") {}.frame(width: size.width, height: size.height).overlay { sheet }, size: size)
     defer { hold(false); view.close() }
     var place: CGRect { view.all().first { view.read($0, "accessibilityIdentifier") as? String == "dialogue" }.map(view.frame(of:)) ?? .zero }
     var lengths: [String] { view.texts.filter { $0.hasSuffix(" mm") } }
     var turning: Bool { !view.views(NSProgressIndicator.self).isEmpty }
 
+    let done = view.frame("Done")
+    guard !done.isEmpty, place.contains(done) else { throw Failure("Cannot close Shooting Statistics while it opens: \(done) in \(place)") }
     try waitFor("Nothing says that the photos are being counted: \(view.texts)") { view.texts.contains("Counting photos…") && view.contains("Done") && turning }
     hold(false)
     try waitFor("No numbers, only \(view.texts), spinner \(turning)") { lengths.count == 3 && !turning }
