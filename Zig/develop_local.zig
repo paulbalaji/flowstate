@@ -3,7 +3,8 @@
 const std = @import("std");
 const develop = @import("develop.zig");
 const local = @import("neighbourhood.zig");
-const Meter = @import("develop_tone.zig").Meter;
+const tone = @import("develop_tone.zig");
+const Meter = tone.Meter;
 const pyramid = @import("local_tone_pyramid.zig");
 
 const Tone = struct {
@@ -58,8 +59,15 @@ const Tone = struct {
         const guide = y + weight * (base - y);
         const excess = @max(splat(0), guide - splat(self.key.mean) - splat(0.06));
         const high = highlights * (splat(0.012) + splat(0.077) * y + splat(1.14) * excess);
-        const low = shadows * (splat(self.key.floor) + splat(1.08) * @max(splat(0), splat(self.key.shadow) - guide));
-        const amount = @min(splat(0.7), @max(splat(-0.7), high + low));
+        const raising = shadows > splat(0);
+        const transition = @select(f32, raising, splat(self.key.lift), splat(self.key.shadow));
+        const floor = @select(f32, raising, splat(self.key.lift_floor), splat(self.key.floor));
+        const low = shadows * (floor + splat(1.08) * @max(splat(0), transition - guide));
+        // Even a constant lift gives darker pixels more gain. Offset the
+        // first-order change in gain around the base, leaving flat areas alone.
+        const lift = @max(splat(0), low);
+        const shadow = low + (y - base) * lift * (splat(1) + lift);
+        const amount = @min(splat(0.7), @max(splat(-0.7), high + shadow));
         var rgb: [3]Vec = undefined;
         inline for (0..3) |c| {
             inline for (0..4) |j| rgb[c][j] = pixels[j][c];
@@ -76,7 +84,29 @@ const Tone = struct {
     }
 };
 
-pub const Scene = struct { mean: f32, shadow: f32, floor: f32 };
+pub const Scene = extern struct { mean: f32, shadow: f32, floor: f32, lift: f32, lift_floor: f32 };
+
+const shadow_slope = 0.13;
+const shadow_offset = 0.05;
+
+// Beyond full slider gain, a longer dark tail still lowers the scene
+// mean. Widen the lift instead. pivotEV places the mean between the
+// bright and dark ends over four stops centred on middle grey.
+pub fn shadowReach(m: Meter) f32 {
+    if (m.dark <= 0 or m.bright <= m.dark) return 0;
+    const span = @log2(m.bright / @max(m.dark, 1.0 / 65535.0));
+    const below = span * (tone.middle + 2 - m.pivot_ev) / 4;
+    const full: f64 = (1 - shadow_offset) / shadow_slope;
+    if (below <= full / 2) return 0;
+    // Invert move's gain at black in square-root light.
+    const gain = @exp2((below - full / 2) / 2);
+    return @floatCast((gain - 1) / (gain + 1));
+}
+
+fn shadowFloor(raw: bool, value: f32) f32 {
+    const t = value / 0.42;
+    return if (raw) 0.035 + 0.02 * t * t else 0.04 * t * t;
+}
 
 // Estimate occupancy of both ends with soft thresholds. A bright tail
 // broadens Shadows, while a large near-black field narrows it.
@@ -113,11 +143,16 @@ fn sceneKey(pic: *develop.Picture) Scene {
         std.math.clamp(0.88 * mean + 0.065 + 0.6 * high, 0.215, 0.65)
     else
         std.math.clamp(mean + 0.7 * high - 4 * low * low, 0.18, 0.58));
-    const t = shadow / 0.42;
+    const lift = if (pic.camera) |camera|
+        @max(shadow, @min(@sqrt(0.18), shadow + shadowReach(camera.meter)))
+    else
+        shadow;
     return .{
         .mean = @floatCast(highlight),
         .shadow = shadow,
-        .floor = if (raw) 0.035 + 0.02 * t * t else 0.04 * t * t,
+        .floor = shadowFloor(raw, shadow),
+        .lift = lift,
+        .lift_floor = shadowFloor(raw, lift),
     };
 }
 
@@ -168,7 +203,7 @@ pub fn factors(meter: ?Meter) Factors {
     // span in stops so zooming or cropping cannot change the gain.
     const span: f32 = if (meter) |m| @floatCast(@log2(m.bright / @max(m.dark, 1.0 / 65535.0))) else 8;
     const highlight_gain = std.math.clamp(0.1 * span + 0.3, 0.65, 1);
-    const shadow_gain = std.math.clamp(0.13 * span + 0.05, 0.5, 1);
+    const shadow_gain = std.math.clamp(shadow_slope * span + shadow_offset, 0.5, 1);
     return .{ .highlights = highlight_gain, .shadows = shadow_gain, .easing = if (meter != null) 0.4 else 1 };
 }
 
@@ -275,4 +310,40 @@ test "reducing fine texture elsewhere leaves a flat Shadows patch unchanged" {
         try apply(&pic, .{ .shadows = -100 }, std.testing.allocator);
     }
     try std.testing.expectApproxEqAbs(full[32][0], half[16][0], 0.0001);
+}
+
+test "lifting a backlit surface keeps the separation between its stripes" {
+    // Five percent modulation in square-root light against a bright sky.
+    var pixels: [512 * 3]f32 = undefined;
+    var pic = develop.Picture{ .width = 512, .height = 1, .full_long_edge = 512, .pixels = &pixels };
+    const row = pic.rows(0, 1);
+    for (row[0..256], 0..) |*pixel, x| {
+        const y: f32 = if (x % 16 < 8) 0.114 else 0.126;
+        pixel.* = @splat(y * y);
+    }
+    @memset(row[256..], @splat(0.95 * 0.95));
+    try apply(&pic, .{ .shadows = 85 }, std.testing.allocator);
+    const dark = local.light(row[128]);
+    const bright = local.light(row[136]);
+    try std.testing.expect(dark > 0.18);
+    try std.testing.expect((bright - dark) / (bright + dark) > 0.04);
+}
+
+test "positive Shadows reach middle tones above a long dark tail" {
+    // Same wall at the same brightness. Both meters already give full
+    // strength, but one records two more stops below the middle.
+    var pixels: [64 * 3]f32 = undefined;
+    var pic = develop.Picture{ .width = 64, .height = 1, .full_long_edge = 64, .pixels = &pixels };
+    const row = pic.rows(0, 1);
+    var values: [2][2]f32 = undefined;
+    for ([_]f64{ 256, 1024 }, &values) |range, *pair| {
+        pic.camera = .{ .meter = .{ .bright = 0.5, .dark = 0.5 / range } };
+        for ([_]f32{ -85, 85 }, pair) |shadows, *value| {
+            @memset(row, @splat(0.04));
+            try apply(&pic, .{ .shadows = shadows }, std.testing.allocator);
+            value.* = local.light(row[0]);
+        }
+    }
+    try std.testing.expectEqual(values[0][0], values[1][0]);
+    try std.testing.expect(values[1][1] > values[0][1] + 0.03);
 }

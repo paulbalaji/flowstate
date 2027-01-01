@@ -74,6 +74,13 @@ package struct Rendering: Codable, Hashable, Sendable {
                     (!edits.profile.isMonochrome && (edits.saturation != 1 || edits.masks?.changesSaturation == true))
             }
             return affected(photo.edits) || photo.snapshots?.contains { affected($0.edits) } == true
+        },
+        // 12, in 0.18.0. Only positive Shadows change, on the current picture.
+        { photo, _ in
+            let shadows = Float(photo.edits.basic?.shadows ?? 0)
+            if shadows > 0 { return true }
+            guard let masks = photo.edits.masks, let set = try? MaskSet(masks) else { return false }
+            return withExtendedLifetime(set) { sg_masks_raise_shadows(set.handle, shadows) }
         }
     ]
 

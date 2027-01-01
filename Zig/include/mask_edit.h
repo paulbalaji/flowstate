@@ -46,6 +46,7 @@ size_t sg_masks_count(const struct sg_masks *set);
 bool sg_masks_active(const struct sg_masks *set);
 bool sg_masks_change_saturation(const struct sg_masks *set);
 bool sg_masks_change_exposure(const struct sg_masks *set, bool lower_only);
+bool sg_masks_raise_shadows(const struct sg_masks *set, float global);
 bool sg_masks_sharpen(const struct sg_masks *set);
 bool sg_masks_same_coverage(const struct sg_masks *a, const struct sg_masks *b, size_t mask);
 bool sg_masks_item(const struct sg_masks *set, size_t mask, sg_mask_item *out);

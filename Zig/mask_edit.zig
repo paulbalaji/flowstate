@@ -72,6 +72,16 @@ pub export fn sg_masks_change_exposure(set: ?*const m.Set, lower_only: bool) boo
     return false;
 }
 
+// Without the original we cannot tell which masks overlap. Count the
+// brightest possible sum, including areas outside any negative mask.
+pub export fn sg_masks_raise_shadows(set: *const m.Set, global: f32) bool {
+    var lift: f32 = 0;
+    for (set.masks) |mask| {
+        if (mask.active() and mask.edits.shadows > 0) lift += mask.edits.shadows * (mask.amount / 100);
+    }
+    return global + lift > 0;
+}
+
 pub export fn sg_masks_sharpen(set: ?*const m.Set) bool {
     const masks = set orelse return false;
     for (masks.masks) |mask| if (mask.active() and mask.edits.sharpness > 0) return true;

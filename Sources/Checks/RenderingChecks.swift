@@ -365,6 +365,40 @@ extension Checks {
             $0.finishing = FinishingEdits()
             $0.finishing?.luminance = 50
         }
+        // 0.17.0. Only the current picture counts. Mask coverage can be unknown offline.
+        add(11, both, "no edits", false)
+        add(11, both, "raised Shadows", true, basic(\.shadows, 1))
+        add(11, both, "lowered Shadows", false, basic(\.shadows, -20))
+        add(11, both, "Shadows only in a snapshot", false, snapshot: true, basic(\.shadows, 40))
+        add(11, both, "mask Shadows", true, mask(#""shadows":20"#))
+        add(11, both, "disabled Shadows", false, mask(#""shadows":20"#, options: #""enabled":false,"#))
+        add(11, both, "Shadows at zero Amount", false, mask(#""shadows":20"#, options: #""amount":0,"#))
+        for amount in [50, 51] {
+            add(11, both, "mask Shadows across zero at \(amount)%", amount > 50) {
+                basic(\.shadows, -10)(&$0)
+                mask(#""shadows":20"#, options: #""amount":\#(amount),"#)(&$0)
+            }
+        }
+        add(11, both, "outside a darkened mask", true) {
+            basic(\.shadows, 10)(&$0)
+            mask(#""shadows":-40"#)(&$0)
+        }
+        add(11, both, "two masks together", true) {
+            basic(\.shadows, -30)(&$0)
+            let part = #"{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}"#
+            $0.masks = MaskRecord(json: #"""
+            {"version":1,"masks":[
+                {"id":"one","edits":{"shadows":20},"components":[\#(part)]},
+                {"id":"two","edits":{"shadows":20},"components":[\#(part)]}
+            ]}
+            """#)
+        }
+        var lifted = Edits()
+        basic(\.shadows, 40)(&lifted)
+        let preset = try PresetStore(root: folder).save(name: "Lift", folder: "Light", edits: lifted, groups: [.shadows])
+        add(11, both, "Shadows from a preset", true) { preset.apply(to: &$0) }
+        add(8, raw, "several updates at once", true, basic(\.shadows, 20))
+        add(10, jpeg, "Shadows without Saturation", true, basic(\.shadows, 20))
         fields["url"] = folder.appending(path: "offline.DNG").absoluteString
         fields["exif"] = ["iso": 75]
         var dng = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
