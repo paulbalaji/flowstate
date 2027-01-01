@@ -701,6 +701,16 @@ float localContrast(float x, float ev, float s) {
     return pow(saturate(.5f + (t - .5f) * gain), ev);
 }
 
+// Same warm midtone correction as saturation.zig, after combining masks.
+float3 saturateColour(float3 rgb, float y, float factor) {
+    float3 out = y + (rgb - y) * factor;
+    if (!(rgb.r > rgb.g && rgb.g > rgb.b && rgb.b > 0)) return out;
+    float gaps = (rgb.r - rgb.g) * ((rgb.g - rgb.b) / rgb.r);
+    float weight = clamp(out.b + .5f * rgb.b, 0.f, rgb.b) / rgb.r;
+    float offset = factor * (factor - 1) * gaps * weight;
+    return out + offset * float3(1, -.40473642435f, 1);
+}
+
 kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
@@ -797,7 +807,7 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
     if (features & 8192) {
         float y = grey(v);
         float factor = clamp(p.saturation + edits.value[Saturation] / 100, 0.f, 2.f);
-        if (factor != 1) v = y + (v - y) * factor;
+        if (factor != 1) v = saturateColour(v, y, factor);
     }
     if (features & 16384)
         for (uint c = 0; c < 3; ++c) {

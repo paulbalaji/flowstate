@@ -2819,6 +2819,35 @@ test "a mask leaves the far side of the picture alone under every filter that re
     };
 }
 
+test "Saturation in a gradient and on the photo agrees with the Zig reference within one code" {
+    const m = @import("masks.zig");
+    const rgb = @import("rgb_develop.zig");
+    const source = [_]Pixel{
+        .{ 46544, 32956, 26059, 65535 }, .{ 51000, 38000, 16670, 65535 },
+        .{ 40700, 35800, 27000, 65535 }, .{ 24000, 24000, 24000, 65535 },
+    };
+    const w = source.len;
+    var input: [*]f32 = undefined;
+    const preview = sg_preview_prepare(w, 1, w, null, &input) orelse return unavailable();
+    defer sg_preview_release(preview);
+    for (source, 0..) |pixel, i| {
+        for (pixel[0..3], 0..) |v, j| input[i * 3 + j] = @floatCast(sdr.tables().decode[v]);
+    }
+    const fade = m.Component{ .shape = .{ .linear = .{ .start = .{ 0, 0 }, .end = .{ 1, 0 } } } };
+    var set = try m.Set.init(&.{.{ .components = &.{fade}, .edits = .{ .saturation = 40 } }});
+    defer set.deinit();
+    for ([_]f32{ -100, -30, 0, 40, 100 }) |amount| for ([_]?*m.Set{ null, &set }) |mask| {
+        const edits = d.Settings{ .saturation = amount, .masks = mask };
+        var expected: [w]Pixel = undefined;
+        try std.testing.expectEqual(0, rgb.sg_rgb_look(&source, w, 1, w, &.{ .develop = &edits }, &expected, w, 1));
+        var seconds: f64 = undefined;
+        const output = sg_preview_render(preview, &.{ .develop = &edits }, &seconds) orelse return error.Metal;
+        for (expected, output[0..w]) |a, b| {
+            for (a, b) |x, y| try std.testing.expect(@max(x, y) - @min(x, y) <= 1);
+        }
+    };
+}
+
 test "finished exposure keeps sky and skin hues in preview and export through zero" {
     const rgb = @import("rgb_develop.zig");
     const source = [_]Pixel{ .{ 50704, 57089, 61044, 65535 }, .{ 46544, 32956, 26059, 65535 } };
