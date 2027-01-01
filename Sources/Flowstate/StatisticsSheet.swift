@@ -14,17 +14,17 @@ struct StatisticsSheet: View {
 
     var body: some View {
         let request = Request(field: field, total: photos.count)
-        // Its height depends on the numbers, so a small project opens with them and doesn't grow afterwards.
-        ZStack { if report != nil || slow == request { statistics(slow: slow == request) } }
-        .task(id: request) {
-            let result = await Task.detached(priority: .userInitiated) { [photos, count] in await count(photos, request.field) }.value
-            if !Task.isCancelled { report = result }
-        }
-        .task(id: request) {
-            slow = nil
-            try? await Task.sleep(for: .seconds(0.3))
-            if !Task.isCancelled, report?.field != request.field { slow = request }
-        }
+        // Done belongs to the dialogue, even before the first count is ready.
+        statistics(slow: slow == request)
+            .task(id: request) {
+                let result = await Task.detached(priority: .userInitiated) { [photos, count] in await count(photos, request.field) }.value
+                if !Task.isCancelled { report = result }
+            }
+            .task(id: request) {
+                slow = nil
+                try? await Task.sleep(for: .seconds(0.3))
+                if !Task.isCancelled, report?.field != request.field { slow = request }
+            }
     }
 
     private func statistics(slow: Bool) -> some View {
@@ -61,7 +61,7 @@ struct StatisticsSheet: View {
                 let current = report.field == field
                 StudioForm { table(report).opacity(current ? 1 : 0).accessibilityHidden(!current) }
                     .overlay { if !current, slow { ProgressView().controlSize(.small) } }
-            } else {
+            } else if slow {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Counting photos…")

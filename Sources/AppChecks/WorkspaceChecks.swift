@@ -445,10 +445,13 @@ private let longerChecks = [
 /// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
 @MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
     check("Merge to Panorama in the Photo menu joins RAW photos") { try checkPanoramas(root, .merge) }
-    check("A panorama that doesn’t fit, fails or stops says so and leaves nothing behind") { try checkPanoramas(root, .trouble) }
+    check("A panorama rejects unsuitable photos without leaving a file") { try checkPanoramas(root, .trouble) }
+    check("A missing, read-only or full drive leaves no partial panorama") { try checkPanoramas(root, .drive) }
+    check("Stop and Quit leave no partial panorama") { try checkPanoramas(root, .quitting) }
     check("Cancel and Stop end a panorama at any moment, and other apps don’t") { try checkPanoramas(root, .stops) }
     check("A panorama that is too large is refused before a photo is read, and two can merge at once") { try checkPanoramas(root, .limits) }
     check("A panorama takes edits like its photos and survives Check Originals and Try Again") { try checkPanoramas(root, .afterwards) }
+    check("A panorama follows turns and counts each photo once with virtual copies") { try checkPanoramas(root, .copies) }
     check("A panorama keeps the time that Library shows for its first photo") { try checkPanoramas(root, .time) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }

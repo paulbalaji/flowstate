@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
+- Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW. It keeps the colours rebuilt in clipped highlights.
 - Open larger uncompressed, tiled linear DNGs when memory allows.
 
 ### Changed
@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- You can close **Shooting Statistics** as soon as it opens, even while it counts photos.
 - A long folder name no longer cuts off the number beside it in **Shooting Statistics** or before you replace existing files.
 - An open menu marks one choice and no longer draws lines around all of them.
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.

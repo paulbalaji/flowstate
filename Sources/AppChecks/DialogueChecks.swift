@@ -67,7 +67,15 @@ import SwiftUI
             sheet("New Collection", .album), sheet("New Smart Collection", .smart), sheet("New Snapshot", .snapshot), sheet("Remove Photo", .removePhoto),
             sheet("Credit and Keywords", .credit),
             sheet("Adjust Capture Time", .time),
-            sheet("Adjust Capture Time, Shared events", .time) { [stage] in for _ in 0..<2 { try stage.spoken.nudge("Change") } },
+            sheet("Adjust Capture Time, Shared events", .time) { [stage] in
+                let view = stage.spoken
+                for value in ["Offset", "Set reference", "Shared events"] {
+                    try waitFor("Change did not reach \(value)") {
+                        view.all().contains { view.label($0) == "Change" && view.read($0, "accessibilityValue") as? String == value }
+                    }
+                    if value != "Shared events" { try view.nudge("Change") }
+                }
+            },
             sheet("Copy Settings", .copySettings), sheet("Sync Settings", .syncSettings), sheet("Save Preset", .savePreset),
             sheet("Guides", .perspective, working: true),
             sheet("Lightroom import, reading", .classicImport),
@@ -333,13 +341,18 @@ extension DialogueTour {
         while held.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
         return ShootingStats(photos, by: field)
     })
-    // It starts empty, and a window without a fixed size would shrink to that.
-    let view = try SpokenView(sheet.frame(width: 900, height: 700), size: CGSize(width: 900, height: 700))
+    // Check the first layout, before even a slow count shows its spinner. Give VoiceOver
+    // the workspace behind it to find even if the whole dialogue is missing.
+    var size = WorkspaceLayout.minimum
+    size.height -= TopBar.height
+    let view = try SpokenView(Button("Workspace") {}.frame(width: size.width, height: size.height).overlay { sheet }, size: size)
     defer { hold(false); view.close() }
     var place: CGRect { view.all().first { view.read($0, "accessibilityIdentifier") as? String == "dialogue" }.map(view.frame(of:)) ?? .zero }
     var lengths: [String] { view.texts.filter { $0.hasSuffix(" mm") } }
     var turning: Bool { !view.views(NSProgressIndicator.self).isEmpty }
 
+    let done = view.frame("Done")
+    guard !done.isEmpty, place.contains(done) else { throw Failure("Cannot close Shooting Statistics while it opens: \(done) in \(place)") }
     try waitFor("Nothing says that the photos are being counted: \(view.texts)") { view.texts.contains("Counting photos…") && view.contains("Done") && turning }
     hold(false)
     try waitFor("No numbers, only \(view.texts), spinner \(turning)") { lengths.count == 3 && !turning }
