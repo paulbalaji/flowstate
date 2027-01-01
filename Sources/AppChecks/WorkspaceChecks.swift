@@ -93,7 +93,7 @@ private let longerChecks = [
             CFPreferencesCopyMultiple(nil, "com.paulbalaji.flowstate" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         }
         guard keepSettings(in: root) else { throw Failure("Cannot keep the settings of a test run apart") }
-        guard checkProcessSettings() else { return 1 }
+        guard checkAppearanceSetting() else { return 1 }
         // Projects that a check opens belong on a list of their own.
         setenv("FLOWSTATE_HOME", root.appending(path: "Home").path, 1)
         let before = saved()
@@ -390,6 +390,8 @@ private let longerChecks = [
             try checkProjectStart(root)
             return true
         }
+        check("the first page asks for an appearance only on a Mac without a trace of any version") { try checkFirstOpen(root) }
+        check("first page: clicks, arrows, Tab, Return, VoiceOver and a folder from Finder at 820 × 500") { try checkFirstPage(root) }
         check("A stalled project keeps queued ratings, held edits and names") { try checkQueuedSaves(root) }
         check("Auto Sync keeps a typed number through a failed save and a change of collection") { try checkRetryNumbers(root) }
         try checkQuitSave(root, check)
@@ -488,6 +490,7 @@ private let longerChecks = [
     check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
     check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
     check("An empty Library says how many photos it looked through") { try checkNothingFound(root) }
+    check("first page: readable and lit by its own photo in every appearance, also at 820 × 500") { try checkFirstPageAppearance(root) }
     check("Library panels stay in place and readable in every appearance") { try checkLibraryAppearance(root) }
     check("Develop panels stay in place and readable in every appearance") { try checkDevelopAppearance(root) }
     check("Masks stays readable in Dark and Shell on any photo") { try checkMaskAppearance(root, transparent: true, in: [.dark, .shell]) }
@@ -2186,6 +2189,18 @@ let menuCheck = "--check-menu"
     try waitFor("An older project stays without a picture") { projects.list[entry]?.picture != nil }
     guard projects.title == "Start A", projects.list[entry]?.summary?.photos == 1, try Data(contentsOf: older) == bytes,
           FileManager.default.fileExists(atPath: projects.list.picture(entry).path) else { throw Failure("Cannot fill in an older project beside \(projects.title)") }
+
+    // The list can't be read at this start. What is saved from now on goes into a new one.
+    let folder = home.appending(path: "Projects"), file = folder.appending(path: "list.json"), written = try Data(contentsOf: file)
+    guard projects.list.records.count >= 2 else { throw Failure("Only \(projects.list.records.count) on the list") }
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+    projects = try start("A list that can't be read")
+    projects.open(older)
+    try waitFor("A project without a list") { !projects.opening && projects.title == "Start Older" }
+    projects.shown()
+    let lists = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+    for list in lists { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: list.path) }
+    guard try lists.contains(where: { try Data(contentsOf: $0) == written }) else { throw Failure("A list that can't be read is gone. There are \(lists.map(\.lastPathComponent))") }
 }
 
 /// Work that ends after its project was closed. SQLite refuses every change on the closed project's connection,
@@ -2432,8 +2447,8 @@ let menuCheck = "--check-menu"
         .frame(width: 1320, height: 830).environment(\.controlActiveState, .key), in: window)
     defer { view.close() }
     window.orderBack(nil)
-    try waitFor("The first start doesn’t offer one project-sized button and Open Other") {
-        view.labels.filter { $0 == "New Project…" }.count == 1 && view.frame("New Project…").width >= 260 && view.contains("Open Other…")
+    try waitFor("An empty list doesn’t offer New Project… and Open Project…") {
+        view.labels.filter { $0 == "New Project…" }.count == 1 && view.contains("Open Project…") && !view.contains("Open Other…")
     }
     for file in files {
         projects.open(file)
@@ -2521,7 +2536,7 @@ func menuStep(_ name: String) {
 /// Runs in the app that `checkAppMenu` starts. The menu bar only stays up to date while the app's own event loop goes on.
 @MainActor func checkMenu(_ projects: Projects) {
     reportCrashesHere()
-    guard checkProcessSettings() else { exit(1) }
+    guard checkAppearanceSetting() else { exit(1) }
     menuStep("Open project")
     @MainActor func wait(_ failure: @autoclosure () -> String, _ ready: @MainActor () -> Bool) async throws {
         for _ in 0..<100 {
@@ -2828,7 +2843,7 @@ func menuStep(_ name: String) {
 }
 
 /// Deliver the whole burst before SwiftUI gets a turn to put a field in the window.
-@MainActor private func queued(_ events: [NSEvent]) throws {
+@MainActor func queued(_ events: [NSEvent]) throws {
     for event in events.reversed() { NSApp.postEvent(event, atStart: true) }
     let burst = try events.map { key in
         guard let event = NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .default, dequeue: true),

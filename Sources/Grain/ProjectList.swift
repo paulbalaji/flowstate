@@ -105,6 +105,9 @@ package struct ProjectList: Sendable {
     // Only this launch can settle an opening it began. During the move a
     // worker may already have published a newer list when the app quits.
     private var openingHere = false
+    /// An earlier list that can't be read stays where it is. This launch never saves over it.
+    private var blocked = false
+    private let log = Logger(subsystem: "com.paulbalaji.flowstate", category: "Projects")
     // A failed or interrupted move must leave the earlier entry available to the previous app.
     package var hasEarlier: Bool { saved.projects.contains { $0.file.lastPathComponent == EarlierProject.name } }
     package var records: [ProjectRecord] { saved.projects.filter { $0.file.pathExtension.lowercased() == "flowstate" } }
@@ -114,13 +117,19 @@ package struct ProjectList: Sendable {
     package init(home: URL, recents: [URL] = []) {
         folder = home.appending(path: "Projects")
         saved = Saved(projects: [])
-        if let data = try? Data(contentsOf: file) {
-            if let found = try? JSONDecoder().decode(Saved.self, from: data) {
+        var info = stat()
+        // Only without a file is there no list yet.
+        if lstat(file.path, &info) == 0 || errno != ENOENT {
+            if let data = try? Data(contentsOf: file), let found = try? JSONDecoder().decode(Saved.self, from: data) {
                 saved = found
                 sort()
                 return
             }
-            try? FileManager.default.moveItem(at: file, to: folder.appending(path: "list damaged \(UUID().uuidString).json"))
+            do { try FileManager.default.moveItem(at: file, to: folder.appending(path: "list damaged \(UUID().uuidString).json")) }
+            catch {
+                blocked = true
+                log.error("Cannot put the project list aside: \(error)")
+            }
         }
         saved.projects = recents.map(ProjectRecord.init)
     }
@@ -255,6 +264,7 @@ package struct ProjectList: Sendable {
     }
 
     private func write() throws {
+        guard !blocked else { throw Failure("The project list can’t be read.") }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try JSONEncoder().encode(saved).write(to: file, options: .atomic)
     }
@@ -262,7 +272,7 @@ package struct ProjectList: Sendable {
     // Losing the list must never stop anyone from working on a photo.
     private func save() {
         do { try write() } catch {
-            Logger(subsystem: "com.paulbalaji.flowstate", category: "Projects").error("Cannot save the project list: \(error)")
+            log.error("Cannot save the project list: \(error)")
         }
     }
 

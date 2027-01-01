@@ -32,15 +32,28 @@ extension PhotoCount {
 let checkPrefix = "com.paulbalaji.flowstate.checks."
 func checkIdentifier(_ pid: pid_t) -> String { checkPrefix + String(pid) }
 
+/// Three to nine seconds after a test run ends, macOS writes the settings back that its exit handler has removed. So each run
+/// removes those of the ones that have ended.
+@discardableResult func removeEndedSettings() -> URL? {
+    // cfprefsd writes to the account's home even when a test sets CFFIXED_USER_HOME.
+    guard let home = getpwuid(getuid())?.pointee.pw_dir else { return nil }
+    let preferences = URL(fileURLWithPath: String(cString: home)).appending(path: "Library/Preferences")
+    for file in (try? FileManager.default.contentsOfDirectory(atPath: preferences.path)) ?? [] where file.hasPrefix(checkPrefix) {
+        guard let pid = pid_t(file.dropFirst(checkPrefix.count).dropLast(6)), pid > 0,
+              file == checkIdentifier(pid) + ".plist", kill(pid, 0) < 0, errno == ESRCH else { continue }
+        unlink(preferences.appending(path: file).path)
+    }
+    return preferences
+}
+
 // macOS can treat a path used as a bundle identifier as managed preferences.
 // Give every test process its own ordinary domain, before anything reads a setting.
 @MainActor func keepSettings(in folder: URL) -> Bool {
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let bundle = CFBundleGetMainBundle(), name = checkIdentifier(getpid())
     (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = name
-    // cfprefsd writes to the account's home even when a test sets CFFIXED_USER_HOME.
-    guard let home = getpwuid(getuid())?.pointee.pw_dir else { return false }
-    let file = String(cString: home) + "/Library/Preferences/" + name + ".plist"
+    guard let preferences = removeEndedSettings() else { return false }
+    let file = preferences.appending(path: name + ".plist").path
     atexit_b {
         UserDefaults.standard.synchronize()
         unlink(file)
@@ -106,7 +119,8 @@ struct Flowstate: App {
 
     init() {
         // Not from the window: with some homes it never appears in the background.
-        AfterExport.migrate()
+        // A first open has nothing to convert. Without a mark it stays one until somebody chooses or has a project.
+        if !projects.firstOpen { AfterExport.migrate() }
         Self.started?(projects)
     }
 

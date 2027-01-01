@@ -5,7 +5,7 @@ import GrainZig
 /// Delete in 1.0. An earlier app can leave another file at any time.
 /// No preference marks the move as done. Only the file itself matters.
 package enum EarlierProject {
-    static let name = "Catalogue.sqlite"
+    package static let name = "Catalogue.sqlite"
     private static let staging = ".flowstate-move-"
     private static let suffixes = ["-journal", "-wal", "-shm"]
 

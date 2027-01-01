@@ -72,6 +72,12 @@ struct ChosenAppearance: ViewModifier {
     @AppStorage(setting) private var choice = WorkspaceAppearance.dark
 
     func body(content: Content) -> some View { content.environment(\.workspaceAppearance, choice) }
+
+    /// Whoever goes on from the first page without a click has chosen what was on.
+    static func settle() {
+        let settings = UserDefaults.standard
+        if settings.object(forKey: setting) == nil { settings.set(WorkspaceAppearance.dark.rawValue, forKey: setting) }
+    }
 }
 
 /// Quiet words and symbols on a panel, or `other` in its place. The lighter panels of Shell and Glow need a lighter grey than quietInk,
@@ -143,6 +149,8 @@ struct WorkspaceLight: View {
     private enum Picture: Equatable {
         case card([URL], ObjectIdentifier)
         case library(Photo.ID)
+        /// The one on the first page.
+        case bundled
     }
 
     var body: some View {
@@ -156,7 +164,7 @@ struct WorkspaceLight: View {
                 let picture = card.flatMap { selection in
                     let photos = shell ? selection.current.map { [$0] } ?? [] : selection.firstSelected(8)
                     return photos.isEmpty ? nil : Picture.card(photos, selection.listing)
-                } ?? proof.map { Picture.library($0.id) }
+                } ?? proof.map { Picture.library($0.id) } ?? (projects.showsWall && source.stage != nil ? .bundled : nil)
                 GeometryReader { area in
                     let window = CGRect(origin: .zero, size: area.size)
                     let stage = shell ? window : source.stage.map { area[$0] } ?? window
@@ -177,6 +185,7 @@ struct WorkspaceLight: View {
                         // Leave the old light in place until the new one is ready or both reads have failed.
                         guard let picture else { light = nil; still.sample = nil; return }
                         let result = await Self.load(size: sample.size, stage: stage, shell: shell) {
+                            if case .bundled = picture { return await FirstPhoto.read(512).map { [$0] } ?? [] }
                             if case .card(let urls, _) = picture, let card {
                                 var images = [CGImage]()
                                 for url in urls {
@@ -215,7 +224,7 @@ struct WorkspaceLight: View {
 
     /// Pan by moving the finished still. Neither the zoom origin nor the current
     /// adjustment is part of its key.
-    @concurrent private static func sample(_ images: [CGImage], size: CGSize, stage: CGRect, shell: Bool) async -> Light? {
+    @concurrent static func sample(_ images: [CGImage], size: CGSize, stage: CGRect, shell: Bool) async -> Light? {
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
         guard let first = images.first, width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
@@ -281,7 +290,7 @@ struct PanelSurface: ViewModifier {
     @Environment(\.workspaceAppearance) private var choice
     var appearance: WorkspaceAppearance? = nil
     var dark: Color = .panel
-    enum Kind { case panel, stage, floating, dialogue, drop, bar }
+    enum Kind { case panel, stage, floating, dialogue, bar }
     var kind: Kind = .panel
     @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceTransparency) private var solid
@@ -289,7 +298,7 @@ struct PanelSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         let appearance = appearance ?? choice
-        let floating = [.floating, .dialogue, .drop].contains(kind)
+        let floating = [.floating, .dialogue].contains(kind)
         let neutral = kind == .stage
         let joined = kind == .panel && (appearance == .shell || appearance == .glow)
         // A dialogue is nested in nothing but the window.
@@ -299,7 +308,6 @@ struct PanelSurface: ViewModifier {
         content
             .background {
                 if appearance == .dark || neutral { dark }
-                else if kind == .drop && appearance == .islands && !strong { Color(white: 36 / 255) }
                 else if strong || appearance == .islands { Color.panel }
                 else if solid { appearance.frame.background }
                 else if floating || kind == .bar { FloatingLight(appearance: appearance) }

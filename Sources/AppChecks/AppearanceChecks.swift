@@ -51,7 +51,18 @@ private final class FineWindow: PointerWindow {
     }
 }
 
-private extension Drawing {
+extension Drawing {
+    /// What a window shows now, at two pixels per point.
+    @MainActor static func window(_ host: NSView) throws -> Drawing {
+        host.layoutSubtreeIfNeeded()
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width * 2), pixelsHigh: Int(host.bounds.height * 2), bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { throw Failure("No drawing at two pixels per point") }
+        bitmap.size = host.bounds.size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        guard let image = bitmap.cgImage else { throw Failure("No drawing") }
+        return try Drawing(image)
+    }
+
     /// The stretches of a row with something drawn on them, in points.
     func columns(in place: CGRect) -> [ClosedRange<CGFloat>] {
         let rows = Int(place.minY * 2)..<Int(place.maxY * 2)
@@ -278,6 +289,76 @@ private extension Drawing {
         guard missing == nil, reads == 2 else { throw Failure("Missing photo read \(reads) times") }
         return true
     }
+}
+
+/// The first page brings its own photo, which lights the panels before there is a project. Every word stays readable, on the smallest window too.
+@MainActor func checkFirstPageAppearance(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let mac = try NewMac(root.appending(path: "First page appearance/flowstate"))
+    defer { mac.close() }
+    let around = Surroundings(), projects = Projects()
+    let window = FineWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .darkAqua)
+    around.option = .none
+    defer { around.restore() }
+    let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade))
+        .environment(\.controlActiveState, .key).modifier(Surroundings.Modifier(around: around)), in: window)
+    defer { view.close() }
+    window.orderBack(nil)
+    try waitFor("No photo on the first page: \(view.labels)") { view.contains("Sunrise over Howe Ridge") }
+    try waitFor("The four pictures show no photo") {
+        let drawing = try Drawing.window(view.host)
+        return view.all().filter { view.read($0, "accessibilityRole") as? String == "AXRadioButton" }.allSatisfy {
+            let tile = window.convertFromScreen(view.frame(of: $0))
+            return drawing.colour(in: CGRect(x: tile.minX + 55, y: 830 - tile.midY - 10, width: 40, height: 20)) > 20
+        }
+    }
+    var failures = [String]()
+    for size in [CGSize(width: 1320, height: 830), WorkspaceLayout.minimum] {
+        window.setContentSize(size)
+        // The options change the same things at every size.
+        for option in size == WorkspaceLayout.minimum ? Surroundings.Option.allCases : [.none] { for look in WorkspaceAppearance.allCases {
+            let state = "\(look.rawValue), \(option.rawValue), \(Int(size.width)) wide"
+            around.option = option
+            choose(look)
+            func place(_ element: NSObject) -> CGRect {
+                let found = window.convertFromScreen(view.frame(of: element))
+                return CGRect(x: found.minX, y: size.height - found.maxY, width: found.width, height: found.height)
+            }
+            // Above the logo and beside the photo, where the panel has nothing but its light.
+            let bare = CGRect(x: WorkspaceLayout(size: size, leftVisible: false, rightVisible: true).right - 50, y: 60, width: 40, height: 20), lit = look == .glow && option == .none
+            var drawing = try Drawing.window(view.host)
+            do {
+                try waitFor("The panel has a colour of \(drawing.colour(in: bare)) in \(state)") {
+                    drawing = try Drawing.window(view.host)
+                    return lit ? drawing.colour(in: bare) >= 5 : drawing.colour(in: bare) < 3
+                }
+            } catch { failures.append(error.localizedDescription) }
+            var words = [(String, CGRect)](), heights = Set<CGFloat>()
+            for element in view.all() {
+                let box = place(element), name = view.label(element)
+                switch view.read(element, "accessibilityRole") as? String {
+                case "AXStaticText", "AXHeading": words.append((view.read(element, "accessibilityValue") as? String ?? name, box))
+                case "AXButton" where name.hasSuffix("Project…"): words.append((name, box))
+                case "AXRadioButton":
+                    heights.insert(box.height)
+                    let picture = WorkspaceLayout(size: size, leftVisible: false, rightVisible: true).stripCell.height * 1.6 + 13
+                    words.append((view.read(element, "accessibilityHelp") as? String ?? "", CGRect(x: box.minX + picture, y: box.minY + 4, width: box.width - picture - 4, height: box.height - 8)))
+                default: break
+                }
+            }
+            if heights.count != 1 { failures.append("A third line of words makes some tiles higher in \(state): \(heights)") }
+            guard words.count >= 9 else { throw Failure("Only \(words.map(\.0)) to read in \(state)") }
+            if words.contains(where: { $0.0 == "Light off for readability" }) == (option == .none) { failures.append("Glow says the wrong thing in \(state)") }
+            for (name, box) in words {
+                let found = drawing.contrast(in: box)
+                if found < 4.5 { failures.append(String(format: "%.2f to 1 in \(state): \(name)", found)) }
+                if !CGRect(origin: .zero, size: size).contains(box) { failures.append("\(name) leaves the window in \(state): \(box)") }
+            }
+        } }
+    }
+    guard failures.isEmpty else { throw Failure(failures.joined(separator: "\n")) }
+    return true
 }
 
 @MainActor func checkLibraryAppearance(_ root: URL) throws -> Bool {
