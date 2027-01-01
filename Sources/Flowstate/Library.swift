@@ -1855,7 +1855,7 @@ final class Library {
             // A drive may have reconnected while Sync was open. Keep the
             // white balances the dialogue promised to leave alone.
             let pending = sheet == .syncSettings ? sheetPendingBalance : []
-            var candidate = source
+            var candidate = source ?? copying
             candidate?.edits = edits
             var previous = source.map { resolvingBalance($0).edits }
             var change = candidate.map { resolvingBalance($0).edits } ?? edits

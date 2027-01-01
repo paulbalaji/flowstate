@@ -828,6 +828,12 @@ import os
                   held.edits.rawWhite(frame.asShotWhite) == expected.white else {
                 throw Failure("Reading As Shot changed the adjustment under the pointer")
             }
+            let draftImage = try frame.image(held.edits, edge: 320, geometryOnly: false)
+            let savedImage = try frame.image(expected, edge: 320, geometryOnly: false)
+            guard let draftPixels = draftImage.dataProvider?.data, let savedPixels = savedImage.dataProvider?.data,
+                  CFEqual(draftPixels, savedPixels) else {
+                throw Failure("The held picture and resolved edit draw different pixels")
+            }
             try stage.window.send(.leftMouseUp, at: end)
         }
 
@@ -946,6 +952,65 @@ import os
         }
         undo.redo()
         guard try project.savedPhotos() == resolved, lib.photos == resolved else { throw Failure("Redo after Try Again lost the edit") }
+        return true
+    }
+
+    func pasteBalanceCopiedBeforeRead() throws -> Bool {
+        let folder = root.appending(path: "Copied balance")
+        let project = try Project.fixture(at: folder)
+        let file = folder.appending(path: "Copied.dng"), bytes = try greyDNG(5000)
+        try bytes.write(to: file)
+        var source = try workspacePhoto(file, bytes: bytes, width: 768, height: 512)
+        source.edits.warmth = 200
+        var copy = source.copyVersion()
+        copy.edits.warmth = -300
+        try project.save([source, copy])
+        let lib = try Library(project: project), undo = UndoManager()
+        lib.undo = undo
+        undo.groupsByEvent = false
+        lib.select(copy)
+        undo.beginUndoGrouping()
+        lib.change([copy.id]) { $0.edits.exposure = 1 }
+        undo.endUndoGrouping()
+        undo.beginUndoGrouping()
+        lib.askToRemove()
+        lib.confirmRemoval()
+        undo.endUndoGrouping()
+        guard try project.savedPhotos().map(\.id) == [source.id] else { throw Failure("The pending copy was not removed") }
+
+        let read = HeldOriginalRead(file)
+        defer { read.resume() }
+        lib.select(source)
+        let stage = try Stage(lib)
+        defer { stage.close() }
+        lib.undo = undo
+        try stage.key(2, "d")
+        try waitFor("No read to hold while copying") { read.asked }
+        try stage.key(8, "C", [.command, .shift])
+        try stage.click("Modified")
+        try stage.click("Copy")
+        guard let copied = lib.copied, copied.source.pendingBalance, copied.groups.contains(.whiteBalance) else {
+            throw Failure("Copy did not capture the pending balance")
+        }
+        read.resume()
+        try waitFor("The copied RAW did not resolve") { lib.active?.pendingBalance == false }
+        let white = lib.active?.edits.white
+        guard let asShot = lib.engineFrame(source)?.asShotWhite else { throw Failure("No As Shot before Paste") }
+
+        undo.undo()
+        copy.resolveBalance(asShot)
+        var removed = copy
+        removed.edits.exposure = 1
+        guard try project.savedPhotos().first(where: { $0.id == copy.id })?.edits == removed.edits, lib.active?.edits == removed.edits,
+              let step = lib.history(copy.id)?.first, step.relativeBalance else {
+            throw Failure("Undo removal did not restore the copy with its resolved balance and History")
+        }
+        undo.groupsByEvent = true
+        lib.restoreStep(step, on: removed)
+        guard try project.savedPhotos().first(where: { $0.id == copy.id })?.edits == copy.edits else { throw Failure("Restoring History revived a relative balance") }
+        try stage.key(9, "V", [.command, .shift])
+        guard let white, try project.savedPhotos().first(where: { $0.id == copy.id })?.edits.white == white, lib.active?.edits.white == white,
+              !lib.status.contains("skipped") else { throw Failure("Paste skipped the resolved clipboard balance: \(lib.status)") }
         return true
     }
 
