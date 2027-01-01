@@ -157,7 +157,7 @@ fn storable(f: *const raw.Prepared) bool {
 }
 
 /// A new reduction takes the steps of its file, so that Fit looks the same after the next launch.
-/// None if it never gets a file.
+/// None if it can't have one. Whether the file is small enough to keep is only known later.
 pub fn steps(f: *const raw.Prepared) u32 {
     return if (storable(f) and @max(f.width, f.height) == edge and f.full_long_edge > edge) levels else 0;
 }
@@ -357,6 +357,7 @@ test "a stored reduction preserves alternating saturated colours and half-turn o
 test "Fit has the same light before its file is written and after it's read" {
     const t = std.testing;
     const gpu = @import("preview.zig");
+    const tolerance = 8 * std.math.floatEps(f32);
     const samples = try t.allocator.alignedAlloc(@import("sample.zig").Camera, .fromByteUnits(std.heap.page_size_max), 4096 * 8);
     defer t.allocator.free(samples);
     for (samples, 0..) |*p, i| p.* = @bitCast([3]u16{ @intCast(i * 4 % 65536), @intCast(i * 7 % 65536), @intCast(i % 997) });
@@ -375,7 +376,12 @@ test "Fit has the same light before its file is written and after it's read" {
         var dims: [4]usize = undefined;
         const stored = sg_raw_restore(bytes.ptr, bytes.len, &dims) orelse return error.InvalidFrame;
         defer raw.sg_raw_release(stored);
-        try t.expectEqualSlices(Linear, fresh.colour.averages, stored.colour.averages);
+        // The same steps, and light that differs by less than a hundredth of one.
+        // Metal's Relaxed maths divides less exactly, up to three float steps off.
+        for (fresh.colour.averages, stored.colour.averages) |pixel, read| {
+            try t.expectEqual(Codec.codes(read), Codec.codes(pixel));
+            inline for (0..3) |c| try t.expectApproxEqRel(read[c], pixel[c], tolerance);
+        }
 
         // A photo of this size never gets a file, so it keeps its light.
         original.width = 2048;
@@ -385,7 +391,7 @@ test "Fit has the same light before its file is written and after it's read" {
         defer raw.sg_raw_release(whole);
         for (samples, whole.?.colour.averages) |sample, pixel| {
             const light = scale.openRgb(sample);
-            inline for (0..3) |c| try t.expectEqual(@as(f32, @floatFromInt(light[c])), pixel[c]);
+            inline for (0..3) |c| try t.expectApproxEqRel(@as(f32, @floatFromInt(light[c])), pixel[c], tolerance);
         }
     };
 }
