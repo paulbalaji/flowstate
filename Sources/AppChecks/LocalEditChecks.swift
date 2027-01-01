@@ -605,6 +605,62 @@ private let drawingSize = CGSize(width: 480, height: 320)
     return nil
 }
 
+// Digital zoom can leave the catalogue dimensions larger than the decoded RAW.
+@MainActor func checkCloseUp(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let project = try Project.fixture(at: root.appending(path: "Close-up"))
+    let photos = try [1, 2].map { scale in
+        let file = root.appending(path: "Detail-\(scale).dng")
+        let data = try greyDNG(UInt16(3000 * scale))
+        try data.write(to: file)
+        return try workspacePhoto(file, bytes: data, width: 768 * scale, height: 512 * scale)
+    }
+    try project.save(photos)
+    let lib = try Library(project: project), stage = try Stage(lib)
+    defer { stage.close() }
+    let window = stage.window, host = stage.spoken.host
+    func frame(_ index: Int) -> CGRect {
+        window.convertFromScreen(stage.spoken.frame("Close-up, " + photos[index].name))
+    }
+    func sample() throws -> Int {
+        let rect = frame(0)
+        guard !rect.isEmpty else { throw Failure("The close-up disappeared during the drag") }
+        let box = host.convert(CGRect(x: rect.midX, y: rect.midY, width: 2, height: 2), from: nil)
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: box) else { throw Failure("No close-up pixels") }
+        host.cacheDisplay(in: box, to: bitmap)
+        guard let image = bitmap.cgImage else { throw Failure("No close-up image") }
+        return try Int(Drawing(image).pixels[0])
+    }
+
+    try stage.key(2, "d")
+    try stage.key(45, "n")
+    try waitFor("N did not show the close-up") { !frame(0).isEmpty && !stage.spoken.frame("Exposure").isEmpty }
+    let initial = try sample()
+    let box = window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+    let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+    let to = CGPoint(x: from.x + 32, y: from.y)
+    try window.send(.leftMouseDown, at: from)
+    try window.send(.leftMouseDragged, at: to)
+    try waitFor("The held Exposure never reached the close-up") { try lib.drafting && sample() > initial + 8 }
+    try window.send(.leftMouseUp, at: to)
+
+    guard let main = mainSurface(host) else { throw Failure("No Fit photo") }
+    let spot = main.convert(CGPoint(x: main.bounds.width * 0.8, y: main.bounds.midY), to: nil)
+    try window.click(spot)
+    try waitFor("Click did not pin the spot") { (lib.closeUpPoint?.x ?? 0) > 0.7 }
+    let point = lib.closeUpPoint
+    try stage.key(124, "\u{f703}", [.numericPad, .function])
+    try waitFor("The pinned spot fell outside the decoded RAW") { !frame(1).isEmpty }
+    guard lib.closeUpPoint == point, frame(0).isEmpty else { throw Failure("Wrong spot or previous photo") }
+    try window.click(spot, count: 2)
+    try waitFor("Double-click left the spot pinned") { lib.closeUpPoint == nil }
+    try stage.key(123, "\u{f702}", [.numericPad, .function])
+    try waitFor("Left did not restore the first photo") { !frame(0).isEmpty }
+    try stage.key(53, "\u{1b}")
+    try waitFor("Escape left the close-up open") { !lib.workspace.close_up && frame(0).isEmpty }
+    return true
+}
+
 // A covered window never presents a drawable. Put the captured texture in its
 // place so the sample includes anything SwiftUI draws over the edited photo.
 @MainActor func checkOpeningEdit(_ root: URL) throws -> Bool {

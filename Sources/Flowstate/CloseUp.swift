@@ -28,8 +28,14 @@ struct CloseUp: View {
         let edits: Edits
         let revision: Int
         let spot: CloseUpSpot
+        let scrubbing: Bool
+
+        func sameSpot(as other: Request) -> Bool {
+            source == other.source && revision == other.revision && spot == other.spot
+        }
     }
 
+    @ViewState private var settling = false
     @ViewState private var ahead: (Request, CGImage)?
     @ViewState private var result: (Request, Result<CGImage, Error>)?
 
@@ -45,9 +51,9 @@ struct CloseUp: View {
             Group {
                 if let issue = lib.issue(for: photo) {
                     Text(issue.badgeTitle)
-                } else if let spot, !lib.drafting, !photo.needsDetails {
+                } else if let spot, !photo.needsDetails {
                     patch(Request(source: photo.renderID, edits: photo.edits,
-                                  revision: lib.revision(for: photo), spot: spot))
+                                  revision: lib.revision(for: photo), spot: spot, scrubbing: lib.drafting))
                 } else {
                     Text("Loading…")
                 }
@@ -64,7 +70,9 @@ struct CloseUp: View {
         // Draw a matching read-ahead immediately. Never show the previous photo
         // while the task for the current selection gets its first turn.
         let cached = ahead?.0 == request ? ahead?.1 : nil
-        let ready = result?.0 == request ? result?.1 : nil
+        let ready = result.flatMap { key, image in
+            key == request || ((request.scrubbing || settling) && key.sameSpot(as: request)) ? image : nil
+        }
         return ZStack {
             if let image = cached ?? (try? ready?.get()) {
                 Image(image, scale: scale, label: Text("Close-up, \(photo.name)")).interpolation(.none)
@@ -75,12 +83,22 @@ struct CloseUp: View {
             }
         }.task(id: request) {
             do {
+                if request.scrubbing {
+                    settling = true
+                    if let live = try? await lib.viewer.dragDetailImage(photo, revision: request.revision, rect: request.spot.pixels) {
+                        try Task.checkCancellation()
+                        result = (request, .success(live))
+                        return
+                    }
+                    // A slider that needs the whole picture can wait for a pause.
+                    try await Task.sleep(for: .milliseconds(150))
+                }
                 let image: CGImage
                 if let cached {
                     image = cached
                 } else {
                     // A first Fit may still be opening. Wait for its decoded dimensions.
-                    let frame = try await lib.viewer.canvas(photo, revision: request.revision)
+                    let frame = try await lib.viewer.canvas(photo, revision: request.revision, scrubbing: request.scrubbing)
                     guard let size = frame.nativeSize else { return }
                     let rect = request.spot.pixels(in: size)
                     guard let patch = try await lib.viewer.detailImage(photo, rect: rect) else { throw Failure("Preview only") }
@@ -89,10 +107,20 @@ struct CloseUp: View {
                 try Task.checkCancellation()
                 result = (request, .success(image))
             } catch {
-                if !Task.isCancelled { result = (request, .failure(error)) }
+                guard !Task.isCancelled, !request.scrubbing else { return }
+                settling = false
+                result = (request, .failure(error))
                 return
             }
+            guard !request.scrubbing else { return }
+            settling = false
             ahead = nil
+            if photo.isRaw {
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                if let size = await lib.viewer.nativeSize(photo) {
+                    await lib.viewer.prepareDetailDrag(photo, rect: request.spot.pixels(in: size), scene: true)
+                }
+            }
             while !PhotoBudget.idle {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             }
@@ -100,7 +128,7 @@ struct CloseUp: View {
             var spot = CloseUpSpot(side: request.spot.side)
             if let point = lib.closeUpPoint { spot.point = point }
             else if next.focusFrame != nil, let point = await next.focusArea() { spot.point = point }
-            let key = Request(source: next.renderID, edits: next.edits, revision: lib.revision(for: next), spot: spot)
+            let key = Request(source: next.renderID, edits: next.edits, revision: lib.revision(for: next), spot: spot, scrubbing: false)
             if !Task.isCancelled, let patch = try? await lib.viewer.nextDetail(next, rect: key.spot.pixels), !Task.isCancelled {
                 ahead = (key, patch)
             }

@@ -1648,6 +1648,21 @@ extension Imaging {
         }
     }
 
+    package func dragDetailImage(_ photo: Photo, revision: Int, rect: @Sendable (CGSize) -> CGRect) async throws -> CGImage? {
+        guard let base = lastCanvas, base.source == photo.renderID, base.revision == revision,
+              let size = nativeSize(photo) else { return nil }
+        try Task.checkCancellation()
+        return try await engine.dragDetail(photo, rect: rect(size), over: base.frame)?.image()
+    }
+
+    // At 100% the slider guides build a whole linear photo.
+    // On smaller Macs share the queue with full-size exports.
+    package nonisolated func prepareDetailDrag(_ photo: Photo, rect: CGRect, scene: Bool) async {
+        let turn = scene && memory < 16 << 30 ? await startPhoto(photo, .preview) : nil
+        defer { turn?() }
+        await engine.prepareGuides(photo, rect: rect, scene: scene)
+    }
+
     package func detailImage(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CGImage? {
         try await withCanvas(photo, bytesPerPixel: 48) {
             try await readDetail(photo, rect: rect, pan: pan)
