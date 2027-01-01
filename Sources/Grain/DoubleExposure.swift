@@ -192,6 +192,8 @@ private final class Exposing {
 extension Imaging {
     /// Every pixel of the original, and a small copy made from them.
     @concurrent package nonisolated func lights(_ photo: Photo) async throws -> (small: DoubleExposure.Light, whole: DoubleExposure.Light) {
+        // Both photos and the one that Develop keeps for its zoom are too much for a small Mac, as in an export.
+        if memory < 16 << 30 { await releaseNativeSamples() }
         let whole = try await original(photo) { try DoubleExposure.Light(photo, $0) }
         return (try whole.small(), whole)
     }

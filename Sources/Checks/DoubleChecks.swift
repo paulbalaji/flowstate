@@ -38,6 +38,14 @@ extension Checks {
         try expect(added.camera == "LEICA Q3" && added.width == 768 && !manager.fileExists(atPath: previews.appending(path: previewFile(added, "embedded")).path)
                    && manager.fileExists(atPath: previews.appending(path: Imaging.engineKey(added).file!).path),
                    "the first picture of a merged file comes from flowstate’s own engine")
+        for memory in [8, 16] as [UInt64] {
+            let engine = Imaging(previews: previews, memory: memory << 30)
+            try await engine.engine.prepareOriginal(added)
+            let held = await engine.engine.hasOriginal
+            _ = try await engine.lights(lights[0].photo)
+            let now = await engine.engine.hasOriginal
+            try expect(held && now == (memory == 16), "with \(memory) GB the window \(memory == 8 ? "takes" : "leaves") Develop the photo that it keeps for its zoom")
+        }
         let large = CGSize(width: 11_648, height: 8_736)
         try expect(DoubleExposure.refusal(large, .double, memory: 48 << 30) == nil && DoubleExposure.refusal(CGSize(width: 9504, height: 6336), .sandwich, memory: 8 << 30) == nil
                    && DoubleExposure.refusal(large, .double, memory: 8 << 30)
