@@ -51,7 +51,7 @@ pub const Input = struct {
         if (pixels.len != self.width * self.height) return error.InvalidDimensions;
         switch (self.layout) {
             .packets => |stream| try unpack(stream, pixels),
-            .pages => |stream| try unpackPages(stream, pixels),
+            .pages => |stream| unpackPages(stream, pixels),
             .tiles => |*tiles| try tiles.decode(allocator, self.width, pixels),
         }
     }
@@ -184,7 +184,7 @@ fn unpack(stream: []const u8, pixels: []u16) !void {
     }
 }
 
-fn unpackPages(stream: []const u8, pixels: []u16) !void {
+fn unpackPages(stream: []const u8, pixels: []u16) void {
     for (0..pixels.len / 11) |i| {
         var page = std.mem.readInt(u128, stream[i * 16 ..][0..16], .little);
         var prev = [2]u16{ 0, 0 };
@@ -202,8 +202,9 @@ fn unpackPages(stream: []const u8, pixels: []u16) !void {
                 value = (value << shift) + (if (shift == 4) 0 else prev[parity] -| base);
             } else started[parity] = value != 0;
             prev[parity] = value;
+            // A delta can carry a valid predictor above 14-bit white.
+            // Preserve it for the next site. Normalisation clips highlights.
             site.* = value -| 15;
-            if (site.* > 16383) return error.InvalidSample;
         }
     }
 }
@@ -358,7 +359,16 @@ test "RW2 V6 restarts on each page and subtracts the pedestal once" {
     var page: [32]u8 = @splat(0);
     std.mem.writeInt(u128, page[0..16], (@as(u128, 700) << 114) | (@as(u128, 42) << 100) | (@as(u128, 520) << 88), .little);
     var samples: [22]u16 = undefined;
-    try unpackPages(&page, &samples);
+    unpackPages(&page, &samples);
     try std.testing.expectEqualSlices(u16, &.{ 685, 27, 693, 0, 181 }, samples[0..5]);
     try std.testing.expect(std.mem.allEqual(u16, samples[11..], 0));
+}
+
+test "RW2 V6 retains a prediction above white for the next delta" {
+    var page: [16]u8 = undefined;
+    std.mem.writeInt(u128, &page, (@as(u128, 16383) << 114) | (@as(u128, 1023) << 88), .little);
+    var samples: [11]u16 = undefined;
+    unpackPages(&page, &samples);
+    try std.testing.expectEqual(16879, samples[2]);
+    try std.testing.expectEqual(16367, samples[4]);
 }
