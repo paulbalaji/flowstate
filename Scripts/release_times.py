@@ -87,7 +87,7 @@ def axis(longest, step, unit):
     """Lines at round numbers from zero. Every bar in the chart shares them. The last has the unit. Zero and the last always
     show, and numbers between them that would touch in a narrow window are marked, so style.css leaves them out there."""
     ticks = range(0, floor(longest) + 1, step)
-    texts = [f"{tick // 1000 if unit == 's' else tick:,}" for tick in ticks]
+    texts = [f"{Decimal(tick) / 1000:,f}" if unit == "s" else f"{tick:,}" for tick in ticks]
     texts[-1] += f" {unit}" if ticks[-1] else ""
     room, last = (len(texts[-1]) * DIGIT + 4) * longest / (step * NARROWEST), len(ticks) - 1
     every = next((count for count in range(1, last + 1) if last % count == 0 and count >= room), last or 1)
@@ -296,6 +296,11 @@ def problems(version, main):
     for how, step, wanted in drawn:
         full = whole(wanted[-1], step)
         block = next((part[0] for part in PART.finditer(main) if escape(how) in part[0]), "")
+        axis_svg = re.search(r'<svg class="axis"[^>]*>(.*?)</svg>', block, re.S)
+        if axis_svg:
+            ticks = re.findall(r'<text\b[^>]*>([\d.,]+)(?:\s+\w+)?</text>', axis_svg[1])
+            if len(ticks) != len({Decimal(tick.replace(",", "")) for tick in ticks}):
+                yield f"A chart axis in the post for {version} has duplicate labels"
         labels = re.findall(r'<svg class="(?:old|new)" width="([\d.]+)%">.*?</svg><span>([\d.,]+)\s(ms|s|MB)</span>', block)
         widths = sorted(float(width) for width, _, _ in labels)
         if len(widths) != len(wanted) or any(abs(width - 100 * ms / full) > .01 for width, ms in zip(widths, wanted)):
