@@ -460,7 +460,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.20.0](https://flowstate.rocks/blog/0-20-0/), latest** · 2 January 2027 · Less processor work in Develop and more experimental RAWs open. Back up your projects first.
+- **[0.20.0](https://flowstate.rocks/blog/0-20-0/), latest** · 2 January 2027 · More Panasonic, Olympus and Pentax RAWs open, and violet Olympus skies look blue. A slowdown from 0.18.0 is mostly fixed. Back up your projects first.
 - **[0.19.0](https://flowstate.rocks/blog/0-19-0/)** · 2 January 2027 · Connect an AI client to edit a folder of photos. Export estimates how much space it needs.
 - **[0.18.0](https://flowstate.rocks/blog/0-18-0/)** · 2 January 2027 · Twelve films, double exposures, more detail in shadows and more responsive painted masks. Back up your projects first.
 - **[0.17.0](https://flowstate.rocks/blog/0-17-0/)** · 1 January 2027 · Finer grain in night photos, panoramas and faster exports while editing. Back up your projects first.

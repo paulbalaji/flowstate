@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-weight="600"><title>Five seconds beside an empty chair</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+<text x="30" y="304" font-size="290" letter-spacing="-8" fill="#cfcfcf">5</text><text x="200" y="304" font-size="110" fill="#8f8f8f">s</text>
+<rect x="0" y="352" width="600" height="6" fill="#333"/>
+<path fill="#f01d10" d="M350 60h30v146h150v34h-20v112h-24V240H374v112h-24z"/>
+</svg>

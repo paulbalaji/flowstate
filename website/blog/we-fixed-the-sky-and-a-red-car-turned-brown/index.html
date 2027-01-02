@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An Olympus RAW carries nine numbers for its colours. We use them now, and they don’t fit every light.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-02T09:04:00Z">
+  <meta property="article:modified_time" content="2027-01-02T09:05:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.20.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/we-fixed-the-sky-and-a-red-car-turned-brown/">
+  <meta property="og:title" content="We fixed the sky, and a red car turned brown · flowstate">
+  <meta property="og:description" content="An Olympus RAW carries nine numbers for its colours. We use them now, and they don’t fit every light.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/we-fixed-the-sky-and-a-red-car-turned-brown/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="We fixed the sky, and a red car turned brown, Colour. An Olympus RAW carries nine numbers for its colours. We use them now, and they don’t fit every light. A car under a cloud, its front half red and its rear half brown">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="An Olympus RAW carries nine numbers for its colours. We use them now, and they don’t fit every light.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>We fixed the sky, and a red car turned brown · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/we-fixed-the-sky-and-a-red-car-turned-brown/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2027-01-02T09:04:00Z">2 January 2027</time>, <a href="/blog/0-20-0/">0.20.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#nine-numbers-in-the-file">Nine numbers in the file</a></li>
+            <li><a href="#what-the-colour-chart-said-about-green">What the colour chart said about green</a></li>
+            <li><a href="#one-matrix-for-every-light">One matrix for every light</a></li>
+            <li><a href="#using-the-matrix-for-daylight-only">Using the matrix for daylight only</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>We fixed the sky, and a red car turned brown</h1>
+        <p class="line">An Olympus RAW carries nine numbers for its colours. We use them now, and they don’t fit every light.</p>
+      </div>
+      <!-- story -->
+<p>In flowstate 0.19.0 this Olympus RAW opens with a violet sky. The camera’s own JPEG shows it in blue. In 0.20.0 we use nine numbers the camera saved in the RAW, and the sky opens in blue.</p>
+<figure class="toggle">
+<div><p>0.19.0</p><img src="/blog/we-fixed-the-sky-and-a-red-car-turned-brown/river-0190.jpg" width="1280" height="960" alt="A river between bare trees under a violet sky with white clouds"></div>
+<div><p>0.20.0</p><img src="/blog/we-fixed-the-sky-and-a-red-car-turned-brown/river-0200.jpg" width="1280" height="960" alt="The same river, now under a pale blue sky"></div>
+<div><p>Camera’s JPEG</p><img src="/blog/we-fixed-the-sky-and-a-red-car-turned-brown/river-camera.jpg" width="1280" height="960" alt="The same river in the camera’s own JPEG, darker and under a stronger blue sky"></div>
+<figcaption>The RAW as it opens, without any edits. Photo: <a href="https://rawdb.dnglab.org/sets/Olympus/E-1">Olympus E-1 on RawDB</a>, CC0.</figcaption>
+</figure>
+<p>The same change turned a red car brown.</p>
+<h2 id="nine-numbers-in-the-file">Nine numbers in the file</h2>
+<p>We use a matrix, three rows of three numbers, to mix the sensor’s red, green and blue into the colours we display. Each kind of sensor needs its own. When we don’t have one, we use the average from twelve other sensors. That put this sky’s hue 27° away from the camera’s JPEG. Hue is an angle on the colour wheel, with 360° for a full turn.</p>
+<p>The Olympus RAW has its own matrix in field 0x200. Here’s what’s in this file.</p>
+<figure class="bytes">
+      <!-- drawn --><div class="dump" aria-hidden="true"><span data-field="0" class="on">fe<i>·</i></span><span data-field="0" class="on">00<i>·</i></span><span data-field="0" class="on">36<i>6</i></span><span data-field="0" class="on">00<i>·</i></span><span data-field="0" class="on">c6<i>·</i></span><span data-field="0" class="on">ff<i>·</i></span><span data-field="1" class="even">e4<i>·</i></span><span data-field="1" class="even">ff<i>·</i></span><span data-field="1" class="even">12<i>·</i></span><span data-field="1" class="even">01<i>·</i></span><span data-field="1" class="even">00<i>·</i></span><span data-field="1" class="even">00<i>·</i></span><span data-field="2">fc<i>·</i></span><span data-field="2">ff<i>·</i></span><span data-field="2">50<i>P</i></span><span data-field="2">ff<i>·</i></span><span data-field="2">ac<i>·</i></span><span data-field="2">01<i>·</i></span></div><!-- /drawn -->
+<table>
+<thead><tr><th>Offset</th><th>Bytes</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr class="on"><td>7030</td><td>fe 00 36 00 c6 ff</td><td>Red: 254, 54, −58</td></tr>
+<tr><td>7036</td><td>e4 ff 12 01 00 00</td><td>Green: −28, 274, 0</td></tr>
+<tr><td>7042</td><td>fc ff 50 ff ac 01</td><td>Blue: −4, −176, 428</td></tr>
+</tbody>
+</table>
+<figcaption>Two bytes for each number, the low one first. Each row mixes the white-balanced sensor values into one of the camera JPEG’s three colour channels.</figcaption>
+</figure>
+<p>The first row adds up to 250. For a grey input, the red, green and blue values are equal, so the weighted sum is that common value times the row sum. Dividing by the row sum gives back the input and keeps the grey neutral.</p>
+<p class="formula">red = (254 R + 54 G − 58 B) / 250</p>
+<p>Using all three rows left the sky 2.4° away from the camera’s JPEG.</p>
+<p>We opened a set of 35 photos in both versions and compared them with their JPEGs. In 29, at least one hue was 7° or more off in 0.19.0. Averaging the errors across each photo’s colours, 25 are closer now, 3 are within 1° of their old error and 1 is further away. We also looked at one colour at a time, using the photos where that colour could be measured.</p>
+<figure class="bars" data-unit="">
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 3rem" aria-hidden="true">
+        <div>
+          <p>Sky, 21 photos</p>
+          <div><span>0.19.0</span><svg class="old" width="72.000%"><rect width="100%" height="100%"/></svg><span>10.8</span></div>
+          <div><span>0.20.0</span><svg class="new" width="29.333%"><rect width="100%" height="100%"/></svg><span>4.4</span></div>
+          <p>Wood, skin and orange, 26 photos</p>
+          <div><span>0.19.0</span><svg class="old" width="62.000%"><rect width="100%" height="100%"/></svg><span>9.3</span></div>
+          <div><span>0.20.0</span><svg class="new" width="16.667%"><rect width="100%" height="100%"/></svg><span>2.5</span></div>
+          <p>Dark blue, 19 photos</p>
+          <div><span>0.19.0</span><svg class="old" width="38.000%"><rect width="100%" height="100%"/></svg><span>5.7</span></div>
+          <div><span>0.20.0</span><svg class="new" width="35.333%"><rect width="100%" height="100%"/></svg><span>5.3</span></div>
+          <p>Leaves, 22 photos</p>
+          <div><span>0.19.0</span><svg class="old" width="13.333%"><rect width="100%" height="100%"/></svg><span>2.0</span></div>
+          <div><span>0.20.0</span><svg class="new" width="26.667%"><rect width="100%" height="100%"/></svg><span>4.0</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">5</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">10</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">15</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>0.19.0</th><th class="on">0.20.0</th></tr></thead>
+<tbody>
+<tr><th>Sky, 21 photos</th><td>10.8</td><td>4.4</td></tr>
+<tr><th>Wood, skin and orange, 26 photos</th><td>9.3</td><td>2.5</td></tr>
+<tr><th>Dark blue, 19 photos</th><td>5.7</td><td>5.3</td></tr>
+<tr><th>Leaves, 22 photos</th><td>2.0</td><td>4.0</td></tr>
+</tbody>
+</table>
+<figcaption>How many degrees the hue is away from the camera’s JPEG, median. Shorter is closer. Eight of the 21 skies are still 10° or more away.</figcaption>
+</figure>
+<h2 id="what-the-colour-chart-said-about-green">What the colour chart said about green</h2>
+<p>The leaves were yellower and further from the camera’s JPEG. That JPEG reflects the camera maker’s colour choices.</p>
+<p>Two of our photos show a colour chart, a card with printed patches of known colours, so we compared both versions and the JPEG with the card.</p>
+<figure class="bars" data-unit="">
+      <!-- drawn --><div class="times wordy" style="--version: 7.25rem; --label: 2.5rem" aria-hidden="true">
+        <div>
+          <p>E-M5 Mark III</p>
+          <div><span>0.19.0</span><svg class="old" width="81.667%"><rect width="100%" height="100%"/></svg><span>4.9</span></div>
+          <div><span>Camera’s JPEG</span><svg class="old" width="95.000%"><rect width="100%" height="100%"/></svg><span>5.7</span></div>
+          <div><span>0.20.0</span><svg class="new" width="60.000%"><rect width="100%" height="100%"/></svg><span>3.6</span></div>
+          <p>E-M5 Mark II</p>
+          <div><span>0.19.0</span><svg class="old" width="96.667%"><rect width="100%" height="100%"/></svg><span>5.8</span></div>
+          <div><span>Camera’s JPEG</span><svg class="old" width="63.333%"><rect width="100%" height="100%"/></svg><span>3.8</span></div>
+          <div><span>0.20.0</span><svg class="new" width="53.333%"><rect width="100%" height="100%"/></svg><span>3.2</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">2</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">4</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">6</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>0.19.0</th><th>Camera’s JPEG</th><th class="on">0.20.0</th></tr></thead>
+<tbody>
+<tr><th>E-M5 Mark III</th><td>4.9</td><td>5.7</td><td>3.6</td></tr>
+<tr><th>E-M5 Mark II</th><td>5.8</td><td>3.8</td><td>3.2</td></tr>
+</tbody>
+</table>
+<figcaption>Mean colour error (ΔE00) of the 18 coloured patches, each brought to the brightness of the card first. ΔE00 measures how different two colours look. A smaller number means a closer match. Photos: RawDB, CC0.</figcaption>
+</figure>
+<p>On both cards our leaf green is now a little closer to the printed patch than the camera’s JPEG is. We kept the yellower leaves. Both photos came from E-M5 models, so that check only covers those models.</p>
+<p>In our tests on the two charts, the matrix alone put colours about 17 to 20% too close to grey. Multiplying their distance from grey by 1.15 gave the smallest error of the strengths we tried on both cards.</p>
+<h2 id="one-matrix-for-every-light">One matrix for every light</h2>
+<p>This car stood under warm lamps.</p>
+<figure class="toggle">
+<div><p>0.19.0</p><img src="/blog/we-fixed-the-sky-and-a-red-car-turned-brown/car-0190.jpg" width="1280" height="960" alt="The front of an old car with chrome headlamps, its paint a deep red"></div>
+<div><p>0.20.0</p><img src="/blog/we-fixed-the-sky-and-a-red-car-turned-brown/car-0200.jpg" width="1280" height="960" alt="The same car, its paint now a reddish brown"></div>
+<div><p>Camera’s JPEG</p><img src="/blog/we-fixed-the-sky-and-a-red-car-turned-brown/car-camera.jpg" width="1280" height="960" alt="The same car in the camera’s own JPEG, in a bright red"></div>
+<figcaption>The RAW as it opens, without any edits. Photo: <a href="https://rawdb.dnglab.org/sets/Olympus/E-PL1">Olympus E-PL1 on RawDB</a>, CC0.</figcaption>
+</figure>
+<p>The light that reaches the sensor changes with the lamp or the daylight. With two matrices calibrated under different lights, we blend them to suit the photo. The car’s file has one matrix. Its 28 other matrix fields are all zero. The E-1’s file has numbers in 39 others. We use the first matrix from each file for both kinds of light.</p>
+<figure class="code" data-file="Zig/raw_develop.zig" data-lines="321-328" data-commit="b8b448a92a9d8e4baae10c31eb7ac0a99a5b29dd">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b8b448a92a9d8e4baae10c31eb7ac0a99a5b29dd/Zig/raw_develop.zig#L321-L328">Zig/raw_develop.zig</a> <span>Lines 321 to 328</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">fn</span> <b><span class="f">fileProfile</span>(camera: <span class="t">anytype</span>)</b> <b>?<span class="t">Profile</span></b> {
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> p = measured<wbr>.all_sensors;
+</span><span class="l" style="--in:4"><span class="in">    </span>p<wbr>.forward1 = camera<wbr>.forward <span class="k">orelse</span> <span class="k">return</span> <span class="k">null</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span><b>strengthen(&amp;p.forward1.?,</b> <span class="n">1.15</span>);
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>p.forward2 = p.forward1;</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> p;
+</span><span class="l">}</span></code></pre>
+<figcaption><code>forward1</code> is for lamp light and <code>forward2</code> for daylight. The marked line gives both the same matrix.</figcaption>
+</figure>
+<p>In 0.19.0 the car’s red was 4.3° away from the camera’s JPEG, towards pink. In 0.20.0 it’s 9.3° away, towards orange, and 23% weaker. A dark, weak orange is brown.</p>
+<h2 id="using-the-matrix-for-daylight-only">Using the matrix for daylight only</h2>
+<p>We tried using the file’s matrix for daylight and our old average for lamps. The car was red again, and skin tones got a little closer to the camera’s JPEG. In 16 of 20 photos, wood tones moved further away.</p>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>Every light</th><th>Daylight only</th></tr></thead>
+<tbody>
+<tr><th>Red, 12 photos</th><td>5.2°</td><td>6.0°</td></tr>
+<tr><th>Wood tones, 20 photos</th><td>10.3°</td><td>12.5°</td></tr>
+<tr><th>Skin tones, 21 photos</th><td>11.1°</td><td>9.6°</td></tr>
+</tbody>
+</table>
+<figcaption>Median hue error against the camera’s JPEG for photos with an As Shot temperature below 4,500&nbsp;K. “Every light” is what 0.20.0 does, measured on a build shortly before it. “Daylight only” was a trial and isn’t in the app.</figcaption>
+</figure>
+<p>The trial also made a birdhouse’s red stripes visibly pinker and pushed ten of our 14 daylight photos past our colour difference limit. We dropped it. On the ten warm photos with red that both compared builds could open, the median hue error went from 8.0° to 5.2°. Six are closer and four are further away. The car had the biggest increase in hue error of those ten photos.</p>
+<p>Olympus support is still experimental. To build a second matrix, we’d need a photo of a colour chart under warm lamps, taken with one of these cameras.</p>
+<p>In this release, the red car comes out brown.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/four-zeros-and-a-healthy-photo/" rel="prev"><span>Previous</span> <strong>Four zeros, and a healthy photo was “damaged”</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

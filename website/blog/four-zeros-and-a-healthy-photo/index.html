@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A Panasonic RAW has two ways to say that there’s no crop. We only knew one of them.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-02T09:03:00Z">
+  <meta property="article:modified_time" content="2027-01-02T09:05:00Z">
+  <meta property="article:section" content="Files and safety">
+  <meta property="article:tag" content="0.20.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/four-zeros-and-a-healthy-photo/">
+  <meta property="og:title" content="Four zeros, and a healthy photo was “damaged” · flowstate">
+  <meta property="og:description" content="A Panasonic RAW has two ways to say that there’s no crop. We only knew one of them.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/four-zeros-and-a-healthy-photo/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Four zeros, and a healthy photo was “damaged”, Files. A Panasonic RAW has two ways to say that there’s no crop. We only knew one of them. A healthy photo with a plaster that says 0000">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A Panasonic RAW has two ways to say that there’s no crop. We only knew one of them.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Four zeros, and a healthy photo was “damaged” · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/four-zeros-and-a-healthy-photo/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2027-01-02T09:03:00Z">2 January 2027</time>, <a href="/blog/0-20-0/">0.20.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#where-the-picture-starts-and-ends">Where the picture starts and ends</a></li>
+            <li><a href="#a-crop-with-nothing-in-it">A crop with nothing in it</a></li>
+            <li><a href="#what-40-files-say">What 40 files say</a></li>
+            <li><a href="#three-zeros-are-still-wrong">Three zeros are still wrong</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Four zeros, and a healthy photo was “damaged”</h1>
+        <p class="line">A Panasonic RAW has two ways to say that there’s no crop. We only knew one of them.</p>
+      </div>
+      <!-- story -->
+<p>flowstate 0.19.0 refused to open this Panasonic RAW. “This RAW file is damaged or incomplete,” it said. We’d read four zeros as a crop with nothing in it.</p>
+<p>The file holds all 19,070,976 bytes of sensor data. <a href="https://www.libraw.org">LibRaw</a>, which many photo apps use to read RAWs, opens it. Since 0.20.0 we do too.</p>
+<figure>
+<img src="/blog/four-zeros-and-a-healthy-photo/flags.jpg" width="1392" height="1046" alt="Seven flags in a row beside a race track, one of them chequered, with empty stands behind">
+<figcaption>The same file as 0.20.0 opens it, without any edits. Photo: <a href="https://rawdb.dnglab.org/sets/Panasonic/DMC-G7">Panasonic DMC-G7 on RawDB</a>, CC0.</figcaption>
+</figure>
+<h2 id="where-the-picture-starts-and-ends">Where the picture starts and ends</h2>
+<p>The sensor records a slightly larger area than the photo you get. Fields 4 to 7 in a Panasonic RAW give the top, left, bottom and right edges of the picture. In this file they’re 8, 8, 3,456 and 4,600, giving a usable area of 4,592&nbsp;×&nbsp;3,448 pixels.</p>
+<p>Four optional fields, 47 to 50, can crop that picture again. A camera with a 3:2 sensor can use them when you shoot in 4:3. Here’s what this file has in those fields.</p>
+<figure class="bytes">
+      <!-- drawn --><div class="dump" aria-hidden="true"><span data-field="0">2f<i>/</i></span><span data-field="0">00<i>·</i></span><span data-field="0">03<i>·</i></span><span data-field="0">00<i>·</i></span><span data-field="0">01<i>·</i></span><span data-field="0">00<i>·</i></span><span data-field="0">00<i>·</i></span><span data-field="0">00<i>·</i></span><span data-field="1" class="on">00<i>·</i></span><span data-field="1" class="on">00<i>·</i></span><span data-field="1" class="on">00<i>·</i></span><span data-field="1" class="on">00<i>·</i></span><span data-field="2">30<i>0</i></span><span data-field="2">00<i>·</i></span><span data-field="2">03<i>·</i></span><span data-field="2">00<i>·</i></span><span data-field="2">01<i>·</i></span><span data-field="2">00<i>·</i></span><span data-field="2">00<i>·</i></span><span data-field="2">00<i>·</i></span><span data-field="3" class="on">00<i>·</i></span><span data-field="3" class="on">00<i>·</i></span><span data-field="3" class="on">00<i>·</i></span><span data-field="3" class="on">00<i>·</i></span><span data-field="4">31<i>1</i></span><span data-field="4">00<i>·</i></span><span data-field="4">03<i>·</i></span><span data-field="4">00<i>·</i></span><span data-field="4">01<i>·</i></span><span data-field="4">00<i>·</i></span><span data-field="4">00<i>·</i></span><span data-field="4">00<i>·</i></span><span data-field="5" class="on">00<i>·</i></span><span data-field="5" class="on">00<i>·</i></span><span data-field="5" class="on">00<i>·</i></span><span data-field="5" class="on">00<i>·</i></span><span data-field="6">32<i>2</i></span><span data-field="6">00<i>·</i></span><span data-field="6">03<i>·</i></span><span data-field="6">00<i>·</i></span><span data-field="6">01<i>·</i></span><span data-field="6">00<i>·</i></span><span data-field="6">00<i>·</i></span><span data-field="6">00<i>·</i></span><span data-field="7" class="on">00<i>·</i></span><span data-field="7" class="on">00<i>·</i></span><span data-field="7" class="on">00<i>·</i></span><span data-field="7" class="on">00<i>·</i></span></div><!-- /drawn -->
+<table>
+<thead><tr><th>Offset</th><th>Bytes</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>422</td><td>2f 00 03 00 01 00 00 00</td><td>Field 47, crop top</td></tr>
+<tr class="on"><td>430</td><td>00 00 00 00</td><td>Its value, 0</td></tr>
+<tr><td>434</td><td>30 00 03 00 01 00 00 00</td><td>Field 48, crop left</td></tr>
+<tr class="on"><td>442</td><td>00 00 00 00</td><td>Its value, 0</td></tr>
+<tr><td>446</td><td>31 00 03 00 01 00 00 00</td><td>Field 49, crop bottom</td></tr>
+<tr class="on"><td>454</td><td>00 00 00 00</td><td>Its value, 0</td></tr>
+<tr><td>458</td><td>32 00 03 00 01 00 00 00</td><td>Field 50, crop right</td></tr>
+<tr class="on"><td>466</td><td>00 00 00 00</td><td>Its value, 0</td></tr>
+</tbody>
+</table>
+<figcaption>Each field starts with its number, its type and how many values there are. The low byte comes first, so <code>2f 00</code> is 47. Each value takes two bytes, with two unused bytes after it.</figcaption>
+</figure>
+<h2 id="a-crop-with-nothing-in-it">A crop with nothing in it</h2>
+<p>If field 47 was missing, we already used the area given by fields 4 to 7. In this file the fields were present, so we read a crop that started at 0 and ended at 0. The code rejected it because the rectangle had no width or height.</p>
+<figure class="code" data-file="Zig/rw2.zig" data-lines="72-80" data-commit="b8b448a92a9d8e4baae10c31eb7ac0a99a5b29dd">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b8b448a92a9d8e4baae10c31eb7ac0a99a5b29dd/Zig/rw2.zig#L72-L80">Zig/rw2.zig</a> <span>Lines 72 to 80</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">const</span> y = <span class="k">try</span> <b>scalar(root, first);</b>
+</span><span class="l"><span class="k">const</span> x = <span class="k">try</span> <b>scalar(root, first + <span class="n">1</span>);</b>
+</span><span class="l"><span class="k">const</span> bottom = <span class="k">try</span> <b>scalar(root, first + <span class="n">2</span>);</b>
+</span><span class="l"><span class="k">const</span> right = <span class="k">try</span> <b>scalar(root, first + <span class="n">3</span>);</b>
+</span><span class="l"><ins><span class="k">if</span> (<wbr>fallback) <b>|active|</b> <span class="k">if</span> <b>((x | y | right | bottom) == <span class="n">0</span>)</b> <span class="k">return</span> active;</ins>
+</span><span class="l"><mark><span class="k">if</span> (<wbr>bottom &lt;= y <span class="k">or</span> right &lt;= x <span class="k">or</span> right &gt; width <span class="k">or</span> bottom &gt; height) <span class="k">return</span> <span class="k">error</span><wbr>.InvalidCrop;</mark>
+</span><span class="l"><span class="k">return</span> .{ x, y, right - x, bottom - y <b>};</b></span></code></pre>
+<figcaption>The marked line refused the file, because 0 isn’t more than 0. The new line above it takes four zeros as “no crop” and uses the area from fields 4 to 7.</figcaption>
+</figure>
+<p>The crop check comes before we count the sensor bytes. We called the file damaged before we’d read a single pixel.</p>
+<h2 id="what-40-files-say">What 40 files say</h2>
+<p>Before 0.18.0 came out, we tried 25 Panasonic RAWs for the first time. The other 24 opened. To see how common this was, we read the four crop fields in our 40 RW2 test files, Panasonic RAWs from 32 models.</p>
+<figure class="table">
+<table>
+<thead><tr><th>Fields 47 to 50</th><th>Files</th></tr></thead>
+<tbody>
+<tr><th>Repeat fields 4 to 7</th><td>25</td></tr>
+<tr><th>Aren’t there</th><td>13</td></tr>
+<tr><th>Cut the picture down</th><td>1</td></tr>
+<tr><th>Are all zero</th><td>1</td></tr>
+</tbody>
+</table>
+<figcaption>The one real crop is from a ZS300 set to 4:3. It takes 304 pixels off the left and 304 off the right.</figcaption>
+</figure>
+<p>This was our only G7 file. We don’t know whether other files from that model do this or what made this one do it.</p>
+<h2 id="three-zeros-are-still-wrong">Three zeros are still wrong</h2>
+<p>All four crop fields have to be zero for this rule to apply. The test checks that we still refuse a crop with three zeros and a 16, and a file that ends one byte early.</p>
+<p>We also compared the unpacked sensor data with LibRaw’s, value by value. All 16,682,624 values matched before any later repair.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/five-seconds-of-work-nobody-waited-for/" rel="prev"><span>Previous</span> <strong>Five seconds of work nobody waited for</strong></a>
+      <a class="next" href="/blog/we-fixed-the-sky-and-a-red-car-turned-brown/" rel="next"><span>Next</span> <strong>We fixed the sky, and a red car turned brown</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

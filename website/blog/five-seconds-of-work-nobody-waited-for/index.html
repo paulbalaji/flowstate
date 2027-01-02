@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The first JPEG film preview after a start made flowstate work out 117,649 colours. They now come with the app.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-02T09:02:00Z">
+  <meta property="article:modified_time" content="2027-01-02T09:05:00Z">
+  <meta property="article:section" content="Speed">
+  <meta property="article:tag" content="0.20.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/five-seconds-of-work-nobody-waited-for/">
+  <meta property="og:title" content="Five seconds of work nobody waited for · flowstate">
+  <meta property="og:description" content="The first JPEG film preview after a start made flowstate work out 117,649 colours. They now come with the app.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/five-seconds-of-work-nobody-waited-for/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Five seconds of work nobody waited for, Speed. The first JPEG film preview after a start made flowstate work out 117,649 colours. They now come with the app. Five seconds beside an empty chair">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="The first JPEG film preview after a start made flowstate work out 117,649 colours. They now come with the app.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Five seconds of work nobody waited for · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/five-seconds-of-work-nobody-waited-for/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2027-01-02T09:02:00Z">2 January 2027</time>, <a href="/blog/0-20-0/">0.20.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#a-jpeg-doesnt-say-how-bright-it-was">A JPEG doesn’t say how bright it was</a></li>
+            <li><a href="#the-photo-was-ready-15-ms-later">The photo was ready 15 ms later</a></li>
+            <li><a href="#what-the-shared-checks-missed">What the shared checks missed</a></li>
+            <li><a href="#build-the-table-once">Build the table once</a></li>
+            <li><a href="#the-same-photo-shrunk-fourteen-times">The same photo, shrunk fourteen times</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Five seconds of work nobody waited for</h1>
+        <p class="line">The first JPEG film preview after a start made flowstate work out 117,649 colours. They now come with the app.</p>
+      </div>
+      <!-- story -->
+<p>The first JPEG in Develop was ready after 0.12&nbsp;s in flowstate 0.19.0. The film tiles, the small previews of your photo with each film applied, kept the Mac busy after the photo appeared. Across all its cores, that first open took 5.16&nbsp;s of processor time. In 0.20.0 it takes 0.87&nbsp;s, 83% less.</p>
+<p>Most of the 5.16&nbsp;s went into a table of 117,649 colours, which we built the first time a film was applied to a JPEG after launch. The tiles did that as soon as they appeared on the first JPEG. The table describes our Colour profile. We now build it once and embed the 706 kB file in the app.</p>
+<figure class="bars" data-unit="s">
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 4rem" aria-hidden="true">
+        <div>
+          <p>First JPEG in Develop, processor time <strong>83% less</strong></p>
+          <div><span>0.19.0</span><svg class="old" width="86.000%"><rect width="100%" height="100%"/></svg><span>5.16 s</span></div>
+          <div><span>0.20.0</span><svg class="new" width="14.500%"><rect width="100%" height="100%"/></svg><span>0.87 s</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">2</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">4</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">6 s</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>0.19.0</th><th class="on">0.20.0</th></tr></thead>
+<tbody>
+<tr data-change="83% less"><th>First JPEG in Develop, processor time</th><td>5.16</td><td>0.87</td></tr>
+</tbody>
+</table>
+<figcaption>Medians of three fresh runs per version on a 48&nbsp;GB M5 Pro with macOS 27.3.1. We rotated the build order and opened the same first JPEG in a background workspace each time. We counted processor time from pressing D until the start of the first half-second that used less than 15&nbsp;ms.</figcaption>
+</figure>
+<h2 id="a-jpeg-doesnt-say-how-bright-it-was">A JPEG doesn’t say how bright it was</h2>
+<p>Our films work on the light values a camera records in a RAW file. A JPEG has already been made into a picture, with a curve that changes its brightness and strengthens its colours. Before we can apply a film to a JPEG, we have to work out which light values Colour would have turned into those pixels.</p>
+<p>We do that for a grid of 49 steps of red, green and blue. Every other colour lies between its points.</p>
+<p class="formula">49&nbsp;×&nbsp;49&nbsp;×&nbsp;49 = 117,649 colours</p>
+<figure class="own" id="light">
+<style>
+#light .light-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--half); margin-bottom: var(--half) }
+#light .light-two i { display: block; height: 132px; margin-top: var(--half) }
+#light label output { color: var(--bright); font-variant-numeric: tabular-nums }
+#light input { display: block; width: 100%; margin: 0 }
+#light [role=status] { margin: var(--half) 0 0; font-variant-numeric: tabular-nums }
+#light [hidden] { display: none }
+</style>
+<div class="light-two" hidden><div>In the JPEG<i></i></div><div>The light behind it<i></i></div></div>
+<label hidden>Red: step <output>36</output> of 48<input type="range" min="0" max="48" step="6" value="36"></label>
+<label hidden>Green: step <output>30</output> of 48<input type="range" min="0" max="48" step="6" value="30"></label>
+<label hidden>Blue: step <output>18</output> of 48<input type="range" min="0" max="48" step="6" value="18"></label>
+<p role="status" data-longest="Entry 117,649 of 117,649. Its light starts at byte 705,888 of the file: 1.000, 1.000 and 1.000, where white is 1.">Entry 87,925 of 117,649. Its light starts at byte 527,544 of the file: 0.259, 0.190 and 0.082, where white is 1.</p>
+<figcaption>These are values from the file itself. <span class="play">Byte offsets start at zero. The sliders stop at every sixth step, so you can reach 729 entries. Put all three on 24 to see how dark the light behind a middle grey is.</span> Your screen may not show the strongest colours.</figcaption>
+<script>
+{
+  // Every sixth point of Zig/films/finished.dat in each direction: three half floats, red runs slowest.
+  const file = Uint8Array.from(atob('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'), c => c.charCodeAt(0))
+  const figure = document.getElementById('light'), sliders = [...figure.querySelectorAll('input')], outs = figure.querySelectorAll('output'), fields = figure.querySelectorAll('i')
+  const half = at => {
+    const bits = file[at] + 256 * file[at + 1], power = bits >> 10 & 31, rest = bits & 1023
+    return power ? 2 ** (power - 15) * (1 + rest / 1024) : 2 ** -14 * rest / 1024
+  }
+  // exportRGB in Zig/preview.metal: linear ProPhoto to sRGB, clipped and encoded.
+  const rows = [[2.034108421, -.727685457, -.306646278], [-.228782271, 1.23184284, -.002904299], [-.008538517, -.153279664, 1.161544874]]
+  const css = light => 'rgb(' + rows.map(row => {
+    const v = Math.min(1, Math.max(0, row[0] * light[0] + row[1] * light[1] + row[2] * light[2]))
+    return Math.round(255 * (v > .0031308 ? 1.055 * v ** (1 / 2.4) - .055 : 12.92 * v))
+  }).join(' ') + ')'
+  function show() {
+    const [r, g, b] = sliders.map(slider => +slider.value), entry = (r * 49 + g) * 49 + b
+    const at = ((r / 6 * 9 + g / 6) * 9 + b / 6) * 6, light = [half(at), half(at + 2), half(at + 4)]
+    outs.forEach((out, i) => { out.textContent = sliders[i].value })
+    fields[0].style.background = css([r, g, b].map(step => (step / 48) ** (461 / 256)))
+    fields[1].style.background = css(light)
+    figure.querySelector('[role=status]').textContent = `Entry ${(entry + 1).toLocaleString('en-GB')} of 117,649. Its light starts at byte ${(entry * 6).toLocaleString('en-GB')} of the file: ${light[0].toFixed(3)}, ${light[1].toFixed(3)} and ${light[2].toFixed(3)}, where white is 1.`
+  }
+  for (const part of figure.querySelectorAll('[hidden]')) part.hidden = false
+  for (const slider of sliders) slider.addEventListener('input', show)
+  show()
+}
+</script>
+</figure>
+<p>Colour mixes the channels. Changing red at the input changes green and blue at the output too. To find the input for a JPEG colour, we start with a guess and run it through Colour. We use the difference from the JPEG to make the next guess, up to 60 times.</p>
+<figure class="code" data-file="Zig/picture_light.zig" data-lines="72-103" data-commit="c8f410bd86b78537ff6ad9bbb582c0f2516abc13">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c8f410bd86b78537ff6ad9bbb582c0f2516abc13/Zig/picture_light.zig#L72-L103">Zig/picture_light.zig</a> <span>Lines 72 to 103</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">for</span> (<span class="n">0</span>..<span class="n">60</span>) |_| {
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> left = <b>self.miss(next, picture);</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> <b>(dot(left, left)</b> &lt; <b>dot(rest, rest))</b> {</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span>x = next;
+</span><span class="l" style="--in:8"><span class="in">        </span>rest = left;
+</span><span class="l" style="--in:8"><span class="in">        </span>damp /= <span class="n">4</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span>} <span class="k">else</span> damp *= <span class="n">4</span>;
+</span><span class="l">}</span></code></pre>
+<figcaption><code>miss</code> is one trip through Colour. A step is only kept if it gets closer. <code>damp</code> decides how careful the next one is.</figcaption>
+</figure>
+<p>We build the table by interpolating from a finer grid. In one test we worked out the light for 465,312 colours on that grid. That took 9,927,100 trips through Colour. The cores spent 3.8&nbsp;s on them in total, and 0.34&nbsp;s passed on the clock.</p>
+<h2 id="the-photo-was-ready-15-ms-later">The photo was ready 15&nbsp;ms later</h2>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>0.19.0</th><th>0.20.0</th></tr></thead>
+<tbody>
+<tr><th>Main photo ready</th><td>0.12&nbsp;s</td><td>0.14&nbsp;s</td></tr>
+<tr><th>Processor time</th><td>5.16&nbsp;s</td><td>0.87&nbsp;s</td></tr>
+</tbody>
+</table>
+<figcaption>The first row is the median clock time from pressing D until the main view had the right photo and edits. With only the table as a file and the tiles still drawn the old way, an earlier build needed 1.11&nbsp;s of processor time.</figcaption>
+</figure>
+<p>In an earlier test we started twelve edits just after the photo appeared. With or without the prebuilt table, the first edit took about 60&nbsp;ms and the others took 19 to 27&nbsp;ms.</p>
+<p>Export had to wait if it was the first thing to put a film on a JPEG. It needed the table to finish. With the table already built, that export went from 1.41 to 1.04&nbsp;s on a public 32&nbsp;MP photo, the median across five films.</p>
+<h2 id="what-the-shared-checks-missed">What the shared checks missed</h2>
+<p>Across three alternating pairs of runs, the 171 shared checks used 6.8 to 15.5&nbsp;s more processor time in a build before 0.18.0 than in 0.17.0. Twenty checks accounted for 11.9 of the 15.8&nbsp;s of extra work, so it looked like something that only about twenty checks do.</p>
+<p>All the checks share a process. A new check in 0.18.0 had already built the table, so the shared checks only showed what happened once it was there. Run a check on its own and it has to build the table itself. In one pair of runs, one went from 2.3 to 7.4&nbsp;s of processor time and another from 2.9 to 8.7&nbsp;s. We then opened the same project in three builds.</p>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>0.17.0</th><th>0.18.0</th><th>0.18.0, no tiles</th></tr></thead>
+<tbody>
+<tr><th>Open the project</th><td>0.58&nbsp;s</td><td>0.59&nbsp;s</td><td>0.60&nbsp;s</td></tr>
+<tr><th>First JPEG in Develop</th><td>0.17&nbsp;s</td><td>5.53&nbsp;s</td><td>0.36&nbsp;s</td></tr>
+<tr><th>First RAW in Develop</th><td>0.30&nbsp;s</td><td>1.33&nbsp;s</td><td>0.32&nbsp;s</td></tr>
+</tbody>
+</table>
+<figcaption>Processor time, one run each. A RAW has its own light, so it never needed the table.</figcaption>
+</figure>
+<h2 id="build-the-table-once">Build the table once</h2>
+<p>In a trial, skipping the finer grid meant one search per colour and brought processor time from 3.8 down to 0.98&nbsp;s. In Display P3, the largest shifts were about 14 steps on a 0 to 255 scale for one colour film and about 34 for another.</p>
+<p>We kept the finer grid and shipped the resulting table, with three two-byte numbers for each colour. In an earlier comparison we exported two JPEGs with all twelve films as 16-bit TIFFs. The largest change in any channel was 0.11 on a scale of 0 to 255. The file adds 0.7&nbsp;MB to the app.</p>
+<p>If we change Colour, we need to rebuild the file. One test generates the table and checks it against the copy we ship. Another measures the processor time to apply the first film to a RAW and to a JPEG.</p>
+<figure class="code" data-file="Zig/film_profile.zig" data-lines="240-253" data-commit="c8f410bd86b78537ff6ad9bbb582c0f2516abc13">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c8f410bd86b78537ff6ad9bbb582c0f2516abc13/Zig/film_profile.zig#L240-L253">Zig/film_profile.zig</a> <span>Lines 240 to 253</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">test</span> <span class="s">"the first film on a finished picture takes no longer than on a RAW"</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> <b class="w"><b>(&amp;cost,</b> <b>[_]<span class="t">bool</span>{ <span class="k">false</span>, <span class="k">true</span> })</b></b> <b>|*used,</b> finished| {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">const</span> start = processor();
+</span><span class="l" style="--in:8"><span class="in">        </span>…
+</span><span class="l" style="--in:8"><span class="in">        </span>used.* = processor() - start;
+</span><span class="l" style="--in:8"><b><span class="in">        </span>s</b>g_film_release(<wbr>profile<wbr>.table.?);
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">try</span> <b class="w">std<wbr>.testing<wbr>.expect(<wbr>cost[<span class="n"><wbr>1</span>] &lt; <span class="n">4</span> * cost[<span class="n"><wbr>0</span>]);</b></mark>
+</span><span class="l">}</span></code></pre>
+<figcaption>On the old code it stopped with “RAW 49&nbsp;ms, finished 4173&nbsp;ms”. It uses processor time and requires the first JPEG film to use less than four times the processor time of the first RAW film.</figcaption>
+</figure>
+<h2 id="the-same-photo-shrunk-fourteen-times">The same photo, shrunk fourteen times</h2>
+<p>Stepping to the next photo repeated a different job. Each of the fourteen tiles took the picture Develop already had in memory and shrank it on its own. Each still kept more pixels than it needed.</p>
+<p>In 0.20.0 the tiles share one copy. For most photos it’s just big enough to fill a tile. We skip the tiles while they’re out of sight, and leave out Grain too.</p>
+<p>We missed a difference by eye and found it when we measured each slider on its own. With Dehaze at 50, the smaller copy shifted the tile colours for one photo by 8 to 10 steps of 255. Some films are only 1.6 to 3 steps apart. When a photo uses Dehaze, even inside a mask, its tiles still start from a 512&nbsp;px copy.</p>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>0.19.0</th><th>0.20.0</th></tr></thead>
+<tbody>
+<tr><th>Next JPEG</th><td>0.63&nbsp;s</td><td>0.30&nbsp;s</td></tr>
+<tr><th>Next RAW</th><td>1.71&nbsp;s</td><td>1.19&nbsp;s</td></tr>
+<tr><th>Next RAW, Dehaze at 50</th><td>1.67&nbsp;s</td><td>1.41&nbsp;s</td></tr>
+</tbody>
+</table>
+<figcaption>We used the same processor-time measure as in the first chart, starting with a press of Right Arrow in Develop with the film tiles showing. The JPEG and RAW rows are medians of nine steps each per version. We timed Dehaze separately, with nine steps in 0.19.0 and 18 in an earlier build with the tile change.</figcaption>
+</figure>
+<p>We recorded one run per version at 60 frames per second, stepping through 20 mixed photos. All fourteen tiles appeared in one frame on the build with the tile change. In 0.19.0 they arrived over 8 to 26 frames. From the key press to the last tile, the median of seven steps went from 0.64 to 0.54&nbsp;s. After holding the arrow key through 20 photos, it went from 0.97 to 0.43&nbsp;s. Develop waits 0.4&nbsp;s on purpose before it starts drawing the tiles after a step.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/the-fourteen-pictures-nobody-looked-at/" rel="prev"><span>Previous</span> <strong>The fourteen pictures nobody looked at</strong></a>
+      <a class="next" href="/blog/four-zeros-and-a-healthy-photo/" rel="next"><span>Next</span> <strong>Four zeros, and a healthy photo was “damaged”</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

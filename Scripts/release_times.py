@@ -10,6 +10,7 @@ one of its measures in "work" as id.measure. "settings" lists numbers in the pos
 Before you name a row, open the script that measured it. Write what else is inside the number into "includes", such as a
 pause, another job or something prepared in advance, as a sentence for the reader. It is printed beside the row. Leave it
 empty if there is nothing. Rows with samples show the range beneath each median, even for jobs in charts.
+For photo steps in "work", "stepMedians" gives the individual photo medians per version. The chart shows their sum.
 For a single table, give processor time and peak memory their own rows with cpuMs and peakMB respectively.
 Other rows with cpuMs or peakMB still appear in separate tables for those measures.
 
@@ -112,7 +113,7 @@ def bars(data, chart, rows, amount=False):
     drawn, said = [], []
     for row in rows:
         why = f'<span>{escape(row["why"])}</span>' if "why" in row else ""
-        delta = f' <strong>{change(*row["ms"], unit, amount)}</strong>' if len(versions) == 2 else ""
+        delta = f' <strong>{change(*row["ms"], unit, amount)}</strong>' if len(versions) == 2 and chart.get("showChange", True) else ""
         drawn.append(f'            <p>{escape(row["name"])}{delta}{why}</p>')
         drawn += [bar(version, "new" if version == versions[-1] else "old", ms, longest, unit,
                       decimal_seconds=decimal_seconds) for version, ms in zip(versions, row["ms"])]
@@ -245,6 +246,9 @@ def load(version):
         for row in group["rows"]:
             if "samples" in row:
                 row[row["metric"]] = [median(arm) for arm in row["samples"]]
+    for row in data["work"]["rows"]:
+        if "stepMedians" in row:
+            row["steps"] = [sum(photos) for photos in row["stepMedians"]]
     return data
 
 

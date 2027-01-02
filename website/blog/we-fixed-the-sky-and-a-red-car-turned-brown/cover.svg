@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>A car under a cloud, its front half red and its rear half brown</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+
+<path transform="translate(140 42) scale(.68)" fill="#8f8f8f" d="M330 128a44 44 0 0 1 8-87a62 62 0 0 1 117-10a52 52 0 0 1 75 97z"/>
+<path fill="#913513" d="M40 318V236L70 222L150 210L214 148H300V318z"/>
+<path fill="#f01d10" d="M292 148H372L446 210L540 228L560 250V318H292z"/>
+<path fill="#191919" d="M186 210L228 168H282V210zM300 210V168H362L412 210z"/>
+<circle cx="160" cy="318" r="52" fill="#191919"/><circle cx="160" cy="318" r="38" fill="#cfcfcf"/><circle cx="446" cy="318" r="52" fill="#191919"/><circle cx="446" cy="318" r="38" fill="#cfcfcf"/>
+<rect x="0" y="356" width="600" height="6" fill="#333"/>
+</svg>

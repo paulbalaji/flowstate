@@ -44,25 +44,28 @@
     ],
     "photoStepDrawnClockMs": {
       "JPEG": [
-        437,
-        204,
-        198
+        1326,
+        652,
+        633
       ],
       "RAW": [
-        226,
-        222,
-        204
+        706,
+        700,
+        701
       ]
     },
     "photoStepDehazeMethod": "Earlier 0.19.0 and tile-change build, median of 9 and 18 steps with Dehaze at 50. This separate comparison used the 512 px tile source.",
     "sliders": "150 controls at Fit on a Leica Q3 and a Canon R6 Mark III. The initial Aqua result at the 8 GB limit cleared in 36 additional alternating rounds. The final slider report found no change against 0.19.0.",
-    "exports": "Three alternating quiet pairs per workload on the same Apple M5 Pro. The first film export renders a 6,953 \u00d7 4,635 public JPEG with Soft in a fresh process. The batch exports the same 20 mixed RAWs to JPEG after Return in the workspace. Peak physical footprint is the process lifetime peak."
+    "exports": "Three alternating quiet pairs per workload on the same Apple M5 Pro. The first film export renders a 6,953 \u00d7 4,635 public JPEG with Soft in a fresh process. The batch exports the same 20 mixed RAWs to JPEG after Return in the workspace. Peak physical footprint is the process lifetime peak.",
+    "photoStepClockMethod": "Sum of the per-photo medians to the ready surface, across the three photo steps in each version. Those clocks exclude deferred film tiles."
   },
   "settings": [
     "0.54 s",
     "0.64 s",
     "0.43 s",
-    "0.97 s"
+    "0.97 s",
+    "0.70 s",
+    "37% less"
   ],
   "table": [],
   "charts": {},
@@ -78,22 +81,46 @@
         "includes": "From the Develop key until the workspace was idle."
       },
       {
-        "name": "JPEG photo step",
-        "steps": [
-          303,
-          630,
-          303
-        ],
-        "includes": ""
+        "name": "Three JPEG steps",
+        "includes": "",
+        "stepMedians": [
+          [
+            303,
+            167,
+            423
+          ],
+          [
+            633,
+            616,
+            630
+          ],
+          [
+            303,
+            257,
+            334
+          ]
+        ]
       },
       {
-        "name": "RAW photo step",
-        "steps": [
-          1074,
-          1709,
-          1187
-        ],
-        "includes": ""
+        "name": "Three RAW steps",
+        "includes": "",
+        "stepMedians": [
+          [
+            1074,
+            697,
+            1154
+          ],
+          [
+            1709,
+            1657,
+            1824
+          ],
+          [
+            1276,
+            1076,
+            1187
+          ]
+        ]
       },
       {
         "name": "First JPEG export with a film",
@@ -127,8 +154,8 @@
     },
     "steps": {
       "unit": "ms",
-      "step": 400,
-      "how": "Processor time after an arrow key in Develop. Median of nine steps per format and version, with film tiles open where available."
+      "step": 1000,
+      "how": "Processor time for three Right Arrow steps in Develop. Each bar adds the median for each photo over three runs per version. Film tiles were open where available."
     },
     "exports": {
       "versions": [
@@ -137,6 +164,7 @@
       ],
       "unit": "s",
       "step": 500,
+      "showChange": false,
       "how": "Time on the clock. Medians of three alternating pairs per workload."
     },
     "memory": {
