@@ -137,6 +137,25 @@ import os
     try shows("Without one photo", ["About 3.1 MB, 1.2 TB free on Field"])
     try stage.key(6, "z", .command)
     try shows("After Undo", ["About 6.3 MB, 1.2 TB free on Field"])
+    // Renaming keeps the same count. Hold destination planning so the old estimate would stay visible.
+    try stage.clickField("Filename prefix")
+    do {
+        let gate = DispatchGroup(), reading = OSAllocatedUnfairLock(initialState: false)
+        gate.enter()
+        let blocked = Task {
+            try await PhotoBudget.reading(out) {
+                reading.withLock { $0 = true }
+                gate.wait()
+            }
+        }
+        defer { gate.leave(); blocked.cancel() }
+        try waitFor("Destination planning was not held") { reading.withLock { $0 } }
+        try stage.key(17, "t")
+        try waitFor("The old estimate survived a rename with the same number of files") {
+            lib.exportDraft?.options.prefix == "t" && !stage.spoken.texts.contains { $0.hasPrefix("About 6.3 MB") }
+        }
+    }
+    try shows("After renaming", ["About 6.3 MB, 1.2 TB free on Field"])
     try stage.key(53, "\u{1b}")
     try waitFor("Escape left Export open") { lib.sheet == nil }
 
@@ -186,6 +205,7 @@ import os
     try clear()
     try plan(.jpeg)
     try open("Export 2 photos")
+    try shows("Before holding the Export capacity read", ["1.2 TB free on Field"])
     try whileReaderIsHeld("Export while the drive won't report capacity", ["one.jpg", "two.jpg"]) { try stage.click("Export 2 photos") }
     try clear()
     try whileReaderIsHeld("Export Again while the drive won't report capacity", ["one.jpg", "two.jpg"]) { try again() }
