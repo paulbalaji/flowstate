@@ -76,6 +76,8 @@ package struct Film: Hashable, Codable, Sendable {
             default: false
             }
         }
+
+        package var supportsPush: Bool { self != .b3 }
     }
 
     package let key: Key
@@ -102,7 +104,7 @@ package struct Film: Hashable, Codable, Sendable {
         push = try fields.decode(Double.self, forKey: .push)
         suspended = try fields.decode(Bool.self, forKey: .suspended)
         guard (0...100).contains(strength), (0...100).contains(grain), (0...2).contains(push),
-              key != .b3 || push == 0 else { throw Failure("Invalid settings for \(key.title).") }
+              key.supportsPush || push == 0 else { throw Failure("Invalid settings for \(key.title).") }
     }
 }
 

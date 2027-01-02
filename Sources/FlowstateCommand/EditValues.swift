@@ -164,13 +164,12 @@ package struct EditValues: Sendable {
             throw Failure("Unknown edit field \(key).\(remedy)")
         }
         let control = field.control
-        let range: ClosedRange<Double>?
         if Self.filmControls.contains(control) {
             guard let film = profile?.film else { throw Failure("\(control.slider.name) (\(key)) needs a film in profile.") }
-            range = control == .filmPush && film.key == .b3 ? 0...0 : nil
-        } else { range = nil }
+            if control == .filmPush, !film.key.supportsPush { throw Failure("\(film.key.title) has no Push slider. Omit \(key).") }
+        }
         let number = value.flatMap(Self.number) ?? .nan
-        try control.validate(number, given: Self.given(value), range: range)
+        try control.validate(number, given: Self.given(value))
         changes.append(Change(field: field, input: number))
     }
 
@@ -310,6 +309,7 @@ package struct EditValues: Sendable {
         return fields.compactMap { field in
             let control = field.control
             guard available(control, raw: raw) else { return nil }
+            if control == .filmPush, photo?.edits.profile.film?.key.supportsPush == false { return nil }
             let display = control.slider(for: photo)
             let range = splitRange(control, curves: photo?.edits.curves ?? CurveEdits()) ?? display.range
             func sliderValue(_ record: [String: Any]) -> Double? {
