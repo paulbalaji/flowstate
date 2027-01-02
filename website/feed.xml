@@ -4,39 +4,39 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2027-01-02T09:05:00Z</updated>
+  <updated>2027-01-02T10:50:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>0.20.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-20-0/"/>
     <id>https://flowstate.rocks/blog/0-20-0/</id>
-    <published>2027-01-02T09:05:00Z</published>
-    <updated>2027-01-02T09:05:00Z</updated>
+    <published>2027-01-02T10:50:00Z</published>
+    <updated>2027-01-02T10:50:00Z</updated>
     <summary>More Panasonic, Olympus and Pentax RAWs open. Violet Olympus skies look blue. The film tiles use less processor time.</summary>
+  </entry>
+  <entry>
+    <title>Five seconds of work nobody waited for</title>
+    <link href="https://flowstate.rocks/blog/five-seconds-of-work-nobody-waited-for/"/>
+    <id>https://flowstate.rocks/blog/five-seconds-of-work-nobody-waited-for/</id>
+    <published>2027-01-02T10:47:00Z</published>
+    <updated>2027-01-02T10:47:00Z</updated>
+    <summary>The first JPEG film preview after a start made flowstate work out 117,649 colours. They now come with the app.</summary>
   </entry>
   <entry>
     <title>We fixed the sky, and a red car turned brown</title>
     <link href="https://flowstate.rocks/blog/we-fixed-the-sky-and-a-red-car-turned-brown/"/>
     <id>https://flowstate.rocks/blog/we-fixed-the-sky-and-a-red-car-turned-brown/</id>
-    <published>2027-01-02T09:04:00Z</published>
-    <updated>2027-01-02T09:05:00Z</updated>
+    <published>2027-01-02T10:46:00Z</published>
+    <updated>2027-01-02T10:46:00Z</updated>
     <summary>An Olympus RAW carries nine numbers for its colours. We use them now, and they don’t fit every light.</summary>
   </entry>
   <entry>
     <title>Four zeros, and a healthy photo was “damaged”</title>
     <link href="https://flowstate.rocks/blog/four-zeros-and-a-healthy-photo/"/>
     <id>https://flowstate.rocks/blog/four-zeros-and-a-healthy-photo/</id>
-    <published>2027-01-02T09:03:00Z</published>
-    <updated>2027-01-02T09:05:00Z</updated>
+    <published>2027-01-02T10:45:00Z</published>
+    <updated>2027-01-02T10:45:00Z</updated>
     <summary>A Panasonic RAW has two ways to say that there’s no crop. We only knew one of them.</summary>
-  </entry>
-  <entry>
-    <title>Five seconds of work nobody waited for</title>
-    <link href="https://flowstate.rocks/blog/five-seconds-of-work-nobody-waited-for/"/>
-    <id>https://flowstate.rocks/blog/five-seconds-of-work-nobody-waited-for/</id>
-    <published>2027-01-02T09:02:00Z</published>
-    <updated>2027-01-02T09:05:00Z</updated>
-    <summary>The first JPEG film preview after a start made flowstate work out 117,649 colours. They now come with the app.</summary>
   </entry>
   <entry>
     <title>0.19.0 Release Notes</title>
