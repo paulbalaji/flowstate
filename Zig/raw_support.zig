@@ -19,8 +19,11 @@ fn sites(data: []const u8) !usize {
         return @import("raf.zig").Container.sensorSites(data);
     }
     const rw2 = @import("rw2.zig").recognises(data);
-    const root = if (rw2 or std.mem.startsWith(u8, data, "IIRO") or std.mem.startsWith(u8, data, "IIRS"))
+    const orf = @import("orf.zig");
+    const root = if (rw2)
         try tiff.Ifd.init(data, .little, tiff.word(data[4..], .little))
+    else if (orf.recognises(data))
+        try orf.directory(data)
     else
         try tiff.Ifd.root(data);
     const dng = @import("dng_reader.zig");
@@ -73,6 +76,16 @@ test "RW2 budgets the whole mosaic before the sensor bytes arrive" {
     tiff.field(&header, 38, .little, 3, 3, 1, 10856);
     try @import("std").testing.expectEqual(176_909_376, sg_raw_sites(&header, header.len));
     try @import("std").testing.expectEqual(0, sg_raw_sites(&header, 37));
+}
+
+test "big-endian ORF budgets the whole mosaic before the sensor bytes arrive" {
+    const tiff = @import("dng_warp.zig");
+    var header: [38]u8 = @splat(0);
+    @memcpy(header[0..8], "MMOR\x00\x00\x00\x08");
+    header[9] = 2;
+    tiff.field(&header, 10, .big, 256, 4, 1, 20000);
+    tiff.field(&header, 22, .big, 257, 4, 1, 17000);
+    try @import("std").testing.expectEqual(340_000_000, sg_raw_sites(&header, header.len));
 }
 
 /// A recognised container can fail before its reader even reaches the

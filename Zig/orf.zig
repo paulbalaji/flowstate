@@ -18,6 +18,12 @@ pub fn recognises(data: []const u8) bool {
     return std.mem.startsWith(u8, data, "IIRO") or std.mem.startsWith(u8, data, "MMOR") or std.mem.startsWith(u8, data, "IIRS");
 }
 
+pub fn directory(data: []const u8) !Ifd {
+    if (data.len < 8) return error.Truncated;
+    const order: std.lang.Endian = if (data[0] == 'I') .little else .big;
+    return Ifd.init(data, order, tiff.word(data[4..], order));
+}
+
 pub fn parse(data: []const u8) !Input {
     if (!recognises(data)) return error.UnsupportedOrf;
     return read(data) catch |err| switch (err) {
@@ -151,9 +157,8 @@ fn processingBalance(info: Ifd) ![3]u16 {
 }
 
 fn read(data: []const u8) !Input {
-    if (data.len < 8) return error.Truncated;
-    const order: std.lang.Endian = if (data[0] == 'I') .little else .big;
-    var root = try Ifd.init(data, order, tiff.word(data[4..], order));
+    var root = try directory(data);
+    const order = root.order;
     const w: usize = try root.scalar(256);
     const h: usize = try root.scalar(257);
     if (w == 0 or h == 0 or w > 65535 or h > 65535 or w % 2 != 0 or w > @import("raw_support.zig").maximum_sites / h) return error.InvalidDimensions;

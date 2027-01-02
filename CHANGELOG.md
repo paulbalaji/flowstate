@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Export no longer shows an old size for a moment when you change a setting and change it back.
 - **JPEG + RAW** reports a JPEG without a RAW when a same-named RAW has a different camera or capture time and both files have that information.
+- An unexpected Panasonic V6 RAW layout is reported as unsupported. Big-endian Olympus RAW files get the same size check as other RAW files, and extreme differences between their green samples are handled safely.
 - **Profile** warns when flowstate skips Panasonic lens correction or opens a RAW with damaged rows. Add and Develop give a specific reason when a RAW cannot open.
 
 ## [0.19.0] - 2027-01-02
