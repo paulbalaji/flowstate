@@ -2,8 +2,10 @@ import AppKit
 @testable import Flowstate
 import Grain
 
-@MainActor func checkCropSelection(_ root: URL) throws -> Bool {
+@MainActor func checkCropSelection(_ folder: URL, changingTargets: Bool) throws -> Bool {
     guard hasSession else { return false }
+    let root = folder.appending(path: changingTargets ? "Change Crop Targets" : "Leave Crop")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let photos = try (0..<3).map { i in
         let file = root.appending(path: "Frame-\(i).jpg")
         let bytes = try plainPicture(120, 80, white: 0.2 + 0.2 * CGFloat(i))
@@ -12,8 +14,9 @@ import Grain
         photo.albums = i == 0 ? ["Finalists"] : i == 1 ? ["Other"] : []
         return photo
     }
-    // The same turn, committed by Return, leaving the photo or leaving for a collection.
-    for way in ["Return", "Right", "Finalists", "Other", "Auto Sync off", "Auto Sync on", "Select All", "One"] {
+    // Change who receives the turn, or commit it by leaving Crop.
+    let ways = changingTargets ? ["Auto Sync off", "Auto Sync on", "Select All", "One"] : ["Return", "Right", "Finalists", "Other"]
+    for way in ways {
         let modifier: NSEvent.ModifierFlags = way == "Right" ? .shift : .command
         print("Auto Sync · G, Frame-0, \(modifier == .shift ? "Shift" : "Command")-click Frame-1, R, \(way == "Auto Sync on" ? "" : "⌥⇧⌘A, ")⌘], \(way)\(way == "Other" ? ", Return" : "")")
         let project = try Project.fixture(at: root.appending(path: "Turn " + way))
@@ -53,6 +56,8 @@ import Grain
         }
         print("PASS Auto Sync turn via \(way)")
     }
+
+    guard !changingTargets else { return true }
 
     // A new turn cannot start from an offline Develop photo, even with Auto Sync.
     let lib = try localLibrary(root.appending(path: "Turn offline"))
