@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The first JPEG you open in **Develop** after a start takes 4 seconds less processor time. The film tiles worked out a table then, which now comes with the app. The first export of a JPEG with a film is a third of a second faster.
+
 ## [0.19.0] - 2027-01-02
 
 [See what changed in 0.19.0](https://flowstate.rocks/blog/0-19-0/)

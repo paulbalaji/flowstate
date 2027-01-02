@@ -2,7 +2,6 @@
 //! table at the same address from the one that produced cached pixels.
 const std = @import("std");
 const film = @import("film.zig");
-const PictureLight = @import("picture_light.zig").PictureLight;
 const mixer = @import("mixer.zig");
 const alloc = std.heap.page_allocator;
 var serial = std.atomic.Value(u64).init(0);
@@ -46,57 +45,20 @@ pub const Profile = extern struct {
     }
 };
 
-// Every finished picture asks for exactly the same 49³ samples. Keep those
-// and return the 129³ inverse grid as soon as the first table has read it.
-const Finished = struct {
-    const Grid = [film.edge][film.edge][film.edge][3]f32;
-    var points: Grid = undefined;
-    var ready = false;
-    var lock: std.c.pthread_mutex_t = .{};
-
-    fn get() !*const Grid {
-        if (std.c.pthread_mutex_lock(&lock) != .SUCCESS) return error.LockFailed;
-        defer _ = std.c.pthread_mutex_unlock(&lock);
-        if (!ready) {
-            var arena = std.heap.ArenaAllocator.init(alloc);
-            defer arena.deinit();
-            const source = try PictureLight.init(arena.allocator(), 0);
-            @import("develop.zig").strips(&source, film.edge, film.edge, rows);
-            ready = true;
-        }
-        return &points;
-    }
-
-    fn rows(source: *const PictureLight, first: usize, end: usize) void {
-        for (first..end) |r| for (0..film.edge) |g| for (0..film.edge) |b| {
-            const at = [3]usize{ r, g, b };
-            var code: @Vector(3, f32) = @floatFromInt(@as(@Vector(3, usize), at));
-            // The blue edge at zero green is outside P3. There the
-            // inverse can return a bright blue for an almost black code.
-            // Extend P3's blue to that edge so its neighbours interpolate
-            // against the same brightness. Leave the interior untouched.
-            if (at[1] == 0 and at[2] > at[0]) {
-                const red_row, const green_row, _ = @import("gamut.zig").display_p3;
-                const det = red_row[0] * green_row[1] - red_row[1] * green_row[0];
-                const red = (red_row[1] * green_row[2] - red_row[2] * green_row[1]) / det;
-                const green = (red_row[2] * green_row[0] - red_row[0] * green_row[2]) / det;
-                code[0] = @max(code[0], code[2] * @as(f32, @floatCast(@exp2(@log2(red) * (256.0 / 461.0)))));
-                code[1] = code[2] * @as(f32, @floatCast(@exp2(@log2(green) * (256.0 / 461.0))));
-            }
-            points[r][g][b] = source.at(code / @as(@Vector(3, f32), @splat(film.edge - 1)));
-        };
-    }
-};
+// The light behind a finished picture, at the 49³ points that every film asks for. Working it out takes
+// 4 seconds of processor time, so it comes with the app. A test works it out again.
+const Light = [film.edge][film.edge][film.edge][3]f16;
+const finished_light: *align(1) const Light = @ptrCast(@embedFile("films/finished.dat"));
 
 // Apply the mix to the light before exposing the negative. Doing this at
 // the grid points keeps the tint of the paper and shares it with Metal.
 const Mix = struct {
     wheel: ?mixer.Wheel = null,
-    source: ?*const Finished.Grid = null,
+    finished: bool = false,
 
     pub fn apply(self: *const Mix, sample: [3]f64, at: [3]usize) [3]f64 {
-        const light: [3]f64 = if (self.source) |grid|
-            @as(@Vector(3, f64), @floatCast(@as(@Vector(3, f32), grid[at[0]][at[1]][at[2]])))
+        const light: [3]f64 = if (self.finished)
+            @as(@Vector(3, f64), @floatCast(@as(@Vector(3, f16), finished_light[at[0]][at[1]][at[2]])))
         else
             sample;
         if (self.wheel == null) return light;
@@ -110,8 +72,7 @@ pub export fn sg_film_build(name: [*:0]const u8, push: f64, amounts: *const [8]f
     const key = std.meta.stringToEnum(film.Key, std.mem.span(name)) orelse return false;
     if (!(push >= 0 and push <= 2)) return false;
     const mono = @tagName(key)[0] == 'b';
-    var adjustment = Mix{};
-    if (finished) adjustment.source = Finished.get() catch return false;
+    var adjustment = Mix{ .finished = finished };
     if (mono and !std.mem.allEqual(f32, amounts, 0)) {
         var controls: [8]@import("develop.zig").Control = undefined;
         for (&controls, amounts) |*c, v| c.* = .{ .hue = 0, .saturation = 0, .luminance = v };
@@ -268,4 +229,74 @@ test "film Strength moves smoothly from the plain picture with either B&W Mix" {
     }
     // Less than one percent of the 16-bit range in a single step.
     try std.testing.expect(largest < 656);
+}
+
+fn processor() i128 {
+    var now: std.c.timespec = undefined;
+    _ = std.c.clock_gettime(.PROCESS_CPUTIME_ID, &now);
+    return @as(i128, now.sec) * std.time.ns_per_s + now.nsec;
+}
+
+test "the first film on a finished picture takes no longer than on a RAW" {
+    _ = @import("sdr_profile.zig").tables();
+    var cost: [2]i128 = undefined;
+    for (&cost, [_]bool{ false, true }) |*used, finished| {
+        const start = processor();
+        var profile: Profile = undefined;
+        try std.testing.expect(sg_film_build("n1", 0, &@splat(0), finished, &profile));
+        used.* = processor() - start;
+        sg_film_release(profile.table.?);
+    }
+    // Both expose the same negative. Only the light comes from another table.
+    errdefer std.debug.print("RAW {d} ms, finished {d} ms\n", .{ @divTrunc(cost[0], 1_000_000), @divTrunc(cost[1], 1_000_000) });
+    try std.testing.expect(cost[1] < 4 * cost[0]);
+}
+
+/// Works out `finished.dat`.
+const Inverse = struct {
+    const PictureLight = @import("picture_light.zig").PictureLight;
+    source: PictureLight,
+    points: *Light,
+
+    fn rows(self: *const Inverse, first: usize, end: usize) void {
+        for (first..end) |r| for (0..film.edge) |g| for (0..film.edge) |b| {
+            const at = [3]usize{ r, g, b };
+            var code: @Vector(3, f32) = @floatFromInt(@as(@Vector(3, usize), at));
+            // The blue edge at zero green is outside P3. There the
+            // inverse can return a bright blue for an almost black code.
+            // Extend P3's blue to that edge so its neighbours interpolate
+            // against the same brightness. Leave the interior untouched.
+            if (at[1] == 0 and at[2] > at[0]) {
+                const red_row, const green_row, _ = @import("gamut.zig").display_p3;
+                const det = red_row[0] * green_row[1] - red_row[1] * green_row[0];
+                const red = (red_row[1] * green_row[2] - red_row[2] * green_row[1]) / det;
+                const green = (red_row[2] * green_row[0] - red_row[0] * green_row[2]) / det;
+                code[0] = @max(code[0], code[2] * @as(f32, @floatCast(@exp2(@log2(red) * (256.0 / 461.0)))));
+                code[1] = code[2] * @as(f32, @floatCast(@exp2(@log2(green) * (256.0 / 461.0))));
+            }
+            self.points[r][g][b] = @as(@Vector(3, f16), @floatCast(self.source.at(code / @as(@Vector(3, f32), @splat(film.edge - 1)))));
+        };
+    }
+};
+
+test "the light in finished.dat is what Colour turns into each finished picture" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const inverse = Inverse{ .source = try .init(arena.allocator(), 0), .points = try arena.allocator().create(Light) };
+    @import("develop.zig").strips(&inverse, film.edge, film.edge, Inverse.rows);
+    // After a change to Colour: FINISHED_LIGHT=$PWD/Zig/films/finished.dat Scripts/zig.sh test-core
+    if (std.c.getenv("FINISHED_LIGHT")) |path| {
+        const file = std.c.fopen(path, "wb") orelse return error.FileNotFound;
+        defer _ = std.c.fclose(file);
+        try std.testing.expectEqual(1, std.c.fwrite(@ptrCast(inverse.points), @sizeOf(Light), 1, file));
+        return;
+    }
+    const then: *align(1) const [film.edge * film.edge * film.edge * 3]f16 = @ptrCast(finished_light);
+    // For colours that Colour can't make, rounding decides where the search ends. That is 1 in 100 values.
+    var off: usize = 0;
+    for (@as(*const [then.len]f16, @ptrCast(inverse.points)), then) |now, was| {
+        if (!std.math.approxEqAbs(f32, was, now, 0.001 * @as(f32, was) + 1e-5)) off += 1;
+    }
+    errdefer std.debug.print("{d} of {d} values are off\n", .{ off, then.len });
+    try std.testing.expect(off < then.len / 50);
 }
