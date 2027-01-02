@@ -110,8 +110,9 @@ package struct ExportSample: Equatable, Sendable {
     fileprivate let width, height: Int
     fileprivate let rates: [Double]
 
-    fileprivate func matches(_ photo: Photo, _ edge: Int) -> Bool {
-        self.edge == edge && digest == photo.digest && edits == photo.edits
+    fileprivate func matches(_ photo: Photo, edge: Int, size: CGSize) -> Bool {
+        self.edge == edge && width == Int(size.width) && height == Int(size.height)
+            && digest == photo.digest && edits == photo.edits
     }
 }
 
@@ -181,8 +182,7 @@ extension Imaging {
                 guard file.kind == .jpeg else { break }
                 (item.iso, item.grain) = (photo.exif?.iso ?? 100, photo.edits.finishing?.grain ?? 0)
                 if let tile = try tile(photo, full: full) { (item.tile, item.camera, item.edited) = tile }
-                if let sample = drawn.last(where: { $0.matches(photo, options.longEdge) }) {
-                    item.pixels = Double(sample.width * sample.height)
+                if let sample = drawn.last(where: { $0.matches(photo, edge: options.longEdge, size: size) }) {
                     withUnsafeMutableBytes(of: &item.drawn) { $0.copyBytes(from: sample.rates.withUnsafeBytes { Array($0) }) }
                 }
             }

@@ -204,8 +204,7 @@ struct ExportWorkspace: View {
     /// The suggested folder isn't there yet. The one it goes into is on the same drive.
     private var room: URL? { draft.destination == nil && suggestion?.new == true ? destination?.deletingLastPathComponent() : destination }
 
-    private func sampled(_ picture: CGImage, _ photo: Photo) async {
-        let edge = options.longEdge
+    private func sampled(_ picture: CGImage, _ photo: Photo, _ edge: Int) async {
         guard includesJPEG, let sample = try? await lib.viewer.exportSample(picture, of: photo, edge: edge), !Task.isCancelled else { return }
         draft.drawn = draft.drawn.suffix(23) + [sample]
     }
