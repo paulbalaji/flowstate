@@ -144,7 +144,7 @@ def check_wire(test, command, root, source):
             schemas = client.connect()
             test.assertEqual([tool["name"] for tool in schemas], ["photos", "controls", "look", "export"])
             refused = client.result("tools/call", {"name": "save_preset", "arguments": {"name": "Disabled", "edits": {}}})
-            test.assertEqual(refused["error"]["message"], "Unknown tool.")
+            test.assertIn("--save-presets", refused["error"]["message"])
             test.assertFalse((outputs / "Disabled.fspreset").exists())
         with Client(command, photos, outputs, modern=modern, save_presets=True) as client:
             schemas = client.connect()

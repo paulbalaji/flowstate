@@ -49,6 +49,10 @@ struct WriteLocation: Codable, Sendable {
     private func failure(_ error: Error, _ work: Work) -> String {
         // A project failure already refers to its own volume.
         if error is Failure { return error.localizedDescription }
+        return reason(Self.writeCode(error), underlying: (error as NSError).description, work) ?? error.localizedDescription
+    }
+
+    static func writeCode(_ error: Error) -> Int32 {
         let native = error as NSError
         let cause = native.userInfo[NSUnderlyingErrorKey] as? NSError ?? native
         var code = cause.domain == NSPOSIXErrorDomain ? Int32(cause.code) : 0
@@ -60,7 +64,7 @@ struct WriteLocation: Codable, Sendable {
             default: break
             }
         }
-        return reason(code, underlying: native.description, work) ?? error.localizedDescription
+        return code
     }
 
     private enum Work { case project, export, merge }

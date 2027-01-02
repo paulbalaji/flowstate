@@ -75,6 +75,11 @@ package struct PublishedFile: Sendable {
 }
 
 extension Imaging {
+    package static func fullDestination(_ error: Error) -> Failure? {
+        guard [ENOSPC, EDQUOT].contains(WriteLocation.writeCode(error)) else { return nil }
+        return Failure("The destination drive is full. Free up space and try again. No partial file was saved.")
+    }
+
     /// The only way to the Trash. FLOWSTATE_HOME has one of its own, so no check can reach the real one.
     package static func moveToTrash(_ url: URL) throws {
         let manager = FileManager.default

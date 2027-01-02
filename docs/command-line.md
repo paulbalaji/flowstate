@@ -24,7 +24,7 @@ printf '%s\n' '{"exposure":0.5,"contrast":20,"shadows":-30}' > recipe.json
 
 `preview` uses the app's export preview at a long edge of 640 pixels and JPEG quality 80 by default. Set `--edge` to 1–4096. Region coordinates are integer pixels in the resized, edited photo, with the origin in the upper left. Both outputs use the region when given. Numbers describe the sRGB pixels before JPEG compression. Each channel has 256 histogram bins, black and white clipped fractions and a median code. Sharpness is the mean square of the differences in encoded Rec. 709 luma between adjacent pixels. It is comparable at the same scale. White balance is the applied RAW temperature and tint, or the warmth slider number and tint for finished pictures.
 
-`render` makes a full-size app export. The output extension chooses ProPhoto RGB at 16 bits per channel for TIFF, or sRGB at the app's default quality for JPEG. Preview and render accept the same edits and presets. The output directory must exist. A file at the requested name is left alone.
+`render` makes a full-size app export and keeps the photo’s capture time. The output extension chooses ProPhoto RGB at 16 bits per channel for TIFF, or sRGB at the app's default quality for JPEG. Preview and render accept the same edits and presets. The output directory must exist. A file at the requested name is left alone. If the drive runs out of space, the command exits with status 5 and leaves no partial file.
 
 `edits FILE` shows the slider keys, current numbers, ranges and starting values for the photo. Use those same numbers in a JSON object with `--edits`. Include the controls you want to change. Use `temp` for RAW white balance and `temperature` for the finished-photo slider, where 6500 is the starting value. Choose a film by name with `profile`, for example `{"profile":"Soft","film.strength":80,"film.push":0.5,"film.grain":15}`. Choosing a different film starts at Strength 100, Push 0 and Film Grain 25. Fast has no Push slider. The guide lists the available profiles.
 
@@ -40,7 +40,7 @@ Each successful data command writes one JSON value on stdout. Diagnostics go to 
 
 Your AI client may send previews off this Mac. By default it gets pictures, photo numbers, dimensions and numeric camera settings. Add `--names` to share filenames, capture times, GPS coordinates and lens text when present. Originals stay untouched. Exports use new filenames and there is no delete tool. flowstate communicates locally over stdio.
 
-The server starts only when a client configured to use it connects. Choose an existing local folder of photos and a separate existing folder for exports. Replace both folder paths and run the command for your client.
+The server starts only when a client configured to use it connects. Choose an existing local folder with up to 2,000 photos and a separate existing folder for exports. Replace both folder paths and run the command for your client.
 
 **Codex**
 
@@ -58,6 +58,6 @@ Add `--save-presets` at the end of either command if you want `save_preset` to w
 
 Call `photos` for the numbered originals directly in the folder. Use `next` as `start` to read more pages and start again at 1 to refresh. Photo numbers stay with the same originals until the server closes. Added and replaced originals get new numbers, and removed originals leave gaps. Call `controls` for the Develop values or request the `Profile` group for films and their sliders. `look` gives 512-pixel previews. Send all the edits you want with each look or export.
 
-Use `photo` for one number or `photos` for up to 16 numbers in a `look` or `export` call. To vary the edits, include entries such as `{"photo":2,"edits":{"exposure":-0.25}}`. Edits on an entry replace the shared edits for that entry. `look` can take a region with `x`, `y`, `width`, and `height` in preview pixels from the top left. Its reply stays within 1 MiB and names photos to request separately if it fills up. `export` writes JPEG or 16-bit TIFF and reports each photo's result.
+Use `photo` for one number or `photos` for up to 16 numbers in a `look` or `export` call. To vary the edits, include entries such as `{"photo":2,"edits":{"exposure":-0.25}}`. Edits on an entry replace the shared edits for that entry. `look` can take a region with `x`, `y`, `width`, and `height` in preview pixels from the top left. Its reply stays within 1 MiB and names photos to request separately if it fills up. `export` writes JPEG or 16-bit TIFF, keeps the capture time and reports each photo's result. If the drive runs out of space, failed photos leave no partial files. Any completed exports stay in the folder.
 
 The server accepts one tool call at a time and closes when the client disconnects. It supports MCP 2026-07-28 discovery and the earlier initialise handshake. See the [MCP discovery specification](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) and [legacy lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).

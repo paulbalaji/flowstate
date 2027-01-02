@@ -72,7 +72,8 @@ package enum FlowstateCommand {
         Before connecting: your AI client may send previews off this Mac. By default it gets
         pictures, photo numbers, dimensions and numeric camera settings. --names also shares
         names, dates, GPS coordinates and lens text when present. Originals stay untouched.
-        Exports use new filenames. There is no delete tool. Add --save-presets to allow preset writes.
+        The MCP photos folder can contain up to 2,000 photos. Exports keep the capture time.
+        MCP exports use new filenames. There is no delete tool. Add --save-presets to allow preset writes.
         """
 
     static func emit(_ result: some Encodable) throws {

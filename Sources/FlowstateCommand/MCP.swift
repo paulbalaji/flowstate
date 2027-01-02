@@ -133,7 +133,9 @@ import Grain
                   params["arguments"] == nil || params["arguments"] is [String: Any] else {
                 return error(id, -32602, "Supply a tool name and an arguments object.")
             }
-            guard tools.hasTool(name) else { return error(id, -32602, "Unknown tool.") }
+            guard tools.hasTool(name) else {
+                return error(id, -32602, name == "save_preset" ? "Start flowstate mcp with --save-presets to save presets." : "Unknown tool.")
+            }
             guard active?.id != id else { return }
             guard active == nil else { return error(id, -32000, "One photo request is already running. Wait or cancel it.") }
             let arguments = params["arguments"] as? [String: Any] ?? [:]

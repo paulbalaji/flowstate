@@ -90,6 +90,7 @@ final class MCPFolder: Sendable {
         catch let issue as POSIXError where issue.code == .EEXIST {
             throw Failure("The output name is already in use.")
         } catch {
+            if let full = Imaging.fullDestination(error) { throw full }
             throw Failure("Cannot publish in the export folder.")
         }
     }
