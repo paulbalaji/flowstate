@@ -17,7 +17,7 @@
 | ARW, original α7 | SR2 levels | File gains, measured α7 III donor with red correction | File Bayer | EXIF dimensions, TIFF rotation | Estimated from the image | File correction packets where present |
 | ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against sensor bounds, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
 
-GH5S V5 compression remains unsupported; Add and Develop name the layout rather than the intact file damaged.
+The GH5S uses Panasonic V5 compression. Add and Develop report an unsupported RW2 layout.
 
 RW2, ORF and PEF keep the file’s white for scaling. For 12-bit and 14-bit photos, highlight rebuilding can use a lower clipping point when at least three Bayer positions show a sharp peak at nearly the same level, with almost no brighter samples. V8 tiles may include up to four extra encoded rows of variable length. The reader checks that the complete image fits within the tile’s bit count and bounds the unused tail; it does not decode those extra rows.
 

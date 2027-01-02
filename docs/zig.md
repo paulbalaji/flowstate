@@ -77,9 +77,9 @@ Version 11 changes Saturation on warm colours. Check the photo and its snapshots
 
 It also moves Noise onto the mosaic. It lists every RAW except RAF where the photo or a mask adds Noise, because a project can’t tell offline which RAWs hold a mosaic. A mask that could only take Noise away changes nothing. Above ISO 400 or when the ISO is missing, it lists these RAWs even at Noise 0 because [measured greens](raw-noise.md#noise) can change. List every DNG and ARW regardless of ISO. Offline the project cannot tell which DNGs mark dead pixels or which Sony lens tables apply. This includes linear DNGs that draw as before.
 
-Version 12 changes positive Shadows on RAWs and finished pictures. Check the current edits of each photo and virtual copy. Without opening the original, add positive active mask values scaled by Amount to the global slider. A sum above zero can over-list disjoint masks, but a negative mask cannot rule out a lift elsewhere. Films add none.
+Version 12 changes positive Shadows on RAWs and finished pictures. For each photo and virtual copy, add positive active mask values scaled by Amount to the global slider. A sum above zero can over-list disjoint masks, because a negative mask cannot rule out a lift elsewhere.
 
-Version 13 changes ORF colour. List every ORF, because a project can’t tell offline which carry a matrix.
+Version 13 lists every ORF and RW2. Projects can’t identify the affected files offline.
 
 ### Saved previews
 
