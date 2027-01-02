@@ -350,12 +350,18 @@ extension Imaging {
 
     /// Read a file as Add would, without developing or storing a library preview.
     package func inspect(_ input: URL) async throws -> Photo {
-        try await read(input, digest: nil, photographer: "", preview: false).photo
+        try await inspect(input, location: false).photo
     }
 
-    typealias Opened = (photo: Photo, reduced: EngineFrame?, camera: Bool)
+    func inspect(_ input: URL, location: Bool) async throws -> (photo: Photo, coordinates: [String: Double]?) {
+        let opened = try await read(input, digest: nil, photographer: "", preview: false, location: location)
+        return (opened.photo, opened.coordinates)
+    }
 
-    func read(_ input: URL, digest: String?, photographer: String, camera: Bool = false, preview: Bool = true) async throws -> Opened {
+    typealias Opened = (photo: Photo, reduced: EngineFrame?, camera: Bool, coordinates: [String: Double]?)
+
+    func read(_ input: URL, digest: String?, photographer: String, camera: Bool = false,
+              preview: Bool = true, location: Bool = false) async throws -> Opened {
         let raw = Self.raw.contains(input.pathExtension.lowercased())
         let scoped = ScopedOriginal.current
         if scoped == nil { try await checkImportSize(input) }
@@ -365,7 +371,8 @@ extension Imaging {
             return try Self.readCameraFile(raw ? input : input.resolvingSymlinksInPath(), limit: limit)
         }
         return try autoreleasepool {
-            try readSource(input, bytes: bytes, photographer: photographer, expected: digest, embedded: camera && raw, preview: preview)
+            try readSource(input, bytes: bytes, photographer: photographer, expected: digest,
+                           embedded: camera && raw, preview: preview, location: location)
         }
     }
 
@@ -403,8 +410,17 @@ extension Imaging {
         return tiff?[kCGImagePropertyTIFFSoftware] as? String == "flowstate" || !sg_camera_tuned(tiff?[kCGImagePropertyTIFFModel] as? String ?? "", "DNG")
     }
 
+    private static func coordinates(_ metadata: [CFString: Any]) -> [String: Double]? {
+        guard let gps = metadata[kCGImagePropertyGPSDictionary] as? [CFString: Any],
+              let latitude = gps[kCGImagePropertyGPSLatitude] as? Double, (0...90).contains(latitude),
+              let longitude = gps[kCGImagePropertyGPSLongitude] as? Double, (0...180).contains(longitude),
+              let north = gps[kCGImagePropertyGPSLatitudeRef] as? String, north == "N" || north == "S",
+              let east = gps[kCGImagePropertyGPSLongitudeRef] as? String, east == "E" || east == "W" else { return nil }
+        return ["latitude": north == "S" ? -latitude : latitude, "longitude": east == "W" ? -longitude : longitude]
+    }
+
     private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil,
-                            embedded: Bool, preview: Bool = true) throws -> Opened {
+                            embedded: Bool, preview: Bool = true, location: Bool = false) throws -> Opened {
         try PhotoBudget.checkReader()
         if Self.raw.contains(input.pathExtension.lowercased()) { try PhotoBudget.checkRaw(bytes, memory: memory) }
         let digest = PreviewKey.hex(SHA256.hash(data: bytes))
@@ -454,7 +470,7 @@ extension Imaging {
                 if developedSize || ext == "raf" { try sizeFromFrame(EngineFrame(bytes)) }
                 else { try EngineFrame.checkHeader(bytes) }
             }
-            return (makePhoto(nil), nil, false)
+            return (makePhoto(nil), nil, false, location ? Self.coordinates(properties) : nil)
         }
 
         var useEmbedded = embedded && !developedSize && source != nil
@@ -517,7 +533,7 @@ extension Imaging {
             if !useEmbedded { try savePreview(image, for: photo, to: file) }
             else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
         }
-        return (photo, reduced, useEmbedded)
+        return (photo, reduced, useEmbedded, nil)
     }
 
     // Read the same fields as Add from the bytes being verified, never

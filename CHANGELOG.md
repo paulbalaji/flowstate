@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Command-line edits take the same numbers as the Develop sliders. The edit guide shows the starting value and range, and errors name the control and the number to correct. Copy a complete edit record with `--record`.
+- The installed app includes the `flowstate` command for reading closed projects, trying edits, saving presets and exporting photos.
+- Connect an AI client to a folder you choose over MCP to preview and export photos, use the film profiles and their sliders, and optionally save presets.
+
 ## [0.18.0] - 2027-01-02
 
 [See what changed in 0.18.0](https://flowstate.rocks/blog/0-18-0/)
@@ -32,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Refreshing the photo list in an AI client keeps the numbers of unchanged photos. Curve boundary errors tell the client which values to correct.
 - A RAW photo looks the same at **Fit** the first time you open it and after you restart flowstate, and **Subject** finds the same mask. Single pixels used to come out slightly lighter or darker, most visibly with strong Exposure and Shadows.
 - RAWs stay editable after Undo, Redo, applying a snapshot or finishing a slider drag that started before the original was read. Paste can use white balance copied before the read while the original’s frame is still in memory.
 - **Locate Original** and double exposure **Update** keep a held Exposure adjustment when the RAW’s As Shot white balance finishes loading during the drag.
