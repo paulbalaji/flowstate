@@ -38,7 +38,8 @@ import Grain
         guard arguments.paths.isEmpty, let photos = arguments.file("--photos"), let export = arguments.file("--export") else {
             throw CommandError(.usage, "Supply --photos FOLDER and --export FOLDER.")
         }
-        tools = try MCPPhotos(photos: photos, export: export, names: arguments["--names"] != nil)
+        tools = try MCPPhotos(photos: photos, export: export, names: arguments["--names"] != nil,
+                              savePresets: arguments["--save-presets"] != nil)
     }
 
     func run() async throws {
@@ -124,7 +125,7 @@ import Grain
         case "ping":
             result(id, [:], modern: modern, complete: false)
         case "tools/list":
-            var response: [String: Any] = ["tools": MCPPhotos.schemas]
+            var response: [String: Any] = ["tools": tools.schemas]
             if modern { response.merge(["ttlMs": 0, "cacheScope": "private"]) { _, new in new } }
             result(id, response, modern: modern)
         case "tools/call":
@@ -132,7 +133,7 @@ import Grain
                   params["arguments"] == nil || params["arguments"] is [String: Any] else {
                 return error(id, -32602, "Supply a tool name and an arguments object.")
             }
-            guard MCPPhotos.hasTool(name) else { return error(id, -32602, "Unknown tool.") }
+            guard tools.hasTool(name) else { return error(id, -32602, "Unknown tool.") }
             guard active?.id != id else { return }
             guard active == nil else { return error(id, -32000, "One photo request is already running. Wait or cancel it.") }
             let arguments = params["arguments"] as? [String: Any] ?? [:]

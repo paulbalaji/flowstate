@@ -67,7 +67,12 @@ package enum FlowstateCommand {
         flowstate edits [FILE [--edits FILE | --record FILE]]
         flowstate preset FILE [--edits FILE | --record FILE] --output OUTPUT.fspreset [--name NAME]
         flowstate render FILE --output OUTPUT [--edits FILE | --record FILE | --preset FILE]
-        flowstate mcp --photos FOLDER --export FOLDER [--names]
+        flowstate mcp --photos FOLDER --export FOLDER [--names] [--save-presets]
+
+        Before connecting: your AI client may send previews off this Mac. By default it gets
+        pictures, photo numbers, dimensions and numeric camera settings. --names also shares
+        names, dates, GPS coordinates and lens text when present. Originals stay untouched.
+        Exports use new filenames. There is no delete tool. Add --save-presets to allow preset writes.
         """
 
     static func emit(_ result: some Encodable) throws {
@@ -100,7 +105,11 @@ package enum FlowstateCommand {
             case "render":
                 try await emit(PictureCommand.render(Arguments(arguments.dropFirst(), values: ["--output", "--edits", "--record", "--preset"])))
             case "mcp":
-                let options = try Arguments(arguments.dropFirst(), values: ["--photos", "--export"], switches: ["--names"])
+                if ["--help", "-h"].contains(arguments.dropFirst().first ?? "") {
+                    FileHandle.standardError.write(Data((usage + "\n").utf8))
+                    return 0
+                }
+                let options = try Arguments(arguments.dropFirst(), values: ["--photos", "--export"], switches: ["--names", "--save-presets"])
                 try await MCP(options).run()
             default: throw CommandError(.usage, "Choose a command. See flowstate --help.")
             }

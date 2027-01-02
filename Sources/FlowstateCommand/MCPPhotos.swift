@@ -55,26 +55,29 @@ import Grain
             "edits": edits, "name": ["type": "string", "maxLength": 80],
         ], required: ["edits", "name"]),
     ]
-    static var schemas: [[String: Any]] { tools.map(\.schema) }
-    static func hasTool(_ name: String) -> Bool { tools.contains { $0.name == name } }
-
     private let photos, export: MCPFolder
     private let names: Bool
-    private lazy var session = ExportPreviewSession(imaging: PictureCommand.engine())
+    private let savePresets: Bool
+    private lazy var session = ExportPreviewSession(imaging: PictureCommand.engine(), location: names)
     private var files: [Int: (entry: MCPFolder.Entry, row: [String: Any]?)]?
     private var lastNumber = 0
 
-    init(photos: URL, export: URL, names: Bool) throws {
+    init(photos: URL, export: URL, names: Bool, savePresets: Bool) throws {
         self.photos = try MCPFolder(photos)
         self.export = try MCPFolder(export)
         self.names = names
+        self.savePresets = savePresets
         guard !self.photos.sameDirectory(as: self.export) else {
             throw Failure("Choose separate folders for photos and exports.")
         }
     }
 
+    private var enabledTools: [Tool] { Self.tools.filter { savePresets || $0.name != "save_preset" } }
+    var schemas: [[String: Any]] { enabledTools.map(\.schema) }
+    func hasTool(_ name: String) -> Bool { enabledTools.contains { $0.name == name } }
+
     func call(_ name: String, _ arguments: [String: Any], rendering: () -> Void) async throws -> [String: Any] {
-        guard let tool = Self.tools.first(where: { $0.name == name }),
+        guard let tool = enabledTools.first(where: { $0.name == name }),
               Set(arguments.keys).isSubset(of: tool.properties.keys),
               Set(tool.required).isSubset(of: arguments.keys) else {
             throw Failure("Check the tool’s arguments.")
@@ -243,7 +246,8 @@ import Grain
             if let row = file.row { page.append(row); continue }
             do {
                 let row = try await withPhoto(id, file.entry) { url in
-                    try await self.row(self.session.inspect(url), id: id)
+                    let (photo, coordinates) = try await self.session.listing(url)
+                    return self.row(photo, id: id, coordinates: coordinates)
                 }
                 files?[id]?.row = row
                 page.append(row)
@@ -298,7 +302,7 @@ import Grain
         return try Self.reply(["file": file, "name": name, "noEffect": values.notes(for: settings).noEffect, "used": values.used])
     }
 
-    private func row(_ photo: Photo, id: Int) -> [String: Any] {
+    private func row(_ photo: Photo, id: Int, coordinates: [String: Double]?) -> [String: Any] {
         let settings = photo.cameraSettings
         var row: [String: Any] = ["photo": id, "raw": photo.isRaw, "width": Int(photo.uprightSize.width), "height": Int(photo.uprightSize.height)]
         row["iso"] = settings.iso
@@ -309,6 +313,7 @@ import Grain
             if !photo.lens.isEmpty { row["lens"] = String(photo.lens.prefix(120)) }
             row["name"] = photo.name
             row["captureTime"] = photo.displayCapture
+            row["location"] = coordinates
         }
         return row
     }

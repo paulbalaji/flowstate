@@ -330,7 +330,7 @@ class AppToolTests(unittest.TestCase):
             (inputs / f"B{number:02}.jpg").write_bytes(source)
         Image.new("RGB", (120, 80), "orange").save(inputs / "B17.jpg")
         edits = {"contrast": 20}
-        with Client(os.environ["FLOWSTATE_CLI"], inputs, outputs) as client:
+        with Client(os.environ["FLOWSTATE_CLI"], inputs, outputs, save_presets=True) as client:
             client.connect()
             self.assertEqual(client.data("photos")["next"], 17)
             last = client.data("photos", start=17)["photos"][0]

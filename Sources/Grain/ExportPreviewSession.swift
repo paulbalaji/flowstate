@@ -9,6 +9,7 @@ package actor ExportPreviewSession {
     private struct Source {
         let stamp: FileStamp
         let photo: Photo
+        let coordinates: [String: Double]?
     }
 
     private struct DecodeKey: Equatable {
@@ -21,24 +22,35 @@ package actor ExportPreviewSession {
 
     private var source: Source?
     private var decoded: (key: DecodeKey, original: ExportOriginal)?
+    private let location: Bool
 
-    package init(imaging: Imaging) { self.imaging = imaging }
+    package init(imaging: Imaging, location: Bool = false) { (self.imaging, self.location) = (imaging, location) }
 
     package func inspect(_ url: URL) async throws -> Photo {
+        try await open(url).photo
+    }
+
+    package func listing(_ url: URL) async throws -> (photo: Photo, coordinates: [String: Double]?) {
+        let source = try await open(url)
+        return (source.photo, source.coordinates)
+    }
+
+    private func open(_ url: URL) async throws -> Source {
         let scoped = ScopedOriginal.current
         let stamp: FileStamp
         if let scoped {
             try scoped.require(url)
             stamp = scoped.stamp
         } else { stamp = try await FileStamp.requireOriginal(url) }
-        if let source, source.photo.url == url, source.stamp == stamp, !stamp.coarseTimes { return source.photo }
+        if let source, source.photo.url == url, source.stamp == stamp, !stamp.coarseTimes { return source }
         source = nil
         decoded = nil
-        let photo = try await imaging.inspect(url)
+        let (photo, coordinates) = try await imaging.inspect(url, location: location)
         if let scoped { try scoped.require(url) }
         else if try await FileStamp.requireOriginal(url) != stamp { throw Failure.changedOriginal }
-        source = Source(stamp: stamp, photo: photo)
-        return photo
+        let opened = Source(stamp: stamp, photo: photo, coordinates: coordinates)
+        source = opened
+        return opened
     }
 
     package func asShot(_ photo: Photo) async throws -> WhiteBalance? {

@@ -137,6 +137,8 @@ You need an Apple Silicon Mac with macOS 14 or later.
 
 Apple can't vouch for an app that isn't notarised, so only use downloads from this repository. Each one has a SHA-256 checksum next to it.
 
+The installed app includes a [command-line tool](docs/command-line.md) for trying edits and exporting photos. You can also [connect an AI client](docs/command-line.md#connect-an-ai-client) to a folder you choose.
+
 ### Build
 
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
@@ -151,6 +153,8 @@ open .build/flowstate.app
 ```
 
 Run `Scripts/install.sh` to install or update the copy in `/Applications`.
+
+Build the [standalone command-line tool](docs/command-line.md) with `Scripts/zig.sh cli`.
 
 ## First shoot
 

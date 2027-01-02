@@ -9,15 +9,16 @@ import subprocess
 import stat
 import time
 
-from PIL import Image
+from PIL import Image, TiffImagePlugin
 
 
 class Client:
-    def __init__(self, command, photo_dir, output_dir, *, modern=False, names=False):
+    def __init__(self, command, photo_dir, output_dir, *, modern=False, names=False, save_presets=False):
         self.modern = modern
         self.home = output_dir.parent / "headless-app-home"
+        switches = [flag for enabled, flag in ((names, "--names"), (save_presets, "--save-presets")) if enabled]
         self.process = subprocess.Popen(
-            [command, "mcp", "--photos", photo_dir, "--export", output_dir, *(["--names"] if names else [])],
+            [command, "mcp", "--photos", photo_dir, "--export", output_dir, *switches],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
             env={**os.environ, "FLOWSTATE_HOME": str(self.home), "FLOWSTATE_BACKGROUND": "1"},
         )
@@ -121,6 +122,9 @@ def check_wire(test, command, root, source):
         exif[306] = "2027:01:01 22:00:00"
         exif[315] = "Private source artist"
         exif[34665] = {42036: "Private lens model"}
+        rational = TiffImagePlugin.IFDRational
+        exif[34853] = {1: "S", 2: (rational(12), rational(30), rational(0)),
+                       3: "E", 4: (rational(34), rational(15), rational(0))}
         image.save(photo, exif=exif)
     project = photos / "project.flowstate"
     project.write_bytes(b"original project fixture")
@@ -138,6 +142,12 @@ def check_wire(test, command, root, source):
     for modern in (False, True):
         with Client(command, photos, outputs, modern=modern) as client:
             schemas = client.connect()
+            test.assertEqual([tool["name"] for tool in schemas], ["photos", "controls", "look", "export"])
+            refused = client.result("tools/call", {"name": "save_preset", "arguments": {"name": "Disabled", "edits": {}}})
+            test.assertEqual(refused["error"]["message"], "Unknown tool.")
+            test.assertFalse((outputs / "Disabled.fspreset").exists())
+        with Client(command, photos, outputs, modern=modern, save_presets=True) as client:
+            schemas = client.connect()
             test.assertEqual([tool["name"] for tool in schemas], ["photos", "controls", "look", "export", "save_preset"])
             test.assertFalse(any("path" in tool["inputSchema"]["properties"] for tool in schemas))
             row, = client.data("photos")["photos"]
@@ -149,6 +159,13 @@ def check_wire(test, command, root, source):
             test.assertRegex(controls, r"curves\.composite\.points\.0\.y[^\n]* start 0:")
             test.assertRegex(controls, r"curves\.composite\.points\.1\.y[^\n]* start 255:")
             test.assertNotIn("*", controls)
+            film = client.call("controls", group="Profile")["content"][0]["text"]
+            for item in ("Soft", "Fast has no Push", "film.strength 0…100 start 100",
+                         "film.push 0…2 start 0", "film.grain 0…100 start 25"):
+                test.assertIn(item, film)
+            fast = client.call("look", photo=1, edits={"profile": "Fast", "film.push": 0})
+            test.assertTrue(fast["isError"])
+            test.assertIn("Fast has no Push slider", fast["content"][0]["text"])
             groups = client.call("controls", photo=1, group="Strange")["content"][0]["text"]
             test.assertIn("Basic", groups)
             test.assertIn("Colour Mixer", groups)
@@ -213,6 +230,7 @@ def check_wire(test, command, root, source):
         row = client.data("photos")["photos"][0]
         test.assertEqual(row["name"], photo.name)
         test.assertEqual(row["lens"], "Private lens model")
+        test.assertEqual(row["location"], {"latitude": -12.5, "longitude": 34.25})
         # A link replacing a known photo number after discovery is refused.
         parked = photos / "parked.jpg"
         photo.rename(parked)
