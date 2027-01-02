@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Check your selected photos, choose JPEG, TIFF or the original RAW, and open the finished files in Finder or another app.">
+  <meta name="description" content="Check the selected photos, file sizes and free space, then export JPEGs, TIFFs or original RAWs.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/export/">
   <meta property="og:title" content="Export photos · flowstate">
-  <meta property="og:description" content="Check your selected photos, choose JPEG, TIFF or the original RAW, and open the finished files in Finder or another app.">
+  <meta property="og:description" content="Check the selected photos, file sizes and free space, then export JPEGs, TIFFs or original RAWs.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/features/export/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Export photos, flowstate. Part of a picture: A sunlit cliff in Export with format, quality, names and folder on the right">
+  <meta property="og:image:alt" content="Export photos, flowstate. Part of a picture: The Export workspace shows four files, about 15 MB, and 1.2 TB free on Field.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="Check your selected photos, choose JPEG, TIFF or the original RAW, and open the finished files in Finder or another app.">
+  <meta name="twitter:description" content="Check the selected photos, file sizes and free space, then export JPEGs, TIFFs or original RAWs.">
   <meta name="theme-color" content="#0e0e0e">
   <title>Export photos · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/features/export/">
@@ -46,9 +46,17 @@
     </section>
 
     <figure>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/export-tall.avif"><source type="image/avif" srcset="/photos/export.avif"><img src="/photos/export.jpg" data-card="50% 0% 1" fetchpriority="high" width="2160" height="1350" alt="A sunlit cliff in Export with format, quality, names and folder on the right"></picture>
-      <figcaption>The first of six photos in Export, with the settings on the right.</figcaption>
+      <a href="/photos/export-size.jpg"><img src="/photos/export-size.jpg" width="1640" height="1000" fetchpriority="high" alt="The Export workspace shows four files, about 15 MB, and 1.2 TB free on Field."></a>
+      <figcaption>The first of four photos in Export. The estimate and free space are below the photos.</figcaption>
     </figure>
+
+    <section class="prose" id="space" aria-labelledby="space-title">
+      <h2 id="space-title">Check how much space you need</h2>
+      <div>
+        <p>Look beside the file count for the estimated size and the available space on the destination drive. RAW copies have exact sizes. Estimates for JPEGs get closer as you browse the photos in Export.</p>
+        <p>If the files might not fit, flowstate asks once before it starts. Choose another destination, adjust the settings or continue.</p>
+      </div>
+    </section>
 
     <section class="prose" id="check" aria-labelledby="check-title">
       <h2 id="check-title">Check, then press Return</h2>
@@ -71,7 +79,7 @@
       <h2 id="pairs-title">Export a RAW and JPEG pair</h2>
       <div>
         <p>Select both files and choose JPEG. If you edited only the RAW, flowstate uses it. Otherwise it uses the camera JPEG. Turning Colour under Noise Reduction down from 25 to zero counts as an edit on the RAW. A hidden effect doesn’t count.</p>
-        <p>If you edited both, the line below the preview says “JPEG (RAW edits skipped)”. Export and Export Again count the photos this affects. Choose <strong>Show in Library</strong> in the results to find them. Export each file separately to keep both edits. If the camera or capture times disagree, Export makes two JPEGs. For TIFF it prefers the RAW.</p>
+        <p>If you edited both, the line below the preview says “JPEG (RAW edits skipped)”. Export and Export Again count the photos this affects. Choose <strong>Show in Library</strong> in the results to find them. Export each file separately to keep both edits. If the camera or capture time differs or is missing from either file, Export makes two JPEGs. For TIFF it prefers the RAW.</p>
         <p>If you remove a file, the count and names update.</p>
       </div>
     </section>

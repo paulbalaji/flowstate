@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Let your AI client preview, edit and export photos from a folder you choose, or run the same edits from a script.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/ai-access/">
+  <meta property="og:title" content="Edit with an AI client · flowstate">
+  <meta property="og:description" content="Let your AI client preview, edit and export photos from a folder you choose, or run the same edits from a script.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/features/ai-access/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Edit with an AI client, flowstate. Part of a picture: A cyclist passing a metal gate at dusk, edited by an AI client.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Let your AI client preview, edit and export photos from a folder you choose, or run the same edits from a script.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Edit with an AI client · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/ai-access/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-19-0/">Since 0.19.0</a></p>
+        <h1 id="title">Edit with an AI client</h1>
+      </div>
+      <p>Ask your AI client to try a set of edits or export variations. It can look at previews, use the same numbers as Develop and write JPEGs or 16-bit TIFFs. You choose the input and export folders. <a href="/blog/0-19-0/#setup">Set it up</a></p>
+    </section>
+
+    <figure>
+      <a href="/photos/ai-access/1-first.jpg"><img src="/photos/ai-access/1-first.jpg" width="1440" height="953" fetchpriority="high" alt="A cyclist passing a metal gate at dusk, edited by an AI client."></a>
+      <figcaption>One edit from <a href="/blog/0-19-0/#evening">five evening photos</a>. Photo by <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_01.jpg">Nicolas Vigier</a>, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>.</figcaption>
+    </figure>
+
+    <section class="prose" id="folders" aria-labelledby="folders-title">
+      <h2 id="folders-title">Choose what it sees</h2>
+      <div>
+        <p>Access starts when your configured client connects. It can see photos directly inside the folder you choose, up to 2,000. It gets previews, photo numbers, dimensions and numeric camera settings. Add <code>--names</code> to let it see filenames, capture dates, GPS coordinates and lens details.</p>
+        <p>flowstate sends nothing over the network. The AI client you connect can send previews off your Mac. flowstate keeps edits in the exports and leaves originals, projects and existing exports alone. Add <code>--save-presets</code> to allow new flowstate presets in the export folder.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="scripts" aria-labelledby="scripts-title">
+      <h2 id="scripts-title">Run the edits from a script</h2>
+      <div>
+        <p>The installed app includes <code>/Applications/flowstate<wbr>.app/Contents/MacOS/flowstate</code>. Run <code>flowstate --help</code> with that path. Use <code>edits</code> to see the numbers and ranges for a photo, <code>preview</code> to try a set of edits and <code>render</code> to write the result. <code>photos</code> lists originals in a folder or records in a closed project.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

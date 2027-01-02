@@ -141,6 +141,7 @@ These come from full window captures of 0.9.0 with the window’s own buttons, a
 | File | Workspace | Crop |
 |---|---|---|
 | `export` | Export with six photos and the default settings | None. 2160 wide. Phone 1080 × 734 at (560, 0) of the narrow capture |
+| `export-size` | Export in Dark with four sample JPEGs and simulated free space on Field | Full 1640 × 1000 workspace capture. |
 | `import` | In 0.15.0, Import on Copy at 1100 × 700 points, with fifteen samples on a made-up card, a destination and a second copy | 1846 × 968 at (354, 0). Phone 1058 × 904 at (1142, 64) |
 | `wall` | In 0.15.0, eight projects named after places in the park, with a pick in each | None. Phone 1090 × 1244 at (0, 66) of a window at 820 × 900 points |
 | `wall-two` | Two projects | 1700 × 926 at (0, 64) of the 2560 capture |
