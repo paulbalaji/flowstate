@@ -112,11 +112,13 @@ def bars(data, chart, rows, amount=False):
     drawn, said = [], []
     for row in rows:
         why = f'<span>{escape(row["why"])}</span>' if "why" in row else ""
-        drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"], unit, amount)}</strong>{why}</p>')
-        drawn += [bar(version, name, ms, longest, unit, decimal_seconds=decimal_seconds)
-                  for version, ms, name in zip(versions, row["ms"], ("old", "new"))]
-        before, after = (show(ms, unit, decimal_seconds=decimal_seconds) for ms in row["ms"])
-        said.append(f'{row["name"]}, {before} before and {after} now.' + (f' {row["why"]}.' if why else ""))
+        drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"][-2:], unit, amount)}</strong>{why}</p>')
+        drawn += [bar(version, "new" if version == versions[-1] else "old", ms, longest, unit,
+                      decimal_seconds=decimal_seconds) for version, ms in zip(versions, row["ms"])]
+        values = [show(ms, unit, decimal_seconds=decimal_seconds) for ms in row["ms"]]
+        compared = f'{values[0]} before and {values[1]} now' if len(values) == 2 else ", ".join(
+            f"{value} in {version}" for version, value in zip(versions, values))
+        said.append(f'{row["name"]}, {compared}.' + (f' {row["why"]}.' if why else ""))
     return figure("bars", " ".join(said), drawn + [axis(longest, chart["step"], unit)], " ".join(["Shorter is better.", chart["how"], *dict.fromkeys(row["includes"] for row in rows if row.get("includes"))]))
 
 

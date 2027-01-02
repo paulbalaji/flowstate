@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.20.0] - 2027-01-02
+
+[See what changed in 0.20.0](https://flowstate.rocks/blog/0-20-0/)
+
 ### Added
 
 - More Panasonic RW2, Olympus and OM System ORF, and Pentax PEF files can open experimentally. The Panasonic GH5S uses V5 compression, which flowstate cannot read yet.
@@ -14,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The first JPEG you open in **Develop** after a start takes 4 seconds less processor time. The film tiles now use a table that comes with the app. The first export of a JPEG with a film is about a third of a second faster.
 - Olympus ORF colour uses the camera matrix when available. Green checkerboard patterns are less visible in ORF photos, and Panasonic V4 RW2 photos show fewer isolated dark dots. Reds under warm light can look brown on some Olympus cameras, and on the E-PL1 more than in 0.19.0.
-- Projects move to rendering version 13 after flowstate saves a dated backup beside the project. **After update** lists every ORF and RW2, including offline originals.
+- Projects move to rendering version 13 after flowstate saves a dated backup beside the project. 0.19.0 and earlier can’t open the updated project. **After update** lists every ORF and RW2, including offline originals.
 
 ### Fixed
 
@@ -891,6 +895,7 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Separate projects, and backup and restore of the catalogue.
 
 [unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.19.0...HEAD
+[0.20.0]: https://github.com/paulbalaji/flowstate/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/paulbalaji/flowstate/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/paulbalaji/flowstate/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/paulbalaji/flowstate/compare/v0.16.0...v0.17.0

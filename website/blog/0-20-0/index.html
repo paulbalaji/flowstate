@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Develop uses less processor time. More Panasonic, Olympus and Pentax RAWs open.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-02T07:23:00Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-20-0/">
+  <meta property="og:title" content="0.20.0 Release Notes · flowstate">
+  <meta property="og:description" content="Develop uses less processor time. More Panasonic, Olympus and Pentax RAWs open.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/0-20-0/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="flowstate 0.20.0. Develop uses less processor time. More Panasonic, Olympus and Pentax RAWs open. Part of a picture: Fine grid on out-of-focus branches in an Olympus E-330 RAW">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Develop uses less processor time. More Panasonic, Olympus and Pentax RAWs open.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>0.20.0 Release Notes · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-20-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="release">
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/" aria-current="true">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">2 January 2027</p>
+        <h1 id="title">0.20.0 Release Notes</h1>
+        <p class="line">Develop uses less processor time. More Panasonic, Olympus and Pentax RAWs open.</p>
+      </div>
+      <div>
+        <p>The film tiles in 0.18.0 made your Mac do more work when you opened Develop or moved to another photo. We missed that cost in the notes for 0.18.0 and 0.19.0. This release does that work once where the tiles can share it.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.20.0/flowstate-0.20.0.zip">Download 0.20.0</a> <span>Free and open source. <a href="#update">Should you update?</a> See <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.20.0">every change in 0.20.0</a></span></p>
+      </div>
+    </section>
+
+    <section class="prose" id="develop" aria-labelledby="develop-title">
+      <h2 id="develop-title">Less work in Develop</h2>
+      <div>
+        <p>The first JPEG appeared in 0.14&nbsp;s in both 0.19.0 and 0.20.0. While the photo was on screen, the film tiles were still at work. The colour table they used to calculate on the first visit now comes with the app.</p>
+        <!-- times: processor -->
+        <figure class="times bars">
+          <div role="img" aria-label="First JPEG in Develop, 0.17 s in 0.17.0, 5.20 s in 0.19.0, 1.10 s in 0.20.0.">
+            <p>First JPEG in Develop <strong>78% less</strong></p>
+            <div><span>0.17.0</span><svg class="old" width="2.867%"><rect width="100%" height="100%"/></svg><span>0.17 s</span></div>
+            <div><span>0.19.0</span><svg class="old" width="86.667%"><rect width="100%" height="100%"/></svg><span>5.20 s</span></div>
+            <div><span>0.20.0</span><svg class="new" width="18.333%"><rect width="100%" height="100%"/></svg><span>1.10 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="16.667%" x2="16.667%" y2="100%"/><text class="between" x="16.667%" y="100%" dy="1.4em">1</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">2</text><line x1="50.000%" x2="50.000%" y2="100%"/><text class="between" x="50.000%" y="100%" dy="1.4em">3</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">4</text><line x1="83.333%" x2="83.333%" y2="100%"/><text class="between" x="83.333%" y="100%" dy="1.4em">5</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">6 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Processor time on an Apple M5 Pro with macOS 27.3.1. The 0.17.0 number is from the earlier run. One JPEG after launching flowstate, until Develop was idle.</figcaption>
+        </figure>
+        <!-- /times -->
+        <!-- PHOTO STEP: add the paired released-build measurements here. -->
+        <p>The first export of a 32-megapixel JPEG with a film took 1.00&nbsp;s, down from 1.34&nbsp;s.</p>
+      </div>
+    </section>
+
+    <figure class="diagram">
+      <svg height="122" role="img" aria-label="Before, every film tile shrank the photo. Now the photo is shrunk once and fourteen tiles share the result.">
+        <text class="head" x="0" y="26">Before</text>
+        <rect class="box" x="20%" y="2" width="32%" height="42"/>
+        <text x="36%" y="28" text-anchor="middle">Photo</text>
+        <line class="wire" x1="52%" y1="23" x2="58%" y2="23"/>
+        <svg x="58%" y="19" overflow="visible"><path class="tip" d="M0 0l7 4-7 4z"/></svg>
+        <rect class="box" x="61%" y="2" width="39%" height="42"/>
+        <text x="80.5%" y="28" text-anchor="middle">Shrink per tile</text>
+
+        <text class="head" x="0" y="94">Now</text>
+        <rect class="box on" x="20%" y="70" width="32%" height="42"/>
+        <text x="36%" y="96" text-anchor="middle">Shrink once</text>
+        <line class="wire on" x1="52%" y1="91" x2="58%" y2="91"/>
+        <svg x="58%" y="87" overflow="visible"><path class="tip on" d="M0 0l7 4-7 4z"/></svg>
+        <rect class="box" x="61%" y="70" width="39%" height="42"/>
+        <text x="80.5%" y="96" text-anchor="middle">Share with tiles</text>
+      </svg>
+      <figcaption>All fourteen tiles now share one small copy of the photo.</figcaption>
+    </figure>
+
+    <section class="prose" id="raw" aria-labelledby="raw-title">
+      <h2 id="raw-title">More RAWs open</h2>
+      <div>
+        <p>In a sweep of 848 public RAWs, 19 more opened than in 0.18.0. The new openings were Panasonic RW2, Olympus ORF and Pentax PEF. Those formats are still experimental. The healthy Panasonic and Olympus files that prompted our earlier damage warning now open.</p>
+        <p>Panasonic V4 photos show fewer stray dark dots. The fine grid in our Olympus E-330 crop is much fainter. Where an Olympus RAW supplies a colour matrix, flowstate uses it to read the colours. Skies that leaned violet in our examples now look blue.</p>
+      </div>
+    </section>
+
+    <figure class="own" id="raw-crops" aria-label="Olympus and Panasonic RAW crops before and after the fixes">
+      <style>
+        #raw-crops .raw-crop { display: grid; grid-template-columns: repeat(2, minmax(0, 172px)); gap: var(--half); }
+        #raw-crops .raw-crop + .raw-crop { margin-top: var(--step); }
+        #raw-crops .raw-crop p { margin: 0 0 var(--half); }
+        #raw-crops img { display: block; width: auto; max-width: 100%; height: auto; }
+      </style>
+      <div class="raw-crop">
+        <div><p>Olympus, before</p><a href="/blog/0-20-0/grid-before.png"><img src="/blog/0-20-0/grid-before.png" width="172" height="172" loading="lazy" alt="Fine grid on out-of-focus branches in an Olympus E-330 RAW"></a></div>
+        <div><p>Olympus, after</p><a href="/blog/0-20-0/grid-after.png"><img src="/blog/0-20-0/grid-after.png" width="172" height="172" loading="lazy" alt="The same branches with a fainter grid"></a></div>
+      </div>
+      <div class="raw-crop">
+        <div><p>Panasonic, before</p><a href="/blog/0-20-0/dots-before.png"><img src="/blog/0-20-0/dots-before.png" width="172" height="172" loading="lazy" alt="A stray black speck on a red pen in a Panasonic DMC-G6 RAW"></a></div>
+        <div><p>Panasonic, after</p><a href="/blog/0-20-0/dots-after.png"><img src="/blog/0-20-0/dots-after.png" width="172" height="172" loading="lazy" alt="The same red pen without the black speck"></a></div>
+      </div>
+      <figcaption>172&nbsp;×&nbsp;172 original pixels in each crop. Click to see the original pixels at full size. <a href="https://rawdb.dnglab.org/sets/Olympus/E-330">Olympus E-330</a> and <a href="https://rawdb.dnglab.org/sets/Panasonic/DMC-G6">Panasonic DMC-G6</a> photos from RawDB, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>.</figcaption>
+    </figure>
+
+    <section class="prose" id="raw-limits" aria-labelledby="raw-limits-title">
+      <h2 id="raw-limits-title">Where colour still differs</h2>
+      <div>
+        <p>An automated blind comparison on previously unseen photos mostly preferred the camera’s own JPEG. The build was based on 0.18.0, before the fixes shown here. For flowstate, the camera JPEG and level respectively, the counts were 0, 9 and 2 for PEF, 2, 4 and 2 for ORF, and 1, 5 and 2 for RW2.</p>
+        <p>Reds under warm light can look brown on some Olympus cameras. On the E-PL1 they can look browner than in 0.19.0. The Panasonic GH5S uses compression that flowstate can’t read yet. Check colour, corners and straight lines on a few photos from your camera.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="fixed" aria-labelledby="fixed-title">
+      <h2 id="fixed-title">What’s fixed</h2>
+      <div>
+        <ul>
+          <li>Export clears the old size estimate while it checks your new settings.</li>
+          <li><strong>JPEG + RAW</strong> counts a JPEG under “without RAW” when the RAW with the same name belongs to another shot.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="prose" id="measurements" aria-labelledby="measurements-title">
+      <h2 id="measurements-title">What got heavier</h2>
+      <div>
+        <p>The app is about 0.7&nbsp;MB bigger. Most of that is the film colour table.</p>
+        <!-- RELEASE MEASUREMENTS: confirm package size and add any slower workloads. -->
+      </div>
+    </section>
+
+    <section class="prose" id="update" aria-labelledby="update-title">
+      <h2 id="update-title">Back up first</h2>
+      <div>
+        <p>0.20.0 moves projects to rendering version 13. Once 0.20.0 updates a project, the whole project needs 0.20.0 or later to open. <span class="backup">Before 0.20.0 updates a project, it saves a dated backup beside it, with <strong>before v13</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
+        <p><strong>After update</strong> lists every Olympus ORF and Panasonic RW2 in the project, including photos whose originals are offline.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

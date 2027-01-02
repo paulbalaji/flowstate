@@ -2,9 +2,9 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.18.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.18.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.20.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.20.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-[0.18.0](https://flowstate.rocks/blog/0-18-0/) adds twelve [films](#choose-a-profile-in-develop) and [double exposures](#lay-two-photos-over-each-other). Open Shadows on backlit photos and check detail in a 100% close-up.
+[0.20.0](https://flowstate.rocks/blog/0-20-0/) uses less processor time in Develop and opens more Panasonic, Olympus and Pentax RAWs. Back up each project before updating.
 
 **Updating from 0.17.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your settings stay the same. Check **After update** for photos whose rendering may have changed, including photos with raised Shadows. 0.17.0 and earlier can’t open an updated project. [How to go back](#projects-and-backups)
 
@@ -59,9 +59,7 @@ Opening a file doesn’t mean we’ve checked every setting on that camera. Colo
 - **Canon CR2 and CR3.** More full-size RAW and C-RAW photos open, including stills from the R5, R5 C, R5 Mark II, R6 and R6 Mark II, and some reduced mRAW and sRAW CR2s. For Dual Pixel RAW, flowstate uses the main image. For a RAW burst, extract a single photo on the camera first. Check wide-angle framing and dark corners. [How Canon corrections work](docs/raw-formats.md).
 - **Fujifilm X-Trans RAF.** Check fine lines and high ISO shadows at 100%. Bayer RAF files don’t open. [RAF formats and limits](docs/raf.md).
 
-More Panasonic RW2, Olympus and OM System ORF, and Pentax PEF photos can open experimentally. Support is limited to the eight cameras in the table above. In a test of 25 previously unseen photos per format, 24 RW2, 21 ORF and 8 PEF opened. Colour is estimated and can differ from the camera JPEG. Some Olympus skies come out violet. Photos from some Panasonic compacts show dark corners, because their lens correction isn’t applied yet. A few healthy Panasonic and Olympus photos are refused as “damaged or incomplete”. The originals are fine. A fix is planned for 0.20.0. **Profile** warns if a file opens with damaged rows. [Which file variants can open](docs/raw-formats.md)
-
-**Unreleased:** More RW2, ORF and PEF layouts open experimentally. ORF colour uses the camera matrix when present, and RW2 and ORF have fewer dark dots and green patterns. Reds under warm light can look brown on some Olympus cameras. Healthy files using Panasonic V5, including the GH5S, still do not open, and Panasonic lens correction is still manual. Check colour, corners and straight lines before export.
+Panasonic RW2, Olympus and OM System ORF, and Pentax PEF are experimental. In a sweep of 848 public RAWs, 19 more opened than in 0.18.0, including healthy files previously reported as damaged. Olympus RAWs use the camera’s colour matrix when it is in the file. Reds under warm light can look brown, especially on the E-PL1. The Panasonic GH5S uses compression flowstate can’t read yet. Panasonic lens correction is manual. **Profile** warns if the photo opens with damaged rows or skips an enabled lens correction. Check colour, corners and straight lines before export. [Which file variants can open](docs/raw-formats.md)
 
 For large RAW files, flowstate checks the sensor size against the memory available for one photo. If the photo is too large, try a Mac with more memory or import a smaller TIFF.
 
@@ -146,7 +144,7 @@ The installed app includes a [command-line tool](docs/command-line.md) for tryin
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.18.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.20.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -356,11 +354,11 @@ If the move takes a moment, flowstate shows a message while it makes the backup.
 
 If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
 
-Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v12 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
+Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v13 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
 0.18.0 uses rendering version 12. Raising **Shadows** lifts dark foregrounds and keeps more contrast in backlit subjects. **After update** lists photos and virtual copies where Shadows can rise above zero, including masks.
 
-The unreleased format changes use rendering version 13. **After update** lists every ORF and RW2, even when the original is offline. An older build cannot open a project after this update.
+0.20.0 uses rendering version 13. **After update** lists every ORF and RW2, even when the original is offline. 0.19.0 and earlier can’t open the updated project.
 
 0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists every DNG and Sony ARW. Without the originals, a project can’t tell which DNGs mark dead pixels or which ARWs need the revised lens correction. It also lists photos with sharpening or Saturation changes and RAWs other than RAF with Noise Reduction, an ISO above 400 or no recorded ISO. Active masks and snapshots count too. Each virtual copy counts separately.
 
@@ -462,7 +460,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.19.0](https://flowstate.rocks/blog/0-19-0/), latest** · 2 January 2027 · Connect an AI client to edit a folder of photos. Export estimates how much space it needs.
+- **[0.20.0](https://flowstate.rocks/blog/0-20-0/), latest** · 2 January 2027 · Less processor work in Develop and more experimental RAWs open. Back up your projects first.
+- **[0.19.0](https://flowstate.rocks/blog/0-19-0/)** · 2 January 2027 · Connect an AI client to edit a folder of photos. Export estimates how much space it needs.
 - **[0.18.0](https://flowstate.rocks/blog/0-18-0/)** · 2 January 2027 · Twelve films, double exposures, more detail in shadows and more responsive painted masks. Back up your projects first.
 - **[0.17.0](https://flowstate.rocks/blog/0-17-0/)** · 1 January 2027 · Finer grain in night photos, panoramas and faster exports while editing. Back up your projects first.
 - **[0.16.0](https://flowstate.rocks/blog/0-16-0/)** · 1 January 2027 · More colour in bright skies, less waiting during Copy. Back up your projects first.
