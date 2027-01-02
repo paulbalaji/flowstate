@@ -276,7 +276,7 @@ import Grain
 
     private func settled(_ stamp: FileStamp) -> Bool {
         guard let written = stamp.wholeSecondWrite else { return true }
-        return listedAt - Double(written) >= 2
+        return !(0.0..<2.0).contains(listedAt - Double(written))
     }
 
     private static func changed(_ id: Int) -> Failure { Failure("Photo \(id) changed. List the photos again.") }
