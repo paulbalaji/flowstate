@@ -34,7 +34,7 @@ struct ExportWorkspace: View {
     @ViewState private var existingFiles: String?
     @ViewState private var proofs: DeliveryBatch.Preview?
     @ViewState private var plan = 0
-    @ViewState private var size: ExportSize?
+    @ViewState private var estimate: (files: Int, size: ExportSize)?
     @ViewState private var drive: (folder: URL, room: DriveRoom)?
     @FocusState private var onPhoto: Bool
 
@@ -80,7 +80,7 @@ struct ExportWorkspace: View {
         do {
             guard let example = try sample?.get(), example.format == export.format else { return ("Preparing filenames…", nil) }
             guard try !example.filenames(export).isEmpty else { return ("Nothing to export in this format", nil) }
-            return (PhotoCount.fileLabel(example.count), export)
+            return (PhotoCount.fileLabel(fileCount ?? example.count), export)
         } catch {
             return (error.localizedDescription, nil)
         }
@@ -98,6 +98,13 @@ struct ExportWorkspace: View {
 
     private var selection: ImportedPhotos.Listing {
         (try? sample?.get().selection) ?? .init(export: photos)
+    }
+
+    private var fileCount: Int? { proofs?.files.count ?? (try? sample?.get().count) }
+
+    private var size: ExportSize? {
+        guard let estimate, estimate.files == fileCount else { return nil }
+        return estimate.size
     }
 
     var body: some View {
@@ -208,7 +215,7 @@ struct ExportWorkspace: View {
         guard let files = proofs?.files, let settings = preview.options else { return }
         let size = try? await lib.worker.exportSize(files, options: settings, drawn: draft.drawn)
         guard !Task.isCancelled else { return }
-        self.size = size
+        estimate = size.map { (files: files.count, size: $0) }
         guard let room else { drive = nil; return }
         if drive?.folder != room { drive = nil }
         let free = await Library.driveRoom(room)

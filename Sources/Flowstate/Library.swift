@@ -3565,7 +3565,8 @@ final class Library {
             return
         }
         let targets = selection
-        run(wait: Self.exportWait, work: UnfinishedWork(left: targets.count, total: selectionCount)) { [self] in
+        let total = PhotoCount(files: targets.count, pairs: ImportedPhotos.Listing(export: targets).jpeg.count)
+        run(wait: Self.exportWait, work: UnfinishedWork(left: targets.count, total: total)) { [self] in
             status = "Checking export folder…"
             let prepared = try await worker.prepareExport(targets, project: photos, repeating: previous, journal: Project.Journal(project))
             try Task.checkCancellation()
@@ -3619,7 +3620,7 @@ final class Library {
         let open = viewedExport != nil
         if open { sheet = nil }
         guard batch.count > 0 else { return }
-        run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))) { [self] in
+        run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: batch.photoCount)) { [self] in
             let checked = await checkingRoom(batch)
             try Task.checkCancellation()
             guard checked.asks() else { return try await deliver(checked) }

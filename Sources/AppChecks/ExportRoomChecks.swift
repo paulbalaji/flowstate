@@ -33,9 +33,16 @@ import os
         return try finished("Cannot add \(name)") { try await engine.ingest(url) }
     }
     let one = try photo("one.jpg", plainPicture(768, 512, white: 0.4)), two = try photo("two.jpg", plainPicture(768, 512, white: 0.6))
-    let raw = try photo("raw.dng", greyDNG(6000))
+    let raw = try photo("raw.dng", shot(greyDNG(6000), shutter: 100, time: "2026:04:20 05:12:09"))
+    let sibling = try photo("raw.jpg", plainPicture(768, 512, white: 0.5))
+    guard !raw.camera.isEmpty, !raw.capture.isEmpty, sibling.capture.isEmpty,
+          var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sibling)) as? [String: Any] else {
+        throw Failure("The split pair needs matching cameras and a missing JPEG capture time")
+    }
+    record["camera"] = raw.camera
+    let undated = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
     let project = try Project.fixture(at: base.appending(path: "Project"))
-    try project.save([one, two, raw])
+    try project.save([one, two, raw, undated])
     let stage = try Stage(Library(project: project)), lib = stage.lib
     defer { stage.close(); lib.previousExport = nil }
 
@@ -50,9 +57,10 @@ import os
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil,
                                                    userInfo: [NSWorkspace.volumeURLUserInfoKey: URL(filePath: "/Volumes/No such drive")])
     }
-    func plan(_ format: ExportFormat, _ conflict: ExportConflict = .skip) throws {
+    func plan(_ format: ExportFormat, _ conflict: ExportConflict = .skip, maxJPEGBytes: Int? = nil) throws {
         var options = ExportOptions()
         (options.format, options.conflict) = (format, conflict)
+        options.maxJPEGBytes = maxJPEGBytes
         lib.exportDraft = nil // Escape keeps the settings of the last visit.
         lib.previousExport = try finished("No export plan") {
             try await lib.worker.prepareExport([one, two], project: lib.photos, folder: out, options: options).previous
@@ -77,6 +85,23 @@ import os
         try waitFor("\(step) did not finish: \(stage.state)") { lib.job == nil && lib.replacement == nil }
         guard try files() == names else { throw Failure("\(step) wrote \(try files()) instead of \(names), \(lib.error ?? lib.status)") }
     }
+
+    // The missing capture time splits the pair. Skipping one name removes its share of the estimate.
+    try plan(.jpeg, maxJPEGBytes: 1_000)
+    lib.selected = [raw.id, undated.id]
+    lib.current = undated.id
+    try open("Export 2 photos")
+    try shows("Two JPEGs from the split pair", ["About 2 KB, 1.2 TB free on Field"])
+    guard stage.spoken.texts.contains("2 files") else { throw Failure("The split pair does not show two files") }
+    try stage.key(53, "\u{1b}")
+    try waitFor("Escape left Export open") { lib.sheet == nil }
+    try Data([1]).write(to: out.appending(path: "raw.jpg"))
+    try open("Export 2 photos")
+    try shows("One JPEG left after a name is skipped", ["About 1 KB, 1.2 TB free on Field"])
+    guard stage.spoken.texts.contains("1 file") else { throw Failure("The one-JPEG estimate is beside \(stage.spoken.texts)") }
+    try stage.key(53, "\u{1b}")
+    try waitFor("Escape left Export open") { lib.sheet == nil }
+    try clear()
 
     // Two TIFFs of 768 × 512 px at 8 bytes a pixel. Taking one out halves the size, and Undo brings it back.
     try plan(.tiff)
