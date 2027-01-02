@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The fourteen film tiles in **Develop** appear together. In a 20-photo test they arrived in 0.54 s per step, down from 0.64 s, and in 0.43 s after holding the arrow key, down from 0.97 s.
-- Exporting a JPEG with a film takes about 15% less processor time.
+- Exporting a JPEG with a film takes about 15% less processor time once the colour table is ready. The first export of a 32-megapixel JPEG with a film took 0.72 s, down from 1.15 s.
 - The first JPEG you open in **Develop** after a start takes 0.87 s of processor time, down from 5.16 s. The film tiles now use a table that comes with the app.
 - In the same test, photo steps in **Develop** used 52% less processor time for JPEGs and 31% less for RAWs.
 - Film tiles in **Develop** share one smaller copy of the photo. Photos with Dehaze use a larger copy. The tiles leave out **Grain**, and Develop skips tiles scrolled out of sight.

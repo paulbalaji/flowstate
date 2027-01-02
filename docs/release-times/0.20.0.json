@@ -54,11 +54,11 @@
         204
       ]
     },
-    "photoStepDehazeMethod": "Earlier 0.19.0 and tile-change build, median of 9 and 18 steps with Dehaze at 50. This separate comparison used the 512 px tile source."
+    "photoStepDehazeMethod": "Earlier 0.19.0 and tile-change build, median of 9 and 18 steps with Dehaze at 50. This separate comparison used the 512 px tile source.",
+    "sliders": "150 controls at Fit on a Leica Q3 and a Canon R6 Mark III. The initial Aqua result at the 8 GB limit cleared in 36 additional alternating rounds. The final slider report found no change against 0.19.0.",
+    "exports": "Three alternating quiet pairs per workload on the same Apple M5 Pro. The first film export renders a 6,953 \u00d7 4,635 public JPEG with Soft in a fresh process. The batch exports the same 20 mixed RAWs to JPEG after Return in the workspace. Peak physical footprint is the process lifetime peak."
   },
   "settings": [
-    "1.00 s",
-    "1.34 s",
     "0.54 s",
     "0.64 s",
     "0.43 s",
@@ -94,6 +94,30 @@
           1187
         ],
         "includes": ""
+      },
+      {
+        "name": "First JPEG export with a film",
+        "exports": [
+          1150.0,
+          720.0
+        ],
+        "memory": [
+          1119.962624,
+          1118.406096
+        ],
+        "includes": "32-megapixel JPEG with Soft."
+      },
+      {
+        "name": "Export 20 mixed RAWs to JPEG",
+        "exports": [
+          2150.327,
+          2093.008
+        ],
+        "memory": [
+          1659.358,
+          1698.171
+        ],
+        "includes": "The batch starts with Return in Export."
       }
     ],
     "processor": {
@@ -105,6 +129,145 @@
       "unit": "ms",
       "step": 400,
       "how": "Processor time after an arrow key in Develop. Median of nine steps per format and version, with film tiles open where available."
+    },
+    "exports": {
+      "versions": [
+        "0.19.0",
+        "0.20.0"
+      ],
+      "unit": "s",
+      "step": 500,
+      "how": "Time on the clock. Medians of three alternating pairs per workload."
+    },
+    "memory": {
+      "versions": [
+        "0.19.0",
+        "0.20.0"
+      ],
+      "unit": "MB",
+      "step": 500,
+      "how": "Peak physical memory of each process. Medians from the same export runs."
     }
-  }
+  },
+  "exportMeasurements": {
+    "batch": {
+      "samples": {
+        "old": [
+          {
+            "admitted_ms": 166.603,
+            "complete_ms": 2117.474,
+            "cpu_ms": 188.756,
+            "peak_mb": 1659.358
+          },
+          {
+            "admitted_ms": 166.4,
+            "complete_ms": 2150.327,
+            "cpu_ms": 190.393,
+            "peak_mb": 1701.825
+          },
+          {
+            "admitted_ms": 169.593,
+            "complete_ms": 2181.952,
+            "cpu_ms": 190.699,
+            "peak_mb": 1647.086
+          }
+        ],
+        "new": [
+          {
+            "admitted_ms": 170.949,
+            "complete_ms": 2093.008,
+            "cpu_ms": 188.547,
+            "peak_mb": 1644.285
+          },
+          {
+            "admitted_ms": 163.348,
+            "complete_ms": 2037.891,
+            "cpu_ms": 189.692,
+            "peak_mb": 1701.776
+          },
+          {
+            "admitted_ms": 171.459,
+            "complete_ms": 2156.718,
+            "cpu_ms": 190.643,
+            "peak_mb": 1698.171
+          }
+        ]
+      },
+      "medians": {
+        "admitted_ms": [
+          166.603,
+          170.949
+        ],
+        "complete_ms": [
+          2150.327,
+          2093.008
+        ],
+        "cpu_ms": [
+          190.393,
+          189.692
+        ],
+        "peak_mb": [
+          1659.358,
+          1698.171
+        ]
+      }
+    },
+    "film": {
+      "samples": {
+        "old": [
+          {
+            "peak_mb": 1120.077312,
+            "cpu_ms": 10629.999999999998,
+            "complete_ms": 1150.0
+          },
+          {
+            "peak_mb": 1119.847936,
+            "cpu_ms": 10639.999999999998,
+            "complete_ms": 1150.0
+          },
+          {
+            "peak_mb": 1119.962624,
+            "cpu_ms": 10600.0,
+            "complete_ms": 1140.0
+          }
+        ],
+        "new": [
+          {
+            "peak_mb": 1119.077912,
+            "cpu_ms": 5610.0,
+            "complete_ms": 1600.0
+          },
+          {
+            "peak_mb": 1118.373376,
+            "cpu_ms": 5500.0,
+            "complete_ms": 720.0
+          },
+          {
+            "peak_mb": 1118.406096,
+            "cpu_ms": 5490.0,
+            "complete_ms": 710.0
+          }
+        ]
+      },
+      "medians": {
+        "complete_ms": [
+          1150.0,
+          720.0
+        ],
+        "cpu_ms": [
+          10629.999999999998,
+          5500.0
+        ],
+        "peak_mb": [
+          1119.962624,
+          1118.406096
+        ]
+      }
+    }
+  },
+  "signedBundleBytes": [
+    33376745,
+    37129870,
+    37864415
+  ]
 }

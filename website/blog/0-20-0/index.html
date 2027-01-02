@@ -82,8 +82,9 @@
           <figcaption>Shorter is better. Processor time after an arrow key in Develop. Median of nine steps per format and version, with film tiles open where available.</figcaption>
         </figure>
         <!-- /times -->
+        <p>JPEG steps are back to the processor time we measured in 0.17.0. RAW steps and the first JPEG still take more processor time than in that release.</p>
         <p>In a recording through 20 mixed photos, all fourteen tiles now appear together, after a median 0.54&nbsp;s per step down from 0.64&nbsp;s, and after 0.43&nbsp;s down from 0.97&nbsp;s when we let go of the arrow key.</p>
-        <p>The first export of a 32-megapixel JPEG with a film took 1.00&nbsp;s, down from 1.34&nbsp;s.</p>
+        <p>Across 150 Develop sliders, redraw times at Fit were level with 0.19.0 on the two cameras we measured.</p>
       </div>
     </section>
 
@@ -163,8 +164,35 @@
     <section class="prose" id="measurements" aria-labelledby="measurements-title">
       <h2 id="measurements-title">What got heavier</h2>
       <div>
-        <p>The app is about 0.7&nbsp;MB bigger. Most of that is the film colour table.</p>
-        <!-- RELEASE MEASUREMENTS: confirm package size and add any slower workloads. -->
+        <p>The app grew from 37.13 to 37.86&nbsp;MB. Most of the added space is the film colour table. The first JPEG export with a film took less time, and the mixed RAW batch stayed about level.</p>
+        <!-- times: exports -->
+        <figure class="times bars">
+          <div role="img" aria-label="First JPEG export with a film, 1.15 s before and 0.72 s now. Export 20 mixed RAWs to JPEG, 2.15 s before and 2.09 s now.">
+            <p>First JPEG export with a film <strong>37% less</strong></p>
+            <div><span>0.19.0</span><svg class="old" width="46.000%"><rect width="100%" height="100%"/></svg><span>1.15 s</span></div>
+            <div><span>0.20.0</span><svg class="new" width="28.800%"><rect width="100%" height="100%"/></svg><span>0.72 s</span></div>
+            <p>Export 20 mixed RAWs to JPEG <strong>level</strong></p>
+            <div><span>0.19.0</span><svg class="old" width="86.013%"><rect width="100%" height="100%"/></svg><span>2.15 s</span></div>
+            <div><span>0.20.0</span><svg class="new" width="83.720%"><rect width="100%" height="100%"/></svg><span>2.09 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="20.000%" x2="20.000%" y2="100%"/><text x="20.000%" y="100%" dy="1.4em">0</text><line x1="40.000%" x2="40.000%" y2="100%"/><text x="40.000%" y="100%" dy="1.4em">1</text><line x1="60.000%" x2="60.000%" y2="100%"/><text x="60.000%" y="100%" dy="1.4em">1</text><line x1="80.000%" x2="80.000%" y2="100%"/><text x="80.000%" y="100%" dy="1.4em">2</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">2 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Time on the clock. Medians of three alternating pairs per workload. 32-megapixel JPEG with Soft. The batch starts with Return in Export.</figcaption>
+        </figure>
+        <!-- /times -->
+        <!-- times: memory -->
+        <figure class="times bars">
+          <div role="img" aria-label="First JPEG export with a film, 1,120 MB before and 1,118 MB now. Export 20 mixed RAWs to JPEG, 1,659 MB before and 1,698 MB now.">
+            <p>First JPEG export with a film <strong>level</strong></p>
+            <div><span>0.19.0</span><svg class="old" width="55.998%"><rect width="100%" height="100%"/></svg><span>1,120 MB</span></div>
+            <div><span>0.20.0</span><svg class="new" width="55.920%"><rect width="100%" height="100%"/></svg><span>1,118 MB</span></div>
+            <p>Export 20 mixed RAWs to JPEG <strong>level</strong></p>
+            <div><span>0.19.0</span><svg class="old" width="82.968%"><rect width="100%" height="100%"/></svg><span>1,659 MB</span></div>
+            <div><span>0.20.0</span><svg class="new" width="84.909%"><rect width="100%" height="100%"/></svg><span>1,698 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text class="between" x="25.000%" y="100%" dy="1.4em">500</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">1,000</text><line x1="75.000%" x2="75.000%" y2="100%"/><text class="between" x="75.000%" y="100%" dy="1.4em">1,500</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">2,000 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. Peak physical memory of each process. Medians from the same export runs. 32-megapixel JPEG with Soft. The batch starts with Return in Export.</figcaption>
+        </figure>
+        <!-- /times -->
       </div>
     </section>
 
