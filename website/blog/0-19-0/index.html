@@ -84,7 +84,7 @@
           <a href="/photos/ai-access/5-second.jpg"><span class="edit-label">Second edit</span><img src="/photos/ai-access/5-second.jpg" width="1440" height="953" loading="lazy" alt="Two people sit on a bench near the lamps in a square. Second edit."></a>
         </div>
       </div>
-      <figcaption>Click any picture to see it larger. Photos by Nicolas Vigier, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>. Originals on Wikimedia Commons. <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_01.jpg">1</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_02.jpg">2</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_03.jpg">3</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_06.jpg">4</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_07.jpg">5</a>.</figcaption>
+      <figcaption>Each edit column shows the work of one client. Click any picture to see it larger. Photos by Nicolas Vigier, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>. Originals on Wikimedia Commons. <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_01.jpg">1</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_02.jpg">2</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_03.jpg">3</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_06.jpg">4</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_07.jpg">5</a>.</figcaption>
     </figure>
 
     <section class="prose" id="trials" aria-labelledby="trials-title">
@@ -95,15 +95,26 @@
       </div>
     </section>
 
-    <section class="prose" id="setup" aria-labelledby="setup-title">
+    <section class="prose commands" id="setup" aria-labelledby="setup-title">
       <h2 id="setup-title">Connect your AI</h2>
       <div>
         <p><strong>1. Pick two folders.</strong> Choose one existing folder with the originals for this job and a separate existing folder for exports.</p>
         <p><strong>2. Register flowstate with your client.</strong> Replace both folder paths in the command, then start a new session in the client and ask it to try an edit.</p>
         <p><strong>Codex</strong></p>
-        <pre><code>codex mcp add flowstate -- /Applications/flowstate.app/Contents/MacOS/flowstate mcp --photos "/path/to/photos" --export "/path/to/exports"</code></pre>
+        <pre><code>codex mcp add flowstate -- \
+  /Applications/flowstate.app/Contents/MacOS/flowstate \
+  mcp \
+  --photos "/path/to/photos" \
+  --export "/path/to/exports"</code></pre>
         <p><strong>Claude Code</strong></p>
-        <pre><code>claude mcp add --scope user --transport stdio flowstate -- /Applications/flowstate.app/Contents/MacOS/flowstate mcp --photos "/path/to/photos" --export "/path/to/exports"</code></pre>
+        <pre><code>claude mcp add \
+  --scope user \
+  --transport stdio \
+  flowstate -- \
+  /Applications/flowstate.app/Contents/MacOS/flowstate \
+  mcp \
+  --photos "/path/to/photos" \
+  --export "/path/to/exports"</code></pre>
         <p>Use the installed <code>flowstate</code> command for the same Develop numbers in your own scripts. <a href="/features/ai-access/">What the client can do</a></p>
       </div>
     </section>
@@ -112,11 +123,47 @@
       <h2 id="privacy-title">What leaves your Mac</h2>
       <div>
         <p>AI access is off until you set it up. flowstate talks to the client on your Mac and sends nothing over the network. The previews you let the client see can leave your Mac.</p>
-        <p>The client gets previews, photo numbers, dimensions and numeric camera settings. Add <code>--names</code> to include filenames, capture dates, GPS coordinates and lens details. It sees originals directly in the chosen folder. It has no access to projects through flowstate. It writes new files in the export folder and leaves the originals and any existing exports alone.</p>
+        <p>The client gets previews, photo numbers, dimensions and numeric camera settings. Add <code>--names</code> to include filenames, capture dates, GPS coordinates and lens details. It only sees photos directly in the folder you choose. Subfolders and projects stay outside its access through flowstate. It writes new files in the export folder and leaves the originals and any existing exports alone.</p>
       </div>
     </section>
     <figure class="diagram">
-      <img src="/photos/ai-access/folders.svg" width="600" height="474" alt="An AI client on your Mac can send previews to an external service. It talks locally to the flowstate command, which reads your photos and writes new files to your export folder.">
+      <svg height="333" role="img" aria-label="An AI client on your Mac can send previews to a remote service. It talks locally to the flowstate command, which reads photos and writes new files into your export folder.">
+        <rect width="100%" height="333" rx="4" fill="#151515"/>
+        <rect x="1%" y="88" width="98%" height="236" rx="5" fill="none" stroke="#757575" stroke-dasharray="5 5"/>
+        <text x="4%" y="109">Your Mac</text>
+
+        <rect class="box" x="23%" y="4" width="54%" height="34" rx="4"/>
+        <text class="head" x="50%" y="26" text-anchor="middle">AI service, if remote</text>
+        <line class="wire on" x1="50%" y1="115" x2="50%" y2="42"/>
+        <svg x="50%" y="42" overflow="visible"><path class="tip on" d="M-4 5L0-3l4 8z"/></svg>
+        <text x="53%" y="68">Previews may leave</text>
+
+        <rect class="box" x="23%" y="116" width="54%" height="34" rx="4"/>
+        <text class="head" x="50%" y="138" text-anchor="middle">AI client</text>
+        <line class="wire" x1="50%" y1="155" x2="50%" y2="182"/>
+        <svg x="50%" y="155" overflow="visible"><path class="tip" d="M-4 6L0-3l4 9z"/></svg>
+        <svg x="50%" y="182" overflow="visible"><path class="tip" d="M-4-6L0 3l4-9z"/></svg>
+        <text x="53%" y="173">Local connection</text>
+
+        <rect class="box" x="23%" y="186" width="54%" height="34" rx="4"/>
+        <text class="head" x="50%" y="208" text-anchor="middle">flowstate command</text>
+        <line class="wire" x1="24%" y1="283" x2="24%" y2="258"/>
+        <line class="wire" x1="24%" y1="258" x2="46%" y2="258"/>
+        <line class="wire" x1="46%" y1="258" x2="46%" y2="225"/>
+        <svg x="46%" y="225" overflow="visible"><path class="tip" d="M-4 5L0-3l4 8z"/></svg>
+        <text x="24%" y="246" text-anchor="middle">Reads</text>
+
+        <line class="wire" x1="54%" y1="220" x2="54%" y2="258"/>
+        <line class="wire" x1="54%" y1="258" x2="76%" y2="258"/>
+        <line class="wire" x1="76%" y1="258" x2="76%" y2="279"/>
+        <svg x="76%" y="279" overflow="visible"><path class="tip" d="M-4-5L0 3l4-8z"/></svg>
+        <text x="76%" y="246" text-anchor="middle">Writes new files</text>
+
+        <rect class="box" x="3%" y="283" width="42%" height="33" rx="4"/>
+        <text class="head" x="24%" y="305" text-anchor="middle">Your photos</text>
+        <rect class="box" x="55%" y="283" width="42%" height="33" rx="4"/>
+        <text class="head" x="76%" y="305" text-anchor="middle">Your export folder</text>
+      </svg>
     </figure>
 
     <section class="prose" id="export" aria-labelledby="export-title">
@@ -134,7 +181,13 @@
     <section class="prose" id="fixed" aria-labelledby="fixed-title">
       <h2 id="fixed-title">What’s fixed</h2>
       <div>
-        <p>Export keeps same-named RAW and JPEG files separate if either file is missing its camera or capture time. Quit counts only time your Mac is awake while it waits for work and edits to finish saving.</p>
+        <ul>
+          <li>Export keeps same-named RAW and JPEG files separate if either file is missing its camera or capture time.</li>
+          <li>Quit counts only time your Mac is awake while it waits for unfinished work and unsaved edits.</li>
+          <li><strong>Before</strong> opens and closes without squeezing the photo.</li>
+          <li>Pressing <strong>V</strong> in Loupe keeps a large RAW on screen while the next picture draws.</li>
+          <li>A click on a photo that has just opened zooms in straight away, even before the picture is there.</li>
+        </ul>
       </div>
     </section>
 

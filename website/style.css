@@ -497,7 +497,8 @@ p + .drag-map, .prose p + figure { margin-top: var(--block) }
 #install li::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums }
 #install li + li { margin-top: var(--half) }
 pre { margin: var(--step) 0 0; font: .8125rem/1.7 ui-monospace, Menlo, monospace; color: var(--bright); white-space: pre-wrap; overflow-wrap: anywhere }
-#install pre { padding: 1rem 1.125rem; background: #181818 }
+#install pre, .commands pre { padding: 1rem 1.125rem; background: #181818 }
+.commands pre { margin-block: var(--half) var(--step) }
 .release .prose + :is(.release-photo, .diagram, .own) { padding-top: var(--step) }
 .release .prose ul { margin-block: var(--step) }
 .release .prose li { position: relative; padding-left: var(--step) }
@@ -594,7 +595,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   /* The keys for looking, sorting and editing. All of them are a link away. */
   .cards { display: block }
   .cards dl:nth-child(3) { display: none }
-  #install pre { padding: .75rem; font-size: .75rem }
+  #install pre, .commands pre { padding: .75rem; font-size: .75rem }
   .panel dl { columns: 1 }
   .get br { display: none }
   .get { flex-wrap: wrap }

@@ -38,20 +38,31 @@ Each successful data command writes one JSON value on stdout. Diagnostics go to 
 
 ## Connect an AI client
 
-AI access is off until you set it up. flowstate sends replies locally over stdio. Your AI client may send previews off your Mac. By default it gets pictures, photo numbers, dimensions and numeric camera settings. Add `--names` to share filenames, capture times, GPS coordinates and lens text when present. The client gets originals from the chosen folder only, with no subfolders or projects. It previews and exports with the supplied slider numbers and leaves originals and existing exports alone.
+AI access is off until you set it up. flowstate sends replies locally over stdio. Your AI client may send previews off your Mac. By default it gets pictures, photo numbers, dimensions and numeric camera settings. Add `--names` to share filenames, capture times, GPS coordinates and lens text when present. The client can see previews of photos directly inside the chosen folder. It has no access to subfolders or projects through flowstate. It previews and exports with the supplied slider numbers and leaves originals and existing exports alone.
 
 The server starts only when a client configured to use it connects. Choose an existing local folder with up to 2,000 photos and a separate existing folder for exports. Replace both folder paths and run the command for your client.
 
 **Codex**
 
 ```sh
-codex mcp add flowstate -- /Applications/flowstate.app/Contents/MacOS/flowstate mcp --photos "/path/to/photos" --export "/path/to/exports"
+codex mcp add flowstate -- \
+  /Applications/flowstate.app/Contents/MacOS/flowstate \
+  mcp \
+  --photos "/path/to/photos" \
+  --export "/path/to/exports"
 ```
 
 **Claude Code**
 
 ```sh
-claude mcp add --scope user --transport stdio flowstate -- /Applications/flowstate.app/Contents/MacOS/flowstate mcp --photos "/path/to/photos" --export "/path/to/exports"
+claude mcp add \
+  --scope user \
+  --transport stdio \
+  flowstate -- \
+  /Applications/flowstate.app/Contents/MacOS/flowstate \
+  mcp \
+  --photos "/path/to/photos" \
+  --export "/path/to/exports"
 ```
 
 Add `--save-presets` at the end of either command if you want `save_preset` to write new `.fspreset` files into the export folder. You can use those presets on other photos.
