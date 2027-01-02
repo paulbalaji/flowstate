@@ -266,7 +266,18 @@ FORMER = "Back Up Catalogue… in 0.8.1 and earlier"
 # As many as only a wide picture has room for.
 MANY = re.compile(r"(?<!of )\b(?:five|six|seven|eight|nine|ten|eleven|twelve)(?: small)? (?:photos|projects|thumbnails|tiles)\b|\bsame six\b", re.I)
 # The versions that update projects, each with the number it puts into the name of its backup. The app keeps this list.
-UPDATES = {version: int(at) for at, version in re.findall(r"// (\d+), in (\d+\.\d+\.\d+)\.", (ROOT.parent / "Sources" / "Grain" / "Rendering.swift").read_text())}
+release_notes = sorted(
+    (".".join(match.groups()) for file in ROOT.glob("blog/*/index.html")
+     if (match := re.fullmatch(r"(\d+)-(\d+)-(\d+)", file.parent.name))),
+    key=number,
+)
+rendering = (ROOT.parent / "Sources" / "Grain" / "Rendering.swift").read_text()
+UPDATES = {}
+for at, when, version in re.findall(r"// (\d+), (in|after) (\d+\.\d+\.\d+)\.", rendering):
+    if when == "after":
+        version = next((release for release in release_notes if number(release) > number(version)), "")
+    if version:
+        UPDATES[version] = int(at)
 
 
 def backup(version):
@@ -332,7 +343,7 @@ def feed(pages):
 
 def problems(pages):
     if not UPDATES or sorted(UPDATES.values()) != list(range(2, len(UPDATES) + 2)):
-        yield "Scripts/website.py can't read the updates in Sources/Grain/Rendering.swift. Each needs a line like // 9, in 0.13.0."
+        yield "Scripts/website.py can't read the updates in Sources/Grain/Rendering.swift. Each needs an 'in' or 'after' release marker."
     parsed = {page.path: Links(page.shared()) for page in pages}
     linked = {"/"}
     blog, releases = (next(page for page in pages if page.path == path) for path in ("/blog/", "/releases/"))
