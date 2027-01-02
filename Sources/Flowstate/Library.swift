@@ -3575,8 +3575,9 @@ final class Library {
                 sheet = .export
                 return
             }
-            if batch.replacements.isEmpty && batch.skippedRaw.isEmpty { try await deliver(batch) }
-            else { replacement = batch }
+            let checked = await checkingRoom(batch)
+            try Task.checkCancellation()
+            if checked.asks() { replacement = checked } else { try await deliver(checked) }
         }
     }
 
@@ -3613,7 +3614,39 @@ final class Library {
     func retryExport() {
         guard job == nil, let summary = exportSummary, let retry = summary.retry, canRetry(summary) else { return }
         // Refresh both siblings before deciding whether to warn.
-        export(retry.updating { reportedPhoto($0) })
+        let batch = retry.updating { reportedPhoto($0) }.updating { photoAtPath($0) }
+        // Close the old report now so Try Again can immediately reopen Export. Questions come back to it.
+        let open = viewedExport != nil
+        if open { sheet = nil }
+        guard batch.count > 0 else { return }
+        run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))) { [self] in
+            let checked = await checkingRoom(batch)
+            try Task.checkCancellation()
+            guard checked.asks() else { return try await deliver(checked) }
+            if open {
+                unreadExports.append(summary)
+                if sheet == nil || sheet == .export { openExportReport() }
+            }
+            replacement = checked
+        }
+    }
+
+    /// Stands in for the drives in checks and captures.
+    static var driveRoom: @Sendable (URL) async -> DriveRoom? = DriveRoom.read
+
+    /// Looks at the drive again right before an export, which never waits longer than two seconds for it.
+    func checkingRoom(_ batch: DeliveryBatch) async -> DeliveryBatch {
+        let answer = Task { [worker, read = Self.driveRoom, drawn = exportDraft?.drawn ?? []] () -> String? in
+            guard let drive = await read(batch.folder),
+                  let size = try await worker.exportSize(batch.preview.files, options: batch.options, drawn: drawn),
+                  size.crowds(drive) else { return nil }
+            return size.label(drive)
+        }
+        let limit = Task { try await Task.sleep(for: .seconds(2)); answer.cancel() }
+        defer { limit.cancel() }
+        var batch = batch
+        batch.shortage = try? await answer.value
+        return batch
     }
 
     func showMissingExports() {
@@ -3631,7 +3664,7 @@ final class Library {
     func export(_ batch: DeliveryBatch, reviewed: Set<Photo.ID> = []) {
         guard job == nil else { return }
         let batch = batch.updating { photoAtPath($0) }
-        if !batch.replacements.isEmpty || !batch.skippedRaw.isSubset(of: reviewed) {
+        if batch.asks(reviewed: reviewed) {
             replacement = batch
             return
         }
@@ -3639,7 +3672,6 @@ final class Library {
     }
 
     private func startExport(_ batch: DeliveryBatch) {
-        // Close the old report now so Try Again can immediately reopen Export.
         if viewedExport != nil { sheet = nil }
         let dismissDraft = sheet == .export
         guard batch.count > 0 else {

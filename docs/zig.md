@@ -30,7 +30,7 @@ Queue edits using the last check before [OriginalPresence](../Sources/Flowstate/
 
 ## Rendering
 
-Export starts from the original. [EngineFrame](../Sources/Grain/Engine.swift) hands the RAW bytes to `sg_raw_prepare` in [raw_develop.zig](../Zig/raw_develop.zig). JPEG, HEIC, PNG and TIFF go through [rgb_develop.zig](../Zig/rgb_develop.zig) after Core Image has converted their colour. An unsupported or damaged file gives an error. There is no second decoder.
+[export_size.zig](../Zig/export_size.zig) estimates an export’s size. Export starts from the original. [EngineFrame](../Sources/Grain/Engine.swift) hands the RAW bytes to `sg_raw_prepare` in [raw_develop.zig](../Zig/raw_develop.zig). JPEG, HEIC, PNG and TIFF go through [rgb_develop.zig](../Zig/rgb_develop.zig) after Core Image has converted their colour. An unsupported or damaged file gives an error. There is no second decoder.
 
 [Heal](../Zig/spots.zig) repairs the photo after colour noise reduction and before the tone guides are measured. Follow edges reads the untouched original first. Fit, 100%, thumbnails and export therefore need no repair step of their own. [Glow](../Zig/glow.zig) comes after Highlights and Shadows and before colour, curves, detail and crop.
 

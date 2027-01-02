@@ -8,9 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Command-line edits take the same numbers as the Develop sliders. The edit guide shows the starting value and range, and errors name the control and the number to correct. Copy a complete edit record with `--record`.
-- The installed app includes the `flowstate` command for reading closed projects, trying edits, saving presets and exporting photos.
-- Connect an AI client to a folder you choose over MCP to preview and export photos, use the film profiles and their sliders, and optionally save presets.
+- Connect an AI client to a folder you choose over MCP to preview and export photos, edit with the Develop controls, and optionally save presets.
+- The installed app includes the `flowstate` command for reading closed projects, trying edits, saving presets and exporting photos. The edit guide uses the same numbers as the Develop sliders. Copy a complete edit record with `--record`.
+- Before you start, Export shows roughly how large the files will be and how much space the drive has. If they might not fit, flowstate asks once.
 
 ## [0.18.0] - 2027-01-02
 

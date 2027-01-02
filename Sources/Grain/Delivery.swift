@@ -746,6 +746,13 @@ package struct DeliveryBatch: Sendable {
     package var folder: URL { location.folder }
     package let options: ExportOptions
     fileprivate var existing = 0
+    /// What to ask about the drive before this starts.
+    package var shortage: String?
+
+    /// One question covers everything there is to confirm.
+    package func asks(reviewed: Set<Photo.ID> = []) -> Bool {
+        shortage != nil || !replacements.isEmpty || !skippedRaw.isSubset(of: reviewed)
+    }
 
     /// Keep the project folder open so a drive change cannot create Exports on a different disk.
     package struct Suggestion: Sendable {
@@ -870,9 +877,13 @@ package struct DeliveryBatch: Sendable {
         package private(set) var names = [Photo.ID: String]()
         package private(set) var paired = [Photo.ID: Photo]()
         package let skippedRaw: Set<Photo.ID>
+        package struct File: Sendable { let photo: Photo, kind: Delivery.Kind }
+        /// What will be written. A replaced file still takes its space until the new one is there, and then in the Trash.
+        package let files: [File]
 
         fileprivate init(_ plans: [Delivery]) {
             skippedRaw = Set(plans.compactMap(\.skippedRaw))
+            files = plans.flatMap(\.outputs).filter { $0.skip == nil && $0.problem == nil }.map { File(photo: $0.source, kind: $0.kind) }
             for plan in plans {
                 guard let source = plan.outputs.first?.source else { continue }
                 let label = plan.filenames.joined(separator: " + ")

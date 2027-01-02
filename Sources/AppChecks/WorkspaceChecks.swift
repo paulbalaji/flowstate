@@ -539,6 +539,7 @@ private let longerChecks = [
     check("export marks, the summary and VoiceOver match each format") { try checkExportResults(root, .formats) }
     check("export marks match the folder after Replace, Try Again and Stop") { try checkExportResults(root, .conflicts) }
     check("Stop marks only the photos an export did not write") { try checkExportResults(root, .stops) }
+    check("Export says how large it will be, follows the drive and asks once when it might not fit") { try checkExportRoom(root) }
     check("After export keeps the chosen app in settings and presets") { try checkAfterExport() }
     check("Return exports from Develop with the name on screen and keeps zoom") { try checkQuickExport(root) }
     check("Original RAW keeps both copies unchanged, Escape saves nothing and Replace keeps the previous file without a Trash") { try checkRawExport(root) }
@@ -7571,6 +7572,8 @@ private func checkImportSafety() throws -> Bool {
     lib.showExportReport()
     guard lib.sheet == .export, lib.exportSummary?.retry != nil else { throw Failure("Undo lost the failed batch") }
     lib.retryExport()
+    // The question waits for an answer from the drive.
+    try waitFor("Retry did not ask") { lib.replacement != nil && lib.job == nil }
     lib.confirmReplacement()
     try waitFor("Retry did not end") { lib.job == nil }
     guard try Data(contentsOf: camera.url) == jpeg else {
@@ -8404,7 +8407,10 @@ private enum GridRead: String { case late, interrupted, both }
     let protected = try workspacePhoto(first, bytes: Data([42]))
     try store.save([protected])
     for attempt in 0...1 {
-        if attempt == 1 { repeating.retryExport() }
+        if attempt == 1 {
+            repeating.retryExport()
+            try waitFor("Retry did not ask") { repeating.replacement != nil && repeating.job == nil }
+        }
         guard repeating.replacement?.replacements == ["one.tif"] else { throw Failure("Missing replacement confirmation") }
         try blockedUndo()
         repeating.confirmReplacement()

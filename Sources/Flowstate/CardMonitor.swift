@@ -16,6 +16,7 @@ struct CardMonitor: ViewModifier {
     // pending reviews and cached file stamps, but keep the watch itself.
     private func refreshFolders(on volume: URL) {
         lib.importDraft?.mounts += 1
+        lib.exportDraft?.mounts += 1
         if lib.trackedFolders.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) {
             // An open review lists files that a new check has yet to see.
             if lib.importDraft?.reviewing == true || !lib.reviewAdditions.isEmpty {

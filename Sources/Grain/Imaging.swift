@@ -1955,10 +1955,12 @@ extension Imaging {
         return outputSize(photo, native: size)
     }
 
-    package static func outputSize(_ photo: Photo, native size: CGSize) -> CGSize? {
-        return try? photo.edits.withEngineSettings(edge: 0, geometryOnly: true) { edits in
-            var w = 0, h = 0
-            guard sg_develop_size(Int(size.width), Int(size.height), edits, &w, &h) == 0 else { return nil }
+    package static func outputSize(_ photo: Photo, native size: CGSize, edge: Int = 0) -> CGSize? {
+        return try? photo.edits.withEngineSettings(edge: edge, geometryOnly: true) { edits in
+            var settings = edits.pointee, w = 0, h = 0
+            // With grain, a tight crop grows to the long edge asked for.
+            settings.grain = edge > 0 && photo.edits.hasGrain ? 1 : 0
+            guard sg_develop_size(Int(size.width), Int(size.height), &settings, &w, &h) == 0 else { return nil }
             return CGSize(width: w, height: h)
         }
     }

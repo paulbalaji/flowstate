@@ -272,6 +272,8 @@ extension Edits {
         settings.roughness = Float(finishing.roughness)
     }
 
+    var hasGrain: Bool { finishing?.grain ?? 0 > 0 || profile.film?.grain ?? 0 > 0 }
+
     private static func percent(_ value: Double) -> Float { Float(max(-100, min(value, 100))) }
 
     // Light for a picture that arrives finished. Its own white is

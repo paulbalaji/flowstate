@@ -13,6 +13,9 @@ import Grain
     var preset: String?
     var collapsed = Set<String>()
     var initialised = false
+    var mounts = 0
+    /// Photos drawn in Export tell how large the others may get.
+    var drawn = [ExportSample]()
 }
 
 struct ExportWorkspace: View {
@@ -30,6 +33,9 @@ struct ExportWorkspace: View {
     @ViewState private var warning: String?
     @ViewState private var existingFiles: String?
     @ViewState private var proofs: DeliveryBatch.Preview?
+    @ViewState private var plan = 0
+    @ViewState private var size: ExportSize?
+    @ViewState private var drive: (folder: URL, room: DriveRoom)?
     @FocusState private var onPhoto: Bool
 
     private var photos: [Photo] { lib.selection }
@@ -101,7 +107,7 @@ struct ExportWorkspace: View {
                     ExportPicture(lib: lib, photos: photos, selection: selection, current: $lib.current,
                                   options: preview.options ?? options, paired: proofs?.paired ?? [:], names: proofs?.names ?? [:],
                                   skippedRaw: proofs?.skippedRaw ?? [], remove: { remove() },
-                                  undo: lib.canUndoRemoval ? { lib.undoRemoval() } : nil)
+                                  undo: lib.canUndoRemoval ? { lib.undoRemoval() } : nil, drawn: sampled)
                         .background {
                             // Return in a field can send focus here. On opening, arrows already
                             // browse the photos. A queued focus change can steal the first click.
@@ -127,6 +133,7 @@ struct ExportWorkspace: View {
         .task { await restoreFolder() }
         .task(id: listing) { await examples() }
         .task(id: request) { await checkNames() }
+        .task(id: Weight(plan: plan, folder: room, drawn: draft.drawn, mounts: draft.mounts)) { await weigh() }
         .onChange(of: lib.exportAsked, initial: true) {
             if lib.exportAsked { lib.exportAsked = false; submit() }
         }
@@ -169,6 +176,7 @@ struct ExportWorkspace: View {
                 let planned = try await DeliveryBatch.preview(selection, options: settings)
                 try Task.checkCancellation()
                 proofs = planned
+                plan += 1
                 return
             }
             try await Task.sleep(for: .milliseconds(140))
@@ -176,9 +184,43 @@ struct ExportWorkspace: View {
                                                            journal: Project.Journal(lib.project))
             try Task.checkCancellation()
             proofs = batch.preview
+            plan += 1
             warning = batch.warning
             existingFiles = batch.existingFiles
         } catch { if !Task.isCancelled { warning = error.localizedDescription } }
+    }
+
+    private struct Weight: Equatable {
+        let plan: Int, folder: URL?, drawn: [ExportSample], mounts: Int
+    }
+
+    /// The suggested folder isn't there yet. The one it goes into is on the same drive.
+    private var room: URL? { draft.destination == nil && suggestion?.new == true ? destination?.deletingLastPathComponent() : destination }
+
+    private func sampled(_ picture: CGImage, _ photo: Photo) async {
+        let edge = options.longEdge
+        guard includesJPEG, let sample = try? await lib.viewer.exportSample(picture, of: photo, edge: edge), !Task.isCancelled else { return }
+        draft.drawn = draft.drawn.suffix(23) + [sample]
+    }
+
+    /// Keep the last answer on screen until there is a new one.
+    private func weigh() async {
+        guard let files = proofs?.files, let settings = preview.options else { return }
+        let size = try? await lib.worker.exportSize(files, options: settings, drawn: draft.drawn)
+        guard !Task.isCancelled else { return }
+        self.size = size
+        guard let room else { drive = nil; return }
+        if drive?.folder != room { drive = nil }
+        let free = await Library.driveRoom(room)
+        if !Task.isCancelled { drive = free.map { (room, $0) } }
+    }
+
+    @ViewBuilder private var weight: some View {
+        if let size {
+            let label = size.label(drive?.room)
+            Text(label).lineLimit(1).truncationMode(.tail).help(label)
+                .foregroundStyle(size.crowds(drive?.room) ? Color.warning : appearance.caption)
+        }
     }
 
     private func remove() {
@@ -300,19 +342,24 @@ struct ExportWorkspace: View {
         }
     }
 
+    @ViewBuilder private var total: some View {
+        if let missing = photos.first(where: { lib.issue(for: $0) != nil }) {
+            Text(missing.name + "  ·  Original unavailable").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.warning)
+        } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
+        if warning == nil, let suggestion {
+            Text("·  Exports beside your project").fixedSize().help(suggestion.folder.path)
+        }
+    }
+
     private var footer: some View {
         HStack {
             if reason != nil { Spacer(minLength: 4) }
             VStack(alignment: .leading, spacing: 3) {
                 if let reason { Text(reason) }
                 else {
-                    HStack {
-                        if let missing = photos.first(where: { lib.issue(for: $0) != nil }) {
-                            Text(missing.name + "  ·  Original unavailable").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.warning)
-                        } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
-                        if warning == nil, let suggestion {
-                            Text("·  Exports beside your project").fixedSize().help(suggestion.folder.path)
-                        }
+                    ViewThatFits(in: .horizontal) {
+                        HStack { total; if size != nil { Text("·").accessibilityHidden(true) }; weight }
+                        VStack(alignment: .leading, spacing: 3) { HStack { total }; weight }
                     }
                     if let skipped = proofs?.skippedRaw, !skipped.isEmpty {
                         Text(PhotoCount.skippedRaw(skipped.count)).foregroundStyle(Color.warning)
@@ -349,12 +396,13 @@ struct ExportWorkspace: View {
                 try await suggestion?.confirm()
                 let batch = try await lib.worker.prepareExport(targets, project: lib.photos, folder: destination, options: export,
                                                                journal: Project.Journal(lib.project))
+                let checked = await lib.checkingRoom(batch)
                 try Task.checkCancellation()
                 guard lib.page == .export, lib.exportDraft === draft, targets.map(\.id) == photos.map(\.id) else { return }
                 if let suggestion, batch.folder.path != suggestion.folder.path {
                     throw Failure("The export folder has changed. Choose another folder.")
                 }
-                lib.export(batch, reviewed: reviewed)
+                lib.export(checked, reviewed: reviewed)
             } catch {
                 if !Task.isCancelled, lib.page == .export { lib.error = error.localizedDescription }
             }
