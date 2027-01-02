@@ -88,11 +88,15 @@
         <p>0.18.0 added fourteen film previews beside the photo in Develop. We left the processor cost of those previews out of the 0.18.0 and 0.19.0 notes. Folding the Profile panel stops drawing them.</p>
         <!-- times: processor -->
         <figure class="times bars">
-          <div role="img" aria-label="First JPEG without film tiles, 353 ms in 0.17.0, 360 ms in 0.19.0, 355 ms in 0.20.0.">
+          <div role="img" aria-label="First JPEG without film tiles, 353 ms in 0.17.0, 360 ms in 0.19.0, 355 ms in 0.20.0. First RAW without film tiles, 339 ms in 0.17.0, 331 ms in 0.19.0, 349 ms in 0.20.0.">
             <p>First JPEG without film tiles</p>
             <div><span>0.17.0</span><svg class="old" width="88.250%"><rect width="100%" height="100%"/></svg><span>353 ms</span></div>
             <div><span>0.19.0</span><svg class="old" width="90.000%"><rect width="100%" height="100%"/></svg><span>360 ms</span></div>
             <div><span>0.20.0</span><svg class="new" width="88.750%"><rect width="100%" height="100%"/></svg><span>355 ms</span></div>
+            <p>First RAW without film tiles</p>
+            <div><span>0.17.0</span><svg class="old" width="84.750%"><rect width="100%" height="100%"/></svg><span>339 ms</span></div>
+            <div><span>0.19.0</span><svg class="old" width="82.750%"><rect width="100%" height="100%"/></svg><span>331 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="87.250%"><rect width="100%" height="100%"/></svg><span>349 ms</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text class="between" x="25.000%" y="100%" dy="1.4em">100</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">200</text><line x1="75.000%" x2="75.000%" y2="100%"/><text class="between" x="75.000%" y="100%" dy="1.4em">300</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">400 ms</text></svg>
           </div>
           <figcaption>Shorter is better. Processor time from pressing D until the workspace was idle. Median of three runs per version without film tiles.</figcaption>
@@ -114,13 +118,16 @@
           <figcaption>Shorter is better. Processor time for three Right Arrow steps without film tiles. Each bar adds the median for each photo over three runs per version.</figcaption>
         </figure>
         <!-- /times -->
-        <p>With the Profile panel folded, the first JPEG uses about the same processor time as in 0.17.0. Three JPEG steps use 30% less processor time and three RAW steps use 12% more processor time. On the clock, the three RAWs were ready after 0.75&nbsp;s in 0.17.0 and 0.68&nbsp;s in 0.20.0.</p>
+        <p>With the Profile panel folded, the first JPEG and RAW use about the same processor time as in 0.17.0. Three JPEG steps use 30% less processor time. The three photos were ready in about half the time, 632&nbsp;ms in total against 1,312&nbsp;ms.</p>
         <!-- times: tiles -->
         <figure class="times bars">
-          <div role="img" aria-label="First JPEG, 4,857 ms before and 529 ms now. Three JPEG steps, 1,132 ms before and 229 ms now. Three RAW steps, 1,867 ms before and 173 ms now.">
+          <div role="img" aria-label="First JPEG, 4,857 ms before and 529 ms now. First RAW, 1,069 ms before and 538 ms now. Three JPEG steps, 1,132 ms before and 229 ms now. Three RAW steps, 1,867 ms before and 173 ms now.">
             <p>First JPEG</p>
             <div><span>0.19.0</span><svg class="old" width="97.140%"><rect width="100%" height="100%"/></svg><span>4,857 ms</span></div>
             <div><span>0.20.0</span><svg class="new" width="10.580%"><rect width="100%" height="100%"/></svg><span>529 ms</span></div>
+            <p>First RAW</p>
+            <div><span>0.19.0</span><svg class="old" width="21.380%"><rect width="100%" height="100%"/></svg><span>1,069 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="10.760%"><rect width="100%" height="100%"/></svg><span>538 ms</span></div>
             <p>Three JPEG steps</p>
             <div><span>0.19.0</span><svg class="old" width="22.640%"><rect width="100%" height="100%"/></svg><span>1,132 ms</span></div>
             <div><span>0.20.0</span><svg class="new" width="4.580%"><rect width="100%" height="100%"/></svg><span>229 ms</span></div>
@@ -136,7 +143,6 @@
         <p>In <a href="/blog/five-seconds-of-work-nobody-waited-for/">our earlier open-panel test</a>, the first JPEG with its previews used 0.87&nbsp;s of processor time, down from 5.16&nbsp;s.</p>
         <p>In a recording through 20 mixed photos, all fourteen tiles now appear together, a median 0.54&nbsp;s after a step (0.64&nbsp;s in 0.19.0, seven steps) and 0.43&nbsp;s after we let go of the arrow key (0.97&nbsp;s).</p>
         <p>Across 150 Develop sliders, redraw times at Fit were level with 0.19.0 on the two cameras we measured.</p>
-        <p>We’re looking for the extra work on RAW steps with the panel folded, with 0.17.0 as the time to beat.</p>
       </div>
     </section>
 
@@ -211,6 +217,13 @@
           <li>Export clears the old size estimate while it checks your new settings.</li>
           <li><strong>JPEG + RAW</strong> counts a JPEG under “without RAW” when the RAW with the same name belongs to another shot.</li>
         </ul>
+      </div>
+    </section>
+
+    <section class="prose" id="slower" aria-labelledby="slower-title">
+      <h2 id="slower-title">What got slower</h2>
+      <div>
+        <p>With the Profile panel folded, three RAW steps still use 12% more processor time than in 0.17.0. That extra work came with 0.18.0, and we’re looking for where it goes. The photos were ready 9% sooner on the clock, in 683&nbsp;ms down from 748&nbsp;ms in total.</p>
       </div>
     </section>
 
