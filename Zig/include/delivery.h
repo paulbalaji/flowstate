@@ -43,6 +43,29 @@ typedef struct {
 double sg_jpeg_begin(sg_jpeg_search *search, double ceiling);
 double sg_jpeg_next(sg_jpeg_search *search, bool fits);
 
+// What an export will weigh. Exact without a margin.
+enum { SG_SIZE_COPY, SG_SIZE_TIFF, SG_SIZE_JPEG, SG_SIZE_QUALITIES = 10 };
+typedef struct {
+    int kind;
+    bool raw;
+    int64_t bytes;
+    double pixels, long_edge, iso, grain;
+    // Bytes per pixel of a saved tile, and of a drawn photo at each sg_export_quality. Zero if unknown.
+    double tile;
+    // It is the camera's own picture, or from before the edits.
+    bool camera, edited;
+    double drawn[SG_SIZE_QUALITIES];
+} sg_export_file;
+typedef struct { int64_t bytes, margin; } sg_export_bytes;
+double sg_export_quality(size_t index);
+sg_export_bytes sg_export_size(const sg_export_file *files, size_t count, double quality, int64_t limit);
+int64_t sg_export_rounded(sg_export_bytes size);
+int64_t sg_export_free(int64_t bytes);
+// 0 fits, 1 might not, 2 won't.
+int sg_export_fits(sg_export_bytes size, int64_t free);
+// Copies side * side RGBX pixels from all over the picture. False if it is no larger than that.
+bool sg_export_sample(const uint8_t *pixels, size_t width, size_t height, size_t stride, uint8_t *out, size_t side);
+
 #ifdef __cplusplus
 }
 #endif

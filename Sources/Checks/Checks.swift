@@ -101,6 +101,7 @@ import UniformTypeIdentifiers
         try await previewIdentityChecks(root: root)
         try await comparisonTIFFChecks(photo, engine: engine, root: root)
         try await exportFailureChecks(engine: engine, root: root)
+        try await exportSizeChecks(engine: engine, root: root)
         try await panoramaChecks(home)
         try await doubleChecks(home)
         try await mergedFileChecks(home)

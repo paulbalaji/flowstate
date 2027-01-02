@@ -1,0 +1,163 @@
+import AppKit
+import os
+@testable import Flowstate
+@testable import Grain
+
+/// The line beside the number of files, and the question before an export that might not fit.
+/// The drive is made up, so no check mounts a disk image or fills a real one.
+@MainActor func checkExportRoom(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "ExportRoom", directoryHint: .isDirectory)
+    let out = base.appending(path: "Out", directoryHint: .isDirectory)
+    try manager.createDirectory(at: out, withIntermediateDirectories: true)
+    // Nil is a drive that never answers.
+    let free = OSAllocatedUnfairLock<Int64?>(initialState: 1_234_000_000_000), before = Library.driveRoom
+    Library.driveRoom = { _ in
+        if let free = free.withLock({ $0 }) { return DriveRoom(free: free, name: "Field") }
+        try? await Task.sleep(for: .seconds(60))
+        return nil
+    }
+    defer { Library.driveRoom = before }
+
+    func finished<T: Sendable>(_ failure: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
+        var result: Result<T, Error>?
+        Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
+        try waitFor(failure) { result != nil }
+        guard let result else { throw Failure(failure) }
+        return try result.get()
+    }
+    let engine = Imaging(previews: base)
+    func photo(_ name: String, _ bytes: Data) throws -> Photo {
+        let url = base.appending(path: name)
+        try bytes.write(to: url)
+        return try finished("Cannot add \(name)") { try await engine.ingest(url) }
+    }
+    let one = try photo("one.jpg", plainPicture(768, 512, white: 0.4)), two = try photo("two.jpg", plainPicture(768, 512, white: 0.6))
+    let raw = try photo("raw.dng", greyDNG(6000))
+    let project = try Project.fixture(at: base.appending(path: "Project"))
+    try project.save([one, two, raw])
+    let stage = try Stage(Library(project: project)), lib = stage.lib
+    defer { stage.close(); lib.previousExport = nil }
+
+    func files() throws -> [String] { try manager.contentsOfDirectory(atPath: out.path).sorted() }
+    func clear() throws { for name in try files() { try manager.removeItem(at: out.appending(path: name)) } }
+    var line: String { stage.spoken.texts.first { $0.contains("on Field") } ?? "nothing" }
+    func shows(_ step: String, _ words: [String]) throws {
+        try waitFor("\(step): the line says “\(line)”") { words.allSatisfy(line.contains) }
+    }
+    func drive(_ bytes: Int64?) {
+        free.withLock { $0 = bytes }
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil,
+                                                   userInfo: [NSWorkspace.volumeURLUserInfoKey: URL(filePath: "/Volumes/No such drive")])
+    }
+    func plan(_ format: ExportFormat, _ conflict: ExportConflict = .skip) throws {
+        var options = ExportOptions()
+        (options.format, options.conflict) = (format, conflict)
+        lib.exportDraft = nil // Escape keeps the settings of the last visit.
+        lib.previousExport = try finished("No export plan") {
+            try await lib.worker.prepareExport([one, two], project: lib.photos, folder: out, options: options).previous
+        }
+    }
+    func open(_ title: String) throws {
+        try stage.key(14, "e", [.command, .shift])
+        try waitFor("No \(title): \(stage.spoken.labels)") {
+            stage.spoken.all().contains { stage.spoken.label($0) == title && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
+        }
+    }
+    func asks(_ title: String, _ words: String) throws {
+        try waitFor("No question “\(title)”: \(stage.spoken.texts), \(stage.state)") { lib.replacement != nil && stage.spoken.texts.contains(title) }
+        let found = stage.spoken.texts.filter { $0.contains("on Field") }
+        guard found.contains(where: { $0.hasPrefix(words) }) else { throw Failure("The question says \(found) instead of \(words)") }
+    }
+    func again() throws {
+        try open("Export 2 photos")
+        try stage.click("Export Again")
+    }
+    func wrote(_ step: String, _ names: [String]) throws {
+        try waitFor("\(step) did not finish: \(stage.state)") { lib.job == nil && lib.replacement == nil }
+        guard try files() == names else { throw Failure("\(step) wrote \(try files()) instead of \(names), \(lib.error ?? lib.status)") }
+    }
+
+    // Two TIFFs of 768 × 512 px at 8 bytes a pixel. Taking one out halves the size, and Undo brings it back.
+    try plan(.tiff)
+    lib.selected = [one.id, two.id]
+    lib.current = one.id
+    try open("Export 2 photos")
+    try shows("On opening", ["About 6.3 MB, 1.2 TB free on Field"])
+    try stage.click("Remove from export")
+    try shows("Without one photo", ["About 3.1 MB, 1.2 TB free on Field"])
+    try stage.key(6, "z", .command)
+    try shows("After Undo", ["About 6.3 MB, 1.2 TB free on Field"])
+    try stage.key(53, "\u{1b}")
+    try waitFor("Escape left Export open") { lib.sheet == nil }
+
+    // A JPEG on screen tells its own size.
+    try plan(.jpeg)
+    try open("Export 2 photos")
+    try shows("For JPEGs", ["About ", "1.2 TB free on Field"])
+    try waitFor("The photo on screen did not help the estimate") { lib.exportDraft?.drawn.isEmpty == false }
+
+    // Another drive, or this one filling up, changes the line in place. Export still works and asks.
+    drive(700)
+    try shows("On a full drive", ["Needs about ", "Only 700 bytes free on Field."])
+    try stage.click("Export 2 photos")
+    try asks("Export anyway?", "Needs about ")
+    try stage.key(53, "\u{1b}")
+    guard lib.replacement == nil, lib.sheet == .export, lib.exportDraft != nil, try files().isEmpty else {
+        throw Failure("Escape did not go back to Export: \(stage.state), \(try files())")
+    }
+    try stage.key(36, "\r")
+    try asks("Export anyway?", "Needs about ")
+    try stage.click("Export Anyway")
+    try wrote("Export Anyway", ["one.jpg", "two.jpg"])
+
+    // One question for everything there is to ask. A drive that filled up since the line was drawn counts.
+    drive(1_234_000_000_000)
+    try plan(.jpeg, .replace)
+    try open("Export 2 photos")
+    try shows("Before Replace", ["About ", "1.2 TB free on Field"])
+    free.withLock { $0 = 700 }
+    try stage.click("Export 2 photos")
+    try asks("Replace existing files?", "Needs about ")
+    try stage.key(53, "\u{1b}")
+    try stage.key(53, "\u{1b}")
+    try waitFor("Escape left Export open") { lib.sheet == nil }
+
+    // Export Again closes Export and asks above the photo.
+    try clear()
+    try plan(.jpeg)
+    try again()
+    try asks("Export anyway?", "Needs about ")
+    try stage.key(53, "\u{1b}")
+    guard lib.sheet == nil, lib.job == nil, try files().isEmpty else { throw Failure("Escape after Export Again wrote \(try files())") }
+    drive(1_234_000_000_000)
+    try again()
+    try wrote("Export Again", ["one.jpg", "two.jpg"])
+
+    // Try Again asks above its report, and Escape keeps the report. RAW copies have exact sizes.
+    try clear()
+    try plan(.raw)
+    lib.selected = [raw.id]
+    let bytes = try Data(contentsOf: raw.url)
+    try open("Export 1 photo")
+    try shows("For a RAW copy", ["1.2 TB free on Field"])
+    guard !line.contains("bout") else { throw Failure("A copy has no estimate: \(line)") }
+    try Data([3]).write(to: raw.url)
+    try stage.click("Export 1 photo")
+    try waitFor("The changed RAW did not fail: \(stage.state)") { lib.job == nil && lib.exportSummary?.retry != nil }
+    try bytes.write(to: raw.url)
+    lib.show(.export)
+    drive(700)
+    try waitFor("No Try Again: \(stage.spoken.labels)") { stage.spoken.contains("Try Again") }
+    try stage.click("Try Again")
+    try asks("Export anyway?", "Needs ")
+    try stage.key(53, "\u{1b}")
+    try waitFor("Escape lost the report: \(stage.state)") { lib.replacement == nil && lib.exportSummary?.retry != nil && stage.spoken.contains("Try Again") }
+    // A drive that doesn't answer never holds up an export.
+    drive(nil)
+    let start = ContinuousClock.now
+    try stage.click("Try Again")
+    try wrote("Try Again", ["raw.dng"])
+    guard ContinuousClock.now - start < .seconds(20) else { throw Failure("A silent drive held up the export") }
+    return true
+}

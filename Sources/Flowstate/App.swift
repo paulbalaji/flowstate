@@ -569,10 +569,11 @@ struct Workspace: View {
             if let batch = lib.replacement {
                 let names = batch.replacements
                 VStack(alignment: .leading, spacing: Style.margin) {
-                    Text(names.isEmpty ? "Export using camera JPEGs?" : "Replace existing files?")
+                    Text(!names.isEmpty ? "Replace existing files?" : batch.shortage == nil ? "Export using camera JPEGs?" : "Export anyway?")
                         .font(.system(size: Style.title, weight: .medium))
                     StudioForm {
                         VStack(alignment: .leading, spacing: 6) {
+                            if let shortage = batch.shortage { Text(shortage).foregroundStyle(Color.warning) }
                             let skipped = batch.skippedRaw
                             if !skipped.isEmpty {
                                 Text(PhotoCount.skippedRaw(skipped.count)).foregroundStyle(Color.warning)
@@ -598,7 +599,7 @@ struct Workspace: View {
                         Spacer()
                         Button("Cancel") { lib.replacement = nil }.keyboardShortcut(.cancelAction)
                         if names.isEmpty {
-                            Button("Export JPEGs") { lib.confirmReplacement() }
+                            Button(batch.shortage == nil ? "Export JPEGs" : "Export Anyway") { lib.confirmReplacement() }
                         } else {
                             Button("Replace", role: .destructive) { lib.confirmReplacement() }
                         }
