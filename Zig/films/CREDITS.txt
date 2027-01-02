@@ -12,6 +12,8 @@ The colour data files, their reference samples in checks.dat and the tables calc
 Full source revision: 3bb2c2d2801ff68b92019cf1dbcbb133d60832bc
 Additional sources: CIE 1931 colour-matching functions (CIE, 2019, doi:10.25039/CIE.DS.xvudnb9b, CC BY 4.0), sampled at 5 nm and weighted by the viewing light. Colour fits use rawtoaces-data (Academy Software Foundation, Apache 2.0).
 
+finished.dat is not derived from spektrafilm. flowstate works it out from its own Colour profile. It holds the light behind a finished picture.
+
 Source profiles at that revision, in src/spektrafilm/data/profiles:
 n1 kodak_portra_160, n6 kodak_ultramax_400 on kodak_portra_endura
 n8 fujifilm_xtra_400, n9 fujifilm_pro_400h on fujifilm_crystal_archive_typeii
