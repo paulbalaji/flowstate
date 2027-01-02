@@ -143,7 +143,7 @@ extension Checks {
     private static func updateListChecks(_ root: URL) async throws {
         struct Example {
             let version: Int, raw: Bool, name: String, listed: Bool
-            var profile: String?, snapshot = false, iso: Double?, raf: Bool, change: (inout Edits) -> Void = { _ in }
+            var profile: String?, snapshot = false, iso: Double?, format: String?, change: (inout Edits) -> Void = { _ in }
         }
         func finish(_ settings: [WritableKeyPath<FinishingEdits, Double>: Double], _ crop: CropFraming? = nil) -> (inout Edits) -> Void {
             { edits in
@@ -170,8 +170,8 @@ extension Checks {
         }
         let inset = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 0), right = CropFraming(rect: [0.5, 0.3, 0.95, 0.8], angle: 0)
         var examples = [Example]()
-        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, snapshot: Bool = false, iso: Double? = 100, raf: Bool = false, _ change: @escaping (inout Edits) -> Void = { _ in }) {
-            examples += kinds.map { Example(version: version, raw: $0, name: name, listed: listed, profile: profile, snapshot: snapshot, iso: iso, raf: raf, change: change) }
+        func add(_ version: Int, _ kinds: [Bool], _ name: String, _ listed: Bool, profile: String? = nil, snapshot: Bool = false, iso: Double? = 100, format: String? = nil, _ change: @escaping (inout Edits) -> Void = { _ in }) {
+            examples += kinds.map { Example(version: version, raw: $0, name: name, listed: listed, profile: profile, snapshot: snapshot, iso: iso, format: format, change: change) }
         }
         let raw = [true], jpeg = [false], both = [true, false]
         // 0.1.0 drew finished pictures with Core Image.
@@ -277,6 +277,11 @@ extension Checks {
         let camera = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         fields["url"] = folder.appending(path: "listed.raf").absoluteString
         let fuji = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        fields["url"] = folder.appending(path: "listed.orf").absoluteString
+        let olympus = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        fields["url"] = folder.appending(path: "listed.rw2").absoluteString
+        let panasonic = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        let rawFormats = ["RAF": fuji, "ORF": olympus, "RW2": panasonic]
         // Saved by 0.12.0 after moving Colour Noise from 25 to zero by hand.
         let saved = #"{"centerY":0.5,"crop":"Original","lens":true,"centerX":0.5,"contrast":1,"turns":0,"exposure":0,"warmth":0,"saturation":1}"#
         var off = camera
@@ -353,10 +358,10 @@ extension Checks {
         add(10, raw, "Noise off at ISO 400", false, iso: 400)
         add(10, raw, "Noise off at ISO 401", true, iso: 401)
         add(10, raw, "Noise off without ISO", true, iso: nil)
-        add(10, raw, "RAF without ISO", false, iso: nil, raf: true)
+        add(10, raw, "RAF without ISO", false, iso: nil, format: "RAF")
         add(10, jpeg, "without ISO", false, iso: nil)
         add(10, raw, "Noise at ISO 6,400", true, iso: 6_400, finish([\.luminance: 10]))
-        add(10, raw, "RAF at ISO 6,400", false, iso: 6_400, raf: true)
+        add(10, raw, "RAF at ISO 6,400", false, iso: 6_400, format: "RAF")
         add(10, jpeg, "ISO 6,400", false, iso: 6_400)
         add(10, jpeg, "Noise", false, finish([\.luminance: 10]))
         add(10, raw, "Noise only in a snapshot", true, snapshot: true, finish([\.luminance: 10]))
@@ -397,6 +402,12 @@ extension Checks {
         basic(\.shadows, 40)(&lifted)
         let preset = try PresetStore(root: folder).save(name: "Lift", folder: "Light", edits: lifted, groups: [.shadows])
         add(11, both, "Shadows from a preset", true) { preset.apply(to: &$0) }
+        // After 0.18.0. ORF colour and green phases, and RW2 missing sites.
+        add(12, both, "no edits", false)
+        add(12, both, "raised Shadows", false, basic(\.shadows, 20))
+        add(12, raw, "no edits in an ORF", true, format: "ORF")
+        add(12, raw, "an ORF in Monochrome", true, format: "ORF") { $0.basic = BasicEdits(); $0.basic?.profile = .mono }
+        add(12, raw, "no edits in an RW2", true, format: "RW2")
         add(8, raw, "several updates at once", true, basic(\.shadows, 20))
         add(10, jpeg, "Shadows without Saturation", true, basic(\.shadows, 20))
         fields["url"] = folder.appending(path: "offline.DNG").absoluteString
@@ -426,7 +437,7 @@ extension Checks {
         for target in [8, Rendering.current] {
             let examples = examples.filter { ($0.version < 8) == (target == 8) }
             let photos = examples.enumerated().map { index, example in
-                var photo = example.raf ? fuji : example.raw ? camera : finished
+                var photo = example.format.flatMap { rawFormats[$0] } ?? (example.raw ? camera : finished)
                 if let iso = example.iso { photo.exif = CameraSettings(serial: nil, focalLength: nil, aperture: nil, iso: iso, shutter: nil) }
                 photo.virtualCopy = "\(index)"
                 photo.edits = Edits()

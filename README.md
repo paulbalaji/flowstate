@@ -61,6 +61,8 @@ Opening a file doesn’t mean we’ve checked every setting on that camera. Colo
 
 More Panasonic RW2, Olympus and OM System ORF, and Pentax PEF photos can open experimentally. Support is limited to the eight cameras in the table above. In a test of 25 previously unseen photos per format, 24 RW2, 21 ORF and 8 PEF opened. Colour is estimated and can differ from the camera JPEG. Some Olympus skies come out violet. Photos from some Panasonic compacts show dark corners, because their lens correction isn’t applied yet. A few healthy Panasonic and Olympus photos are refused as “damaged or incomplete”. The originals are fine. A fix is planned for 0.20.0. **Profile** warns if a file opens with damaged rows. [Which file variants can open](docs/raw-formats.md)
 
+**Unreleased:** More RW2, ORF and PEF layouts open experimentally. ORF colour uses the camera matrix when present, and RW2 and ORF have fewer dark dots and green patterns. Reds under warm light can look brown on some Olympus cameras. Healthy files using Panasonic V5, including the GH5S, still do not open, and Panasonic lens correction is still manual. Check colour, corners and straight lines before export.
+
 For large RAW files, flowstate checks the sensor size against the memory available for one photo. If the photo is too large, try a Mac with more memory or import a smaller TIFF.
 
 On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This step skips X-Trans, linear and reduced files. **After update** includes RAWs that could have changed, even when the original is offline.
@@ -357,6 +359,8 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v12 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
 0.18.0 uses rendering version 12. Raising **Shadows** lifts dark foregrounds and keeps more contrast in backlit subjects. **After update** lists photos and virtual copies where Shadows can rise above zero, including masks.
+
+The unreleased format changes use rendering version 13. **After update** lists every ORF and RW2, even when the original is offline. An older build cannot open a project after this update.
 
 0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists every DNG and Sony ARW. Without the originals, a project can’t tell which DNGs mark dead pixels or which ARWs need the revised lens correction. It also lists photos with sharpening or Saturation changes and RAWs other than RAF with Noise Reduction, an ISO above 400 or no recorded ISO. Active masks and snapshots count too. Each virtual copy counts separately.
 

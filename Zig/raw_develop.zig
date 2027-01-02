@@ -314,6 +314,19 @@ fn normalise(value: u16, black: u16, white: u16) u16 {
     return @intCast((@as(u32, @min(value, white) -| black) * 65535 + span / 2) / span);
 }
 
+// The general pair still reads the light. The file's matrix gives the colour.
+// On two measured charts the matrix alone falls 17 to 20% short of the real
+// strength. A gain of 1.15 left the least error on both, and anything from 1.1
+// to 1.2 is close. See docs/camera-profiles.md.
+fn fileProfile(camera: anytype) ?Profile {
+    if (!@hasField(@TypeOf(camera.*), "forward")) return null;
+    var p = measured.all_sensors;
+    p.forward1 = camera.forward orelse return null;
+    strengthen(&p.forward1.?, 1.15);
+    p.forward2 = p.forward1;
+    return p;
+}
+
 fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     if (!options.built_in or options.imported or options.detail) return 8;
     const frame = destination orelse return 0;
@@ -321,6 +334,7 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor
     const width, const height = camera.rotation.size(w, h);
     frame.* = .{
         .model = .bayer,
+        .camera_profile = fileProfile(camera),
         .primary_only = if (@hasField(@TypeOf(camera.*), "primary_only")) camera.primary_only else false,
         .estimated_profile = true,
         .lens_warning = true,
@@ -351,24 +365,40 @@ fn prepareBayer(camera: anytype, destination: ?*Prepared, options: Input, sensor
         if (stop < camera.white) grid.stop = normalise(stop, minimum_black, camera.white);
     }
 
+    const is_rw2_v4 = @TypeOf(camera.*) == @import("rw2.zig").Input and camera.layout == .packets;
+    const defects = @import("rw2_defects.zig");
+    const repairs: []const defects.Repair = if (is_rw2_v4)
+        defects.find(allocator, samples, camera.width, camera.crop, camera.black, camera.white) catch return 5
+    else
+        &.{};
+    defer allocator.free(repairs);
+    const green = @import("bayer_green.zig");
+    const green_shift = if (@TypeOf(camera.*) == @import("orf.zig").Input)
+        green.measure(samples, camera.width, camera.crop, camera.black, camera.cfa, camera.white)
+    else
+        [4]i32{ 0, 0, 0, 0 };
+
     // Keep the original Bayer phase through the crop. Normalise each site
     // before reflection so unequal black levels follow the right colour.
     // With no pedestal, genuine shadows can reach zero. Require a longer gap.
     const gap: usize = if (minimum_black == 0) 256 else 64;
     // Healthy V4 predictions can reach 4097. V6 has a wider range.
-    const ceiling: u16 = if (@TypeOf(camera.*) == @import("rw2.zig").Input and camera.layout == .packets) 4098 else 65535;
+    const ceiling: u16 = if (is_rw2_v4) 4098 else 65535;
     const active = samples[0 .. w * h];
     for (0..h) |y| {
         var low: usize = 0;
         const start = (top + y) * camera.width + left;
         for (samples[start..][0..w], 0..) |value, x| {
-            const black = camera.black[2 * ((y + top) & 1) + ((x + left) & 1)];
+            const phase = 2 * ((y + top) & 1) + ((x + left) & 1);
+            const black = camera.black[phase];
             const missing = if (minimum_black == 0) value == 0 else 2 * @as(u32, value) < black;
             low = if (missing) low + 1 else 0;
             if (low == gap or value > ceiling) frame.partial_damage = true;
-            active[y * w + x] = normalise(value, black, camera.white);
+            const code = normalise(value, black, camera.white);
+            active[y * w + x] = if (green_shift[phase] == 0) code else green.apply(code, green_shift[phase]);
         }
     }
+    for (repairs) |repair| active[repair.site] = normalise(repair.value, camera.black[repair.phase], camera.white);
     const red = (std.mem.indexOfScalar(u8, &camera.cfa, 0) orelse return 17) ^ (left & 1) ^ ((top & 1) << 1);
     bayer.reflect(u16, active, w, red);
     const pixels = allocator.alloc(Camera, active.len) catch return 5;
@@ -803,7 +833,8 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         } else if (calibrated) frame.noise = raw_noise.measured(frame.model, frame.iso);
     }
     if (calibration.matrices) |p| {
-        frame.camera_profile = p;
+        // An ORF can bring its own matrix, and so can a panorama made from it.
+        if (frame.model != .bayer or (frame.camera_profile orelse p).forward1 == null) frame.camera_profile = p;
     }
     // Lossless ZR uses sensor black. Linear DNG black needs its module profile.
     if (calibration.estimate_floor) {
@@ -1583,7 +1614,11 @@ fn bayerColour(forward: *[9]f64) void {
     const m = @import("perspective.zig").product(@import("dcp_matrix.zig").prophoto, forward.*);
     const area = wb.determinant(m[0..3].*, m[3..6].*, m[6..9].*);
     if (area <= 0 or area >= 1) return;
-    const gain = 1 / @sqrt(@max(0.25, area));
+    strengthen(forward, 1 / @sqrt(@max(0.25, area)));
+}
+
+// Move colours away from grey at the same Y and in the same direction.
+fn strengthen(forward: *[9]f64, gain: f64) void {
     for ([_]usize{ 0, 6 }) |row| {
         const white = forward[row] + forward[row + 1] + forward[row + 2];
         for (0..3) |i| {
@@ -1646,7 +1681,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .treatment = .prophoto,
         .response = response,
         .exposure = own,
-        .soften_green = estimated,
+        // The file's own matrix needs no help with foliage.
+        .soften_green = estimated and (frame.model != .bayer or frame.camera_profile.?.forward1 == null),
         .sony_hues = estimated_arw or frame.model == .a7iv,
         .estimated_cr3 = estimated and frame.model == .cr3,
     };
@@ -4283,6 +4319,42 @@ test "CR3 estimated colour protects saturated colours without shifting skin at c
     }
 }
 
+test "an ORF keeps its own matrix at 1.15 times the strength and grey stays grey" {
+    const t = std.testing;
+    var data: [16 * 16 * 2]u8 = @splat(8);
+    var camera = @import("orf.zig").Input{
+        .width = 16,
+        .height = 16,
+        .crop = .{ 0, 0, 16, 16 },
+        .rotation = .none,
+        .cfa = .{ 0, 1, 1, 2 },
+        .black = @splat(0),
+        .white = 4095,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .forward = measured.arw.forward2,
+        .iso = 0,
+        .stream = &data,
+        .layout = .words,
+        .order = .little,
+    };
+    var frame: Prepared = undefined;
+    try t.expectEqual(0, prepareBayer(&camera, &frame, .{ .built_in = true }, null));
+    defer allocator.free(frame.colour.storage);
+    const shot = try cameraTransform(&frame, .{});
+    const grey = try @import("dcp_matrix.zig").applyForward(shot.forward, shot.neutral, .{ 0.25, 0.5, 0.3125 });
+    for (grey) |v| try t.expectApproxEqAbs(0.5, v, 1e-4);
+    // X of the red column less its grey share, before and after.
+    const file = measured.arw.forward2.?;
+    const own = frame.camera_profile.?.forward1.?;
+    const white = file[0] + file[1] + file[2];
+    try t.expectApproxEqAbs(1.15 * (file[0] - white * file[3]), own[0] - white * own[3], 1e-9);
+    camera.forward = null;
+    var plain: Prepared = undefined;
+    try t.expectEqual(0, prepareBayer(&camera, &plain, .{ .built_in = true }, null));
+    defer allocator.free(plain.colour.storage);
+    try t.expect(plain.camera_profile == null);
+}
+
 test "RAW damage warns only for a gap within one row and keeps the photo" {
     const width = 512;
     for ([_]u16{ 256, 0 }, [_]usize{ 64, 256 }) |black, gap| {
@@ -4299,6 +4371,7 @@ test "RAW damage warns only for a gap within one row and keeps the photo" {
             .iso = 0,
             .stream = &data,
             .layout = .words,
+            .order = .little,
         };
         for (0..data.len / 2) |i| data[2 * i + 1] = 8; // 128, exactly half the positive pedestal.
         // One short on each side of the row boundary.

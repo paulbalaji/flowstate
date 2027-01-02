@@ -6,13 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- More Panasonic RW2, Olympus and OM System ORF, and Pentax PEF files can open experimentally. The Panasonic GH5S uses V5 compression, which flowstate cannot read yet.
+
 ### Changed
 
-- The first JPEG you open in **Develop** after a start takes 4 seconds less processor time. The film tiles worked out a table then, which now comes with the app. The first export of a JPEG with a film is a third of a second faster.
+- The first JPEG you open in **Develop** after a start takes 4 seconds less processor time. The film tiles now use a table that comes with the app. The first export of a JPEG with a film is about a third of a second faster.
+- Olympus ORF colour uses the camera matrix when available. Green checkerboard patterns are less visible in ORF photos, and Panasonic V4 RW2 photos show fewer isolated dark dots. Reds under warm light can look brown on some Olympus cameras.
+- Projects move to rendering version 13 after flowstate saves a dated backup beside the project. **After update** lists every ORF and RW2, including offline originals.
 
 ### Fixed
 
 - Export no longer shows an old size for a moment when you change a setting and change it back.
+- **Profile** warns when flowstate skips Panasonic lens correction or opens a RAW with damaged rows. Add and Develop give a specific reason when a RAW cannot open.
 
 ## [0.19.0] - 2027-01-02
 

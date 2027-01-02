@@ -296,7 +296,11 @@ struct Inspector: View {
                 VStack(alignment: .leading, spacing: 2) {
                     if loaded.partialDamage { Text("Part of this file is damaged.") }
                     if loaded.primaryOnly { Text("Only the first exposure is used.") }
-                    if loaded.lensWarning { Text("Some lens corrections weren't applied.") }
+                    if loaded.lensWarning {
+                        Text(photo.url.pathExtension.lowercased() == "rw2"
+                             ? "Lens corrections weren't applied. Check for dark corners and curved lines."
+                             : "Some lens corrections weren't applied.")
+                    }
                     if let warning = loaded.isoWarning { Text(warning) }
                     if loaded.estimatedColour {
                         Text(loaded.estimatedWhiteBalance ? "White balance, colour and exposure are estimated." : "Colour and exposure are estimated.")

@@ -81,7 +81,10 @@ package struct Rendering: Codable, Hashable, Sendable {
             if shadows > 0 { return true }
             guard let masks = photo.edits.masks, let set = try? MaskSet(masks) else { return false }
             return withExtendedLifetime(set) { sg_masks_raise_shadows(set.handle, shadows) }
-        }
+        },
+        // 13, after 0.19.0. ORF colour and green phases, and RW2 missing sites.
+        // A project cannot see these properties in the original while it is offline.
+        { photo, _ in photo.format == "RW2" || photo.format == "ORF" }
     ]
 
     /// Whether to list the photo in After update.

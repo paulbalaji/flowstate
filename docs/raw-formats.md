@@ -1,11 +1,11 @@
 # RAW facts by format
 
-[Issue #127](https://github.com/paulbalaji/flowstate/issues/127). These are the checked layouts. A tag on one body says nothing about another body or compression. “File” includes private records. “Table” includes constants and allowed layouts. “Measured” distinguishes fitted data and estimates from the current picture.
+[Issue #127](https://github.com/paulbalaji/flowstate/issues/127). Checked RW2, ORF and PEF layouts remain experimental. A tag on one body says nothing about another body or compression. “File” means recorded metadata; “Table” means constants; “Measured” separates fitted data from estimates.
 
 | Format and checked body | Black and white | As Shot and camera matrix | Colour filter array | Crop and orientation | Noise | Lens |
 |---|---|---|---|---|---|---|
-| RW2, V4, 14-bit V6 and V8 | File levels with the packing’s pedestal and highlight reserve | File gains and estimated colour | File Bayer | File crop inside active area, TIFF rotation | Picture | No automatic correction |
-| ORF, little-endian packed, uncompressed and compressed | Processing record and valid bits | File gains and estimated colour | EXIF Bayer | Processing crop and TIFF rotation | Picture | No automatic correction |
+| RW2, V4, 12- or 14-bit V6 and V8 | File levels with the packing’s pedestal and highlight reserve | File gains and estimated colour | File Bayer | File crop inside active area, TIFF rotation | Picture | No automatic correction |
+| ORF, packed, uncompressed in either byte order, and compressed | Processing record and valid bits | File gains and matrix, estimated colour without one | EXIF Bayer | Processing crop and TIFF rotation | Picture | No automatic correction |
 | PEF, 12-bit uncompressed and 14-bit compressed | File black by Bayer site and bit depth | File gains and estimated colour | EXIF Bayer | File crop and TIFF rotation | Picture | No automatic correction |
 | DNG, Leica Q3 | File levels checked against layout | File neutral and dual matrices | File Bayer, checked phase | File active area, default and centred user crop, TIFF rotation | Measured ISO curve and picture | File warp opcodes |
 | DNG, Ricoh GR III | File, common black and checked white span | File neutral and matrices | File Bayer, checked phase | File crop matched to three table entries, TIFF rotation | Optional file profile and measured ISO curve | No general lens solver |
@@ -17,7 +17,11 @@
 | ARW, original α7 | SR2 levels | File gains, measured α7 III donor with red correction | File Bayer | EXIF dimensions, TIFF rotation | Estimated from the image | File correction packets where present |
 | ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against sensor bounds, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
 
-RW2, ORF and PEF keep the file’s white for scaling. For 12-bit and 14-bit photos, highlight rebuilding can use a lower clipping point when at least three Bayer positions show a sharp peak at nearly the same level, with almost no brighter samples. V8 tiles may include four extra encoded rows. Check those against the bit count without adding them to the picture.
+GH5S V5 compression remains unsupported; Add and Develop name the layout rather than the intact file damaged.
+
+RW2, ORF and PEF keep the file’s white for scaling. For 12-bit and 14-bit photos, highlight rebuilding can use a lower clipping point when at least three Bayer positions show a sharp peak at nearly the same level, with almost no brighter samples. V8 tiles may include up to four extra encoded rows of variable length. The reader checks that the complete image fits within the tile’s bit count and bounds the unused tail; it does not decode those extra rows.
+
+Panasonic V4 RW2 repairs isolated zero codes and small groups surrounded by exposed samples of the same Bayer phase. Detection uses the original codes for the damaged-row warning. ORF balances a consistent sensitivity difference between the two green phases in flat areas before interpolation, with the correction fading towards clipped highlights.
 
 For RW2, ORF and PEF, Develop warns under **Profile** if 64 consecutive sites in a cropped row fall below half their black level, or a V4 sample exceeds 4098. With a black level of zero, genuine shadows can reach zero, so the warning needs 256 consecutive zeros. In interleaved ORF files, Develop also warns if exactly one field is filled with 0xFF. The photo still opens. A flipped bit or a run of 0xFF can still read as valid pixels, as can 64 KB blocks swapped within a file or pixels from another photo under the original header.
 

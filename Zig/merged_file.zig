@@ -612,6 +612,11 @@ pub fn testFrame(pixels: *[edge * edge][3]u16, body: measured.Body) Prepared {
             var own = p;
             own.camera_calibration = .{ identity, identity };
             if (body == .arw) own.exposure_offset = 0.25;
+            // An ORF brings its own matrix. The joined file has to keep it.
+            if (body == .bayer) {
+                own.forward1 = measured.arw.forward1;
+                own.forward2 = own.forward1;
+            }
             break :blk own;
         },
         .estimated_profile = body == .arw or body == .cr3 or body == .raf or body == .bayer or body == .nef,
@@ -669,6 +674,24 @@ test "a panorama develops like the photos of every camera it was made from" {
             for (a, b) |x, y| try t.expectApproxEqAbs(x, y, 0.001);
         }
     }
+}
+
+test "a panorama without a camera matrix keeps the exact general estimate" {
+    const t = std.testing;
+    const pixels = try t.allocator.create([edge * edge][3]u16);
+    defer t.allocator.destroy(pixels);
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    var frame = testFrame(pixels, .bayer);
+    frame.camera_profile = measured.all_sensors;
+    var head = try Header.init(arena.allocator(), "", &frame, .{ edge, edge }, 1, 0.5, null);
+    const data = try std.mem.concat(arena.allocator(), u8, &.{ try head.write(), std.mem.sliceAsBytes(pixels) });
+    var joined: ?*Prepared = null;
+    var size: [2]usize = undefined;
+    try t.expectEqual(0, develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &joined, &size[0], &size[1]));
+    defer develop.sg_raw_release(joined);
+    try t.expectEqual(measured.all_sensors.matrix1, joined.?.camera_profile.?.matrix1);
+    try t.expectEqual(measured.all_sensors.matrix2, joined.?.camera_profile.?.matrix2);
 }
 
 // What a camera writes about a photo, without the photo.

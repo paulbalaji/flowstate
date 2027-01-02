@@ -202,13 +202,52 @@ pub const orf_layout = 102;
 pub const pef_layout = 103;
 pub const rw2_layout = 100;
 
+// The non-DNG reader results occupy 1...17. Keep a sentence for every one,
+// including failures that normally occur only after preparation.
+const reader_problems = [_][:0]const u8{
+    "This camera or RAW format isn’t supported yet.",
+    "The requested RAW image size is invalid.",
+    "Could not read this camera’s RAW calibration.",
+    "Could not apply this RAW’s colour profile.",
+    "Could not develop this RAW.",
+    "Could not analyse this RAW image.",
+    "Could not finish processing this RAW image.",
+    "This RAW processing mode isn’t supported for this photo.",
+    "This RAW processing mode isn’t available for this photo.",
+    "The requested RAW correction is invalid.",
+    "Multiple exposures aren’t supported yet.",
+    "High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.",
+    "This photo needs a lens correction that flowstate doesn’t support yet.",
+    "Metal could not finish RAW processing.",
+    "Extract a single photo from this RAW burst on the camera first.",
+    "This reduced Canon RAW can’t be opened in Develop yet.",
+    "This RAW file is damaged or incomplete.",
+};
+comptime {
+    if (reader_problems.len != 17 or dng_start != 18) @compileError("RAW reader status sentences must cover every status before DNG");
+}
+
 pub export fn sg_raw_problem(status: c_int) ?[*:0]const u8 {
+    if (status == 0) return null;
+    if (status > 0 and status <= reader_problems.len) return reader_problems[@intCast(status - 1)].ptr;
     if (status == orf_layout) return "This type of ORF file isn’t supported yet.";
     if (status == pef_layout) return "This type of PEF file isn’t supported yet.";
     if (status == rw2_layout) return "This type of RW2 file isn’t supported yet.";
     if (status == dng_start + dng_problems.len) return "flowstate can’t read the image data in this DNG.";
-    if (status < dng_start or status >= dng_start + dng_problems.len) return null;
+    if (status < dng_start or status >= dng_start + dng_problems.len) return "Could not open this RAW file.";
     return dng_problems[@intCast(status - dng_start)].message.ptr;
+}
+
+test "every RAW reader result has its own sentence" {
+    const std = @import("std");
+    try std.testing.expect(sg_raw_problem(0) == null);
+    try std.testing.expectEqualStrings("Could not develop this RAW.", std.mem.span(sg_raw_problem(5).?));
+    for (1..18) |status| try std.testing.expect(std.mem.len(sg_raw_problem(@intCast(status)).?) > 10);
+    for ([_]c_int{ rw2_layout, orf_layout, pef_layout }) |status|
+        try std.testing.expect(std.mem.len(sg_raw_problem(status).?) > 10);
+    for (0..dng_problems.len + 1) |index|
+        try std.testing.expect(std.mem.len(sg_raw_problem(@intCast(dng_start + index)).?) > 10);
+    try std.testing.expect(std.mem.len(sg_raw_problem(101).?) > 10);
 }
 
 test "RAW damage distinguishes a broken directory from missing tags" {

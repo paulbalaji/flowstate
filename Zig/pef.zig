@@ -2,11 +2,17 @@
 // Copyright (C) 2009-2014 Klaus Post
 // LGPL-2.0-or-later. Validate the supplied prefixes directly and use
 // our JPEG difference reader for the two interleaved predictors.
+// Ported from rawspeed src/librawspeed/decoders/PefDecoder.cpp f04002f5e698dd81e994959dfb88806e345901b3
+// Copyright (C) 2009-2014 Klaus Post
+// Copyright (C) 2015 Pedro Côrte-Real
+// LGPL-2.0-or-later. Read compression 32773 as packed big-endian pairs.
 const std = @import("std");
 const tiff = @import("dng_warp.zig");
 const Ifd = tiff.Ifd;
 const Rotation = @import("raw_rotation.zig").Rotation;
 const jpeg = @import("lossless_jpeg.zig");
+
+const Layout = union(enum) { words, packed12, prefix: [4096]jpeg.Code };
 
 pub fn recognises(data: []const u8) bool {
     const root = Ifd.root(data) catch return false;
@@ -19,7 +25,7 @@ pub fn recognises(data: []const u8) bool {
 
 pub fn parse(data: []const u8) !Input {
     return read(data) catch |err| switch (err) {
-        error.UnsupportedPef, error.MissingTag, error.UnsupportedType => error.UnsupportedPef,
+        error.UnsupportedPef, error.MissingTag, error.UnsupportedType, error.InvalidOrientation => error.UnsupportedPef,
         else => error.DamagedFile,
     };
 }
@@ -35,12 +41,16 @@ pub const Input = struct {
     neutral: [3]f64,
     iso: u32,
     stream: []const u8,
-    table: ?[4096]jpeg.Code,
+    layout: Layout,
     primary_only: bool,
 
     pub fn decode(self: *const Input, _: std.mem.Allocator, pixels: []u16) !void {
         if (pixels.len != self.width * self.height) return error.InvalidDimensions;
-        const table = if (self.table) |*lut| lut else return words(self.stream, pixels);
+        const table = switch (self.layout) {
+            .words => return words(self.stream, pixels),
+            .packed12 => return packed12(self.stream, pixels),
+            .prefix => |*lut| lut,
+        };
         var scan = jpeg.Scan{ .rest = self.stream };
         for (0..self.height) |y| {
             const start = y * self.width;
@@ -59,6 +69,14 @@ fn words(bytes: []const u8, pixels: []u16) !void {
     for (pixels, 0..) |*sample, i| {
         sample.* = tiff.short(bytes[2 * i ..], .big);
         if (sample.* > 4095) return error.InvalidSample;
+    }
+}
+
+fn packed12(bytes: []const u8, pixels: []u16) void {
+    for (0..pixels.len / 2) |i| {
+        const pair = bytes[3 * i ..][0..3];
+        pixels[2 * i] = tiff.short(pair, .big) >> 4;
+        pixels[2 * i + 1] = tiff.short(pair[1..], .big) & 4095;
     }
 }
 
@@ -86,7 +104,8 @@ fn cropRect(maker: Ifd, w: usize, h: usize) ![4]usize {
         }
     }
     const x, const y, const cw, const ch = crop;
-    if (cw == 0 or ch == 0 or (cw | ch) & 1 != 0 or x + cw > w or y + ch > h) return error.InvalidCrop;
+    if (cw == 0 or ch == 0 or (cw | ch) & 1 != 0) return error.UnsupportedPef;
+    if (x + cw > w or y + ch > h) return error.InvalidCrop;
     return crop;
 }
 
@@ -147,16 +166,20 @@ fn read(data: []const u8) !Input {
     if (root.find(50706) != null or try root.scalar(262) != 32803 or try root.scalar(277) != 1) return error.UnsupportedPef;
     const bits = try root.scalar(258);
     const compression = try root.scalar(259);
-    const plain = compression == 1 and bits == 12 and root.order == .big;
-    if (!plain and (bits != 14 or compression != 65535)) return error.UnsupportedPef;
-    const white: u16 = if (plain) 4095 else 16383;
+    const packing: std.meta.Tag(Layout) = switch (compression) {
+        1 => if (bits == 12 and root.order == .big) .words else return error.UnsupportedPef,
+        32773 => if (bits == 12 and root.order == .big) .packed12 else return error.UnsupportedPef,
+        65535 => if (bits == 12 or bits == 14) .prefix else return error.UnsupportedPef,
+        else => return error.UnsupportedPef,
+    };
+    const white: u16 = if (bits == 12) 4095 else 16383;
     const w: usize = try root.scalar(256);
     const h: usize = try root.scalar(257);
     if (w == 0 or h == 0 or w > 65535 or h > 65535 or w % 2 != 0 or w > @import("raw_support.zig").maximum_sites / h) return error.InvalidDimensions;
     const start = try root.scalar(273);
     const len: usize = try root.scalar(279);
     if (start < root.offset + 6 + 12 * root.rows.len or len < w * h / 8 or len > 4 * w * h) return error.InvalidStrip;
-    if (plain and len != 2 * w * h) return error.InvalidStrip;
+    if (packing == .words and len != 2 * w * h or packing == .packed12 and len != w * h / 2 * 3) return error.InvalidStrip;
     const stream = try tiff.region(data, start, len);
     const primary_only = try otherFrames(root, w, h, start + len);
     root.data = data[0..start];
@@ -177,14 +200,13 @@ fn read(data: []const u8) !Input {
     var black: [4]u16 = undefined;
     for (&black, 0..) |*v, i| {
         v.* = tiff.short(levels[2 * i ..], order);
-        if (v.* >= white) return error.InvalidLevels;
+        if (v.* >= white) return error.UnsupportedPef;
     }
     const wb = try maker.read(0x201, 3, 4);
     const r: f64 = @floatFromInt(tiff.short(wb, order));
     const g: f64 = @floatFromInt(tiff.short(wb[2..], order));
     const b: f64 = @floatFromInt(tiff.short(wb[6..], order));
-    if (r == 0 or g == 0 or b == 0 or g / r > 8 or g / b > 8 or g / r < 0.001 or g / b < 0.001) return error.InvalidNeutral;
-    if (!plain and maker.find(0x220) == null) return error.UnsupportedPef;
+    if (r == 0 or g == 0 or b == 0 or g / r > 8 or g / b > 8 or g / r < 0.001 or g / b < 0.001) return error.UnsupportedPef;
     return .{
         .width = w,
         .height = h,
@@ -197,7 +219,11 @@ fn read(data: []const u8) !Input {
         .iso = if (exif.find(34855) != null) try exif.scalar(34855) else 0,
         .stream = stream,
         .primary_only = primary_only,
-        .table = if (plain) null else try codes(try maker.values(0x220, 7), order, @intCast(bits)),
+        .layout = switch (packing) {
+            .words => .words,
+            .packed12 => .packed12,
+            .prefix => .{ .prefix = try codes(try maker.values(0x220, 7), order, @intCast(bits)) },
+        },
     };
 }
 
@@ -231,4 +257,6 @@ test "PEF keeps uncompressed 12-bit samples right-aligned and rejects a high bit
     try words(&.{ 0, 0xe6, 1, 0x1c }, &out);
     try std.testing.expectEqualSlices(u16, &.{ 230, 284 }, &out);
     try std.testing.expectError(error.InvalidSample, words(&.{ 0, 0xe6, 0x10, 0 }, &out));
+    packed12(&.{ 0x0e, 0x61, 0x1c }, &out);
+    try std.testing.expectEqualSlices(u16, &.{ 230, 284 }, &out);
 }

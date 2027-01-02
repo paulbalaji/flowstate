@@ -10,7 +10,7 @@
 // Ported from rawspeed src/librawspeed/decompressors/PanasonicV6Decompressor.cpp f04002f5e698dd81e994959dfb88806e345901b3
 // Copyright (C) 2019 LibRaw LLC (info@libraw.org)
 // Copyright (C) 2020 Roman Lebedev
-// LGPL-2.1-or-later. Consume each 14-bit page directly as a single integer.
+// LGPL-2.1-or-later. Consume 12- and 14-bit pages directly as single integers.
 // Ported from rawspeed src/librawspeed/decompressors/PanasonicV8Decompressor.cpp f04002f5e698dd81e994959dfb88806e345901b3
 // Copyright (C) 2022-2024 LibRaw LLC (info@libraw.org)
 // Copyright (C) 2024 Daniel Vogelbacher
@@ -34,7 +34,7 @@ pub fn recognises(data: []const u8) bool {
 pub fn parse(data: []const u8) !Input {
     if (!recognises(data)) return error.UnsupportedRw2;
     return read(data) catch |err| switch (err) {
-        error.UnsupportedRw2, error.MissingTag, error.UnsupportedType => error.UnsupportedRw2,
+        error.UnsupportedRw2, error.MissingTag, error.UnsupportedType, error.InvalidOrientation => error.UnsupportedRw2,
         else => error.DamagedFile,
     };
 }
@@ -49,13 +49,14 @@ pub const Input = struct {
     white: u16,
     neutral: [3]f64,
     iso: u32,
-    layout: union(enum) { packets: []const u8, pages: []const u8, tiles: Tiles },
+    layout: union(enum) { packets: []const u8, pages12: []const u8, pages: []const u8, tiles: Tiles },
 
     pub fn decode(self: *const Input, allocator: std.mem.Allocator, pixels: []u16) !void {
         if (pixels.len != self.width * self.height) return error.InvalidDimensions;
         switch (self.layout) {
             .packets => |stream| try unpack(stream, pixels),
-            .pages => |stream| unpackPages(stream, pixels),
+            .pages12 => |stream| unpackPages(12, stream, pixels),
+            .pages => |stream| unpackPages(14, stream, pixels),
             .tiles => |*tiles| try tiles.decode(allocator, self.width, pixels),
         }
     }
@@ -68,11 +69,12 @@ fn scalar(root: Ifd, tag: u16) !u16 {
     return tiff.short(field[8..], .little);
 }
 
-fn bounds(root: Ifd, first: u16, width: usize, height: usize) ![4]usize {
+fn bounds(root: Ifd, first: u16, width: usize, height: usize, fallback: ?[4]usize) ![4]usize {
     const y = try scalar(root, first);
     const x = try scalar(root, first + 1);
     const bottom = try scalar(root, first + 2);
     const right = try scalar(root, first + 3);
+    if (fallback) |active| if ((x | y | right | bottom) == 0) return active;
     if (bottom <= y or right <= x or right > width or bottom > height) return error.InvalidCrop;
     return .{ x, y, right - x, bottom - y };
 }
@@ -84,8 +86,8 @@ fn read(data: []const u8) !Input {
     const h: usize = try scalar(root, 3);
     if (w == 0 or h == 0) return error.InvalidDimensions;
     if (w * h > @import("raw_support.zig").maximum_sites) return error.UnsupportedRw2;
-    const active = try bounds(root, 4, w, h);
-    const crop = if (root.find(47) != null) try bounds(root, 47, w, h) else active;
+    const active = try bounds(root, 4, w, h, null);
+    const crop = if (root.find(47) != null) try bounds(root, 47, w, h, active) else active;
     if (crop[0] < active[0] or crop[1] < active[1] or crop[0] + crop[2] > active[0] + active[2] or crop[1] + crop[3] > active[1] + active[3]) return error.InvalidCrop;
     if (crop[2] % 2 != 0 or crop[3] % 2 != 0) return error.UnsupportedRw2;
     const version = try scalar(root, 45);
@@ -100,21 +102,21 @@ fn read(data: []const u8) !Input {
         else => return error.UnsupportedRw2,
     };
     const limit = try scalar(root, 14);
-    if (limit == 0) return error.InvalidLevels;
+    if (limit == 0) return error.UnsupportedRw2;
     if (limit != try scalar(root, 15) or limit != try scalar(root, 16)) return error.UnsupportedRw2;
     // V6 and V8 linearity limits reserve the upper 1/256 of the 12- and 14-bit ranges.
-    const white = if ((version == 6 or version == 8) and limit == 16383) limit - 64 else if (version == 8 and limit == 4095) limit - 16 else limit;
+    const white = if ((version == 6 or version == 8) and limit == 16383) limit - 64 else if ((version == 6 or version == 8) and limit == 4095) limit - 16 else limit;
     var black: [4]u16 = undefined;
     for (&black, cfa) |*level, c| {
         const value: u32 = try scalar(root, 28 + @as(u16, c));
         const corrected = if (version == 4) value + 15 else value;
-        if (corrected >= white) return error.InvalidLevels;
+        if (corrected >= white) return error.UnsupportedRw2;
         level.* = @intCast(corrected);
     }
     const r: f64 = @floatFromInt(try scalar(root, 36));
     const g: f64 = @floatFromInt(try scalar(root, 37));
     const b: f64 = @floatFromInt(try scalar(root, 38));
-    if (r == 0 or g == 0 or b == 0 or g / r > 8 or g / b > 8 or g / r < 0.001 or g / b < 0.001) return error.InvalidNeutral;
+    if (r == 0 or g == 0 or b == 0 or g / r > 8 or g / b > 8 or g / r < 0.001 or g / b < 0.001) return error.UnsupportedRw2;
     const iso = if (root.find(23) != null) try root.scalar(23) else 0;
     var input = Input{
         .width = w,
@@ -140,11 +142,13 @@ fn read(data: []const u8) !Input {
             input.layout = .{ .packets = data[offset..] };
         },
         6 => {
-            if (bits != 14 or try scalar(root, 11) != 34316) return error.UnsupportedRw2;
-            if (w % 11 != 0 or limit > 16383) return error.InvalidDimensions;
-            const size = w / 11 * 16 * h;
-            if (try root.scalar(279) != size or data.len - offset != size) return error.InvalidStrip;
-            input.layout = .{ .pages = data[offset..] };
+            if (bits != 12 and bits != 14) return error.UnsupportedRw2;
+            if (root.find(11) != null and try scalar(root, 11) != 34316) return error.UnsupportedRw2;
+            const per_page: usize = if (bits == 12) 14 else 11;
+            if (w % per_page != 0 or limit > (if (bits == 12) @as(u16, 4095) else 16383)) return error.InvalidDimensions;
+            const size = w / per_page * 16 * h;
+            if ((root.find(279) != null and try root.scalar(279) != size) or data.len - offset != size) return error.InvalidStrip;
+            input.layout = if (bits == 12) .{ .pages12 = data[offset..] } else .{ .pages = data[offset..] };
         },
         8 => {
             if (bits != 12 and bits != 14 and bits != 16) return error.UnsupportedRw2;
@@ -192,21 +196,22 @@ fn unpack(stream: []const u8, pixels: []u16) !void {
     }
 }
 
-fn unpackPages(stream: []const u8, pixels: []u16) void {
-    for (0..pixels.len / 11) |i| {
+fn unpackPages(comptime depth: u7, stream: []const u8, pixels: []u16) void {
+    const per_page = if (depth == 12) 14 else 11;
+    for (0..pixels.len / per_page) |i| {
         var page = std.mem.readInt(u128, stream[i * 16 ..][0..16], .little);
         var prev = [2]u16{ 0, 0 };
         var started = [2]bool{ false, false };
         var shift: u4 = 0;
-        for (pixels[i * 11 ..][0..11], 0..) |*site, x| {
+        for (pixels[i * per_page ..][0..per_page], 0..) |*site, x| {
             if (x % 3 == 2) {
                 const code = take(&page, 2);
                 shift = if (code == 3) 4 else @intCast(code);
             }
             const parity = x % 2;
-            var value = if (x < 2) take(&page, 14) else take(&page, 10);
+            var value = if (x < 2) take(&page, depth) else take(&page, if (depth == 12) 8 else 10);
             if (started[parity]) {
-                const base = @as(u16, 512) << shift;
+                const base = @as(u16, if (depth == 12) 128 else 512) << shift;
                 value = (value << shift) + (if (shift == 4) 0 else prev[parity] -| base);
             } else started[parity] = value != 0;
             prev[parity] = value;
@@ -294,6 +299,7 @@ const Tiles = struct {
         const buf = try allocator.alloc(u8, longest);
         defer allocator.free(buf);
         for (self.entries[0..self.count]) |tile| {
+            if (tile.bits > tile.bytes.len * 8) return error.InvalidStrip;
             const stream = buf[0..tile.bytes.len];
             for (stream, tile.bytes) |*d, v| d.* = @bitReverse(v);
             var scan = jpeg.Scan{ .rest = stream };
@@ -311,14 +317,10 @@ const Tiles = struct {
                     if (col == 0) first = prev;
                 }
             }
-            // The bit count can include four further encoded rows. Check
-            // their variable-length symbols too, without writing any sites.
+            // The bit count can include additional encoded rows. Their length
+            // varies, so only require the complete image to fit in the tile.
             const used = (stream.len - scan.rest.len) * 8 - scan.available;
-            if (used > tile.bits) return error.InvalidStrip;
-            if (tile.bits - used > 7) {
-                for (0..4 * tile.w) |_| _ = try scan.difference(false, 12, 16, &self.lut);
-                if ((stream.len - scan.rest.len) * 8 - scan.available != tile.bits) return error.InvalidStrip;
-            }
+            if (used > tile.bits or tile.bits - used > 4 * tile.w * 28 + 7) return error.InvalidStrip;
         }
     }
 };
@@ -342,7 +344,17 @@ test "RW2 V4 keeps the last full split block and checks the crop before Add" {
     var samples: [28]u16 = undefined;
     try input.decode(std.testing.allocator, &samples);
     for (samples, 0..) |value, i| try std.testing.expectEqual(@as(u16, if (i % 2 == 0) 0x512 else 0x680), value);
+    // Some V4 files carry an empty optional crop alongside their active area.
+    bytes[24] += 4;
+    for (0..4) |i| tiff.field(&bytes, pointer + (i + 1) * 12, .little, @intCast(47 + i), 3, 1, 0);
+    try std.testing.expectEqual(input.crop, (try parse(&bytes)).crop);
     try std.testing.expectError(error.DamagedFile, parse(bytes[0 .. bytes.len - 1]));
+    bytes[pointer + 4 * 12 + 8] = 16;
+    try std.testing.expectError(error.DamagedFile, parse(&bytes));
+    bytes[pointer + 4 * 12 + 8] = 0;
+    var uncalibrated = bytes;
+    @memset(uncalibrated[26 + 15 * 12 + 8 ..][0..2], 0);
+    try std.testing.expectError(error.UnsupportedRw2, parse(&uncalibrated));
     // The gains may be missing or recorded in another TIFF type.
     for ([_][2]u16{ .{ 35, 3 }, .{ 36, 4 } }) |field| {
         var other = bytes;
@@ -354,6 +366,27 @@ test "RW2 V4 keeps the last full split block and checks the crop before Add" {
         @memset(bad[i..][0..4], 0);
         try std.testing.expectError(error.DamagedFile, parse(&bad));
     }
+}
+
+test "RW2 V6 reads twelve-bit pages without a legacy packet tag" {
+    const fields = [_][2]u16{
+        .{ 2, 14 },   .{ 3, 2 },     .{ 4, 0 },     .{ 5, 0 },     .{ 6, 2 },    .{ 7, 14 },   .{ 9, 1 },
+        .{ 10, 12 },  .{ 14, 4095 }, .{ 15, 4095 }, .{ 16, 4095 }, .{ 28, 128 }, .{ 29, 128 }, .{ 30, 128 },
+        .{ 36, 512 }, .{ 37, 256 },  .{ 38, 384 },  .{ 45, 6 },    .{ 274, 1 },
+    };
+    var bytes: [544]u8 = @splat(0);
+    @memcpy(bytes[0..8], "IIU\x00\x18\x00\x00\x00");
+    bytes[24] = fields.len + 1;
+    for (fields, 0..) |item, i| tiff.field(&bytes, 26 + i * 12, .little, item[0], 3, 1, item[1]);
+    tiff.field(&bytes, 26 + fields.len * 12, .little, 280, 4, 1, 512);
+    const page = (@as(u128, 256) << 116) | (@as(u128, 512) << 104);
+    for (0..2) |i| std.mem.writeInt(u128, bytes[512 + 16 * i ..][0..16], page, .little);
+    const input = try parse(&bytes);
+    try std.testing.expectEqual(@as(u16, 4079), input.white);
+    var pixels: [28]u16 = undefined;
+    try input.decode(std.testing.allocator, &pixels);
+    try std.testing.expectEqualSlices(u16, &.{ 241, 497, 113, 369 }, pixels[0..4]);
+    try std.testing.expectError(error.DamagedFile, parse(bytes[0 .. bytes.len - 1]));
 }
 
 test "RW2 V8 predicts a square down columns and restarts from the first pair" {
@@ -368,8 +401,13 @@ test "RW2 V8 predicts a square down columns and restarts from the first pair" {
     var samples: [16]u16 = undefined;
     try tiles.decode(std.testing.allocator, 4, &samples);
     try std.testing.expectEqual([16]u16{ 11, 31, 12, 32, 21, 41, 22, 42, 12, 32, 13, 33, 22, 42, 23, 43 }, samples);
+    const with_tail = [_]u8{ 0xaa, 0xaa, 0xaa, 0xaa, 0 };
+    tiles.entries[0].bytes = &with_tail;
     tiles.entries[0].bits = 37;
     try tiles.decode(std.testing.allocator, 4, &samples);
+    tiles.entries[0].bits = 40;
+    try tiles.decode(std.testing.allocator, 4, &samples);
+    tiles.entries[0].bytes = &stream;
     tiles.entries[0].bits = 32;
     tiles.initial[0] = 65535;
     try std.testing.expectError(error.InvalidSample, tiles.decode(std.testing.allocator, 4, &samples));
@@ -381,6 +419,8 @@ test "RW2 V8 predicts a square down columns and restarts from the first pair" {
     tiles.entries[0].bits = 64;
     try tiles.decode(std.testing.allocator, 4, &samples);
     tiles.entries[0].bits = 72;
+    try tiles.decode(std.testing.allocator, 4, &samples);
+    tiles.entries[0].bits = 73;
     try std.testing.expectError(error.InvalidStrip, tiles.decode(std.testing.allocator, 4, &samples));
 }
 
@@ -388,7 +428,7 @@ test "RW2 V6 restarts on each page and subtracts the pedestal once" {
     var page: [32]u8 = @splat(0);
     std.mem.writeInt(u128, page[0..16], (@as(u128, 700) << 114) | (@as(u128, 42) << 100) | (@as(u128, 520) << 88), .little);
     var samples: [22]u16 = undefined;
-    unpackPages(&page, &samples);
+    unpackPages(14, &page, &samples);
     try std.testing.expectEqualSlices(u16, &.{ 685, 27, 693, 0, 181 }, samples[0..5]);
     try std.testing.expect(std.mem.allEqual(u16, samples[11..], 0));
 }
@@ -397,7 +437,7 @@ test "RW2 V6 retains a prediction above white for the next delta" {
     var page: [16]u8 = undefined;
     std.mem.writeInt(u128, &page, (@as(u128, 16383) << 114) | (@as(u128, 1023) << 88), .little);
     var samples: [11]u16 = undefined;
-    unpackPages(&page, &samples);
+    unpackPages(14, &page, &samples);
     try std.testing.expectEqual(16879, samples[2]);
     try std.testing.expectEqual(16367, samples[4]);
 }

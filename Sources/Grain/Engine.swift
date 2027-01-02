@@ -133,17 +133,12 @@ package final class EngineFrame: @unchecked Sendable {
     private static func check(_ status: Int32, _ raw: Data) throws {
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
         if status != 0 { try Self.checkDamage(raw, status: status) }
-        if let reason = sg_raw_problem(status) { throw UnsupportedByEngine(String(cString: reason)) }
-        if status == 1 { throw UnsupportedByEngine() }
-        if status == 15 { throw Failure("Extract a single photo from this RAW burst on the camera first.") }
-        if status == 16 { throw Failure("This reduced Canon RAW can’t be opened in Develop yet.") }
-        if status == 11 { throw Failure("Multiple exposures aren’t supported yet.") }
-        if status == 12 { throw Failure("High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.") }
-        if status == 13 { throw Failure("This photo needs a lens correction that flowstate doesn’t support yet.") }
-        if status == 5 { throw Failure("Could not develop this RAW.") }
         if status != 0 {
-            Logger().error("RAW preparation failed with status \(status)")
-            throw Failure("Could not open this RAW file. Check the original and its compression setting.")
+            let message = sg_raw_problem(status).map { String(cString: $0) } ?? "Could not open this RAW file."
+            if (2...16).contains(status) {
+                throw Failure(message)
+            }
+            throw UnsupportedByEngine(message)
         }
     }
 
@@ -159,7 +154,7 @@ package final class EngineFrame: @unchecked Sendable {
         }
         try Self.check(status, raw)
         guard let frame else {
-            throw Failure("Could not open this RAW file. Check the original and its compression setting.")
+            throw Failure("Could not open this RAW file.")
         }
         var settings = sg_raw_settings()
         guard sg_raw_as_shot(frame, nil, 0, &settings) == 0 else {
