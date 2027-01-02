@@ -32,13 +32,21 @@ enum ExportResultRun: String { case formats, conflicts, stops }
         return try result.get()
     }
     let engine = Imaging(previews: base)
-    func photo(_ name: String, _ bytes: Data) throws -> Photo {
+    func photo(_ name: String, _ bytes: Data, paired: Bool = false) throws -> Photo {
         let url = base.appending(path: name)
         try bytes.write(to: url)
-        return try finished("Cannot add \(name)") { try await engine.ingest(url) }
+        let photo = try finished("Cannot add \(name)") { try await engine.ingest(url) }
+        guard paired else { return photo }
+        guard var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] else {
+            throw Failure("Expected a photo record")
+        }
+        record["camera"] = "Test Camera"
+        record["capture"] = "2026:04:20 05:12:09"
+        return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
     }
     let only = try photo("only.jpg", plainPicture(768, 512, white: 0.4))
-    let jpeg = try photo("pair.jpg", plainPicture(768, 512, white: 0.6)), raw = try photo("pair.dng", greyDNG(6000))
+    let jpeg = try photo("pair.jpg", plainPicture(768, 512, white: 0.6), paired: true)
+    let raw = try photo("pair.dng", greyDNG(6000), paired: true)
     let solo = try photo("solo.dng", greyDNG(3000))
     var copy = solo.copyVersion()
     copy.edits.exposure = 1

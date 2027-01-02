@@ -4905,7 +4905,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     for folder in 0..<50 {
         let card = root.appending(path: "card-\(folder)")
         for name in ["single.jpg", "negative.DNG", "pair.jpg", "pair.DNG"] {
-            photos.append(try workspacePhoto(card.appending(path: name), bytes: Data([UInt8(photos.count)])))
+            photos.append(try workspacePhoto(card.appending(path: name), bytes: Data([UInt8(photos.count)]), camera: "Test Camera"))
         }
     }
     for format in [ExportFormat.jpeg, .tiff, .raw] {

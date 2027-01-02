@@ -3678,7 +3678,7 @@ final class Library {
             if dismissDraft { exportDraft = nil; sheet = nil }
             return
         }
-        run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))) { [self] in
+        run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: batch.photoCount)) { [self] in
             // Start delivery before the restored workspace can queue previews.
             if dismissDraft, sheet == .export {
                 exportDraft = nil
@@ -3704,11 +3704,12 @@ final class Library {
             }
         }
         status = "Exporting 0 of \(batch.count.formatted())"
-        unfinished = UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))
+        let total = batch.photoCount
+        unfinished = UnfinishedWork(left: batch.count, total: total)
         var results = [DeliveryReport]()
         // JPEG + RAW makes two files from one photo, and a RAW and JPEG that don't match are exported one by one. Each file can
         // end differently, so then all numbers count files. No photo stands in two of them.
-        let total = count(Set(batch.pictures.map(\.id))), countsPhotos = batch.options.format != .both && total.pairs == 0
+        let countsPhotos = batch.options.format != .both && total.pairs == 0
         func size(_ number: Int) -> String { countsPhotos ? PhotoCount(files: number, pairs: 0).label : PhotoCount.fileLabel(number) }
         func exported() -> String { size(results.reduce(0) { $0 + $1.written.count }) + " exported" }
         completed = { (exported() + ".", []) }

@@ -97,7 +97,7 @@ struct ExportWorkspace: View {
     private var request: Destination { Destination(folder: destination, options: preview.options, ids: photos.map(\.id)) }
 
     private var selection: ImportedPhotos.Listing {
-        (try? sample?.get().selection) ?? PhotoCount.listing(photos)
+        (try? sample?.get().selection) ?? .init(export: photos)
     }
 
     var body: some View {

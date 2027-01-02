@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The installed app includes the `flowstate` command for reading closed projects, trying edits, saving presets and exporting photos. The edit guide uses the same numbers as the Develop sliders. Copy a complete edit record with `--record`.
 - Before you start, Export shows roughly how large the files will be and how much space the drive has. If they might not fit, flowstate asks once.
 
+### Fixed
+
+- Export keeps same-named RAW and JPEG files separate when either file has no camera or capture time.
+
 ## [0.18.0] - 2027-01-02
 
 [See what changed in 0.18.0](https://flowstate.rocks/blog/0-18-0/)

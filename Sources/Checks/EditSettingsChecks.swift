@@ -119,7 +119,7 @@ extension Checks {
         let start = Shot(try await develop(chart, on: engine, edits: Edits()))
         func photo(_ name: String) -> Photo {
             Photo(url: folder.appending(path: name), digest: name, width: start.width, height: start.height,
-                  camera: "", lens: "", capture: "", settings: "", correctable: false)
+                  camera: "Test Camera", lens: "", capture: "2026:04:20 05:12:09", settings: "", correctable: false)
         }
         var raw = photo("A.DNG"), jpeg = photo("A.JPG")
         raw.edits = raw.initialEdits
