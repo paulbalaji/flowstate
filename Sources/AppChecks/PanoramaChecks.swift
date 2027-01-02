@@ -323,7 +323,8 @@ private let panoramaFixtures = Result {
     for saved in try manager.contentsOfDirectory(at: previews, includingPropertiesForKeys: nil) { try manager.removeItem(at: saved) }
     try shoot.pick(raws)
     menuStep("Picked photos without saved pictures")
-    try shoot.holding(raws.count) { gate, held in
+    // Let the merged-file check through, then hold a selected original.
+    try shoot.holding(1, of: raws[0]) { gate, held in
         try shoot.menu("Merge to Panorama…")
         try waitFor("While the originals are read the window says \(stage.spoken.texts)") { held() && stage.spoken.texts.contains("3 photos · Reading originals…") }
         guard !stage.spoken.contains("First look") else { throw Failure("A first look without saved pictures") }
@@ -402,7 +403,7 @@ private let panoramaFixtures = Result {
         try waitFor("Escape left the window open") { lib.sheet == nil }
     }
 
-    // Every read before the preview, then the same photos again at once.
+    // Visit each read in arrival order before the preview, then try again at once.
     try shoot.pick(raws)
     var reads = 0, more = true
     while more {
@@ -422,13 +423,15 @@ private let panoramaFixtures = Result {
     }
     // Fewer would mean that the hook missed some.
     guard reads >= 4 * raws.count else { throw Failure("A preview read its \(raws.count) photos only \(reads) times") }
-    // Every photo is looked for, then read.
+    // Each photo is first checked for availability, then read into the partial file.
+    let ordered = Panorama.shots(lib.photos).map(\.name)
     for read in 0..<2 * raws.count {
+        let phase = read / raws.count, name = ordered[read % raws.count]
         try shoot.preview(raws)
-        try shoot.holding(read) { gate, held in
+        try shoot.holding(phase, of: name) { gate, held in
             try stage.click("Merge")
             try waitFor("Read \(read + 1) of the merge did not start: \(lib.status)") { held() }
-            guard try shoot.extra().isEmpty == (read < raws.count) else { throw Failure("At read \(read + 1) the folder has \(try shoot.extra())") }
+            guard try shoot.extra().isEmpty == (phase == 0) else { throw Failure("At read \(read + 1) of \(name) the folder has \(try shoot.extra())") }
 
             // Another merge has to wait.
             if case .success = Result(catching: { try shoot.menu("Merge to Panorama…") }) { throw Failure("Two merges can run in one project") }

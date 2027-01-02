@@ -465,14 +465,23 @@ func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     // Stop and Quit while the file is there but not finished.
     let quitting = Quitting()
     quitting.projects = shoot.projects
+    let foreign = try shoot.photo("Swans.dng")
     func hold(_ then: () throws -> Void) throws {
         try shoot.double(pair)
         try shoot.settled()
-        // The first photo's look and read, then the second one's look.
-        try shoot.holding(3) { gate, held in
+        // Let the availability check through, then hold the second original's read.
+        try shoot.holding(1, of: pair[1]) { gate, held in
+            // A read from elsewhere in the workspace can arrive before Merge.
+            _ = try shoot.finished("The unrelated photo was not read") { try await EngineQueue.stamp(foreign) }
             try stage.click("Merge")
-            try waitFor("The merge did not start: \(lib.status)") { held() }
-            guard lib.status == "Merging 2 photos…", try !shoot.extra().isEmpty, lib.photos.count == count else { throw Failure("While merging: \(lib.status), \(try shoot.extra())") }
+            try waitFor("The merge did not reach the second photo: \(lib.status), \((try? shoot.extra()) ?? [])") {
+                try held() && shoot.extra().contains { name in
+                    guard name.hasSuffix(".partial") else { return false }
+                    let size = try shoot.folder.appending(path: name).resourceValues(forKeys: [.fileSizeKey]).fileSize
+                    return (size ?? 0) > 0
+                }
+            }
+            guard lib.status == "Merging 2 photos…", lib.photos.count == count else { throw Failure("While merging: \(lib.status), \(try shoot.extra())") }
             try then()
             gate.signal()
         }
