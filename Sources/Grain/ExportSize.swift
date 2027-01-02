@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 import Foundation
 import GrainZig
 import ImageIO
@@ -40,12 +41,66 @@ package struct DriveRoom: Equatable, Sendable {
 
     /// Nil for a missing drive, and for a network drive that doesn't say. A sleeping one answers once it's awake.
     @concurrent package static func read(_ folder: URL) async -> DriveRoom? {
-        try? await PhotoBudget.reading(folder) {
+        await read(folder) { folder in
             guard let free = CardImport.freeSpace(folder) else { return nil }
             let fresh = URL(fileURLWithPath: folder.path, isDirectory: true)
             let name = try? fresh.resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName
             return DriveRoom(free: free, name: name ?? folder.lastPathComponent)
         }
+    }
+
+    @concurrent package static func read(_ folder: URL, using reader: @escaping @Sendable (URL) -> DriveRoom?) async -> DriveRoom? {
+        await CapacityReads.shared.read(folder, using: reader)
+    }
+}
+
+/// A capacity query can stall independently of all reads needed to export.
+private actor CapacityReads {
+    static let shared = CapacityReads()
+    private var waiting = [String: [UUID: CheckedContinuation<DriveRoom?, Never>]]()
+
+    func read(_ folder: URL, using reader: @escaping @Sendable (URL) -> DriveRoom?) async -> DriveRoom? {
+        let drive = Self.mount(folder), id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { return continuation.resume(returning: nil) }
+                let start = waiting[drive] == nil
+                waiting[drive, default: [:]][id] = continuation
+                guard start else { return }
+                DispatchQueue.global(qos: .utility).async {
+                    let room = reader(folder)
+                    Task { await self.finished(drive, room) }
+                }
+            }
+        } onCancel: {
+            Task { await self.cancel(drive, id) }
+        }
+    }
+
+    private func cancel(_ drive: String, _ id: UUID) {
+        // Keep the place until the underlying system call ends, even with no listeners.
+        waiting[drive]?.removeValue(forKey: id)?.resume(returning: nil)
+    }
+
+    private func finished(_ drive: String, _ room: DriveRoom?) {
+        guard let listeners = waiting.removeValue(forKey: drive) else { return }
+        for listener in listeners.values { listener.resume(returning: room) }
+    }
+
+    /// Use the kernel's cached mount table. Looking up the folder itself could block.
+    private static func mount(_ folder: URL) -> String {
+        var mounts: UnsafeMutablePointer<statfs>?
+        let count = getmntinfo_r_np(&mounts, MNT_NOWAIT)
+        guard count > 0, let mounts else { return "/" }
+        defer { Darwin.free(mounts) }
+        let path = folder.standardizedFileURL.path
+        var closest = "/"
+        for index in 0..<Int(count) {
+            var name = mounts[index].f_mntonname
+            let mount = withUnsafeBytes(of: &name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            if mount.count > closest.count, path == mount || path.hasPrefix(mount + "/") { closest = mount }
+        }
+        return closest
     }
 }
 
