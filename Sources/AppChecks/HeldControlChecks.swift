@@ -55,7 +55,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
 }
 
 /// Without input there is nothing more to draw. A view that keeps changing itself keeps the Mac busy.
-@MainActor private func rest(_ view: SpokenView, _ name: String) throws {
+@MainActor private func rest(_ view: SpokenView, _ name: String, most: Int = .max) throws {
     let start = view.layouts()
     var last = -1, waits = 0
     while view.layouts() != last {
@@ -64,6 +64,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         guard waits < 40 else { throw Failure("\(name) never comes to rest: \(last - start) layouts without input") }
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
     }
+    guard last - start <= most else { throw Failure("\(name) comes to rest only after \(last - start) layouts") }
     if waits > 4 { print("  \(name) comes to rest after \(last - start) layouts") }
 }
 
@@ -190,10 +191,12 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     // MARK: Two photos that differ in everything
 
     try update()
+    // The first photo brightens for a moment, and a window off the screen lays out as fast as the Mac can meanwhile.
+    try rest(spoken, "The opened workspace")
     // Bars that fade away leave the panels the whole width, and a change counts while the app runs.
     func panelWidth(permanent: Bool) throws -> CGFloat {
         ScrollBars.set(permanent)
-        try rest(spoken, "The workspace with other scroll bars")
+        try rest(spoken, "The workspace with other scroll bars", most: 60)
         return lib.keyboard.rows.allObjects.first { $0.window != nil }?.bounds.width ?? 0
     }
     if !lib.develop { lib.send(.develop) }
