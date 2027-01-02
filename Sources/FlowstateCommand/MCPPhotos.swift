@@ -60,6 +60,7 @@ import Grain
     private let savePresets: Bool
     private lazy var session = ExportPreviewSession(imaging: PictureCommand.engine(), location: names)
     private var files: [Int: (entry: MCPFolder.Entry, row: [String: Any]?)]?
+    private var listedAt = 0.0
     private var lastNumber = 0
 
     init(photos: URL, export: URL, names: Bool, savePresets: Bool) throws {
@@ -166,7 +167,7 @@ import Grain
 
     private func original(_ value: Any?) throws -> (Int, MCPFolder.Entry) {
         let id = try Self.integer(value, label: "photo", in: 1...Int.max)
-        if let file = files?[id] { return (id, file.entry) }
+        if let file = files?[id], settled(file.entry.stamp) { return (id, file.entry) }
         if id <= lastNumber { throw Self.changed(id) }
         throw Failure("Photo \(id) is unavailable. Use a number from photos.")
     }
@@ -224,8 +225,10 @@ import Grain
     }
 
     private func refresh() throws {
+        let started = Date.now.timeIntervalSince1970
         let found = try photos.list()
         try Task.checkCancellation()
+        listedAt = started
         // Match the on-disk name byte for byte. Keep rows with their number.
         let previous = Dictionary(uniqueKeysWithValues: (files ?? [:]).map { (Data($0.value.entry.name.utf8), $0.key) })
         files = Dictionary(uniqueKeysWithValues: found.map { entry in
@@ -243,6 +246,10 @@ import Grain
         for id in ids.prefix(Self.pageSize) {
             try Task.checkCancellation()
             guard let file = files?[id] else { continue }
+            guard settled(file.entry.stamp) else {
+                page.append(["photo": id, "error": Self.changed(id).localizedDescription])
+                continue
+            }
             if let row = file.row { page.append(row); continue }
             do {
                 let row = try await withPhoto(id, file.entry) { url in
@@ -265,6 +272,11 @@ import Grain
         let photo = try await session.inspect(url)
         let white = try await values.needsAsShot ? session.asShot(photo) : nil
         return try values.applying(to: photo, asShot: white)
+    }
+
+    private func settled(_ stamp: FileStamp) -> Bool {
+        guard let written = stamp.wholeSecondWrite else { return true }
+        return listedAt - Double(written) >= 2
     }
 
     private static func changed(_ id: Int) -> Failure { Failure("Photo \(id) changed. List the photos again.") }

@@ -18,6 +18,7 @@ package struct FileStamp: Hashable, Codable {
 
     // A same-size rewrite can share both timestamps on a coarse clock.
     var coarseTimes: Bool { nanos % 1_000_000 == 0 && changeNanos % 1_000_000 == 0 }
+    package var wholeSecondWrite: Int? { nanos == 0 && changeNanos == 0 ? max(seconds, changeSeconds) : nil }
 
     // A card may expose a precise write time until it rereads the directory
     // entry. Only the same file with the same bytes can adopt the new times.
