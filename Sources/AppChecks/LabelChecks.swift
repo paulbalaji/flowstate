@@ -177,7 +177,7 @@ import SwiftUI
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     let stem = String(repeating: "A long filename ", count: 6) + "01"
     let pair = try ["dng", "jpg"].map { ext in
-        var photo = try workspacePhoto(folder.appending(path: stem + "." + ext), bytes: Data([1]))
+        var photo = try workspacePhoto(folder.appending(path: stem + "." + ext), bytes: Data([1]), camera: "Test Camera")
         photo.edits.exposure = 1
         return photo
     }

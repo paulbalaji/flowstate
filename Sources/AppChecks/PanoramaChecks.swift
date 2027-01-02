@@ -32,7 +32,7 @@ func turningRAW(yaw: Double, pitch: Double = 0, scene: UInt64 = 1) throws -> Dat
 
 /// The same RAW with what a camera writes about a shot. The directory moves behind the pixels.
 /// A `shared` time belongs to two entries, so nobody can change just one of them.
-private func shot(_ raw: Data, shutter: UInt32, time: String, shared: Bool = false) -> Data {
+func shot(_ raw: Data, shutter: UInt32, time: String, shared: Bool = false) -> Data {
     func bytes<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
     func number(_ at: Int, _ size: Int) -> Int { raw[at..<at + size].reversed().reduce(0) { $0 << 8 | Int($1) } }
     func entry(_ tag: UInt16, _ type: UInt16, _ count: Int, _ value: Data) -> Data {
