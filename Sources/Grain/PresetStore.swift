@@ -72,6 +72,30 @@ package struct PresetStore: Sendable {
 
     private static let read = Result { try JSONEncoder().encode(Request()) }
 
+    private static func encode(name: String, folder: String, edits: Edits?, raw: Bool,
+                               groups: Set<EditGroup>, cropSize: CGSize?, previous: Data = Data()) throws -> Data {
+        let size = groups.contains(.crop) ? cropSize.map { [Double($0.width), Double($0.height)] } : nil
+        var request = Request(name: name, folder: folder, raw: raw, source: edits, selected: groups.map(\.rawValue), size: size)
+        if groups.contains(.masks) { request.brushes = try edits?.masks?.book?.packed() }
+        return try convert(JSONEncoder().encode(request), previous)
+    }
+
+    package static func newData(name: String, folder: String, edits: Edits, raw: Bool,
+                                groups: Set<EditGroup>, cropSize: CGSize?) throws -> Data {
+        guard !name.isEmpty, !folder.isEmpty else { throw Error.damaged }
+        return try encode(name: name, folder: folder, edits: edits, raw: raw,
+                          groups: groups.subtracting([.heal]), cropSize: cropSize)
+    }
+
+    package static func writeNew(_ file: URL, name: String, folder: String, photo: Photo, groups: Set<EditGroup>? = nil) throws -> Preset {
+        guard file.pathExtension == "fspreset", !name.isEmpty, !folder.isEmpty else { throw Error.damaged }
+        let bytes = try newData(name: name, folder: folder, edits: photo.edits, raw: photo.isRaw,
+                                groups: groups ?? Set(EditGroup.allCases), cropSize: photo.uprightSize)
+        let preset = try PresetStore(root: file.deletingLastPathComponent()).decode(file, bytes)
+        try Imaging.publish(bytes, to: file)
+        return preset
+    }
+
     private func decode(_ file: URL, _ bytes: Data) throws -> Preset {
         let json = try Self.convert(Self.read.get(), bytes)
         let value: Contents
@@ -88,7 +112,7 @@ package struct PresetStore: Sendable {
         return Preset(url: file.standardizedFileURL, name: value.name, folder: value.folder, saved: saved, skipped: value.skipped)
     }
 
-    private func read(_ file: URL) throws -> Preset {
+    package func read(_ file: URL) throws -> Preset {
         let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard info.isRegularFile == true, let size = info.fileSize, size <= 120 * 1024 * 1024 else { throw Error.damaged }
         return try decode(file, Data(contentsOf: file))
@@ -148,10 +172,8 @@ package struct PresetStore: Sendable {
             } else if replacing != nil { throw Error.changed }
             let prior = original ?? replacing
             let url = prior?.id ?? root.appending(path: UUID().uuidString + ".fspreset")
-            let size: [Double]? = groups.contains(.crop) ? cropSize.map { [Double($0.width), Double($0.height)] } : nil
-            var request = Request(name: name, folder: folder, raw: raw, source: edits, selected: groups.map(\.rawValue), size: size)
-            if groups.contains(.masks) { request.brushes = try edits?.masks?.book?.packed() }
-            let bytes = try Self.convert(JSONEncoder().encode(request), prior?.saved?.bytes ?? Data())
+            let bytes = try Self.encode(name: name, folder: folder, edits: edits, raw: raw, groups: groups,
+                                        cropSize: cropSize, previous: prior?.saved?.bytes ?? Data())
             let result = try decode(url, bytes)
             if let prior { try replace(prior, with: result, removing: original == nil ? nil : replacing) }
             else { try bytes.write(to: url, options: .withoutOverwriting) }

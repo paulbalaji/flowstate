@@ -105,6 +105,11 @@ pub fn build(b: *std.Build) void {
     tools.has_side_effects = true;
     tools.step.dependOn(&app_checks.step);
     b.step("tools", "Build the app, its checks, the private renderer and the capture tool").dependOn(&tools.step);
+    const cli = b.addSystemCommand(&.{ "Scripts/host.sh", "cli" });
+    cli.addFileArg(engine.getEmittedBin());
+    cli.addFileArg(preview);
+    cli.has_side_effects = true;
+    b.step("cli", "Build the standalone flowstate command").dependOn(&cli.step);
     inline for (.{
         .{ "test-host", "Run rendering parity and integration checks" },
         .{ "bench", "Benchmark Swift and Zig kernels" },

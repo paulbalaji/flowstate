@@ -49,7 +49,7 @@ if [[ $action == library && -n ${CI:-} ]]; then
     # Files are optimised in six groups, on every core. A whole module takes more than twice as long, on one core for most of
     # it, and a compiler for each file reads SwiftUI every time. What people download is one module, which release.sh checks.
     targets="GrainZig Grain Checks KernelBench"
-    [[ $3 == Grain ]] || targets="GrainZig Grain Flowstate AppChecks RenderPairs Screenshots"
+    [[ $3 == Grain ]] || targets="GrainZig Grain FlowstateCommand Flowstate AppChecks RenderPairs Screenshots FlowstateCLI"
     FLOWSTATE_TARGETS=$targets timed "$targets" "${build[@]}" --use-integrated-swift-driver -Xlinker -undefined -Xlinker dynamic_lookup \
         -Xswiftc -no-whole-module-optimization -Xswiftc -enable-batch-mode -Xswiftc -driver-batch-count -Xswiftc 6 && exit
     # SwiftPM stops at the first target that does not compile. One run of CI shows the errors of all of them.
@@ -86,6 +86,12 @@ tool() {
     "$bin/$name" "$@"
 }
 
+cli() {
+    compile FlowstateCLI
+    mkdir -p .build/bin
+    cp "$bin/FlowstateCLI" .build/bin/flowstate
+}
+
 case "$action" in
     test-host)
         # CI runs the halves of Checks on two Macs. The first has the kernels, too.
@@ -110,6 +116,7 @@ case "$action" in
     tools)
         compile RenderPairs
         compile Screenshots
+        cli
         cp "$bin/RenderPairs" "$bin/Screenshots" .build/
         if [[ ${GITHUB_REF_TYPE:-} == tag || ( -n ${CI:-} && -s $(dirname "$preview")/preview.metallib ) ]]; then
             # Take the library beside the exact object linked into the app.
@@ -123,6 +130,7 @@ case "$action" in
         "$bin/Screenshots" "$@"
         exit ;;
     render) tool RenderPairs "$@"; exit ;;
+    cli) cli; exit ;;
     bench) tool KernelBench "$@"; exit ;;
     workflow) tool WorkflowBench "$@"; exit ;;
     timing) tool WindowBench "$@"; exit ;;

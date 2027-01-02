@@ -32,7 +32,7 @@ COLOR = (XML.replace("Synthetic", "Adobe Standard").replace("Fixture", "Adobe Co
          .replace(' crs:Clarity2012="+3"', ''))
 
 
-@unittest.skipUnless(os.environ.get("RENDER_PAIRS"), "requires a local RenderPairs build")
+@unittest.skipUnless(os.environ.get("RENDER_PAIRS") and os.environ.get("FLOWSTATE_CLI"), "requires Scripts/zig.sh tools")
 class ReferenceRenderTests(unittest.TestCase):
     def test_q3_export_never_falls_back_or_replaces_an_existing_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -106,9 +106,8 @@ class ReferenceRenderTests(unittest.TestCase):
             pair = dict(raw=str(control), settings="", neutral=True, tiff=True)
             pairs = [pair, dict(pair, matched="Adobe Color"), dict(pair, matched="Unknown"),
                      dict(pair, raw=str(source)), dict(pair, raw=str(estimated)), dict(pair, raw=str(cut))]
-            (root / "inputs.json").write_text(json.dumps(pairs))
-            subprocess.run([os.environ["RENDER_PAIRS"], root], check=True, capture_output=True, timeout=60)
-            results = [json.loads((root / f"{i}.json").read_text()) for i in range(len(pairs))]
+            results = json.loads(subprocess.check_output([os.environ["FLOWSTATE_CLI"], "render", "--pairs", root],
+                                                         input=json.dumps(pairs), text=True, timeout=60))
             self.assertEqual([r["written"] for r in results], [True, False, False, True, True, False])
             self.assertNotIn("estimatedColour", results[0])
             self.assertIs(results[3]["estimatedColour"], False)
@@ -131,10 +130,9 @@ class ReferenceRenderTests(unittest.TestCase):
             pair = dict(raw=str(source), settings="", neutral=True, tiff=True)
             tagged = dict(pair, proPhotoReference=str(reference))
             pairs = [pair, tagged, dict(pair, proPhotoReference=str(untagged)), dict(tagged, tiff=False)]
-            (root / "inputs.json").write_text(json.dumps(pairs))
-            subprocess.run([os.environ["RENDER_PAIRS"], root], check=True, timeout=90)
-            results = [json.loads((root / f"{i}.json").read_text())["written"] for i in range(len(pairs))]
-            self.assertEqual(results, [True, True, False, False])
+            results = json.loads(subprocess.check_output([os.environ["FLOWSTATE_CLI"], "render", "--pairs", root],
+                                                         input=json.dumps(pairs), text=True, timeout=90))
+            self.assertEqual([result["written"] for result in results], [True, True, False, False])
             srgb = tone_metrics.read_tiff(root / "0/frame-0001.tif")
             wide = prophoto.read_tiff(root / "1/frame-0001.tif")
             self.assertEqual(wide.shape, rgb.shape)

@@ -1,4 +1,4 @@
-//! How far two colours are apart to the eye. For tests.
+//! How far two colours are apart to the eye.
 const std = @import("std");
 const Lab = [3]f64;
 
@@ -9,11 +9,19 @@ pub fn lab(rgb: [3]f64) Lab {
         .{ 0.2126729, 0.7151522, 0.0721750 },
         .{ 0.0193339, 0.1191920, 0.9503041 },
     };
-    var f: [3]f64 = undefined;
-    for (&f, m) |*out, row| {
+    var xyz: [3]f64 = undefined;
+    for (&xyz, m) |*out, row| {
         var v: f64 = 0;
         for (row, rgb) |k, x| v += k * std.math.clamp(x, 0, 1);
-        v /= row[0] + row[1] + row[2];
+        out.* = v / (row[0] + row[1] + row[2]);
+    }
+    return fromXYZ(xyz);
+}
+
+/// XYZ already divided by the matching reference white.
+pub fn fromXYZ(xyz: [3]f64) Lab {
+    var f: [3]f64 = undefined;
+    for (&f, xyz) |*out, v| {
         out.* = if (v > 216.0 / 24389.0) std.math.cbrt(v) else (24389.0 / 27.0 * v + 16) / 116;
     }
     return .{ 116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2]) };

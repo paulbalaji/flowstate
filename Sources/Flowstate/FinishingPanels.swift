@@ -8,43 +8,41 @@ struct DetailPanel: View {
     @AppStorage("inspector.sharpening") private var sharpening = false
     @AppStorage("inspector.noise") private var noise = false
 
-    func amount(_ title: String, _ key: WritableKeyPath<FinishingEdits, Double>,
-                maximum: Double = 100, colors: [Color] = []) -> DevelopSlider {
-        DevelopSlider(title, value: $value[dynamicMember: key], range: 0...maximum,
-                      neutral: key == \.chroma ? photo.initialEdits.finishing?.chroma ?? 0 : 0, colors: colors)
+    func amount(_ control: EditControl, _ key: WritableKeyPath<FinishingEdits, Double>, colors: [Color] = []) -> DevelopSlider {
+        DevelopSlider(control, value: $value[dynamicMember: key], neutral: control.slider(for: photo).start, colors: colors)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             group("Sharpening", open: $sharpening) {
-                amount("Amount", \.sharpen, maximum: 150,
+                amount(.sharpen, \.sharpen,
                        colors: [Color(white: 0.45), Color(white: 0.5), Color(red: 0.70, green: 0.34, blue: 0.32)])
             } more: {
-                DevelopSlider("Radius", value: $value.radius, range: 0.5...3, neutral: 1, digits: 1, unit: "pixels")
+                DevelopSlider(.radius, value: $value.radius)
                     .available(when: value.sharpen > 0)
-                DevelopSlider("Detail", value: $value.detail, range: 0...100, neutral: 25)
+                DevelopSlider(.sharpenDetail, value: $value.detail)
                     .available(when: value.sharpen > 0)
-                DevelopSlider("Edge mask", value: $value.masking, range: 0...100)
+                DevelopSlider(.edgeMask, value: $value.masking)
                     .available(when: value.sharpen > 0)
             }.adjustmentGroup("Sharpening")
             group("Noise Reduction", open: $noise) {
-                amount("Amount", \.luminance)
+                amount(.luminanceNoise, \.luminance)
             } more: {
                 if filtered {
-                    DevelopSlider("Detail", value: $value.lumaDetail, range: 0...100, neutral: 50)
+                    DevelopSlider(.lumaDetail, value: $value.lumaDetail)
                         .available(when: value.luminance > 0)
-                    DevelopSlider("Contrast", value: $value.lumaContrast, range: 0...100)
+                    DevelopSlider(.lumaContrast, value: $value.lumaContrast)
                         .available(when: value.luminance > 0)
                 }
             }.adjustmentGroup("Luminance Noise Reduction")
             // On a RAW, zero is itself an edit. Keep the slider available to undo it.
             if noise || photo.isRaw || (lib.active?.edits.finishing?.chroma ?? 0) != 0 {
                 VStack(spacing: 0) {
-                    amount("Colour", \.chroma)
+                    amount(.colourNoise, \.chroma)
                     if noise {
-                        DevelopSlider("Detail", value: $value.chromaDetail, range: 0...100, neutral: 50)
+                        DevelopSlider(.chromaDetail, value: $value.chromaDetail)
                             .available(when: value.chroma > 0)
-                        DevelopSlider("Smoothness", value: $value.smoothness, range: 0...100, neutral: 50)
+                        DevelopSlider(.chromaSmoothness, value: $value.smoothness)
                             .available(when: value.chroma > 0)
                     }
                 }.padding(.top, noise ? 6 : 0).adjustmentGroup("Colour Noise Reduction")
@@ -97,11 +95,11 @@ struct LensPanel: View {
             TabRow(items: [false, true], selection: $manual) { $0 ? "Manual" : "Profile" }
             if manual {
                 PanelTitle("Distortion")
-                DevelopSlider("Amount", value: $value.distortion).adjustmentGroup("Lens Distortion")
+                DevelopSlider(.distortion, value: $value.distortion).adjustmentGroup("Lens Distortion")
                 PanelRule(soft: true).padding(.top, 5)
                 PanelTitle("Vignetting")
-                DevelopSlider("Amount", value: $value.lensAmount).adjustmentGroup("Lens Vignetting")
-                DevelopSlider("Midpoint", value: $value.lensMidpoint, range: 0...100, neutral: 50)
+                DevelopSlider(.lensVignette, value: $value.lensAmount).adjustmentGroup("Lens Vignetting")
+                DevelopSlider(.lensMidpoint, value: $value.lensMidpoint)
                     .available(when: value.lensAmount != 0)
             } else {
                 // The previous photo's text only keeps its place until this photo has been read.
@@ -159,8 +157,8 @@ struct TransformPanel: View {
             }.disabled(finding).padding(.vertical, 6)
             if !message.isEmpty { Text(message).foregroundStyle(Color.ink) }
             if !saved.isEmpty { Text(saved).captionInk() }
-            DevelopSlider("Vertical", value: $value.vertical)
-            DevelopSlider("Horizontal", value: $value.horizontal)
+            DevelopSlider(.vertical, value: $value.vertical)
+            DevelopSlider(.horizontal, value: $value.horizontal)
         }
         .onChange(of: photo.edits) { message = "" }
         .task(id: finding) {
@@ -208,10 +206,10 @@ struct GrainPanel: View {
                 StudioPicker("Grain type", selection: $type, options: GrainType.allCases,
                              photo: lib.current, inline: .leading, edited: edited, hover: { lib.hover(.grain($0), inside: $1) }) { $0.rawValue }
             }.frame(height: 24)
-            DevelopSlider("Amount", value: $value.grain, range: 0...100)
-            DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)
+            DevelopSlider(.grain, value: $value.grain)
+            DevelopSlider(.grainSize, value: $value.size)
                 .available(when: value.grain > 0)
-            DevelopSlider("Roughness", value: $value.roughness, range: 0...100, neutral: 50)
+            DevelopSlider(.grainRoughness, value: $value.roughness)
                 .available(when: value.grain > 0)
         }
     }
@@ -224,14 +222,14 @@ struct EffectsPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             PanelTitle("Post-Crop Vignetting")
             VStack(spacing: 0) {
-                DevelopSlider("Amount", value: $value.amount)
-                DevelopSlider("Midpoint", value: $value.midpoint, range: 0...100, neutral: 50)
+                DevelopSlider(.vignette, value: $value.amount)
+                DevelopSlider(.vignetteMidpoint, value: $value.midpoint)
                     .available(when: value.amount != 0)
-                DevelopSlider("Roundness", value: $value.roundness)
+                DevelopSlider(.vignetteRoundness, value: $value.roundness)
                     .available(when: value.amount != 0)
-                DevelopSlider("Feather", value: $value.feather, range: 0...100, neutral: 50)
+                DevelopSlider(.vignetteFeather, value: $value.feather)
                     .available(when: value.amount != 0)
-                DevelopSlider("Highlights", value: $value.highlights, range: 0...100)
+                DevelopSlider(.vignetteHighlights, value: $value.highlights)
                     .available(when: value.amount < 0)
             }.adjustmentGroup("Post-Crop Vignetting")
         }

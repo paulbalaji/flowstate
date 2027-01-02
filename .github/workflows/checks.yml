@@ -157,7 +157,7 @@ jobs:
         run: |
           Scripts/package.sh tools --summary all
           # Preserve executable permissions and the signed bundle across runners.
-          tar -C .build -cf "$RUNNER_TEMP/app.tar" flowstate.app AppChecks AppChecks.app-sha256 RenderPairs Screenshots wordmark.svg howe-ridge.jpg
+          tar -C .build -cf "$RUNNER_TEMP/app.tar" flowstate.app AppChecks AppChecks.app-sha256 RenderPairs Screenshots bin/flowstate wordmark.svg howe-ridge.jpg
       - uses: actions/upload-artifact@v7
         with:
           name: app
@@ -217,7 +217,7 @@ jobs:
         run: |
           python3 -m venv .build/toolchain
           .build/toolchain/bin/python -m pip install --no-compile --disable-pip-version-check 'numpy>=2,<3' 'Pillow>=11.1,<13' 'tifffile>=2024.1'
-          RENDER_PAIRS="$PWD/.build/RenderPairs" SCREENSHOTS="$PWD/.build/Screenshots" .build/toolchain/bin/python -W error Scripts/run_tests.py test_app_tools test_reference_render test_iphone_import test_app_score
+          FLOWSTATE_CLI="$PWD/.build/flowstate.app/Contents/MacOS/flowstate" RENDER_PAIRS="$PWD/.build/RenderPairs" SCREENSHOTS="$PWD/.build/Screenshots" .build/toolchain/bin/python -W error Scripts/run_tests.py test_app_tools test_reference_render test_iphone_import test_app_score
 
   # Each Mac runs two or three of the seven pieces of AppChecks side by side, so that all three take about as long.
   # These and the two install-15 jobs can use all five Macs.

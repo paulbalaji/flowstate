@@ -36,8 +36,8 @@ RULES = [
 # What each job builds from Package.swift. Everything a target depends on counts too.
 PRODUCTS = {
     "native": ["Checks", "KernelBench"],
-    "package": ["AppChecks", "RenderPairs", "Screenshots"],
-    "install-15": ["AppChecks", "RenderPairs", "Screenshots"],
+    "package": ["AppChecks", "FlowstateCLI", "RenderPairs", "Screenshots"],
+    "install-15": ["AppChecks", "FlowstateCLI", "RenderPairs", "Screenshots"],
     "checks-26": ["AppChecks"],
 }
 

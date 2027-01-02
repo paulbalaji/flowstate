@@ -7,7 +7,7 @@ package func reportCrashesHere() {
     action.sa_flags = SA_SIGINFO
     action.__sigaction_u.__sa_sigaction = { number, info, _ in
         // Only calls that are safe in the middle of a crash.
-        func say(_ text: StaticString) { write(STDOUT_FILENO, text.utf8Start, text.utf8CodeUnitCount) }
+        func say(_ text: StaticString) { write(STDERR_FILENO, text.utf8Start, text.utf8CodeUnitCount) }
         say("FAIL crashed with ")
         switch number {
         case SIGTRAP: say("SIGTRAP")
@@ -23,11 +23,11 @@ package func reportCrashesHere() {
         for shift in stride(from: 60, through: 0, by: -4) {
             var digit = UInt8(address >> UInt(shift) & 15)
             digit += digit < 10 ? 48 : 87
-            write(STDOUT_FILENO, &digit, 1)
+            write(STDERR_FILENO, &digit, 1)
         }
         say("\n")
         withUnsafeTemporaryAllocation(of: UnsafeMutableRawPointer?.self, capacity: 40) { stack in
-            backtrace_symbols_fd(stack.baseAddress, backtrace(stack.baseAddress, 40), STDOUT_FILENO)
+            backtrace_symbols_fd(stack.baseAddress, backtrace(stack.baseAddress, 40), STDERR_FILENO)
         }
         _exit(1)
     }

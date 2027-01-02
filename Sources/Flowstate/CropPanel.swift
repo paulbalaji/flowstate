@@ -15,7 +15,7 @@ struct CropPanel: View {
                 button("arrow.left.arrow.right", "Swap width and height (X)") { crop.swap() }.disabled(!crop.canSwap)
                 button(crop.locked ? "lock.fill" : "lock.open", crop.locked ? "Unlock the shape" : "Lock the shape", active: crop.locked) { crop.locked.toggle() }
             }
-            DevelopSlider("Angle", value: $crop.angle, range: -45...45, digits: 2, unit: "°")
+            DevelopSlider(.cropAngle, value: $crop.angle)
                 .environment(\.finishEdit, { withAnimation(still ? nil : .easeOut(duration: 0.18)) { crop.finish() } })
             HStack(spacing: 6) {
                 button("level", "Straighten, draw along the horizon (or hold ⌘ and drag)", name: "Straighten",

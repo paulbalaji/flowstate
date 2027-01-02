@@ -37,7 +37,7 @@ struct MixerPanel: View {
             VStack(spacing: 0) {
                 ForEach(ColourEdits.names.indices, id: \.self) { index in
                     let name = ColourEdits.names[index]
-                    DevelopSlider(name, value: $value.grayBand(name), colors: luminanceColors(ColourEdits.hues[index]))
+                    DevelopSlider(.grayMix, value: $value.grayBand(name), title: name, colors: luminanceColors(ColourEdits.hues[index]), target: name)
                 }
             }
         } else {
@@ -61,11 +61,11 @@ struct MixerPanel: View {
                         let band = $value.mixer.channel(name)
                         switch section {
                         case "Hue":
-                            DevelopSlider(name, value: band.hue, colors: [swatch(hue - 32), swatch(hue + 32)])
+                            DevelopSlider(.mixerHue, value: band.hue, title: name, colors: [swatch(hue - 32), swatch(hue + 32)], target: name)
                         case "Saturation":
-                            DevelopSlider(name, value: band.saturation, colors: [Color(white: 0.5), swatch(hue)])
+                            DevelopSlider(.mixerSaturation, value: band.saturation, title: name, colors: [Color(white: 0.5), swatch(hue)], target: name)
                         default:
-                            DevelopSlider(name, value: band.luminance, colors: luminanceColors(hue))
+                            DevelopSlider(.mixerLuminance, value: band.luminance, title: name, colors: luminanceColors(hue), target: name)
                         }
                     }.adjustmentGroup("Colour Mixer " + section)
                 }
@@ -80,7 +80,7 @@ struct CalibrationPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PanelTitle("Shadows")
-            DevelopSlider("Tint", value: $value.shadowTint, colors: [swatch(120), swatch(300)])
+            DevelopSlider(.shadowTint, value: $value.shadowTint, colors: [swatch(120), swatch(300)])
             ForEach(ColourEdits.primaryNames.indices, id: \.self) { index in
                 let name = ColourEdits.primaryNames[index]
                 let primary = $value.primaries.channel(name)
@@ -88,8 +88,8 @@ struct CalibrationPanel: View {
                 PanelRule(soft: true).padding(.top, 4)
                 PanelTitle("\(name) Primary")
                 VStack(spacing: 0) {
-                    DevelopSlider("Hue", value: primary.hue, colors: [swatch(hue - 40), swatch(hue + 40)])
-                    DevelopSlider("Saturation", value: primary.saturation, colors: [Color(white: 0.5), swatch(hue)])
+                    DevelopSlider(.primaryHue, value: primary.hue, colors: [swatch(hue - 40), swatch(hue + 40)], target: name)
+                    DevelopSlider(.primarySaturation, value: primary.saturation, colors: [Color(white: 0.5), swatch(hue)], target: name)
                 }.adjustmentGroup(name + " Primary")
             }
         }
@@ -120,18 +120,17 @@ struct GradingPanel: View {
                 let band = $value.grading.channel(selected)
                 wheel(selected, single: true)
                 VStack(spacing: 0) {
-                    DevelopSlider("Hue", value: band.hue, range: 0...360,
-                                  colors: stride(from: 0.0, through: 360, by: 60).map { swatch($0) }, unit: "degrees")
-                    DevelopSlider("Saturation", value: band.saturation, range: 0...100,
-                                  colors: [Color(white: 0.5), swatch(band.wrappedValue.hue)])
-                    DevelopSlider("Luminance", value: band.luminance)
+                    DevelopSlider(.gradingHue, value: band.hue, colors: stride(from: 0.0, through: 360, by: 60).map { swatch($0) }, target: selected)
+                    DevelopSlider(.gradingSaturation, value: band.saturation,
+                                  colors: [Color(white: 0.5), swatch(band.wrappedValue.hue)], target: selected)
+                    DevelopSlider(.gradingLuminance, value: band.luminance, target: selected)
                 }.adjustmentGroup("Colour Grading " + selected)
             }
             if selected != "Global" {
                 PanelRule()
                 VStack(spacing: 0) {
-                    DevelopSlider("Blending", value: $value.blending, range: 0...100, neutral: 50)
-                    DevelopSlider("Balance", value: $value.balance)
+                    DevelopSlider(.gradingBlending, value: $value.blending)
+                    DevelopSlider(.gradingBalance, value: $value.balance)
                 }.padding(.vertical, 4)
             }
         }
@@ -166,13 +165,14 @@ struct GradeWheel: View {
     @Environment(\.finishEdit) private var finishEdit
     @Environment(\.focusPhoto) private var focusPhoto
 
-    private func wheelSlider(_ name: String, _ amount: Binding<Double>, maximum: Double) -> some View {
-        Slider(value: Binding(get: { amount.wrappedValue }, set: {
+    private func wheelSlider(_ control: EditControl, _ amount: Binding<Double>) -> some View {
+        let slider = control.slider
+        return Slider(value: Binding(get: { amount.wrappedValue }, set: {
             amount.wrappedValue = $0
             finishEdit()
-        }), in: 0...maximum, step: 1) {
-            Text("Colour Grading \(label), \(name)")
-        }.accessibilityValue("\(Int(amount.wrappedValue))" + (maximum == 360 ? " degrees" : ""))
+        }), in: slider.range, step: 1) {
+            Text("Colour Grading \(label), \(slider.name)")
+        }.accessibilityValue("\(Int(amount.wrappedValue))" + (slider.unit.isEmpty ? "" : " " + slider.unit))
     }
 
     private var radius: Double { size * 0.5 }
@@ -204,8 +204,8 @@ struct GradeWheel: View {
                 // The single wheel already has these sliders beneath it.
                 if showRail {
                     VStack {
-                        wheelSlider("Hue", $control.hue, maximum: 360)
-                        wheelSlider("Saturation", $control.saturation, maximum: 100)
+                        wheelSlider(.gradingHue, $control.hue)
+                        wheelSlider(.gradingSaturation, $control.saturation)
                     }
                 }
             }
@@ -224,7 +224,7 @@ struct GradeWheel: View {
             }
             .padding(.vertical, 8)
             if showRail {
-                DevelopRail("Luminance", value: $control.luminance, range: -100...100)
+                DevelopRail(EditControl.gradingLuminance.slider.name, value: $control.luminance, range: EditControl.gradingLuminance.slider.range)
                     .adjustmentGroup("Colour Grading " + label)
                     .frame(width: size)
                     .help("Luminance \(Int(control.luminance))")

@@ -248,7 +248,7 @@ def run(root, *, look_plus_one=False):
             write_settings(xmp, ProcessVersion=manifest["process"], CameraProfile=frame["profile"])
             for stage in ("imported", "neutral"):
                 reference = root / stage / raw.with_suffix(".tif").name
-                # RenderPairs.neutral means no preset is applied to the app import.
+                # Neutral means no preset is applied to the app import.
                 pairs.append(dict(raw=str(raw), settings=str(xmp), neutral=stage == "imported",
                                   proPhotoReference=str(reference), tiff=True))
         render(pairs, scratch)

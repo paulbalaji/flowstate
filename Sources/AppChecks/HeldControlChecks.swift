@@ -1,4 +1,5 @@
 @testable import Flowstate
+import FlowstateCommand
 import Grain
 import GrainZig
 import SwiftUI
@@ -97,10 +98,10 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     var failures = [String]()
 }
 
-@MainActor func checkHeldControls(_ root: URL) throws -> String {
+@MainActor func checkHeldControls(_ root: URL, recipes: Bool = false) throws -> String {
     let trail = Trail()
     ScrollBars.set(true)
-    do { return try holdEverything(root, trail) } catch {
+    do { return try holdEverything(root, trail, recipes: recipes) } catch {
         let place = trail.step.isEmpty ? trail.place : trail.place + ", " + trail.step
         throw Failure((["\(place): \(error.localizedDescription)"] + trail.failures).joined(separator: "\n"))
     }
@@ -108,10 +109,11 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
 
 /// Puts every slider the panels show, and the drags on the photo, through the same endings. The sliders come
 /// from the panels, so a new one is part of this without being named here.
-@MainActor private func holdEverything(_ root: URL, _ trail: Trail) throws -> String {
+@MainActor private func holdEverything(_ root: URL, _ trail: Trail, recipes: Bool) throws -> String {
     guard hasSession else { return "SKIP held controls · no macOS GUI session" }
     let part = try part()
     let lib = try localLibrary(root.appending(path: "Held controls"), raw: true)
+    lib.keyboard.inspectValues = recipes
     let projects = Projects(library: lib)
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1000, height: 1400), styleMask: .borderless,
                                backing: .buffered, defer: false)
@@ -404,6 +406,101 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         }, { [drag("A brush stroke", centre, 30, 20)] }),
         ("A gradient", { try tool(.gradient(radial: false)) { lib.masks.pending != nil } }, { [drag("Drawing a gradient", centre, 30, 60)] })
     ]
+
+    if recipes {
+        var checked = Set<String>()
+        var checks = 0
+        let parents: [EditControl] = [.sharpen, .luminanceNoise, .colourNoise, .grain, .lensVignette, .vignette]
+        func photo() throws -> Photo {
+            guard let active = lib.active else { throw Failure("No photo in Develop.") }
+            return lib.cropTool ? lib.cropPreview(active) : lib.previewPhoto(active)
+        }
+        func panelValues() throws {
+            func rows() -> [SliderRow.Place] {
+                lib.keyboard.rows.allObjects.filter { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor && ($0.enabled || $0.bounds.width == 0) }
+            }
+            func number(_ key: String) throws -> SliderRow.Number {
+                guard let slider = rows().lazy.flatMap(\.numbers).first(where: { $0.key == key }) else { throw Failure("Missing live binding for \(key).") }
+                return slider
+            }
+            let raw = try photo().isRaw
+            let asShot = raw ? lib.active.flatMap { lib.engineFrame(lib.previewPhoto($0))?.asShotWhite } : nil
+            while let candidate = rows().lazy.flatMap(\.numbers).first(where: {
+                let key = raw && $0.control == .rawTint ? "RAW tint" : $0.key
+                return !checked.contains(key) && !$0.key.contains("*") && $0.control.slider.group != "Masks"
+            }) {
+                let name = candidate.key
+                let key = raw && candidate.control == .rawTint ? "RAW tint" : name
+                checked.insert(key)
+                guard let numbers = try EditValues.panelValues(name, photo(), asShot: asShot) else { continue }
+                for value in numbers {
+                    trail.step = "\(key) at \(value)"
+                    let before = try photo()
+                    try number(name).write(value)
+                    try update()
+                    try EditValues.checkPanelValue(name, control: candidate.control, value: value, before: before,
+                                                 actual: photo().edits, asShot: asShot)
+                    checks += 1
+                }
+                // The low, high and reset writes above leave the dependent rows asleep.
+                if parents.contains(candidate.control) {
+                    try number(name).write(candidate.control == .vignette ? -25 : 25)
+                    try update()
+                }
+            }
+            _ = try lib.project.afterSaves()
+        }
+        settles = false
+        lib.select(first)
+        lib.change([first.id]) { $0.edits.profile = .film(Film(.n1)) }
+        for scene in scenes where scene.name != "Heal" && scene.name != "A repair" {
+            trail.place = scene.name
+            try scene.open()
+            try panelValues()
+            if scene.name == "Tone Curve" {
+                for mode in CurveMode.allCases where mode != .region {
+                    try spoken.press(mode.rawValue + " curve")
+                    try update()
+                    try panelValues()
+                }
+            } else if scene.name == "Crop" {
+                try spoken.press("Rotate right")
+                try update()
+                let turned = try photo()
+                guard turned.edits.turns != first.edits.turns else { throw Failure("Rotate did not reach the crop record.") }
+                try EditValues.checkPanelRecord(turned.edits, raw: false)
+                checked.remove("angle")
+                try panelValues()
+            } else if scene.name == "Masks" {
+                guard let mask = lib.masks.selected else { throw Failure("No mask selected.") }
+                let before = try photo().edits
+                try rowsMaskAmount().write(mask.amount == 25 ? 75 : 25)
+                try update()
+                let after = try photo().edits
+                guard before.masks != after.masks else { throw Failure("Amount did not reach the mask record.") }
+                try EditValues.checkPanelRecord(after, raw: false)
+            }
+        }
+        func rowsMaskAmount() throws -> SliderRow.Number {
+            guard let amount = lib.keyboard.rows.allObjects.filter({ $0.enabled && $0.window != nil })
+                .flatMap(\.numbers).first(where: { $0.control == .maskAmount }) else { throw Failure("No Mask Amount binding.") }
+            return amount
+        }
+        trail.place = "B&W Mix"
+        lib.change([first.id]) { $0.edits.profile = .mono }
+        try develop(EditGroup.grayMixer.title)
+        try panelValues()
+        let wanted = try EditValues.panelKeys(photo(), asShot: nil).union(["temp", "RAW tint"])
+        trail.place = "RAW Basic"
+        guard let raw = lib.photos.first(where: \.isRaw) else { throw Failure("No RAW in the fixture.") }
+        lib.select(raw)
+        try develop("Basic")
+        try waitFor("No RAW white balance") { lib.active.flatMap { lib.engineFrame(lib.previewPhoto($0))?.asShotWhite } != nil }
+        try panelValues()
+        let missing = wanted.subtracting(checked)
+        guard missing.isEmpty else { throw Failure("No live binding for " + missing.sorted().joined(separator: ", ")) }
+        return "PASS \(checks) low, high and reset writes through \(wanted.count) Develop bindings, with Crop, Rotate and Mask Amount"
+    }
 
     // MARK: One control, one ending
 

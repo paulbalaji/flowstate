@@ -1271,24 +1271,42 @@ extension Imaging {
             guard photo.isRaw else { throw Failure("No RAW selected for this photo.") }
             return try await preview(photo, edge: 2048, original: true)
         }
-        return try await exportPicture(photo, options: options, includeCredit: nil).image
+        return try await exportPreviewFrame(photo, options: options).image
+    }
+
+    func exportPreviewFrame(_ photo: Photo, options: ExportOptions, original: ExportOriginal? = nil) async throws -> (image: CGImage, whiteBalance: WhiteBalance?) {
+        let shared = try await photo.isRaw ? original?.open(photo, imaging: self) : nil
+        let finished = photo.isRaw ? nil : original
+        let frame = try await exportPicture(photo, options: options, includeCredit: nil, shared: shared, finished: finished)
+        return (frame.image, frame.whiteBalance)
     }
 
     private func exportPicture(_ photo: Photo, options: ExportOptions, includeCredit: Bool?,
-                               shared: (Data, EngineFrame)? = nil) async throws -> (image: CGImage, metadata: [CFString: Any]) {
+                               shared: (Data, EngineFrame)? = nil, finished: ExportOriginal? = nil) async throws -> (image: CGImage, metadata: [CFString: Any], whiteBalance: WhiteBalance?) {
         guard let working = Self.proPhotoSpace() else { throw Failure("Cannot read the image.") }
         do {
             let source: CGImage, metadata: [CFString: Any]
+            let white: WhiteBalance?
             if let (data, frame) = shared {
                 let image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: options.longEdge, geometryOnly: false)
                 source = try context.convert(image, format: .RGBA16, space: working)
-                metadata = photo.deliveryProperties(includeCredit: options.includeCredit, raw: data)
+                metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
+                white = frame.exportWhite(photo.edits)
             } else {
-                (source, metadata, _, _) = try await exportFrame(photo, edge: options.longEdge, format: .RGBA16,
-                                                     outputSpace: working, includeCredit: includeCredit, guide: activeGuide)
+                (source, metadata, _, _, white) = try await exportFrame(photo, edge: options.longEdge, format: .RGBA16,
+                                                                        outputSpace: working, includeCredit: includeCredit, guide: activeGuide, finished: finished)
             }
-            return (try Self.exportRGB(source, tiff: options.format == .tiff ? options.space : nil), metadata)
+            return (try Self.exportRGB(source, tiff: options.format == .tiff ? options.space : nil), metadata, white)
         }
+    }
+
+    /// The app's encoder for one JPEG or TIFF, without a project journal.
+    package func exportData(_ photo: Photo, options: ExportOptions) async throws -> Data {
+        guard options.format == .jpeg || options.format == .tiff else { throw Failure("Choose JPEG or TIFF.") }
+        let output = Delivery.Output(source: photo, name: photo.name, kind: options.format == .jpeg ? .jpeg : .tiff)
+        let turn = await PhotoBudget.start(.export, bytes: output.kind.reservation(for: photo), memory: memory)
+        defer { turn() }
+        return try await turn.hold { try await render(output, options: options, original: nil).0 }
     }
 
     private func render(_ output: Delivery.Output, options: ExportOptions, original: ExportOriginal?) async throws -> (Data, Data?) {
@@ -1299,7 +1317,7 @@ extension Imaging {
             }, nil)
         }
         let shared = try await original?.open(photo, imaging: self)
-        let (image, metadata) = try await exportPicture(photo, options: options, includeCredit: options.includeCredit, shared: shared)
+        let (image, metadata, _) = try await exportPicture(photo, options: options, includeCredit: options.includeCredit, shared: shared)
         return try autoreleasepool {
             try Task.checkCancellation()
             if output.kind == .jpeg {
@@ -1330,19 +1348,38 @@ actor ExportRender {
 
 // One decode for a run of copies. Noise and Colour Noise are already applied to
 // this frame. Each copy still applies its own repairs, other edits and credit.
-private actor ExportOriginal {
+actor ExportOriginal {
     private var frame: EngineFrame?
     private var saved: (stamp: FileStamp, data: Data)?
+    private var picture: (stamp: FileStamp, opened: Imaging.FinishedOriginal)?
     // Copies can wait between turns. Keep the shared RGB16 frame and
     // verified file charged until the last copy releases this actor.
     private var retained: UInt64 = 0
 
     deinit { PhotoBudget.detail(from: retained, to: 0) }
 
+    func openFinished(_ photo: Photo, imaging: Imaging, stamp: FileStamp) async throws -> Imaging.FinishedOriginal {
+        try Task.checkCancellation()
+        if let picture, picture.stamp == stamp, !stamp.coarseTimes { return picture.opened }
+        let opened = try await imaging.readFinished(photo)
+        picture = (stamp, opened)
+        let extent = opened.image.extent
+        let pixels = UInt64(exactly: extent.width * extent.height * 4) ?? 0
+        let bytes = pixels + UInt64(opened.data.count)
+        PhotoBudget.detail(from: retained, to: bytes)
+        retained = bytes
+        return opened
+    }
+
     func open(_ photo: Photo, imaging: Imaging) async throws -> (Data, EngineFrame) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
-        let stamp = try await FileStamp.read(photo.url)
+        let scoped = ScopedOriginal.current
+        let stamp: FileStamp?
+        if let scoped {
+            try scoped.require(photo.url)
+            stamp = scoped.stamp
+        } else { stamp = try await FileStamp.read(photo.url) }
         if let saved, let frame, saved.stamp == stamp, !saved.stamp.coarseTimes {
             return (saved.data, frame)
         }
@@ -1356,7 +1393,12 @@ private actor ExportOriginal {
             PhotoBudget.detail(from: retained, to: bytes)
             retained = bytes
         }
-        if let stamp, try await FileStamp.read(photo.url) == stamp { saved = (stamp, data) }
+        if let scoped {
+            try scoped.require(photo.url)
+            saved = (scoped.stamp, data)
+        } else if let stamp, try await FileStamp.read(photo.url) == stamp {
+            saved = (stamp, data)
+        }
         return (data, frame)
     }
 }

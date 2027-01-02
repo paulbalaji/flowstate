@@ -1,3 +1,4 @@
+import Grain
 import SwiftUI
 
 // A slider, the canvas and the filmstrip all share the same shortcuts.
@@ -63,6 +64,7 @@ struct WorkspaceKeys: NSViewRepresentable {
 
         /// Every slider on screen. macOS versions disagree about the next one, so Tab follows this list.
         let rows = NSHashTable<SliderRow.Place>.weakObjects()
+        var inspectValues = false
 
         /// Where the keyboard goes next, until SwiftUI has moved it there. No row means the photo.
         private(set) var asked: (row: SliderRow.Place?, until: Date)?
@@ -232,15 +234,30 @@ struct CanvasFocus: ViewModifier {
 
 /// Marks where a slider is and how to give it the keyboard.
 struct SliderRow: NSViewRepresentable {
+    struct Number {
+        let control: EditControl
+        var targets: [String] = []
+        let write: (Double) -> Void
+
+        var key: String {
+            var names = targets[...]
+            return control.editKey.split(separator: ".").map {
+                $0 == "*" ? names.popFirst() ?? "*" : String($0)
+            }.joined(separator: ".")
+        }
+    }
+
     let keyboard: WorkspaceKeys.Focus
     let enabled, focused: Bool
     let focus: () -> Void
     let step: (_ direction: Int, _ coarse: Bool, _ fine: Bool) -> Void
+    var numbers: [Number] = []
 
     final class Place: NSView {
         var enabled = false, focused = false
         var focus = {}
         var step: (Int, Bool, Bool) -> Void = { _, _, _ in }
+        var numbers: [Number] = []
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 
@@ -254,5 +271,6 @@ struct SliderRow: NSViewRepresentable {
         // The slider asked for has it, or another one was clicked meanwhile.
         if focused, !view.focused || keyboard.asked?.row === view { keyboard.arrived() }
         (view.enabled, view.focused, view.focus, view.step) = (enabled, focused, focus, step)
+        view.numbers = numbers
     }
 }

@@ -161,6 +161,7 @@ package struct MaskSlider: Identifiable, Sendable {
     package let name, group: String
     package let range: ClosedRange<Double>
     package let digits: Int
+    package let start = 0.0
 
     /// The list itself is in Zig/mask_edit.zig.
     package static let all: [MaskSlider] = {

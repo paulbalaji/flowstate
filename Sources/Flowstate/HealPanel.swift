@@ -128,13 +128,13 @@ struct HealPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             TabRow(items: [false, true], selection: mode, keyed: true) { $0 ? "Clone" : "Heal" }
                 .frame(height: Style.headerHeight)
-            DevelopSlider("Size", value: size, range: 1...80, neutral: 25)
-            DevelopSlider("Feather", value: percent(\.feather), range: 0...100, neutral: 50)
-            DevelopSlider("Opacity", value: percent(\.opacity), range: 0...100, neutral: 100)
+            DevelopSlider(.healSize, value: size)
+            DevelopSlider(.healFeather, value: percent(\.feather))
+            DevelopSlider(.healOpacity, value: percent(\.opacity))
             Toggle("Show Spots", isOn: $tool.showSpots)
                 .padding(.leading, Style.axis).frame(height: Style.row).padding(.top, Style.groupGap)
             if tool.showSpots {
-                DevelopSlider("Threshold", value: $tool.threshold, range: 0...100, neutral: 50)
+                DevelopSlider(.healThreshold, value: $tool.threshold)
             }
             HStack {
                 Spacer(minLength: 0)

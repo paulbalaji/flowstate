@@ -15,13 +15,15 @@ let package = Package(
         .target(name: "Grain", dependencies: ["GrainZig"], swiftSettings: [.unsafeFlags(["-enable-testing"])],
                 linkerSettings: [.linkedLibrary("sqlite3")]),
         // -enable-testing lets AppChecks reach the internals of the same library that the app ships with.
-        .target(name: "Flowstate", dependencies: ["Grain", "GrainZig"],
+        .target(name: "Flowstate", dependencies: ["Grain", "GrainZig", "FlowstateCommand"],
                 swiftSettings: [.unsafeFlags(["-enable-testing"])] + (timing ? [.define("TIMING")] : [])),
         // Without optimisation this builds in a third of the time, and the app it checks is the same. Checks compares pixels
         // itself: there the run takes longer than the build saves.
-        .executableTarget(name: "AppChecks", dependencies: ["Flowstate", "Grain", "GrainZig"], swiftSettings: [.unsafeFlags(["-Onone"])]),
+        .executableTarget(name: "AppChecks", dependencies: ["Flowstate", "FlowstateCommand", "Grain", "GrainZig"], swiftSettings: [.unsafeFlags(["-Onone"])]),
         .executableTarget(name: "Screenshots", dependencies: ["Flowstate", "Grain"]),
         .executableTarget(name: "RenderPairs", dependencies: ["Grain", "GrainZig"]),
+        .target(name: "FlowstateCommand", dependencies: ["Grain", "GrainZig"]),
+        .executableTarget(name: "FlowstateCLI", dependencies: ["FlowstateCommand"]),
         .executableTarget(name: "KernelBench", dependencies: ["Grain"]),
         .executableTarget(name: "WorkflowBench", dependencies: ["Grain"]),
         .executableTarget(name: "Checks", dependencies: ["Grain", "GrainZig"])

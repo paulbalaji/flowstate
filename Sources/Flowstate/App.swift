@@ -1,4 +1,5 @@
 import SwiftUI
+import FlowstateCommand
 import Grain
 import GrainZig
 
@@ -14,6 +15,10 @@ extension PhotoCount {
 
 @_cdecl("sg_macos_run")
 @MainActor public func runMacHost() {
+    if FlowstateCommand.requested {
+        Task { exit(await FlowstateCommand.run()) }
+        dispatchMain()
+    }
     let variables = ProcessInfo.processInfo.environment
     // A command written for the old name must not open the user's project.
     for name in ["HOME", "BACKGROUND"] where variables["FLOWSTATE_\(name)"] == nil && variables["SILVERGRAIN_\(name)"] != nil { // old name

@@ -63,18 +63,55 @@ struct CurvePanel: View {
                 graph
                 if mode == .region { crossovers }
             }
+            .background {
+                if lib.keyboard.inspectValues {
+                    SliderRow(keyboard: lib.keyboard, enabled: false, focused: false,
+                              focus: {}, step: { _, _, _ in }, numbers: graphNumbers).frame(width: 0, height: 0)
+                }
+            }
             if mode == .region {
                 VStack(spacing: 0) {
-                    DevelopSlider("Highlights", value: $value.highlights)
-                    DevelopSlider("Lights", value: $value.lights)
-                    DevelopSlider("Darks", value: $value.darks)
-                    DevelopSlider("Shadows", value: $value.shadows)
+                    DevelopSlider(.curveHighlights, value: $value.highlights)
+                    DevelopSlider(.curveLights, value: $value.lights)
+                    DevelopSlider(.curveDarks, value: $value.darks)
+                    DevelopSlider(.curveShadows, value: $value.shadows)
                 }
             } else {
                 pointActions
             }
         }
         .onChange(of: photo.id) { selected = nil }
+    }
+
+    private var graphNumbers: [SliderRow.Number] {
+        if mode == .region {
+            let controls: [EditControl] = [.curveShadowSplit, .curveMidtoneSplit, .curveHighlightSplit]
+            return controls.enumerated().map { offset, control in
+                let split = splitValue(offset + 1)
+                return .init(control: control, write: { split.wrappedValue = $0 })
+            }
+        }
+        let channel = mode == .composite ? "composite" : mode.rawValue.lowercased()
+        return curve.points.indices.prefix(2).map { index in
+            let point = pointValue(index)
+            return .init(control: .curvePoint, targets: [channel, String(index)], write: { point.wrappedValue = $0 })
+        }
+    }
+
+    private func pointValue(_ index: Int) -> Binding<Double> {
+        Binding(get: { EditControl.curvePoint.displayed(curve.points[index].y) }, set: { output in
+            guard curve.points.indices.contains(index) else { return }
+            let point = curve.points[index]
+            selected = value[keyPath: mode.key].place(CurvePoint(point.x, EditControl.curvePoint.stored(output)), at: index)
+            finishEdit()
+        })
+    }
+
+    private func splitValue(_ index: Int) -> Binding<Double> {
+        Binding(get: { value.splits[index] }, set: {
+            moveSplit(index, to: $0)
+            finishEdit()
+        })
     }
 
     private var graph: some View {
@@ -125,11 +162,7 @@ struct CurvePanel: View {
                     VStack {
                         ForEach(curve.points.indices, id: \.self) { index in
                             let point = curve.points[index]
-                            Slider(value: Binding(get: { point.y * 255 }, set: { output in
-                                guard curve.points.indices.contains(index) else { return }
-                                selected = value[keyPath: mode.key].place(CurvePoint(point.x, output / 255), at: index)
-                                finishEdit()
-                            }), in: 0...255, step: 1) {
+                            Slider(value: pointValue(index), in: EditControl.curvePoint.slider.range, step: 1) {
                                 Text("\(mode.rawValue) curve, input \(Int((point.x * 255).rounded())), output")
                             }.accessibilityValue("\(Int((point.y * 255).rounded()))")
                         }
@@ -195,14 +228,12 @@ struct CurvePanel: View {
                 LinearGradient(colors: [.black, Color(white: 0.75)], startPoint: .leading, endPoint: .trailing)
                     .frame(height: 5)
                 ForEach(1...3, id: \.self) { index in
+                    let split = [EditControl.curveShadowSplit, .curveMidtoneSplit, .curveHighlightSplit][index - 1].slider
                     Image(systemName: "triangle.fill").font(.system(size: 10))
                         .foregroundStyle(splitter == index ? .active : Color.quietInk)
                         .accessibilityRepresentation {
-                            Slider(value: Binding(get: { value.splits[index] }, set: {
-                                moveSplit(index, to: $0)
-                                finishEdit()
-                            }), in: 1...99, step: 1) {
-                                Text("Tone Curve, " + ["Shadows", "Midtones", "Highlights"][index - 1] + " boundary")
+                            Slider(value: splitValue(index), in: split.range, step: 1) {
+                                Text("Tone Curve, " + split.name)
                             }.accessibilityValue("\(Int(value.splits[index]))%")
                         }
                         .position(x: value.splits[index] * width / 100, y: 10)

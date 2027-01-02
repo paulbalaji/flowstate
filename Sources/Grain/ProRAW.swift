@@ -28,9 +28,11 @@ extension Imaging {
     }
 
     static func originalBytes(_ photo: Photo, limit: Int) async throws -> Data {
-        try await PhotoBudget.reading(photo.url, .bytes(limit)) {
+        let scoped = ScopedOriginal.current
+        return try await PhotoBudget.reading(photo.url, scoped.map { .openFile($0.id, limit) } ?? .bytes(limit)) {
+            if let scoped { return try scoped.bytes(photo.url, limit: limit) }
             // Linked JPEGs still refer to the original protected by Export.
-            try readCameraFile(photo.isRaw ? photo.url : photo.url.resolvingSymlinksInPath(), limit: limit)
+            return try readCameraFile(photo.isRaw ? photo.url : photo.url.resolvingSymlinksInPath(), limit: limit)
         }
     }
 
@@ -91,9 +93,9 @@ extension Imaging {
 
     // The standard ROMM colour space has a linear toe. The measured
     // reference uses a single gamma of 461/256 over the full interval.
-    static func proPhotoSpace() -> CGColorSpace? {
+    package static func proPhotoSpace(linear: Bool = false) -> CGColorSpace? {
         CGColorSpace(calibratedRGBWhitePoint: [0.9642, 1, 0.8249], blackPoint: nil,
-                     gamma: Array(repeating: 461.0 / 256, count: 3),
+                     gamma: Array(repeating: linear ? 1 : 461.0 / 256, count: 3),
                      matrix: [0.797666111, 0.288037048, 0,
                               0.135192313, 0.711877319, 0,
                               0.031341576, 0.000085633, 0.8249])

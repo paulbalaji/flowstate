@@ -47,7 +47,7 @@ check() { # name, options, then what to do with its files
         -module-cache-path "$out/cache" -I "$out" -I "$root/Zig/include" -module-name "$name" "$@" "$root/Sources/$name"/*.swift
 }
 # Emit each dependency's declarations in one pass. A broken function body needn't block its callers.
-for name in Grain Flowstate; do
+for name in Grain FlowstateCommand Flowstate; do
     check "$name" -whole-module-optimization -emit-module -emit-module-path "$out/$name.swiftmodule" \
         -Xfrontend -experimental-skip-non-inlinable-function-bodies \
         > "$out/results/$name-module" 2>&1 ||

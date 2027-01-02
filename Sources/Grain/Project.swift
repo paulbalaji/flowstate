@@ -126,7 +126,7 @@ package struct Edits: Codable, Hashable, Sendable {
 }
 
 extension Edits {
-    static let neutralGroups: Edits = {
+    package static let neutralGroups: Edits = {
         var value = Edits()
         value.basic = BasicEdits()
         value.colour = ColourEdits()
@@ -583,14 +583,16 @@ package final class Project {
 
     /// For reading a file that isn't open.
     private init(reading file: URL, cache: URL) throws {
-        guard !Self.needsRecovery(file) else { throw Failure("This project needs recovery. Open it first.") }
+        guard !Self.needsRecovery(file) else { throw Failure("Close this project in flowstate before reading it. If it was interrupted, reopen it in flowstate first.") }
         self.file = file
         rendering = Rendering.current
         previews = cache.appending(path: "Previews")
         location = WriteLocation(file.deletingLastPathComponent())
         var handle: OpaquePointer?
-        guard sg_project_read(file.path, Int64(rendering), &handle) == 0, let handle else {
+        let status = sg_project_read(file.path, Int64(rendering), &handle)
+        guard status == 0, let handle else {
             defer { sg_project_close(handle) }
+            if status == -2 { throw Failure("This project needs a newer version of flowstate.") }
             throw location.projectFailure(handle)
         }
         db = handle

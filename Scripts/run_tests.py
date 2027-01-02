@@ -23,8 +23,10 @@ def main():
     names = sys.argv[1:] or sorted(path.stem for path in Path(__file__).parent.glob("test_*.py"))
     if sys.platform == "darwin" and any(name in names for name in ("test_reference_render", "test_app_tools", "test_iphone_import")):
         build = Path(__file__).resolve().parents[1] / ".build"
-        for key, tool in (("RENDER_PAIRS", "RenderPairs"), ("SCREENSHOTS", "Screenshots")):
+        for key, tool in (("RENDER_PAIRS", "RenderPairs"), ("SCREENSHOTS", "Screenshots"), ("FLOWSTATE_CLI", "bin/flowstate")):
             if key == "SCREENSHOTS" and "test_app_tools" not in names:
+                continue
+            if key == "FLOWSTATE_CLI" and not {"test_app_tools", "test_reference_render"}.intersection(names):
                 continue
             path = os.environ.setdefault(key, str(build / tool))
             if not Path(path).is_file() or not os.access(path, os.X_OK):

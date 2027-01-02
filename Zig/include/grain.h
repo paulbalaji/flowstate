@@ -2,6 +2,7 @@
 #define FLOWSTATE_KERNELS_H
 
 #include <stdint.h>
+#include "preview_numbers.h"
 #include <stddef.h>
 #include <stdbool.h>
 #include "shortcut.h"

@@ -84,11 +84,11 @@ final class CropSession {
 
     /// To the right turns the photo clockwise.
     var angle: Double {
-        get { frame.map { $0.degrees == 0 ? 0 : -$0.degrees } ?? 0 }
+        get { frame.map { EditControl.cropAngle.displayed($0.degrees) } ?? 0 }
         set {
             guard drag == nil, let from = start ?? saved else { return }
             start = from
-            live = from.turned(to: -newValue)
+            live = from.turned(to: EditControl.cropAngle.stored(newValue))
         }
     }
 
