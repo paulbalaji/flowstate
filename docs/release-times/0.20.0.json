@@ -20,19 +20,13 @@
         ]
       }
     },
-    "photoStepClockMs": {
-      "JPEG": [
-        1030,
-        530
-      ],
-      "RAW": [
-        1030,
-        1040
-      ],
-      "RAW with Dehaze 50": [
-        550,
-        550
-      ]
+    "filmTileRecording": {
+      "versions": ["0.19.0", "0.20.0 candidate"],
+      "method": "One 60 fps recording run per version with 20 mixed photos. Single steps are the median of seven key presses.",
+      "allTilesAfterSingleStepSeconds": [0.64, 0.54],
+      "allTilesAfterArrowHoldSeconds": [0.97, 0.43],
+      "framesToDrawAllTiles": ["8 to 26", "1"],
+      "intentionalPauseSeconds": 0.4
     },
     "photoStepDehazeCpuMs": [
       1666,
@@ -40,11 +34,12 @@
     ]
   },
   "settings": [
-    "0.14 s",
     "1.00 s",
     "1.34 s",
-    "0.53 s",
-    "1.03 s"
+    "0.54 s",
+    "0.64 s",
+    "0.43 s",
+    "0.97 s"
   ],
   "table": [],
   "charts": {},

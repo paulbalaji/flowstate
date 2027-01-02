@@ -1,6 +1,6 @@
 # RAW facts by format
 
-[Issue #127](https://github.com/paulbalaji/flowstate/issues/127). The RW2, ORF and PEF layouts that open in 0.20.0 remain experimental. A tag on one body says nothing about another body or compression. “File” means recorded metadata; “Table” means constants; “Measured” separates fitted data from estimates.
+[Issue #127](https://github.com/paulbalaji/flowstate/issues/127). RW2, ORF and PEF remain experimental. Tags apply to the body and compression checked. “File” means metadata, “Table” means constants, and “Measured” identifies fitted data.
 
 | Format and checked body | Black and white | As Shot and camera matrix | Colour filter array | Crop and orientation | Noise | Lens |
 |---|---|---|---|---|---|---|
