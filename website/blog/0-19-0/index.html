@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Edit a folder with your AI. See how much room an export needs.">
   <meta property="og:type" content="article">
-  <meta property="article:published_time" content="2027-01-02T12:05:00Z">
+  <meta property="article:published_time" content="2027-01-02T05:44:24Z">
   <meta property="og:url" content="https://flowstate.rocks/blog/0-19-0/">
   <meta property="og:title" content="0.19.0 Release Notes · flowstate">
   <meta property="og:description" content="Edit a folder with your AI. See how much room an export needs.">
@@ -53,7 +53,8 @@
     <figure class="own" id="evening" aria-label="Five photos before and after AI edits">
       <style>
         #evening .edits { display: grid; gap: var(--step) }
-        #evening .edit-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--half) }
+        #evening .edit-row { display: flex; gap: var(--half) }
+        #evening .edit-row > a { flex: 1; min-width: 0 }
         #evening .edit-row img { display: block; width: 100%; height: auto }
         #evening .edit-label { display: block; margin-bottom: .3rem; font-size: .875rem }
       </style>
@@ -91,7 +92,7 @@
       <h2 id="trials-title">Three tries</h2>
       <div>
         <p>On the first try we gave the clients a plan with ten requests. It used capitals the controls refused. Each exported four of five, in 84 and 25 seconds. On the second try they got just the two sentences above. They ran out of requests at 16 without exporting a photo, after 52 and 30 seconds.</p>
-        <p>Then we let each request handle the whole set and removed the test limit. Both exported all five in seven requests, in 90 and 57 seconds. The edits are a starting point. Pick what you’d keep.</p>
+        <p>Then we let each request handle the whole set and removed the test limit. Both exported all five in seven requests, in 90 and 57 seconds. The edits are a starting point. Pick what you’d keep. <a href="/blog/two-ais-five-photos-three-tries/">Read about the three tries</a></p>
       </div>
     </section>
 
@@ -102,7 +103,7 @@
         <p><strong>2. Register flowstate with your client.</strong> Replace both folder paths in the command, then start a new session in the client and ask it to try an edit.</p>
         <p><strong>Codex</strong></p>
         <pre><code>codex mcp add flowstate -- \
-  /Applications/flowstate.app/Contents/MacOS/flowstate \
+  /Applications/<wbr>flowstate.app/<wbr>Contents/<wbr>MacOS/<wbr>flowstate \
   mcp \
   --photos "/path/to/photos" \
   --export "/path/to/exports"</code></pre>
@@ -111,7 +112,7 @@
   --scope user \
   --transport stdio \
   flowstate -- \
-  /Applications/flowstate.app/Contents/MacOS/flowstate \
+  /Applications/<wbr>flowstate.app/<wbr>Contents/<wbr>MacOS/<wbr>flowstate \
   mcp \
   --photos "/path/to/photos" \
   --export "/path/to/exports"</code></pre>
@@ -177,6 +178,14 @@
       <a href="/photos/export-size.jpg"><img src="/photos/export-size.jpg" width="1640" height="1000" loading="lazy" alt="The Export workspace shows four files, about 15 MB, and 1.2 TB free on Field."></a>
       <figcaption>The estimate sits beside the file count. Photographs by the National Park Service.</figcaption>
     </figure>
+
+    <section class="prose" id="measurements" aria-labelledby="measurements-title">
+      <h2 id="measurements-title">What got heavier</h2>
+      <div>
+        <p>From Return to the start of an export, the wait went from 116 to 137&nbsp;ms for 20 JPEGs and from 168 to 207&nbsp;ms for 1,000. The signed app grew from 36.13 to 37.13&nbsp;MB.</p>
+        <p>With one 13-megapixel JPEG, a local <code>look</code> took 531&nbsp;ms and the <code>export</code> that followed it took 115&nbsp;ms. Across 150 controls, slider redraw timings at Fit stayed level overall.</p>
+      </div>
+    </section>
 
     <section class="prose" id="fixed" aria-labelledby="fixed-title">
       <h2 id="fixed-title">What’s fixed</h2>

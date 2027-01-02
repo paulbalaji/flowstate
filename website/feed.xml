@@ -4,39 +4,55 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2027-01-02T12:05:00Z</updated>
+  <updated>2027-01-02T05:44:24Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>0.19.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-19-0/"/>
     <id>https://flowstate.rocks/blog/0-19-0/</id>
-    <published>2027-01-02T12:05:00Z</published>
-    <updated>2027-01-02T12:05:00Z</updated>
+    <published>2027-01-02T05:44:24Z</published>
+    <updated>2027-01-02T05:44:24Z</updated>
     <summary>Edit a folder with your AI. See how much room an export needs.</summary>
   </entry>
   <entry>
-    <title>0.18.0 Release Notes</title>
-    <link href="https://flowstate.rocks/blog/0-18-0/"/>
-    <id>https://flowstate.rocks/blog/0-18-0/</id>
-    <published>2027-01-02T12:00:00Z</published>
-    <updated>2027-01-02T12:00:00Z</updated>
-    <summary>Twelve films. Two photos on one frame. More detail in shadows.</summary>
+    <title>The fourteen pictures nobody looked at</title>
+    <link href="https://flowstate.rocks/blog/the-fourteen-pictures-nobody-looked-at/"/>
+    <id>https://flowstate.rocks/blog/the-fourteen-pictures-nobody-looked-at/</id>
+    <published>2027-01-02T05:40:00Z</published>
+    <updated>2027-01-02T05:41:01Z</updated>
+    <summary>In 0.18.0, film tiles wait for the photo to draw and for edits to finish.</summary>
+  </entry>
+  <entry>
+    <title>Two AIs, five photos, three tries</title>
+    <link href="https://flowstate.rocks/blog/two-ais-five-photos-three-tries/"/>
+    <id>https://flowstate.rocks/blog/two-ais-five-photos-three-tries/</id>
+    <published>2027-01-02T05:39:00Z</published>
+    <updated>2027-01-02T05:41:01Z</updated>
+    <summary>Two AIs used up their requests asking one photo at a time. A batch request let them export all five.</summary>
   </entry>
   <entry>
     <title>A comparison only sees the photos you put in it</title>
     <link href="https://flowstate.rocks/blog/the-photo-not-in-the-pack/"/>
     <id>https://flowstate.rocks/blog/the-photo-not-in-the-pack/</id>
-    <published>2027-01-02T01:26:00Z</published>
-    <updated>2027-01-02T01:28:00Z</updated>
+    <published>2027-01-02T05:17:00Z</published>
+    <updated>2027-01-02T05:17:00Z</updated>
     <summary>A trial fix for red lettering never shipped. It changed how we choose which photos to test.</summary>
   </entry>
   <entry>
     <title>The memory was full before the photo was in it</title>
     <link href="https://flowstate.rocks/blog/full-before-the-photo-was-in-it/"/>
     <id>https://flowstate.rocks/blog/full-before-the-photo-was-in-it/</id>
-    <published>2027-01-02T01:25:00Z</published>
-    <updated>2027-01-02T01:28:00Z</updated>
+    <published>2027-01-02T05:16:00Z</published>
+    <updated>2027-01-02T05:16:00Z</updated>
     <summary>A 0.18.0 test build joined and saved three test photos at 441 MB peak, down from 805 MB in 0.17.0.</summary>
+  </entry>
+  <entry>
+    <title>0.18.0 Release Notes</title>
+    <link href="https://flowstate.rocks/blog/0-18-0/"/>
+    <id>https://flowstate.rocks/blog/0-18-0/</id>
+    <published>2027-01-02T05:15:55Z</published>
+    <updated>2027-01-02T05:15:55Z</updated>
+    <summary>Twelve films. Two photos on one frame. More detail in shadows.</summary>
   </entry>
   <entry>
     <title>0.17.0 Release Notes</title>

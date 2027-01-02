@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="In 0.18.0, film tiles wait for the photo to draw and for edits to finish.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-02T05:40:00Z">
+  <meta property="article:modified_time" content="2027-01-02T05:41:01Z">
+  <meta property="article:section" content="How we test">
+  <meta property="article:tag" content="0.19.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/the-fourteen-pictures-nobody-looked-at/">
+  <meta property="og:title" content="The fourteen pictures nobody looked at · flowstate">
+  <meta property="og:description" content="In 0.18.0, film tiles wait for the photo to draw and for edits to finish.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/the-fourteen-pictures-nobody-looked-at/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The fourteen pictures nobody looked at, Testing. In 0.18.0, film tiles wait for the photo to draw and for edits to finish. A crossed-out eye above fourteen small red pictures">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="In 0.18.0, film tiles wait for the photo to draw and for edits to finish.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>The fourteen pictures nobody looked at · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/the-fourteen-pictures-nobody-looked-at/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2027-01-02T05:40:00Z">2 January 2027</time>, <a href="/blog/0-19-0/">0.19.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#the-whole-photo-fourteen-times">The whole photo, fourteen times</a></li>
+            <li><a href="#nearly-every-edit-drew-all-fourteen-again">Nearly every edit drew all fourteen again</a></li>
+            <li><a href="#why-six-seconds-took-0-7-s">Why six seconds took 0.7 s</a></li>
+            <li><a href="#what-the-recordings-exercised">What the recordings exercised</a></li>
+            <li><a href="#49-seconds-on-somebody-elses-mac">49 seconds on somebody else’s Mac</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>The fourteen pictures nobody looked at</h1>
+        <p class="line">In 0.18.0, film tiles wait for the photo to draw and for edits to finish.</p>
+      </div>
+      <!-- story -->
+<p>In 0.18.0 the film tiles wait for the main photo to draw and for you to stop editing. In a test build they went black after nearly every edit and every step to another photo. We fixed that before release.</p>
+<p>We’d recorded 2,751 frames of Develop and checked whether the main photo went blank. It stayed visible. The tiles were in the window, but every action in those recordings left them alone.</p>
+<p>Under Profile, the tiles show your photo fourteen ways, in colour, in black and white and on twelve films.</p>
+<figure>
+<img src="/blog/the-fourteen-pictures-nobody-looked-at/panel.jpg" width="1392" height="480" alt="Develop with a mountain at the left and the panel at the right. Under Profile are three rows of small pictures of the same mountain, named Colour, Mono, Soft, Everyday, Deep, Cool, Cinema, Natural, Vivid, Warm, Classic, Fast, Silver and Frost">
+<figcaption>The tiles in 0.18.0. On a Retina display each one is 104 by 68 pixels. <cite>Photo: <a href="https://www.flickr.com/photos/glaciernps/51420895269/">Golden Valley</a>, National Park Service, public domain</cite></figcaption>
+</figure>
+<h2 id="the-whole-photo-fourteen-times">The whole photo, fourteen times</h2>
+<p>At Fit, which shows the whole photo in Develop, flowstate keeps a picture in memory with a long edge of 2,048 pixels. Reusing it saved the tiles from opening the camera’s RAW file again. Each film and its grain went over the whole picture before we shrank it to tile size.</p>
+<p class="formula">(2,048&nbsp;×&nbsp;1,365) ÷ (104&nbsp;×&nbsp;68) ≈ 395 pixels worked on for each one you see</p>
+<p>With the fix, we shrink the picture to 512 pixels first and skip the grain because it’s too fine to see at tile size. On a Canon R6 Mark III RAW, all fourteen tiles went from 5.959&nbsp;s to 0.539&nbsp;s of processor time in the test below. Untick both boxes to get the old way back.</p>
+<figure class="own" id="cost">
+<style>
+#cost .cost-pick { display: flex; flex-wrap: wrap; gap: 0 var(--step); margin-bottom: var(--half) }
+#cost .cost-bar { height: 12px; margin: var(--half) 0; border: 1px solid var(--line) }
+#cost .cost-bar i { display: block; height: 100%; background: var(--red) }
+#cost [role=status] { margin: 0; font-variant-numeric: tabular-nums }
+#cost [hidden] { display: none }
+</style>
+<div class="cost-pick" hidden>
+<label><input type="checkbox" checked>Make the picture small first</label>
+<label><input type="checkbox" checked>Leave film grain out</label>
+</div>
+<img src="/blog/the-fourteen-pictures-nobody-looked-at/tiles-small-plain.jpg" width="1392" height="550" alt="Fourteen small pictures of a plate of rice in three rows, each in a different film">
+<img src="/blog/the-fourteen-pictures-nobody-looked-at/tiles-small-grain.jpg" width="1392" height="550" alt="The same fourteen pictures, with film grain nobody can make out" hidden>
+<img src="/blog/the-fourteen-pictures-nobody-looked-at/tiles-whole-plain.jpg" width="1392" height="550" alt="The same fourteen pictures, made small at the end" hidden>
+<img src="/blog/the-fourteen-pictures-nobody-looked-at/tiles-whole-grain.jpg" width="1392" height="550" alt="The same fourteen pictures, made small at the end and with film grain" hidden>
+<div class="cost-bar" aria-hidden="true" hidden><i></i></div>
+<p role="status" data-longest="All fourteen take 5.959&nbsp;s of processor time and 0.698&nbsp;s on the clock." hidden></p>
+<table>
+<thead><tr><th>Picture</th><th>Film grain</th><th>Processor time</th><th>On the clock</th></tr></thead>
+<tbody>
+<tr><td>Small first</td><td>left out</td><td>0.539&nbsp;s</td><td>0.104&nbsp;s</td></tr>
+<tr><td>Small first</td><td>drawn</td><td>1.202&nbsp;s</td><td>0.444&nbsp;s</td></tr>
+<tr><td>Small at the end</td><td>left out</td><td>5.023&nbsp;s</td><td>0.559&nbsp;s</td></tr>
+<tr><td>Small at the end</td><td>drawn</td><td>5.959&nbsp;s</td><td>0.698&nbsp;s</td></tr>
+</tbody>
+</table>
+<figcaption><span class="play">Untick one, then the other, and look for a difference in the pictures.</span> These are the tiles each way really drew, shrunk to the 104 by 68 pixels of the app and then enlarged. Medians of three rounds on a 48&nbsp;GB M5 Pro with macOS 27.3.1. The test asks for one tile after the other. The bar ends at 6&nbsp;s. <cite>Photo: <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, CC0</cite></figcaption>
+<script>
+{
+  const figure = document.getElementById('cost'), boxes = [...figure.querySelectorAll('input')], images = [...figure.querySelectorAll('img')]
+  const times = [['0.539', '0.104'], ['1.202', '0.444'], ['5.023', '0.559'], ['5.959', '0.698']]
+  const says = figure.querySelector('[role=status]'), bar = figure.querySelector('.cost-bar')
+  function show() {
+    const now = (boxes[0].checked ? 0 : 2) + (boxes[1].checked ? 0 : 1)
+    images.forEach((image, i) => { image.hidden = i !== now })
+    bar.firstElementChild.style.width = times[now][0] / 6 * 100 + '%'
+    says.textContent = `All fourteen take ${times[now][0]}\u00a0s of processor time and ${times[now][1]}\u00a0s on the clock.`
+  }
+  figure.querySelector('table').hidden = true
+  for (const part of [figure.querySelector('.cost-pick'), bar, says]) part.hidden = false
+  boxes.forEach(box => box.addEventListener('change', show))
+  show()
+}
+</script>
+</figure>
+<p>In five photos, the biggest change in tile lightness was 0.37 on a scale to 100. The films kept their order by lightness.</p>
+<p>A mask limits an edit to part of a photo. With a brush stroke or a mask on the subject, the old tiles each reopened the original. On a 60&nbsp;MP JPEG <a href="https://foto-download.heise.de/df2306/html/kameras.htm">from c’t Fotografie</a> with a subject mask, drawing the set took 103.330&nbsp;s of processor time and 18.858&nbsp;s on the clock. With the fix it took 0.848&nbsp;s and 0.270&nbsp;s, with one run each way. Each run also saved three sample tiles.</p>
+<h2 id="nearly-every-edit-drew-all-fourteen-again">Nearly every edit drew all fourteen again</h2>
+<p>SwiftUI restarts <code>.task(id: source)</code> whenever <code>source</code> changes. The old source includes the photo and its edits with the profile set to Colour. Each tile applies its own profile, so dragging Film Grain leaves the source alone. Moving Exposure or stepping to the next photo changes it. The old code emptied all fourteen tiles on each restart. They went black and filled in one by one.</p>
+<p>On edits and photo steps, the loop now waits until the main photo is ready and the controls have been idle. On the same photo a tile keeps its previous picture until the new one is ready. If its edits already match, the loop skips it.</p>
+<figure class="code" data-file="Sources/Flowstate/FilmPanel.swift" data-lines="186-210" data-commit="5f61a71e1742f2f611b423c972288de2aea6267c">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/5f61a71e1742f2f611b423c972288de2aea6267c/Sources/Flowstate/FilmPanel.swift#L186-L210">Sources/Flowstate/FilmPanel.swift</a> <span>Lines 186 to 210</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">for</span> option <span class="k">in</span> <span class="t">Profile</span><wbr>.allCases <span class="k">where</span> <b>images?.tiles[option]?.edits</b> <b>!=</b> source<wbr>.edits {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">while</span> <b>!rested</b> <b>||</b> working <b>||</b> <b class="w">lib<wbr>.developSurface?.rests(<wbr>on: photo)</b> <b>!=</b> <span class="k">true</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">do</span> { <span class="k">try</span> <span class="k">await</span> <b class="w"><span class="t">Task</span><wbr>.sleep(<wbr>for: <span class="t">Self</span><wbr>.rest)</b> } <span class="k">catch</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>rested = <span class="k">true</span>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> picture = <span class="k">try</span>? <span class="k">await</span> <b class="w">lib<wbr>.viewer<wbr>.preview(<wbr>candidate, edge: <span class="n">256</span>)</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <b>!<span class="t">Task</span>.isCancelled</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Until then a tile keeps the picture from before the edit.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <span class="k">let</span> picture { <b>images?.tiles[option]</b> = <b>(picture, source.edits)</b> }
+</span><span class="l">}</span></code></pre>
+<figcaption><code>rest</code> is 400&nbsp;ms, and <code>working</code> is true while you hold a slider. Only the tiles ask for an edge of 256 pixels, and for them the picture in memory shrinks to 512 pixels first.</figcaption>
+</figure>
+<h2 id="why-six-seconds-took-0-7-s">Why six seconds took 0.7&nbsp;s</h2>
+<p>Processor time adds up the work across cores. Almost six seconds of that work took 0.7&nbsp;s on the clock. It still slowed down the main picture. After stepping to the next RAW, it took about 352&nbsp;ms for its frame to be ready to draw. In 0.17.0, before films and tiles, it took about 220&nbsp;ms.</p>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>0.17.0</th><th>Before the fix</th><th>With the fix</th></tr></thead>
+<tbody>
+<tr><th>Next RAW ready to draw</th><td>219.5&nbsp;ms</td><td>351.5&nbsp;ms</td><td>198&nbsp;ms</td></tr>
+<tr><th>Next JPEG ready to draw</th><td>502&nbsp;ms</td><td>202&nbsp;ms</td><td>197&nbsp;ms</td></tr>
+<tr><th>Processor time, RAW</th><td>1.162&nbsp;s</td><td>7.141&nbsp;s</td><td>1.812&nbsp;s</td></tr>
+<tr><th>Processor time, JPEG</th><td>0.6745&nbsp;s</td><td>5.3595&nbsp;s</td><td>1.2925&nbsp;s</td></tr>
+</tbody>
+</table>
+<figcaption>Medians of ten steps, one run per build on the same Mac. The clock runs from the key press until the frame is ready. Processor time counts from the key press through about 2.5&nbsp;s on the clock after the frame is ready. The last column comes from a pre-release build that used the same tile rendering as 0.18.0. The ranges for RAWs overlap. Photos from <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> and <a href="https://foto-download.heise.de/df2306/html/kameras.htm">c’t Fotografie</a>.</figcaption>
+</figure>
+<p>With the fix, a RAW step in this test still used 0.65&nbsp;s more processor time than in 0.17.0. The tiles do their work after the main photo is drawn. JPEGs appeared at about the same speed with either tile loop.</p>
+<h2 id="what-the-recordings-exercised">What the recordings exercised</h2>
+<p>In an earlier test build, each new film slider value made the app replace the view that draws the main photo. While we held Film Grain at 100% zoom on a RAW, 53 of 71 frames had no photo in them.</p>
+<p>After that fix we tested the same part of the interface with real clicks and keys. We dragged the three film sliders, clicked a tile, pressed V and used Undo, on two RAWs and a JPEG. The main photo stayed visible through 27 recordings and 2,751 frames.</p>
+<figure class="table words">
+<table>
+<thead><tr><th>What you do</th><th>Old tiles start over</th><th>In the 27 recordings</th></tr></thead>
+<tbody>
+<tr><td>Drag Strength, Push or Film Grain</td><td>no</td><td>yes</td></tr>
+<tr><td>Click a tile, press V, Undo that</td><td>no</td><td>yes</td></tr>
+<tr><td>Drag Exposure</td><td>yes</td><td>no</td></tr>
+<tr><td>Step to the next photo</td><td>yes</td><td>no</td></tr>
+</tbody>
+</table>
+<figcaption>The middle column comes from reading the code. The frames were checked for the photo, not for the tiles beside it.</figcaption>
+</figure>
+<p>Eleven minutes later we wrote down that the tiles went black after the other edits. We put it aside before measuring whether that work got in the way of the main photo.</p>
+<h2 id="49-seconds-on-somebody-elses-mac">49 seconds on somebody else’s Mac</h2>
+<p>A release trial then failed a check that delays saving a project and verifies that ratings, edits and names wait their turn. It had 45&nbsp;s. On one of GitHub’s Macs running macOS 15, it took 49&nbsp;s.</p>
+<p>Running the builds side by side on our Mac, the check took about 3.7 and 3.9&nbsp;s on the clock before the fix, between the 3.0 and 4.7&nbsp;s we saw in 0.17.0. In a separate run that counted processor time, it took 9.71&nbsp;s before the fix and 2.06&nbsp;s in 0.17.0.</p>
+<figure class="bars" data-unit="s">
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 4rem" aria-hidden="true">
+        <div>
+          <p>Pair 1 <strong>18% more time</strong></p>
+          <div><span>0.17.0</span><svg class="old" width="63.700%"><rect width="100%" height="100%"/></svg><span>63.7 s</span></div>
+          <div><span>0.18.0</span><svg class="new" width="75.000%"><rect width="100%" height="100%"/></svg><span>75.0 s</span></div>
+          <p>Pair 2 <strong>23% more time</strong></p>
+          <div><span>0.17.0</span><svg class="old" width="69.900%"><rect width="100%" height="100%"/></svg><span>69.9 s</span></div>
+          <div><span>0.18.0</span><svg class="new" width="85.400%"><rect width="100%" height="100%"/></svg><span>85.4 s</span></div>
+          <p>Pair 3 <strong>9% more time</strong></p>
+          <div><span>0.17.0</span><svg class="old" width="83.100%"><rect width="100%" height="100%"/></svg><span>83.1 s</span></div>
+          <div><span>0.18.0</span><svg class="new" width="89.900%"><rect width="100%" height="100%"/></svg><span>89.9 s</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">50</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">100 s</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>0.17.0</th><th>0.18.0</th></tr></thead>
+<tbody>
+<tr><th>Pair 1</th><td>63.7</td><td>75.0</td></tr>
+<tr><th>Pair 2</th><td>69.9</td><td>85.4</td></tr>
+<tr><th>Pair 3</th><td>83.1</td><td>89.9</td></tr>
+</tbody>
+</table>
+<figcaption>Processor time for the 171 workspace checks both versions share. We ran the builds in three alternating pairs on our Mac. 0.18.0 used 6.8 to 15.5&nbsp;s more in these runs.</figcaption>
+</figure>
+<p>With the fix, the check that had failed took 34&nbsp;s on GitHub’s macOS 15, in one run.</p>
+<p>The new check counts tile requests. It expects none while you hold Exposure or take ten quick steps, then fourteen on release or on the next photo given time to settle. To see whether it caught the original behaviour, we removed the wait. It counted 13 requests during the drag and 100 during the steps.</p>
+<p>Then the check failed on GitHub with the wait in place. It started counting at the first click. More than 400&nbsp;ms passed before the test pressed and held Exposure, long enough for a tile request in the gap.</p>
+<p>The check now counts requests from the moment Exposure is pressed, holds it still past the wait, and runs the ten photo steps with the wait set to 60&nbsp;s.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/two-ais-five-photos-three-tries/" rel="prev"><span>Previous</span> <strong>Two AIs, five photos, three tries</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

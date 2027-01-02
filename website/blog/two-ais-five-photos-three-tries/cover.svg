@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>Two AIs, five photos, three tries</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+<g transform="translate(0 -27)">
+<path fill="#f01d10" d="M40 84h72v36h-34v160h34v36h-72zM560 84h-72v36h34v160h-34v36h72z"/>
+<path fill="#cfcfcf" d="M124 128h64v144h-64z"/><path fill="#8f8f8f" d="M124 272v-44l24 -38l18 24l10 -12l12 16v54z"/>
+<path fill="#8f8f8f" d="M196 128h64v144h-64z"/><path fill="#555" d="M196 272v-44l24 -38l18 24l10 -12l12 16v54z"/>
+<path fill="#cfcfcf" d="M268 128h64v144h-64z"/><path fill="#8f8f8f" d="M268 272v-44l24 -38l18 24l10 -12l12 16v54z"/>
+<path fill="#8f8f8f" d="M340 128h64v144h-64z"/><path fill="#555" d="M340 272v-44l24 -38l18 24l10 -12l12 16v54z"/>
+<path fill="#cfcfcf" d="M412 128h64v144h-64z"/><path fill="#8f8f8f" d="M412 272v-44l24 -38l18 24l10 -12l12 16v54z"/>
+</g>
+<g fill="#cfcfcf" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="77" font-weight="600" letter-spacing="-3" text-anchor="middle">
+<text x="141" y="354">2 AIs</text><text x="447" y="354">3 tries</text>
+</g>
+</svg>

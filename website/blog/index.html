@@ -45,19 +45,35 @@
       <!-- stories -->
       <style>.stories:has(#speed:target) li:not(.speed) { display: none } .stories:has(#colour:target) li:not(.colour) { display: none } .stories:has(#files:target) li:not(.files) { display: none } .stories:has(#interface:target) li:not(.interface) { display: none } .stories:has(#tests:target) li:not(.tests) { display: none } .stories:has(#made:target) li:not(.made) { display: none }</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><span id="all">All</span> <small>79</small></a>
+        <a href="#all"><span id="all">All</span> <small>81</small></a>
         <a href="#speed"><span id="speed">Speed</span> <small>18</small></a>
         <a href="#colour"><span id="colour">Colour</span> <small>17</small></a>
         <a href="#files"><span id="files">Files</span> <small>16</small></a>
-        <a href="#interface"><span id="interface">Interface</span> <small>9</small></a>
-        <a href="#tests"><span id="tests">Testing</span> <small>15</small></a>
+        <a href="#interface"><span id="interface">Interface</span> <small>10</small></a>
+        <a href="#tests"><span id="tests">Testing</span> <small>16</small></a>
         <a href="#made"><span id="made">How it’s made</span> <small>4</small></a>
       </nav>
       <ol>
         <li class="tests">
-          <img src="/blog/the-photo-not-in-the-pack/cover.svg" fetchpriority="high" width="1200" height="800" alt="">
+          <img src="/blog/the-fourteen-pictures-nobody-looked-at/cover.svg" fetchpriority="high" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2027-01-02T01:26:00Z">2 January 2027</time> <span>Testing</span></p>
+            <p class="about"><time datetime="2027-01-02T05:40:00Z">2 January 2027</time> <span>Testing</span></p>
+            <h2><a href="/blog/the-fourteen-pictures-nobody-looked-at/">The fourteen pictures nobody looked at</a></h2>
+            <p>In 0.18.0, film tiles wait for the photo to draw and for edits to finish.</p>
+          </div>
+        </li>
+        <li class="interface">
+          <img src="/blog/two-ais-five-photos-three-tries/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2027-01-02T05:39:00Z">2 January 2027</time> <span>Interface</span></p>
+            <h2><a href="/blog/two-ais-five-photos-three-tries/">Two AIs, five photos, three tries</a></h2>
+            <p>Two AIs used up their requests asking one photo at a time. A batch request let them export all five.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/the-photo-not-in-the-pack/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2027-01-02T05:17:00Z">2 January 2027</time> <span>Testing</span></p>
             <h2><a href="/blog/the-photo-not-in-the-pack/">A comparison only sees the photos you put in it</a></h2>
             <p>A trial fix for red lettering never shipped. It changed how we choose which photos to test.</p>
           </div>
@@ -65,7 +81,7 @@
         <li class="speed">
           <img src="/blog/full-before-the-photo-was-in-it/cover.svg" decoding="async" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2027-01-02T01:25:00Z">2 January 2027</time> <span>Speed</span></p>
+            <p class="about"><time datetime="2027-01-02T05:16:00Z">2 January 2027</time> <span>Speed</span></p>
             <h2><a href="/blog/full-before-the-photo-was-in-it/">The memory was full before the photo was in it</a></h2>
             <p>A 0.18.0 test build joined and saved three test photos at 441 MB peak, down from 805 MB in 0.17.0.</p>
           </div>
@@ -79,7 +95,7 @@
           </div>
         </li>
         <li class="colour">
-          <img src="/blog/noise-out-before-colours/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <img src="/blog/noise-out-before-colours/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2027-01-01T07:20:00Z">1 January 2027</time> <span>Colour</span></p>
             <h2><a href="/blog/noise-out-before-colours/">We now take the noise out before there are any colours</a></h2>
@@ -87,7 +103,7 @@
           </div>
         </li>
         <li class="speed">
-          <img src="/blog/the-export-stood-still/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <img src="/blog/the-export-stood-still/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2027-01-01T07:10:00Z">1 January 2027</time> <span>Speed</span></p>
             <h2><a href="/blog/the-export-stood-still/">The export stood still for as long as you scrolled</a></h2>

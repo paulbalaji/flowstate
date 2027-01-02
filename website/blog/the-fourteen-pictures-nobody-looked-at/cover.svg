@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>A crossed-out eye above fourteen small red pictures</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+<path fill="#cfcfcf" d="M140 130C190 62 246 32 300 32S410 62 460 130C410 198 354 228 300 228S190 198 140 130z"/><circle cx="300" cy="130" r="62" fill="#191919"/><circle cx="300" cy="130" r="26" fill="#cfcfcf"/>
+<path stroke="#191919" stroke-width="54" d="M176 240L424 20"/><path stroke="#8f8f8f" stroke-width="22" d="M176 240L424 20"/>
+<path fill="#f01d10" d="M40 268h64v42h-64zM116 268h64v42h-64zM192 268h64v42h-64zM268 268h64v42h-64zM344 268h64v42h-64zM420 268h64v42h-64zM496 268h64v42h-64zM40 322h64v42h-64zM116 322h64v42h-64zM192 322h64v42h-64zM268 322h64v42h-64zM344 322h64v42h-64zM420 322h64v42h-64zM496 322h64v42h-64z"/>
+</svg>

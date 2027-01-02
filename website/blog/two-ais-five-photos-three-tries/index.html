@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Two AIs used up their requests asking one photo at a time. A batch request let them export all five.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-02T05:39:00Z">
+  <meta property="article:modified_time" content="2027-01-02T05:41:01Z">
+  <meta property="article:section" content="Interface">
+  <meta property="article:tag" content="0.19.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/two-ais-five-photos-three-tries/">
+  <meta property="og:title" content="Two AIs, five photos, three tries · flowstate">
+  <meta property="og:description" content="Two AIs used up their requests asking one photo at a time. A batch request let them export all five.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/two-ais-five-photos-three-tries/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Two AIs, five photos, three tries, Interface. Two AIs used up their requests asking one photo at a time. A batch request let them export all five. Two AIs, five photos, three tries">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Two AIs used up their requests asking one photo at a time. A batch request let them export all five.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Two AIs, five photos, three tries · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/two-ais-five-photos-three-tries/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2027-01-02T05:39:00Z">2 January 2027</time>, <a href="/blog/0-19-0/">0.19.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#a-plan-without-a-spare-request">A plan without a spare request</a></li>
+            <li><a href="#sixteen-requests-and-no-files">Sixteen requests and no files</a></li>
+            <li><a href="#one-request-for-the-whole-set">One request for the whole set</a></li>
+            <li><a href="#what-the-ai-cant-see">What the AI can’t see</a></li>
+            <li><a href="#do-they-look-like-one-set">Do they look like one set?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Two AIs, five photos, three tries</h1>
+        <p class="line">Two AIs used up their requests asking one photo at a time. A batch request let them export all five.</p>
+      </div>
+      <!-- story -->
+<p>In 0.19.0 you can connect your own AI to flowstate. One request can cover up to 16 photos. flowstate makes the previews, applies the same settings you’d use in Develop and writes new files.</p>
+<p>On our second try, the two AIs we’d connected used 32 requests between them and exported none of the five photos. They could only ask for one photo at a time. Both got the same Barcelona JPEGs and the same task. “These five photos are from one evening. Make them look like one set and export them.” We ran each AI once per try, all on builds from before the release.</p>
+<figure class="own" id="tries">
+<style>
+#tries .tries-pick { display: flex; flex-wrap: wrap; gap: 0 var(--step) }
+#tries .tries-one { margin-top: var(--step) }
+#tries .tries-name { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 var(--half); font-variant-numeric: tabular-nums }
+#tries .tries-strip { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; margin-bottom: var(--half) }
+#tries .tries-strip i { height: 20px; border: 1px solid var(--line) }
+#tries .tries-strip .tries-look { background: var(--line) }
+#tries .tries-strip .tries-edit { background: var(--text); border-color: var(--text) }
+#tries .tries-strip .tries-export { background: var(--red); border-color: var(--red) }
+#tries .tries-strip .tries-no { background: linear-gradient(to top right, transparent 46%, var(--text) 46% 54%, transparent 54%) }
+#tries .tries-strip .tries-later { visibility: hidden }
+#tries .tries-five { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px }
+#tries .tries-five img { aspect-ratio: 3 / 2; object-fit: cover; opacity: .2; border-bottom: 6px solid var(--ground) }
+#tries .tries-five .tries-seen { opacity: 1 }
+#tries .tries-five .tries-out { border-color: var(--red) }
+#tries .tries-one p:last-child { margin: var(--half) 0 0 }
+#tries label output { color: var(--bright); font-variant-numeric: tabular-nums }
+#tries input[type=range] { display: block; width: 100%; margin: 0 }
+#tries [hidden] { display: none }
+</style>
+<div hidden>
+<div class="tries-pick" role="radiogroup" aria-label="Try">
+<label><input type="radio" name="tries-which" value="0" checked>First try</label>
+<label><input type="radio" name="tries-which" value="1">Second</label>
+<label><input type="radio" name="tries-which" value="2">Third</label>
+</div>
+<label>Requests sent: <output>10</output><input type="range" min="0" max="10" value="10"></label>
+<div class="tries-one">
+<p class="tries-name"><strong>First AI</strong><span></span></p>
+<div class="tries-strip" aria-hidden="true"></div>
+<div class="tries-five"><img src="/blog/two-ais-five-photos-three-tries/photo-1-before.jpg" width="1392" height="922" alt="Photo 1"><img src="/blog/two-ais-five-photos-three-tries/photo-2-before.jpg" width="696" height="460" alt="Photo 2"><img src="/blog/two-ais-five-photos-three-tries/photo-3-before.jpg" width="696" height="460" alt="Photo 3"><img src="/blog/two-ais-five-photos-three-tries/photo-4-before.jpg" width="696" height="460" alt="Photo 4"><img src="/blog/two-ais-five-photos-three-tries/photo-5-before.jpg" width="696" height="460" alt="Photo 5"></div>
+<p role="status" data-longest="Tries to export photo 1. Refused: it wrote “Contrast”, our key is “contrast”."></p>
+</div>
+<div class="tries-one">
+<p class="tries-name"><strong>Second AI</strong><span></span></p>
+<div class="tries-strip" aria-hidden="true"></div>
+<div class="tries-five"><img src="/blog/two-ais-five-photos-three-tries/photo-1-before.jpg" width="1392" height="922" alt="Photo 1"><img src="/blog/two-ais-five-photos-three-tries/photo-2-before.jpg" width="696" height="460" alt="Photo 2"><img src="/blog/two-ais-five-photos-three-tries/photo-3-before.jpg" width="696" height="460" alt="Photo 3"><img src="/blog/two-ais-five-photos-three-tries/photo-4-before.jpg" width="696" height="460" alt="Photo 4"><img src="/blog/two-ais-five-photos-three-tries/photo-5-before.jpg" width="696" height="460" alt="Photo 5"></div>
+<p role="status" data-longest="Tries to export photo 1. Refused: it wrote “Contrast”, our key is “contrast”."></p>
+</div>
+</div>
+<table>
+<thead><tr><th>Try</th><th>First AI</th><th>Second AI</th></tr></thead>
+<tbody>
+<tr><th>First</th><td>List, 4 looks, 1 refused, 4 exports</td><td>List, 4 looks, 1 refused, 4 exports</td></tr>
+<tr><th>Second</th><td>List, 5 looks, 5 for the controls, 5 edits tried</td><td>List, 5 looks, controls, 6 edits tried, 3 refused</td></tr>
+<tr><th>Third</th><td>List, 2 for the controls, and 1 look, 2 edits and 1 export for all five</td><td>List, controls, 1 refused, and 1 look, 2 edits and 1 export for all five</td></tr>
+</tbody>
+</table>
+<figcaption><span class="play">Move the slider back to 0 and send the requests again.</span> Every box is a request from our logs. Outlined: the list or the controls. Dark grey: a look. Light grey: a look at an edit. Red: an export. Crossed out: refused. A dim photo hasn’t been looked at yet, and a red line under it means it’s exported. <cite>Photos: Nicolas Vigier, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_01.jpg">1</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_02.jpg">2</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_03.jpg">3</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_06.jpg">4</a> and <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_07.jpg">5</a>, CC0 1.0</cite></figcaption>
+<script>
+{
+  const figure = document.getElementById('tries'), live = figure.querySelector('div'), slider = live.querySelector('[type=range]'), sent = live.querySelector('output')
+  const logs = [['P L1 L2 L4 L5 X1n X1 X2 X4 X5', 'P L1 L2 L3 L4 X1n X1 X2 X3 X4'], ['P L1 L2 L3 L4 L5 C C C C C E1 E2 E3 E4 E5', 'P Cb L1 L2b L3 L4 L5b C L2 L5 E1 E2 E3 E4 E5 E2'], ['P L* C E* C E* X*', 'P Cb L* C E* E* X*']].map(both => both.map(line => line.split(' ')))
+  const does = { P: () => 'Asks for the list of photos.', C: () => 'Asks for the controls.', L: what => `Looks at ${what}.`, E: what => `Tries an edit on ${what}.`, X: what => `Exports ${what}.` }
+  const kind = { P: '', C: '', L: 'tries-look', E: 'tries-edit', X: 'tries-export' }
+  function sentence(step) {
+    if (!step) return 'Has the task and hasn’t asked for anything yet.'
+    if (step.endsWith('n')) return `Tries to export photo ${step[1]}. Refused: it wrote “Contrast”, our key is “contrast”.`
+    if (step.endsWith('b')) return `${step[0] === 'C' ? 'Asks for the controls' : 'Wants to see photo ' + step[1]}. Refused: its last request is still running.`
+    return does[step[0]](step[1] === '*' ? 'all five photos' : 'photo ' + step[1])
+  }
+  function show() {
+    const count = +slider.value
+    sent.textContent = count
+    logs[live.querySelector(':checked').value].forEach((steps, which) => {
+      const one = live.querySelectorAll('.tries-one')[which], done = steps.slice(0, count), good = done.filter(step => !/[nb]$/.test(step))
+      const has = (letters, photo) => good.some(step => letters.includes(step[0]) && (step[1] === '*' || step[1] === String(photo)))
+      one.querySelector('.tries-strip').innerHTML = steps.map((step, i) => `<i class="${/[nb]$/.test(step) ? 'tries-no' : kind[step[0]]}${i < count ? '' : ' tries-later'}"></i>`).join('')
+      const images = [...one.querySelectorAll('img')]
+      images.forEach((image, i) => {
+        image.classList.toggle('tries-seen', has('LEX', i + 1))
+        image.classList.toggle('tries-out', has('X', i + 1))
+        image.alt = `Photo ${i + 1}, ${has('X', i + 1) ? 'exported' : has('LE', i + 1) ? 'looked at' : 'not looked at yet'}`
+      })
+      one.querySelector('span').textContent = `${images.filter((image, i) => has('X', i + 1)).length} of 5 exported`
+      one.querySelector('[role=status]').textContent = sentence(done.at(-1))
+    })
+  }
+  live.addEventListener('change', event => {
+    if (event.target.type !== 'radio') return
+    slider.max = logs[event.target.value][0].length
+    slider.value = slider.max
+    show()
+  })
+  slider.addEventListener('input', show)
+  live.hidden = false
+  figure.querySelector('table').hidden = true
+  show()
+}
+</script>
+</figure>
+<h2 id="a-plan-without-a-spare-request">A plan without a spare request</h2>
+<p>The AI’s app starts a flowstate command and exchanges lines of JSON with it over stdin and stdout. The requests follow the Model Context Protocol (MCP). <code>photos</code> lists the chosen folder, <code>controls</code> gives slider names and ranges, <code>look</code> returns a preview and <code>export</code> writes a file.</p>
+<p>On the first try we supplied the plan as well as the task. List the photos, look at four, then export all five. That left no room for a refusal in the ten requests we allowed.</p>
+<p class="formula">1 list + 4 looks + 5 exports = 10 requests</p>
+<p>Our plan capitalised <code>Exposure</code>, <code>Contrast</code>, <code>Highlights</code> and <code>Shadows</code>. Both AIs sent them that way. The command expects lowercase initials and refused the first export with “Unknown edit field Contrast. Did you mean contrast?” It named one of the four.</p>
+<p>The first AI asked for an eleventh request and didn’t get one. Each exported four photos, leaving out the one it hadn’t seen. They only saw the original previews.</p>
+<p>When several keys are wrong, a refusal now lists them together and gives the right spelling for keys it recognises. The descriptions for <code>look</code> and <code>export</code> include a complete example.</p>
+<h2 id="sixteen-requests-and-no-files">Sixteen requests and no files</h2>
+<p>On tries two and three we gave them just the task and let them decide how to do it. For the second try our test allowed 16 requests without telling them. Both looked at all five photos, asked for the controls and tried an edit on each. There was another round of previews to go before export.</p>
+<p class="formula">5 photos × (3 looks + 1 export) + list + controls = 22 requests</p>
+<p>The first AI reached 16 with its first round of edits. It asked for five more previews and then an export, and the limit refused all six. The second lost three requests because it sent several at once. 0.19.0 still runs one tool request at a time and refuses overlapping requests. It had just looked at photo 2 for the third time when the limit stopped it. In its closing note it said it should have saved five requests for the exports.</p>
+<p>Why should an AI ask five times to see one set?</p>
+<h2 id="one-request-for-the-whole-set">One request for the whole set</h2>
+<p><code>look</code> and <code>export</code> now take a list with edits for each photo. Here’s the second AI’s last look before export in the third try.</p>
+<figure class="code" data-language="text">
+<pre><code><span class="l">look
+</span><span class="l">{"photos":[
+</span><span class="l" style="--in:2"><b><span class="in">  </span>{</b>"photo":<wbr>1,"edits":<wbr>{"exposure":<wbr>0.4,"temperature":<wbr>7000,"tint":<wbr>2,<wbr>…}},
+</span><span class="l" style="--in:2"><mark><b><span class="in">  </span>{</b>"photo":<wbr>2,"edits":<wbr>{"exposure":<wbr>0.25,"temperature":<wbr>6700,"tint":<wbr>10,</mark>
+</span><span class="l" style="--in:4"><b><span class="in">    </span>"</b>highlights":<wbr>-15,"shadows":<wbr>8,"vibrance":<wbr>-5,
+</span><span class="l" style="--in:4"><b><span class="in">    </span>"</b>colour<wbr>.mixer<wbr>.Green<wbr>.saturation":<wbr>-35,"colour<wbr>.mixer<wbr>.Yellow<wbr>.hue":<wbr>-12,<wbr>…}},
+</span><span class="l" style="--in:2"><span class="in">  </span>…]}
+</span><span class="l">
+</span><span class="l">the answer for photo 2
+</span><span class="l"><b>{</b>"clippedShare":<wbr>{"blue":<wbr>{"black":<wbr>0,"white":<wbr>0.009103060471976402},<wbr>…},
+</span><span class="l" style="--in:1"><b><span class="in"> </span>"</b>height":<wbr>339,"medianColour":<wbr>{"blue":<wbr>63,"green":<wbr>93,"red":<wbr>101},
+</span><span class="l" style="--in:1"><b><span class="in"> </span>"</b>noEffect":<wbr>[],"photo":<wbr>2,"sharpness":<wbr>0.003297322428527716,
+</span><span class="l" style="--in:1"><b><span class="in"> </span>"</b>used":<wbr>{},"whiteBalance":<wbr>{"temperature":<wbr>6700,"tint":<wbr>10},"width":<wbr>512}
+</span><span class="l"><b>image/jpeg,</b> 512 × 339 pixels, 60,<wbr>243 bytes</span></code></pre>
+<figcaption>The line breaks and the two headings are ours, and … stands for what we left out. Numbers describe the preview, so the middle green value of photo 2 is 93 of 255.</figcaption>
+</figure>
+<p>If a photo fails, the reply puts the error beside that entry and the loop carries on.</p>
+<figure class="code" data-file="Sources/FlowstateCommand/MCPPhotos.swift" data-lines="115-158" data-commit="d205b46f141f7c12088252a97983d02a654b76de">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d205b46f141f7c12088252a97983d02a654b76de/Sources/FlowstateCommand/MCPPhotos.swift#L115-L158">Sources/FlowstateCommand/MCPPhotos.swift</a> <span>Lines 115 to 158</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">var</span> budget = <span class="t">Self</span><wbr>.lookBytes - <span class="n">4096</span>
+</span><span class="l"><span class="k">for</span> <b>(offset, entry)</b> <span class="k">in</span> entries<wbr>.enumerated() {
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> item = entry <span class="k">as</span>? <b>[<span class="t">String</span>: <span class="t">Any</span>]</b> <b>??</b> <b>[<span class="s">"photo"</span>: entry]</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">do</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span>…
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> <b>(id, file)</b> = <span class="k">try</span> original(<wbr>item[<span class="s"><wbr>"photo"</span>])
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">let</span> recipe = item[<span class="s"><wbr>"edits"</span>] <b>==</b> <span class="k">nil</span> ? shared : <span class="k">try</span> <span class="t">Self</span><wbr>.edits(<wbr>item)</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> looking {
+</span><span class="l" style="--in:12"><span class="in">            </span>…
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">let</span> bytes = <span class="k">try</span> <span class="t">JSONSerialization</span><wbr>.data(<wbr>withJSONObject: picture)<wbr>.count
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">guard</span> bytes &lt;= budget <span class="k">else</span> {
+</span><span class="l" style="--in:12"><span class="in">            </span>…
+</span><span class="l" style="--in:12"><span class="in">            </span>budget -= bytes
+</span><span class="l" style="--in:12"><span class="in">            </span>pictures += picture
+</span><span class="l" style="--in:8"><span class="in">        </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span>} <span class="k">catch</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">try</span> <span class="t">Task</span><wbr>.checkCancellation()
+</span><span class="l" style="--in:8"><mark><span class="in">        </span>problem[<span class="s"><wbr>"error"</span>] = error<wbr>.localizedDescription</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span>…
+</span><span class="l" style="--in:12"><b><span class="in">            </span>r</b>eports<wbr>.append(<wbr>problem)
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l">}</span></code></pre>
+<figcaption><code>lookBytes</code> is 1&nbsp;MiB. Edits beside the list count for every photo that doesn’t bring its own.</figcaption>
+</figure>
+<p>The JPEG goes into JSON as base64 text, which adds a third to its size. The 1&nbsp;MiB budget counts the encoded preview parts and leaves room for the rest of the reply. The trial’s JPEGs averaged about 51 kB before encoding, so about 15 at that size would fit. Beyond that the reply says “Preview reply is full. Call look for this photo separately.”</p>
+<p>We removed the trial’s request limit as well. Both AIs finished in seven requests, with three looks at each photo. Sending those requests one photo at a time would have taken 23, including one extra request per AI beyond the earlier count.</p>
+<figure class="table">
+<table class="few">
+<thead><tr><td></td><th>Limit</th><th>Requests</th><th>Exported</th></tr></thead>
+<tbody>
+<tr><th>First try</th><td>10</td><td>10</td><td>4</td></tr>
+<tr><th>Second try</th><td>16</td><td>16</td><td>0</td></tr>
+<tr><th>Third try</th><td>none</td><td>7</td><td>5</td></tr>
+</tbody>
+</table>
+<figcaption>Both AIs had the counts shown. The first took 83.73, 52.07 and 90.09&nbsp;s on the clock. The second took 25.03, 30.28 and 56.98&nbsp;s. Each number comes from one run and includes the time the AI spent thinking. Two earlier starts sent zero requests and are excluded. The total request limit came from the trial. We replayed the third try’s preview and export requests on the 0.19.0 release candidate, build <code>d205b46f</code>. All 30 previews and ten exported files matched byte for byte.</figcaption>
+</figure>
+<h2 id="what-the-ai-cant-see">What the AI can’t see</h2>
+<p>The previews are 512 pixels along their long edge. These photos are 4,473 pixels wide, so a preview pixel covers about 76 original pixels by area. A crop comes from those same 512 pixels. You’ll still need the original to check grain, noise and slightly missed focus.</p>
+<figure class="compare">
+<div><p>The photo</p><img src="/blog/two-ais-five-photos-three-tries/plaque-original.jpg" width="1344" height="896" alt="A white plaque on a blue wall with faint lettering, and film grain all over the wall"></div>
+<div><p>What the AI got</p><img src="/blog/two-ais-five-photos-three-tries/plaque-preview.png" width="1344" height="896" alt="The same plaque in large square pixels, without lettering or grain"></div>
+<figcaption><span class="play">Drag the line, or use the arrow keys.</span> Part of photo 1, 839 by 559 pixels of it. The AI had 96 by 64 for the same part. Look for the faint letters on the plaque and the grain on the wall. <cite>Photo: <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_01.jpg">Nicolas Vigier</a>, CC0 1.0, cropped and enlarged</cite></figcaption>
+</figure>
+<p>By default the photo list gives the photo number, its dimensions and any recorded ISO, aperture, shutter speed and focal length. <code class="option">--names</code> adds the filename, capture time, location and lens when available. flowstate hands previews to the AI’s app on your Mac. If the AI runs elsewhere, its app can send them there.</p>
+<p>One field in the answer still misleads. <code>used</code> lists the numbers we had to round, so an empty one is good news. In the first try both AIs read it as a sign that their edits might not have been applied. It has the same name in 0.19.0.</p>
+<h2 id="do-they-look-like-one-set">Do they look like one set?</h2>
+<figure class="own" id="evening">
+<style>
+#evening .evening-pick { display: flex; flex-wrap: wrap; gap: 0 var(--step); margin-bottom: var(--half) }
+#evening .evening-set { display: grid; grid-template-columns: 1fr 1fr; gap: var(--half); margin-bottom: var(--half) }
+#evening .evening-set > p { grid-column: 1 / -1; margin: 0 }
+#evening .evening-set > img:nth-of-type(1) { grid-column: 1 / -1 }
+#evening [role=status] { margin: 0; font-variant-numeric: tabular-nums }
+#evening [hidden] { display: none }
+</style>
+<div class="evening-pick" role="radiogroup" aria-label="Version" hidden>
+<label><input type="radio" name="evening-which" value="0" checked>Before</label>
+<label><input type="radio" name="evening-which" value="1">First AI</label>
+<label><input type="radio" name="evening-which" value="2">Second AI</label>
+</div>
+<div class="evening-set" data-set="Before">
+<p>Before</p>
+<img src="/blog/two-ais-five-photos-three-tries/photo-1-before.jpg" width="1392" height="922" alt="A woman with a bicycle at a blue wall under a dark blue sky">
+<img src="/blog/two-ais-five-photos-three-tries/photo-2-before.jpg" width="696" height="460" alt="Two women in a street with green light on the walls">
+<img src="/blog/two-ais-five-photos-three-tries/photo-3-before.jpg" width="696" height="460" alt="A couple in a bright alley">
+<img src="/blog/two-ais-five-photos-three-tries/photo-4-before.jpg" width="696" height="460" alt="A woman walking away under street lamps, blurred">
+<img src="/blog/two-ais-five-photos-three-tries/photo-5-before.jpg" width="696" height="460" alt="A square at night with a large lamp and a green house front">
+</div>
+<div class="evening-set" data-set="First AI">
+<p>First AI</p>
+<img src="/blog/two-ais-five-photos-three-tries/photo-1-first.jpg" width="1392" height="922" alt="The same wall, a little greyer">
+<img src="/blog/two-ais-five-photos-three-tries/photo-2-first.jpg" width="696" height="460" alt="The same street, its walls grey now">
+<img src="/blog/two-ais-five-photos-three-tries/photo-3-first.jpg" width="696" height="460" alt="The same alley, darker">
+<img src="/blog/two-ais-five-photos-three-tries/photo-4-first.jpg" width="696" height="460" alt="The same walk, slightly cooler">
+<img src="/blog/two-ais-five-photos-three-tries/photo-5-first.jpg" width="696" height="460" alt="The same square, the house front almost grey">
+</div>
+<div class="evening-set" data-set="Second AI">
+<p>Second AI</p>
+<img src="/blog/two-ais-five-photos-three-tries/photo-1-second.jpg" width="1392" height="922" alt="The same wall, brighter">
+<img src="/blog/two-ais-five-photos-three-tries/photo-2-second.jpg" width="696" height="460" alt="The same street, its walls a warm yellow">
+<img src="/blog/two-ais-five-photos-three-tries/photo-3-second.jpg" width="696" height="460" alt="The same alley, darker and warmer">
+<img src="/blog/two-ais-five-photos-three-tries/photo-4-second.jpg" width="696" height="460" alt="The same walk, slightly warmer">
+<img src="/blog/two-ais-five-photos-three-tries/photo-5-second.jpg" width="696" height="460" alt="The same square, brighter, with less green">
+</div>
+<p role="status" data-longest="After the second AI, the middle green value runs from 74 in the darkest photo to 109 in the brightest."></p>
+<figcaption>Both results from the third try, as exported and made smaller. Nobody corrected anything. The green values come from the previews the AIs got, on a scale to 255. <cite>Photos: Nicolas Vigier, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_01.jpg">1</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_02.jpg">2</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_03.jpg">3</a>, <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_06.jpg">4</a> and <a href="https://commons.wikimedia.org/wiki/File:Barcelona_at_Night_07.jpg">5</a>, CC0 1.0</cite></figcaption>
+<script>
+{
+  const figure = document.getElementById('evening'), sets = [...figure.querySelectorAll('.evening-set')], pick = figure.querySelector('.evening-pick')
+  const green = [['Before', 60, 136], ['After the first AI', 57, 106], ['After the second AI', 74, 109]]
+  function show() {
+    const now = +pick.querySelector(':checked').value, [when, low, high] = green[now]
+    sets.forEach((set, i) => { set.hidden = i !== now })
+    figure.querySelector('[role=status]').textContent = `${when}, the middle green value runs from ${low} in the darkest photo to ${high} in the brightest.`
+  }
+  sets.forEach(set => { set.querySelector('p').hidden = true })
+  pick.hidden = false
+  pick.addEventListener('change', show)
+  show()
+}
+</script>
+</figure>
+<p>Photo 3, the alley, was by far the brightest. One AI took its exposure down by 0.46, the other by 0.5. Both took green out of the street and the square. The first went further with that and ended up cooler, the second kept the walls yellow.</p>
+<p>We used the median green value of each preview as a rough measure of brightness. The gap between the darkest and brightest went from 76 steps to 49 for the first AI and 35 for the second. Whether they look like one evening is your call. We haven’t run an automated blind comparison, and each AI had one run.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/the-photo-not-in-the-pack/" rel="prev"><span>Previous</span> <strong>A comparison only sees the photos you put in it</strong></a>
+      <a class="next" href="/blog/the-fourteen-pictures-nobody-looked-at/" rel="next"><span>Next</span> <strong>The fourteen pictures nobody looked at</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

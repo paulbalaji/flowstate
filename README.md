@@ -59,7 +59,7 @@ Opening a file doesn’t mean we’ve checked every setting on that camera. Colo
 - **Canon CR2 and CR3.** More full-size RAW and C-RAW photos open, including stills from the R5, R5 C, R5 Mark II, R6 and R6 Mark II, and some reduced mRAW and sRAW CR2s. For Dual Pixel RAW, flowstate uses the main image. For a RAW burst, extract a single photo on the camera first. Check wide-angle framing and dark corners. [How Canon corrections work](docs/raw-formats.md).
 - **Fujifilm X-Trans RAF.** Check fine lines and high ISO shadows at 100%. Bayer RAF files don’t open. [RAF formats and limits](docs/raf.md).
 
-More Panasonic RW2, Olympus and OM System ORF, and Pentax PEF photos can open experimentally. Support is limited to the eight cameras in the table above. In a test of 25 previously unseen photos per format, 24 RW2, 21 ORF and 8 PEF opened. Colour is estimated and can differ from the camera JPEG. Some Olympus skies come out violet. Photos from some Panasonic compacts show dark corners, because their lens correction isn’t applied yet. A few healthy Panasonic and Olympus photos are refused as “damaged or incomplete”. The originals are fine. A fix is planned for the next release. **Profile** warns if a file opens with damaged rows. [Which file variants can open](docs/raw-formats.md)
+More Panasonic RW2, Olympus and OM System ORF, and Pentax PEF photos can open experimentally. Support is limited to the eight cameras in the table above. In a test of 25 previously unseen photos per format, 24 RW2, 21 ORF and 8 PEF opened. Colour is estimated and can differ from the camera JPEG. Some Olympus skies come out violet. Photos from some Panasonic compacts show dark corners, because their lens correction isn’t applied yet. A few healthy Panasonic and Olympus photos are refused as “damaged or incomplete”. The originals are fine. A fix is planned for 0.20.0. **Profile** warns if a file opens with damaged rows. [Which file variants can open](docs/raw-formats.md)
 
 For large RAW files, flowstate checks the sensor size against the memory available for one photo. If the photo is too large, try a Mac with more memory or import a smaller TIFF.
 
@@ -486,7 +486,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Measured colour for more cameras and quicker sliders at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Measured colour for more cameras, quicker sliders at 100% and fixes for experimental RAWs. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
