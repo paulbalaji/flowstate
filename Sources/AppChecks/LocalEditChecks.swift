@@ -346,6 +346,47 @@ private let drawingSize = CGSize(width: 480, height: 320)
     lib.masks.pull(to: CGPoint(x: 300, y: 220), in: drawingSize, shift: false)
 }
 
+// The layout learns a photo's size from its first picture. Nothing is drawn before that, and then the whole photo, however narrow it is.
+@MainActor func checkFirstDrawing(_ root: URL) throws {
+    // Away from every screen no window counts as visible, and the photo would never be drawn.
+    final class VisibleWindow: NSWindow { override var occlusionState: NSWindow.OcclusionState { .visible } }
+    func open(_ view: NSView) -> NSWindow {
+        let window = VisibleWindow(contentRect: CGRect(x: -20000, y: -20000, width: 480, height: 320), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        return window
+    }
+    func surface(_ view: NSView) -> PhotoSurface? { view as? PhotoSurface ?? view.subviews.lazy.compactMap(surface).first }
+    /// The size of the last drawing, zero before the first.
+    func drawn(_ view: NSView) -> CGSize { (surface(view)?.layer as? CAMetalLayer)?.drawableSize ?? .zero }
+    let folder = root.appending(path: "First drawing")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let engine = Imaging(previews: folder)
+    for (width, height) in [(1, 32), (32, 1), (1, 1), (480, 320)] {
+        let name = "\(width)x\(height)", file = folder.appending(path: name + ".jpg"), size = CGSize(width: width, height: height)
+        try plainPicture(width, height, white: 0.5).write(to: file)
+        let photo = try result("Adding \(name)") { try await engine.ingest(file) }
+        for before in [false, true] {
+            let host = NSHostingView(rootView: FrameView(engine: engine, photo: photo, edge: 2048, before: before, zoom: before ? 1 : 0)), window = open(host)
+            defer { window.close() }
+            try waitFor("\(name) is never drawn \(before ? "in Before at 100%" : "at Fit")") { drawn(host) == size }
+        }
+        let view = PhotoSurface(), window = open(view)
+        defer { view.stop(); window.close() }
+        var ready = false
+        func show(_ canvas: CGSize?) {
+            view.request(PhotoCanvas(engine: engine, picture: photo, revision: 0, clipping: false, main: true, developing: true,
+                scrubbing: false, previewing: false, covered: false, hidden: false, viewport: CGRect(origin: .zero, size: size),
+                canvas: canvas, zoom: 0, live: nil, prepared: { _, _ in ready = true }, changed: { _ in }))
+        }
+        show(nil)
+        try waitFor("No picture of \(name)") { ready }
+        guard drawn(view) == .zero else { throw Failure("\(name) is drawn before its size is known") }
+        show(size)
+        guard drawn(view) != .zero else { throw Failure("\(name) is not drawn once its size is known") }
+    }
+}
+
 @MainActor func checkHeldEdits(_ root: URL) throws {
     enum Tool: CaseIterable { case brush, gradient, feather, heal, crop, level, slider, glow }
     enum Action: CaseIterable { case paste, sync, preset, auto, reset }

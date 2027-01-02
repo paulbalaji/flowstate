@@ -310,6 +310,10 @@ private let longerChecks = [
             try checkPausedStroke(root)
             return true
         }
+        check("A photo is drawn once its size is known, even one pixel wide") {
+            try checkFirstDrawing(root)
+            return true
+        }
         check("Brush and Subject survive snapshots, export recovery and presets in another catalogue") {
             try checkSavedMasks(root)
             return true
