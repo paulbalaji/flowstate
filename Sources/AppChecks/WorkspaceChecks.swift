@@ -6136,33 +6136,50 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.undo = undo
     let names = Profile.allCases.map(\.title)
     let well = try Drawing(Color.well.frame(width: 2, height: 2)).pixels[0...2].map(Int.init)
+    func scrolls(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls) }
+    /// A spot in each tile, found again only when the panel has moved. Accessibility takes a second for it on macOS 26
+    /// in CI, and the app cannot go on meanwhile. Once a turn, that left no time for the new tiles.
+    var panel: NSScrollView?, found = (place: [CGRect](), spots: [CGRect]())
+    func spots() throws -> [CGRect] {
+        func place() -> [CGRect] { panel.map { [host.bounds, $0.convert($0.bounds, to: host), $0.contentView.bounds, $0.documentView?.frame ?? .zero] } ?? [] }
+        if let panel, panel.window != nil, place() == found.place { return found.spots }
+        let spots = try names.map { name in
+            let tile = host.convert(stage.window.convertFromScreen(stage.spoken.frame(name)), from: nil)
+            guard !tile.isEmpty else { throw Failure("No tile for \(name)") }
+            return CGRect(x: tile.midX, y: host.isFlipped ? tile.minY + 15 : tile.maxY - 17, width: 2, height: 2)
+        }
+        panel = scrolls(host).first { $0.convert($0.bounds, to: host).contains(spots[0]) }
+        found = (place(), spots)
+        return spots
+    }
     /// Red, green and blue in the middle of each tile, nil while it is empty.
     func tiles() throws -> [[Int]?] {
-        try names.map { name in
-            let place = host.convert(stage.window.convertFromScreen(stage.spoken.frame(name)), from: nil)
-            guard !place.isEmpty else { throw Failure("No tile for \(name)") }
-            let box = CGRect(x: place.midX, y: host.isFlipped ? place.minY + 15 : place.maxY - 17, width: 2, height: 2)
-            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: box) else { throw Failure("No tile pixels") }
-            host.cacheDisplay(in: box, to: bitmap)
-            guard let image = bitmap.cgImage else { throw Failure("No tile picture") }
-            let colour = try Drawing(image).pixels[0...2].map(Int.init)
+        host.layoutSubtreeIfNeeded()
+        let spots = try spots(), area = spots.reduce(spots[0]) { $0.union($1) }
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: area) else { throw Failure("No tile pixels") }
+        host.cacheDisplay(in: area, to: bitmap)
+        guard let image = bitmap.cgImage else { throw Failure("No tile picture") }
+        let drawing = try Drawing(image), scale = CGFloat(drawing.width) / area.width
+        return spots.map { spot in
+            let x = Int((spot.midX - area.minX) * scale), y = Int((host.isFlipped ? spot.midY - area.minY : area.maxY - spot.midY) * scale)
+            let pixel = (y * drawing.width + x) * 4, colour = drawing.pixels[pixel...pixel + 2].map(Int.init)
             return zip(colour, well).allSatisfy { abs($0 - $1) < 6 } ? nil : colour
         }
     }
-    func wait(_ seconds: Double) throws {
+    func wait(_ seconds: Double, _ each: () throws -> Void = {}) throws {
         let end = Date.now + seconds
-        while Date.now < end { try nextTurn("The workspace stopped"); RunLoop.main.run(until: .now + 0.005) }
+        while Date.now < end { try nextTurn("The workspace stopped"); try each(); RunLoop.main.run(until: .now + 0.005) }
     }
-    /// Why a tile may still be old. The panel says nothing about a picture that it does not get.
+    /// What comes when the check asks for a picture again. The panel does not say what became of its own request.
     func again(_ photo: Photo?) -> String {
-        guard let photo else { return "no picture was asked for" }
-        var found: Result<CGImage, any Error>?
-        Task { do { found = try await .success(lib.viewer.preview(photo, edge: 256)) } catch { found = .failure(error) } }
-        try? waitFor("No picture") { found != nil }
-        return switch found {
-        case .success: "answered when asked for again"
-        case .failure(let error): "failed when asked for again: \(error.localizedDescription)"
-        case nil: "not answered when asked for again"
+        guard let photo else { return "was not asked for" }
+        var answer: Result<CGImage, any Error>?
+        Task { do { answer = try await .success(lib.viewer.preview(photo, edge: 256)) } catch { answer = .failure(error) } }
+        try? waitFor("No picture") { answer != nil }
+        return switch answer {
+        case .success: "came when the check asked for it again"
+        case .failure(let error): "failed when the check asked for it again: \(error.localizedDescription)"
+        case nil: "did not come in 30 s when the check asked for it again, which can also be a slow Mac"
         }
     }
     // A window closed by an earlier check can still be drawing its own.
@@ -6189,8 +6206,6 @@ func checkMixedDeliveries(_ root: URL) throws {
     let before = try tiles()
     let box = stage.window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
     let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
-    // Reading the pixels holds the app up, on a busy Mac for seconds. With a reading every turn the time was over
-    // with all fourteen pictures asked for and no new one on show.
     var shown = before
     func look() throws {
         shown = try tiles()
@@ -6203,28 +6218,21 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.holdingDrag else { throw Failure("The press on Exposure is not known at once") }
     asks = []
     // Still at first. The photo is at rest then and only the button holds the tiles back.
-    try wait(1.5)
-    try look()
+    try wait(1.5, look)
     for step in 0..<30 {
         try stage.window.send(.leftMouseDragged, at: CGPoint(x: from.x - 24 - CGFloat(step % 15), y: from.y))
-        try wait(0.04)
-        if step % 10 == 9 { try look() }
+        try wait(0.04, look)
     }
     if asked != 0 { wrong.append("\(asked) tile pictures asked for while Exposure is held") }
     (asks, FilmPanel.rest) = ([], rest)
     try stage.window.send(.leftMouseUp, at: CGPoint(x: from.x - 30, y: from.y))
-    for count in [1, names.count / 2, names.count] {
-        try waitFor("\(asked) of \(names.count) tile pictures asked for after Exposure. The last one: \(again(asks.last))") { asked >= count }
-        try look()
-    }
-    try wait(0.6)
-    try look()
+    // On macOS 26 in CI, with the controls dragged beside it, the new tiles took 0.8 to 1.7 s in 14 rounds.
+    let limit = 10.0, released = Date.now
     func old() -> [Int] { names.indices.filter { shown[$0] == before[$0] } }
-    // The last picture and the new tiles can take longer.
-    for pause in [2.0, 8] where !old().isEmpty {
-        try wait(pause)
-        try look()
-    }
+    var turns = 0
+    while Date.now.timeIntervalSince(released) < limit, asked < names.count || !old().isEmpty { try nextTurn("No tiles"); try look(); turns += 1 }
+    if old().isEmpty { print("  New film tiles \((Date.now.timeIntervalSince(released) * 10).rounded() / 10) s after an edit, in \(turns) turns") }
+    try wait(0.6, look)
     if empty > 0 { wrong.append("\(empty) tiles empty after an edit") }
     // Each tile once, and all of them with the edit.
     let now = lib.active?.edits.exposure
@@ -6232,7 +6240,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         wrong.append("\(asked) tile pictures asked for after Exposure, not one for each tile")
     }
     if let tile = old().first {
-        wrong.append("\(old().count) tiles do not follow an edit, such as \(names[tile]), \(again(asks.first { $0.edits.profile.title == names[tile] }))")
+        wrong.append("\(old().count) tiles do not follow an edit in \(Int(limit)) s, such as \(names[tile]). Its picture \(again(asks.first { $0.edits.profile.title == names[tile] }))")
     }
 
     // Nothing that leaves the fourteen pictures as they are.
@@ -6268,11 +6276,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     try settled("The photo after ten steps")
 
     // Scrolled away, nobody sees them.
-    func scrolls(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls) }
-    let place = host.convert(stage.window.convertFromScreen(stage.spoken.frame("Soft")), from: nil)
-    guard let panel = scrolls(host).first(where: { $0.convert($0.bounds, to: host).contains(CGPoint(x: place.midX, y: place.midY)) }) else {
-        throw Failure("The tiles are in no scroll view")
-    }
+    guard let panel else { throw Failure("The tiles are in no scroll view") }
     func scroll(to y: CGFloat) throws {
         panel.contentView.scroll(to: CGPoint(x: 0, y: y))
         panel.reflectScrolledClipView(panel.contentView)
