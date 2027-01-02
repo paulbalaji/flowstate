@@ -111,7 +111,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
 @MainActor private func holdEverything(_ root: URL, _ trail: Trail) throws -> String {
     guard hasSession else { return "SKIP held controls · no macOS GUI session" }
     let part = try part()
-    let lib = try localLibrary(root.appending(path: "Held controls"))
+    let lib = try localLibrary(root.appending(path: "Held controls"), raw: true)
     let projects = Projects(library: lib)
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1000, height: 1400), styleMask: .borderless,
                                backing: .buffered, defer: false)
@@ -119,7 +119,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     window.orderBack(nil)
     defer { spoken.close() }
     try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil }
-    let first = lib.photos[0], second = lib.photos[1], away = first.url.appendingPathExtension("away")
+    let first = lib.photos[0], second = lib.photos[1], raw = lib.photos[2], away = first.url.appendingPathExtension("away")
     let undo = UndoManager()
 
     func update() throws {
@@ -139,6 +139,20 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     }
     func undoKey(repeating: Bool = false) throws { try key(6, "z", .command, repeating: repeating) { undo.undo() } }
     func redoKey() throws { try key(6, "z", [.command, .shift]) { undo.redo() } }
+
+    /// The view that draws the photo in Develop, once it has a picture, and the close-up too if that's open.
+    func drawing() throws -> PhotoSurface {
+        try waitFor("The photo was never drawn") { lib.developSurface?.ready != nil && closeUpDrawn() }
+        guard let surface = lib.developSurface else { throw Failure("Nothing draws the photo") }
+        return surface
+    }
+    func closeUpDrawn() -> Bool { !lib.inspecting || spoken.contains("Close-up, \(lib.active?.name ?? "")") }
+    /// A new view starts empty, so an edit never gets one. While a drag is held, the photo and the close-up keep a picture too.
+    func keeps(_ surface: PhotoSurface, held: Bool = true) throws {
+        guard lib.developSurface === surface, surface.window === window else { throw Failure("the photo gets a new view and goes blank") }
+        guard !held || surface.ready != nil else { throw Failure("the photo goes blank") }
+        guard !held || closeUpDrawn() else { throw Failure("the close-up goes blank") }
+    }
 
     // MARK: What there is to hold
 
@@ -194,6 +208,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         for style in styles { _ = sg_glow_edit(&glows, 0, UInt32(SG_GLOW_ADD), UInt32(style)) }
         lib.change([photo.id]) {
             $0.edits.glow = GlowList(glows)
+            $0.edits.profile = .film(Film(photo.id == first.id ? .n1 : .s2))
             $0.edits.framing = CropFraming(rect: photo.id == first.id ? [0.1, 0.1, 0.8, 0.8] : [0.2, 0.2, 0.9, 0.9], angle: 0)
         }
     }
@@ -210,6 +225,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         // Detail folds its fine points, and Lens Corrections starts on its other tab.
         for heading in headings() where heading.closed && !panels.contains(heading.name) { _ = heading.element.perform(press) }
         if spoken.contains("Manual") { try spoken.press("Manual") }
+        if !lib.inspecting { lib.send(.closeUp) }
         if settles { try rest(spoken, panel) }
         try update()
     }
@@ -258,6 +274,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     for scene in scenes where mine(scene) {
         trail.place = "returning \(scene.name) to its start"
         if scene.name == "Glow" { lib.change([first.id]) { $0.edits.glow = setup.glow } }
+        if scene.name == "Basic" { lib.change([first.id]) { $0.edits.profile = setup.profile } }
         try scene.open()
         var moved = [Control]()
         // Some amounts start at their lower limit. Try up after down, once the parent has enabled its rows.
@@ -292,6 +309,10 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             try spoken.press("Delete Motion")
             try update()
             try spoken.press("Delete Bloom")
+            try update()
+        }
+        if scene.name == "Basic" {
+            try spoken.press("Colour")
             try update()
         }
         guard lib.active?.developed == false else { throw Failure("Develop mark after resetting \(scene.name)") }
@@ -341,6 +362,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         lib.send(.finishTool)
     }
     lib.autoSync = false
+    lib.change([raw.id]) { $0.edits = lib.photos[0].edits }
     lib.select(second)
     lib.beginSettings(.copySettings)
     lib.confirmSettings([.exposure])
@@ -415,6 +437,8 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             }
         }
         let silent = ending == .stay || ending == .lost
+        // Every ending starts with the same press and drag. Waiting for the picture once or twice per control is enough.
+        let surface = ending == .release || ending == .sync ? try drawing() : nil
         trail.step = "after the press"
         try window.send(.leftMouseDown, at: control.from)
         // What a tool is set to stays, so the next drag goes to the other side.
@@ -430,6 +454,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         guard lib.holdingDrag else { throw Failure("does not start") }
         guard !control.panel || held != before[0] || turned != start else { throw Failure("changes nothing") }
         trail.step = "while held"
+        if let surface { try keeps(surface) }
         switch ending {
         case .release, .sync: break
         case .escape:
@@ -491,6 +516,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         trail.step = "after the button came up"
         if !silent { try window.send(.leftMouseUp, at: end) }
         try update()
+        if let surface { try keeps(surface, held: false) }
         if ending == .drive {
             let now = lib.photos.map(\.edits)
             lib.paste()
@@ -551,6 +577,78 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         try redoKey()
         guard lib.photos.map(\.edits) == before else { throw Failure("Redo of the edit before the drag") }
         return found
+    }
+
+    /// A RAW goes its own way from the slider to the screen.
+    func holdOnRAW(_ scene: Scene) throws {
+        lib.select(raw)
+        defer { lib.select(first) }
+        try scene.open()
+        for slider in try sliders() where slider.row?.enabled == true {
+            trail.place = "\(slider.name) on a RAW"
+            let before = lib.photos.map(\.edits), surface = try drawing()
+            do {
+                try window.send(.leftMouseDown, at: slider.from)
+                for x in [slider.to.x, 2 * slider.from.x - slider.to.x] {
+                    try window.send(.leftMouseDragged, at: CGPoint(x: x, y: slider.to.y))
+                    try update()
+                    try keeps(surface)
+                }
+                try window.send(.leftMouseUp, at: slider.from)
+                try update()
+                try keeps(surface, held: false)
+            } catch {
+                trail.failures.append("\(trail.place): \(error.localizedDescription)")
+                lib.cancelHeldDrag()
+                try window.send(.leftMouseUp, at: slider.from)
+                try update()
+            }
+            if lib.photos.map(\.edits) != before { try undoKey() }
+        }
+    }
+    /// What changes the profile in one go, and back with Undo. The same view draws every picture, and none is left over from before.
+    func changeProfile() throws {
+        trail.place = "the profile"
+        func follows(_ what: String) throws {
+            try waitFor("\(what): the photo does not follow") {
+                let shown = lib.developSurface?.ready?.request.picture
+                return shown?.id == lib.current && shown?.edits == lib.active?.edits
+            }
+        }
+        var edits = Edits()
+        edits.profile = .film(Film(.s2))
+        let preset = try lib.personal.store.save(name: "Held film", folder: "Checks", edits: edits, groups: [.profile])
+        func click() throws {
+            let tile = spoken.frame("Vivid")
+            try window.click(window.convertPoint(fromScreen: CGPoint(x: tile.midX, y: tile.midY)))
+        }
+        let surface = try drawing(), photos = lib.photos.map(\.edits)
+        let steps: [(name: String, act: () throws -> Void)] = [
+            ("A click on a film", click), ("V", { try key(9, "v") }), ("A preset", { lib.apply(preset) }),
+            ("Reset", { try key(15, "r", [.command, .shift]) { lib.send(.reset) } }),
+            ("A click with Auto Sync", { lib.selected = [first.id, second.id]; lib.autoSync = true; try click() })
+        ]
+        for step in steps {
+            for (name, act) in [step, ("Undo after " + step.name, { try undoKey() })] {
+                let before = lib.active?.edits.profile
+                try act()
+                try update()
+                guard lib.active?.edits.profile != before else { throw Failure("\(name) does not change the profile") }
+                do { try keeps(surface, held: false) } catch { trail.failures.append("\(name): \(error.localizedDescription)") }
+                try follows(name)
+            }
+            guard lib.photos.map(\.edits) == photos else { throw Failure("Undo after \(step.name) leaves an edit") }
+        }
+        lib.autoSync = false
+        for photo in [second, raw, first] {
+            lib.select(photo)
+            try follows("Another photo")
+        }
+        for name in ["Before", "After"] {
+            try key(42, "\\")
+            guard lib.before == (name == "Before") else { throw Failure("\(name) does not open") }
+        }
+        try follows("After")
     }
 
     var seen = Set<String>(), done = Set<String>()
@@ -634,6 +732,8 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
                 }
             }
         }
+        if scene.name == "Basic" { try changeProfile() }
+        try holdOnRAW(scene)
         print("  \(scene.name): \(cells - earlier.0) endings in \(earlier.1.duration(to: .now).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1))))")
     }
     trail.place = "\(trail.failures.count) of \(cells) endings"

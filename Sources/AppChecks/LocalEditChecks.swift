@@ -68,7 +68,7 @@ import SwiftUI
 
 private let drawingSize = CGSize(width: 480, height: 320)
 
-@MainActor func localLibrary(_ root: URL, count: Int = 2) throws -> Library {
+@MainActor func localLibrary(_ root: URL, count: Int = 2, raw: Bool = false) throws -> Library {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let project = try Project.fixture(at: root.appending(path: "Project"))
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 320, bitsPerSample: 8,
@@ -77,10 +77,15 @@ private let drawingSize = CGSize(width: 480, height: 320)
     for y in 0..<320 { memset(pixels + y * bitmap.bytesPerRow, Int32(60 + y / 4), bitmap.bytesPerRow) }
     for y in 156..<164 { memset(pixels + y * bitmap.bytesPerRow + 260 * 3, 240, 8 * 3) }
     guard let bytes = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }
-    let photos = try (0..<count).map { i in
+    var photos = try (0..<count).map { i in
         let url = root.appending(path: "frame-\(i).jpg")
         try bytes.write(to: url)
         return try workspacePhoto(url, bytes: bytes, width: 480, height: 320)
+    }
+    if raw {
+        let url = root.appending(path: "frame-\(count).dng"), bytes = try greyDNG(6000)
+        try bytes.write(to: url)
+        photos.append(try workspacePhoto(url, bytes: bytes, width: 768, height: 512))
     }
     try project.save(photos)
     let lib = try Library(project: project)

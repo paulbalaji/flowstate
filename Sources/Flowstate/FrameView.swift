@@ -76,17 +76,17 @@ struct FrameView: View {
         Image(systemName: "camera.filters").font(.system(size: 9)).foregroundStyle(Color.warning).photoPlate(3)
     }
 
+    // Another photo gets a new view, an edit in Develop doesn't: a new one is empty until its first frame.
+    // Loupe in the Library starts with a preview saved for exactly these edits.
     private struct Source: Hashable {
         let engine: ObjectIdentifier
         let picture: Photo.RenderID
         let before: Bool
-        let profile: Profile
         let loupeEdits: Edits?
     }
 
     var body: some View {
         let source = Source(engine: ObjectIdentifier(engine), picture: photo.renderID, before: before,
-                            profile: before ? .colour : photo.edits.profile,
                             loupeEdits: openingIn?.develop == false ? photo.edits : nil)
         if edge == 640 {
             Thumbnail(engine: engine, camera: camera, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, marks: marks, issue: issue, trial: trial, tried: tried)
