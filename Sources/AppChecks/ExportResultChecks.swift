@@ -397,7 +397,7 @@ enum ExportResultRun: String { case formats, conflicts, stops }
     func tag(at index: Int) -> UInt16 { UInt16(rated[index]) | UInt16(rated[index + 1]) << 8 }
     let count = tag(at: offset), start = offset + 2, end = start + Int(count) * 12
     guard count < UInt16.max, end + 4 <= rated.count else { throw Failure("Incomplete DNG directory") }
-    let insert = stride(from: start, to: end, by: 12).first { tag(at: $0) > 0x4746 } ?? end
+    let insert: Int = stride(from: start, to: end, by: 12).first(where: { tag(at: $0) > 0x4746 }) ?? end
     var directory = withUnsafeBytes(of: (count + 1).littleEndian) { Data($0) }
     directory.append(rated[start..<insert])
     directory.append(contentsOf: [0x46, 0x47, 3, 0, 1, 0, 0, 0, 4, 0, 0, 0])
