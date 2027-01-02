@@ -110,6 +110,12 @@ const Source = struct {
     folded: Text,
     raw: bool,
     jpeg: bool,
+
+    fn relation(raw: Source, jpeg: Source) enum { uncertain, unrelated, confirmed } {
+        if (raw.camera.len == 0 or jpeg.camera.len == 0 or raw.capture.len == 0 or jpeg.capture.len == 0) return .uncertain;
+        if (!std.mem.eql(u8, raw.camera, jpeg.camera) or !std.mem.eql(u8, raw.capture, jpeg.capture)) return .unrelated;
+        return .confirmed;
+    }
 };
 
 const Batch = extern struct {
@@ -136,15 +142,25 @@ const Delivery = struct {
 const Family = struct {
     count: usize = 0,
     raw: ?Source = null,
+    other_raws: std.ArrayList(Source) = .empty,
     jpeg: ?Source = null,
 
     fn pair(self: Family) ?struct { raw: Source, jpeg: Source, confirmed: bool } {
         if (self.count != 2) return null;
         const raw = self.raw orelse return null;
         const jpeg = self.jpeg orelse return null;
-        const confirmed = raw.camera.len != 0 and jpeg.camera.len != 0 and raw.capture.len != 0 and jpeg.capture.len != 0;
-        if (confirmed and (!std.mem.eql(u8, raw.camera, jpeg.camera) or !std.mem.eql(u8, raw.capture, jpeg.capture))) return null;
-        return .{ .raw = raw, .jpeg = jpeg, .confirmed = confirmed };
+        const relation = raw.relation(jpeg);
+        if (relation == .unrelated) return null;
+        return .{ .raw = raw, .jpeg = jpeg, .confirmed = relation == .confirmed };
+    }
+
+    fn hasPotentialRaw(self: Family, jpeg: Source) bool {
+        const raw = self.raw orelse return false;
+        if (raw.relation(jpeg) != .unrelated) return true;
+        for (self.other_raws.items) |other| {
+            if (other.relation(jpeg) != .unrelated) return true;
+        }
+        return false;
     }
 };
 const Families = std.StringHashMapUnmanaged(Family);
@@ -157,7 +173,9 @@ fn deliveryFamilies(a: std.mem.Allocator, bytes: [*]const u8, photos: []const In
         if (!entry.found_existing) entry.value_ptr.* = .{};
         const group = entry.value_ptr;
         group.count += 1;
-        if (p.raw) group.raw = p;
+        if (p.raw) {
+            if (group.raw == null) group.raw = p else try group.other_raws.append(a, p);
+        }
         if (p.jpeg) group.jpeg = p;
     }
     return families;
@@ -196,7 +214,7 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch, example: ?*Coun
         const group = families.get(p.family).?;
         const pair = group.pair();
         // A same-named RAW may still belong to the JPEG when metadata is missing or the family is ambiguous.
-        item.raw_sibling = batch.both and p.jpeg and group.raw != null and (pair != null or group.count > 2);
+        item.raw_sibling = batch.both and p.jpeg and group.hasPotentialRaw(p);
         if (pair) |siblings| {
             if (siblings.confirmed) {
                 item.raw = siblings.raw.slot;
@@ -313,14 +331,20 @@ test "delivery pairs known siblings and reports JPEGs with a known different RAW
     jpeg.raw = false;
     jpeg.jpeg = true;
     const batch = Batch{ .prefix = missing, .first = 1, .padded = true, .jpeg = true, .both = true };
-    const cases = [_]struct { camera: Span, capture: Span, matched: bool = false, uncertain: bool = false }{
+    const cases = [_]struct { camera: Span, capture: Span, matched: bool = false, uncertain: bool = false, matches_second_raw: bool = false }{
         .{ .camera = camera, .capture = capture, .matched = true },
-        .{ .camera = other_camera, .capture = capture },
+        .{ .camera = other_camera, .capture = capture, .matches_second_raw = true },
         .{ .camera = camera, .capture = other_capture },
         .{ .camera = missing, .capture = missing, .uncertain = true },
         .{ .camera = missing, .capture = other_capture, .uncertain = true },
         .{ .camera = other_camera, .capture = missing, .uncertain = true },
     };
+    var tiff = jpeg;
+    tiff.id = .{ .start = 25, .length = 1 };
+    tiff.jpeg = false;
+    var second_raw = raw;
+    second_raw.id = .{ .start = 27, .length = 1 };
+    second_raw.camera = other_camera;
     for (cases) |fields| {
         jpeg.camera = fields.camera;
         jpeg.capture = fields.capture;
@@ -337,6 +361,15 @@ test "delivery pairs known siblings and reports JPEGs with a known different RAW
             try std.testing.expectEqualStrings("Sample", deliveries.value[0].name);
             try std.testing.expectEqualStrings("Sample-2", deliveries.value[1].name);
             try std.testing.expectEqual(fields.uncertain, deliveries.value[1].raw_sibling);
+        }
+        for ([_]Input{ tiff, second_raw }) |third| {
+            const with_third = try plan("abBody2027:01:02 00:00:00SamplesampleElse2027:01:02 00:00:01", &.{ raw, jpeg, third }, batch, null);
+            defer alloc.free(with_third);
+            const separate = try std.json.parseFromSlice([]Delivery, std.testing.allocator, with_third, .{});
+            defer separate.deinit();
+            errdefer std.debug.print("JPEG delivery with a third file: {s}\n", .{with_third});
+            try std.testing.expectEqual(3, separate.value.len);
+            try std.testing.expectEqual(fields.matched or fields.uncertain or (third.raw and fields.matches_second_raw), separate.value[1].raw_sibling);
         }
     }
 }

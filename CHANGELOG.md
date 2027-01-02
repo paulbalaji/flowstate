@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Stepping through photos in **Develop** with the film tiles open takes 60% less processor time for a JPEG and a third less for a RAW. The tiles leave out **Grain**, and nothing is drawn while they are scrolled out of sight.
+- Exporting a JPEG with a film takes about 15% less processor time.
 - The first JPEG you open in **Develop** after a start takes 4 seconds less processor time. The film tiles now use a table that comes with the app. The first export of a JPEG with a film is about a third of a second faster.
 - Film tiles in **Develop** share one smaller copy of the photo. Photos with Dehaze use a larger copy for the tiles. Each photo step needs less processor time, and tiles out of sight are skipped.
 - Olympus ORF colour uses the camera matrix when available. Green checkerboard patterns are less visible in ORF photos, and Panasonic V4 RW2 photos show fewer isolated dark dots. Reds under warm light can look brown on some Olympus cameras, and on the E-PL1 more than in 0.19.0.
@@ -25,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Export no longer shows an old size for a moment when you change a setting and change it back.
 - **JPEG + RAW** reports a JPEG without a RAW when a same-named RAW has a different camera or capture time and both files have that information.
+- An unexpected Panasonic V6 RAW layout is reported as unsupported. Big-endian Olympus RAW files get the same size check as other RAW files, and extreme differences between their green samples are handled safely.
 - **Profile** warns when flowstate skips Panasonic lens correction or opens a RAW with damaged rows. Add and Develop give a specific reason when a RAW cannot open.
 
 ## [0.19.0] - 2027-01-02

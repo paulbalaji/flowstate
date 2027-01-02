@@ -39,6 +39,8 @@ struct FilmPanel: View {
     @ViewState private var cursor = 0
     @ViewState private var pointed: Profile?
     @ViewState private var previewing = false
+    /// Whether the panels are scrolled so that a tile can be seen.
+    @ViewState private var inView = true
     /// The pictures of one photo, each with the edits it shows.
     @ViewState private var images: (photo: Photo.RenderID, tiles: [Profile: (image: CGImage, edits: Edits)])?
     @FocusState private var navigating: Bool
@@ -148,15 +150,15 @@ struct FilmPanel: View {
 
     // The tiles show the starting settings. Moving a film slider, selecting
     // a tile or a flag leaves the inputs to all fourteen pictures unchanged.
-    // They start again when the original is back.
+    // They start again when the original is back, or when they come into view.
     private struct Source: Equatable {
         let photo: Photo.RenderID
-        let offline: Bool
+        let offline, inView: Bool
         var edits: Edits
     }
 
     private var source: Source {
-        var source = Source(photo: photo.renderID, offline: lib.originalOffline, edits: photo.edits)
+        var source = Source(photo: photo.renderID, offline: lib.originalOffline, inView: inView, edits: photo.edits)
         source.edits.profile = .colour
         return source
     }
@@ -174,6 +176,9 @@ struct FilmPanel: View {
             }
         }
         .padding(.horizontal, -3)
+        .onGeometryChange(for: Bool.self) { tiles in
+            tiles.bounds(of: .scrollView).map { $0.intersects(CGRect(origin: .zero, size: tiles.size)) } ?? true
+        } action: { inView = $0 }
         .onAppear { FilmCache.showing(true) }
         .onDisappear { FilmCache.showing(false); pointed = nil; images = nil; endPreview() }
         .task(id: pointed) {
@@ -185,19 +190,21 @@ struct FilmPanel: View {
         }
         .task(id: source) {
             let source = source
-            guard !source.offline else { return }
+            guard !source.offline, source.inView else { return }
             // Opening the panel draws the tiles at once. Later they wait until
             // the photo is drawn and nobody has done anything for a moment.
             var rested = images == nil
             if images?.photo != source.photo { images = (source.photo, [:]) }
-            for option in Profile.allCases where images?.tiles[option]?.edits != source.edits {
+            var drawn = images?.tiles ?? [:]
+            for option in Profile.allCases where drawn[option]?.edits != source.edits {
                 while !rested || working || lib.developSurface?.rests(on: photo) != true {
                     do { try await Task.sleep(for: Self.rest) } catch { return }
                     rested = true
                 }
                 var candidate = photo
                 candidate.edits.profile = option
-                // Too fine to see in a tile, but more work than all the rest.
+                // Grain is too fine to see in a tile, but more work than all the rest.
+                candidate.edits.finishing?.grain = 0
                 if case .film(var film) = option {
                     film.grain = 0
                     candidate.edits.profile = .film(film)
@@ -205,9 +212,10 @@ struct FilmPanel: View {
                 Self.asking?(candidate)
                 let picture = try? await lib.viewer.preview(candidate, edge: 256)
                 guard !Task.isCancelled else { return }
-                // Until then a tile keeps the picture from before the edit.
-                if let picture { images?.tiles[option] = (picture, source.edits) }
+                if let picture { drawn[option] = (picture, source.edits) }
             }
+            // All at once. Until then the tiles keep the pictures from before the edit.
+            images?.tiles = drawn
         }
     }
 

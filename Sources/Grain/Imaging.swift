@@ -402,6 +402,25 @@ package actor Imaging {
     // A step away and back needs the reduced picture, never a second full original.
     private var previousPicture: HeldPicture?
     private var activePreview: (file: URL, frame: CGImage)?
+
+    /// What the film tiles of a photo start from. All fourteen share it, so the photo is reduced only once.
+    private struct TileSource {
+        weak var full: AnyObject?
+        let edge: Int, small: AnyObject
+    }
+    private var tileSource: TileSource?
+
+    private func tileSource<Picture: AnyObject>(_ full: Picture, _ size: CGSize, _ photo: Photo, _ reduce: (Int) throws -> Picture) throws -> Picture {
+        // What the crop leaves fills the widest tile, 65 × 43 points, at two pixels a point. Dehaze measures
+        // the haze in the picture it gets. In one that small it would change the colour more than a film does.
+        let shown = Self.outputSize(photo, native: size) ?? size
+        let hazy = photo.edits.basic?.dehaze ?? 0 != 0 || photo.edits.masks?.json.contains("\"dehaze\"") == true
+        let edge = hazy ? 512 : min(512, Int((max(size.width, size.height) * max(130 / max(1, shown.width), 87 / max(1, shown.height))).rounded(.up)))
+        if let last = tileSource, last.full === full, last.edge == edge, let small = last.small as? Picture { return small }
+        let small = try reduce(edge)
+        tileSource = TileSource(full: full, edge: edge, small: small)
+        return small
+    }
     private var listing: [String: [String]]?
     private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
     var additions = [String: Photo]()
@@ -1706,7 +1725,9 @@ package actor Imaging {
                     outdated = true
                 }
                 if photo.needsRawPreview(edge: edge), let frame = prepared ?? engine.frame(photo) {
-                    return try develop(edge == 256 ? frame.reduced(edge: 512) : frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
+                    let size = CGSize(width: frame.width, height: frame.height)
+                    let source = edge == 256 ? try tileSource(frame, size, photo) { try frame.reduced(edge: $0) } : frame
+                    return try develop(source, edits: edits, edge: edge, geometryOnly: geometryOnly)
                 }
                 if photo.needsRawPreview(edge: edge) { cacheable = false }
                 // As in the grid, an earlier picture only stands in while the original is away.
@@ -1743,8 +1764,7 @@ package actor Imaging {
             }
             if edge == 2048 || edge == 512 || edge == 256 || (edge == 640 && photo.mayHaveAlpha && edits != Edits()) {
                 if var picture = try await picturePreview(photo) {
-                    // Reduce first. A crop still leaves enough for a tile.
-                    if edge == 256 { picture = try reducedPicture(picture, edge: 512) }
+                    if edge == 256 { picture = try tileSource(picture, picture.extent.size, photo) { try reducedPicture(picture, edge: $0) } }
                     let frame = try develop(picture, edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height),
                                             geometryOnly: geometryOnly)
                     return try photo.mayHaveAlpha ? Self.onWhite(frame) : frame

@@ -35,7 +35,7 @@ pub fn measure(raw: []const u16, stride: usize, crop: [4]usize, black: [4]u16, c
                 high[0] * 4 >= 3 * @as(i32, white - black[first]) or
                 high[1] * 4 >= 3 * @as(i32, white - black[second]) or
                 @max(high[0] - low[0], high[1] - low[1]) >= @max(8, @divTrunc(mean, 8))) continue;
-            const delta = @divTrunc(2 * unit * (sums[0] - sums[1]), sums[0] + sums[1]);
+            const delta = @divTrunc(2 * unit * @as(i64, sums[0] - sums[1]), sums[0] + sums[1]);
             const bin: usize = @intCast(std.math.clamp(delta, -range, range) + range);
             counts[bin] += 1;
             total += 1;
@@ -90,4 +90,11 @@ test "a repeated green gain is corrected and a local difference is kept" {
     try t.expectEqual(65535, apply(65535, shift[1]));
     @memset(raw[0 .. w * w / 2], 800);
     try t.expectEqual([4]i32{ 0, 0, 0, 0 }, measure(raw, w, crop, black, cfa, 4095));
+
+    // Both flat phases pass the 14-bit brightness gates. Their ratio is
+    // rejected, but its numerator (2,252,800,000) needs more than 32 bits signed.
+    for (0..w) |y| for (0..w) |x| {
+        raw[y * w + x] = if (y % 2 == 0 and x % 2 == 1) 12000 else 1000;
+    };
+    try t.expectEqual([4]i32{ 0, 0, 0, 0 }, measure(raw, w, crop, black, cfa, 16383));
 }

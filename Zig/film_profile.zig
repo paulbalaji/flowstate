@@ -284,7 +284,6 @@ test "the light in finished.dat is what Colour turns into each finished picture"
     defer arena.deinit();
     const inverse = Inverse{ .source = try .init(arena.allocator(), 0), .points = try arena.allocator().create(Light) };
     @import("develop.zig").strips(&inverse, film.edge, film.edge, Inverse.rows);
-    // After a change to Colour: FINISHED_LIGHT=$PWD/Zig/films/finished.dat Scripts/zig.sh test-core
     if (std.c.getenv("FINISHED_LIGHT")) |path| {
         const file = std.c.fopen(path, "wb") orelse return error.FileNotFound;
         defer _ = std.c.fclose(file);
@@ -292,11 +291,23 @@ test "the light in finished.dat is what Colour turns into each finished picture"
         return;
     }
     const then: *align(1) const [film.edge * film.edge * film.edge * 3]f16 = @ptrCast(finished_light);
-    // For colours that Colour can't make, rounding decides where the search ends. That is 1 in 100 values.
-    var off: usize = 0;
-    for (@as(*const [then.len]f16, @ptrCast(inverse.points)), then) |now, was| {
-        if (!std.math.approxEqAbs(f32, was, now, 0.001 * @as(f32, was) + 1e-5)) off += 1;
+    // Allow one half-precision step just below white. Both Safe and Fast
+    // on arm64 macOS reproduce the shipped table exactly.
+    const tolerance: f32 = 1.0 / 2048.0;
+    var largest: f32 = 0;
+    var channel: usize = 0;
+    for (@as(*const [then.len]f16, @ptrCast(inverse.points)), then, 0..) |now, was, i| {
+        const difference = @abs(@as(f32, now) - @as(f32, was));
+        if (difference > largest or !std.math.isFinite(difference)) {
+            largest = difference;
+            channel = i;
+        }
     }
-    errdefer std.debug.print("{d} of {d} values are off\n", .{ off, then.len });
-    try std.testing.expect(off < then.len / 50);
+    errdefer std.debug.print(
+        \\The largest linear light difference is {d} at channel {d} (limit {d}).
+        \\If Colour was meant to change, write the file again with this command.
+        \\FINISHED_LIGHT=$PWD/Zig/films/finished.dat Scripts/zig.sh test-core
+        \\
+    , .{ largest, channel, tolerance });
+    try std.testing.expect(largest <= tolerance);
 }

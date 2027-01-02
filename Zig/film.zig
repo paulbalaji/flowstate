@@ -28,6 +28,12 @@ pub fn power(x: f64, comptime p: f64) f64 {
     return std.math.copysign(@exp2(@log2(@abs(x)) * p), x);
 }
 
+// For every pixel of a picture, where double precision changes no more than the last of 16 bits.
+fn quick(x: f32, comptime p: f32) f32 {
+    if (x == 0) return 0;
+    return std.math.copysign(@exp2(@log2(@abs(x)) * p), x);
+}
+
 // At a given print density the paper has one tint, even after a channel
 // curve or a local colour edit. Sample it by final lightness, independently
 // of the negative and the hue of whatever was printed on it.
@@ -107,7 +113,7 @@ pub const Table = struct {
         var stride = [_]usize{ edge * edge, edge, 1 };
         inline for (0..3) |c| {
             const u: f32 = if (finished)
-                @floatCast(48 * power(std.math.clamp(light[c], 0, 1), 256.0 / 461.0))
+                48 * quick(std.math.clamp(light[c], 0, 1), 256.0 / 461.0)
             else
                 @log2(1 + 512 * std.math.clamp(light[c], 0, 8)) * (48.0 / @log2(4097.0));
             const i: usize = @min(@as(usize, @intFromFloat(u)), edge - 2);
@@ -132,7 +138,7 @@ pub const Table = struct {
             if (strength < 1) {
                 encoded = @floatCast(mix(power(@max(0, base[i]), 1.0 / 2.2), v, strength));
             }
-            out[i] = @floatCast(power(encoded, 2.2));
+            out[i] = quick(encoded, 2.2);
         }
         return out;
     }

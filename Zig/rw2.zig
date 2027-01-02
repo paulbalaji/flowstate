@@ -144,10 +144,15 @@ fn read(data: []const u8) !Input {
         6 => {
             if (bits != 12 and bits != 14) return error.UnsupportedRw2;
             if (root.find(11) != null and try scalar(root, 11) != 34316) return error.UnsupportedRw2;
+            const available = data.len - offset;
+            const count = if (root.find(279) != null) try root.scalar(279) else available;
+            if (count > available) return error.InvalidStrip;
             const per_page: usize = if (bits == 12) 14 else 11;
-            if (w % per_page != 0 or limit > (if (bits == 12) @as(u16, 4095) else 16383)) return error.InvalidDimensions;
+            if (limit > (if (bits == 12) @as(u16, 4095) else 16383)) return error.InvalidDimensions;
+            if (w % per_page != 0) return error.UnsupportedRw2;
             const size = w / per_page * 16 * h;
-            if ((root.find(279) != null and try root.scalar(279) != size) or data.len - offset != size) return error.InvalidStrip;
+            if (count < size) return error.InvalidStrip;
+            if (available > size) return error.UnsupportedRw2;
             input.layout = if (bits == 12) .{ .pages12 = data[offset..] } else .{ .pages = data[offset..] };
         },
         8 => {
@@ -387,6 +392,21 @@ test "RW2 V6 reads twelve-bit pages without a legacy packet tag" {
     try input.decode(std.testing.allocator, &pixels);
     try std.testing.expectEqualSlices(u16, &.{ 241, 497, 113, 369 }, pixels[0..4]);
     try std.testing.expectError(error.DamagedFile, parse(bytes[0 .. bytes.len - 1]));
+
+    var padded: [bytes.len + 16]u8 = @splat(0);
+    @memcpy(padded[0..bytes.len], &bytes);
+    try std.testing.expectError(error.UnsupportedRw2, parse(&padded));
+
+    const count = 26 + (fields.len + 1) * 12;
+    padded[24] += 1;
+    tiff.field(&padded, count, .little, 279, 4, 1, 32);
+    try std.testing.expectError(error.UnsupportedRw2, parse(&padded));
+    tiff.field(&padded, count, .little, 279, 4, 1, 48);
+    try std.testing.expectError(error.UnsupportedRw2, parse(&padded));
+    try std.testing.expectError(error.DamagedFile, parse(padded[0..bytes.len]));
+
+    tiff.field(&bytes, 26, .little, 2, 3, 1, 16);
+    try std.testing.expectError(error.UnsupportedRw2, parse(&bytes));
 }
 
 test "RW2 V8 predicts a square down columns and restarts from the first pair" {

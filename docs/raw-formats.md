@@ -4,9 +4,9 @@
 
 | Format and checked body | Black and white | As Shot and camera matrix | Colour filter array | Crop and orientation | Noise | Lens |
 |---|---|---|---|---|---|---|
-| RW2, V4, 12- or 14-bit V6 and V8 | File levels with the packing’s pedestal and highlight reserve | File gains and estimated colour | File Bayer | File crop inside active area, TIFF rotation | Picture | No automatic correction |
+| RW2, V4, 12- or 14-bit V6, and 12-, 14- or 16-bit V8 | File levels with the packing’s pedestal and highlight reserve | File gains and estimated colour | File Bayer | File crop inside active area, TIFF rotation | Picture | No automatic correction |
 | ORF, packed, uncompressed in either byte order, and compressed | Processing record and valid bits | File gains and matrix, estimated colour without one | EXIF Bayer | Processing crop and TIFF rotation | Picture | No automatic correction |
-| PEF, 12-bit uncompressed and 14-bit compressed | File black by Bayer site and bit depth | File gains and estimated colour | EXIF Bayer | File crop and TIFF rotation | Picture | No automatic correction |
+| PEF, 12-bit packed or unpacked, and 12- or 14-bit compressed | File black by Bayer site and bit depth | File gains and estimated colour | EXIF Bayer | File crop and TIFF rotation | Picture | No automatic correction |
 | DNG, Leica Q3 | File levels checked against layout | File neutral and dual matrices | File Bayer, checked phase | File active area, default and centred user crop, TIFF rotation | Measured ISO curve and picture | File warp opcodes |
 | DNG, Ricoh GR III | File, common black and checked white span | File neutral and matrices | File Bayer, checked phase | File crop matched to three table entries, TIFF rotation | Optional file profile and measured ISO curve | No general lens solver |
 | DNG, iPhone 18 Pro | File linearisation and range checks by mode | File calibration, measured telephoto adjustment | Linear RGB has none, mosaic checks Bayer | File dimensions and rotation checked per layout | Optional file profile | File gain maps and warp where supported |
