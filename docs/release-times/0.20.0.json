@@ -6,32 +6,55 @@
   ],
   "preliminary": false,
   "sources": {
-    "startup": "Historical run on 0.17.0 and paired 0.19.0 and 0.20.0 candidate on an Apple M5 Pro with macOS 27.3.1.",
-    "photoSteps": "Processor time after pressing an arrow key in Develop. 0.17.0 records one earlier run without film tiles. 0.19.0 and the 0.20.0 candidate each record nine steps, three per run, alternating versions on the same Mac.",
-    "photoStepRangesMs": {
-      "0.17.0": {
-        "JPEG": [
-          182,
-          356
-        ],
-        "RAW": [
-          678,
-          1008
-        ]
-      }
-    },
+    "startup": "Median of three fresh workspace runs per version, rotating the order on the same Apple M5 Pro with 48 GB of memory and macOS 27.3.1. End of processor work is the start of the first 500 ms interval under 15 ms of processor time.",
+    "photoSteps": "Nine Right Arrow steps per format and version, three per run, on the same sets of four public JPEGs and four public RAWs. The film tiles were showing in the two versions that have them. The builds took turns in the same quiet slots.",
     "filmTileRecording": {
-      "versions": ["0.19.0", "0.20.0 candidate"],
+      "versions": [
+        "0.19.0",
+        "0.20.0 candidate"
+      ],
       "method": "One 60 fps recording run per version with 20 mixed photos. Single steps are the median of seven key presses.",
-      "allTilesAfterSingleStepSeconds": [0.64, 0.54],
-      "allTilesAfterArrowHoldSeconds": [0.97, 0.43],
-      "framesToDrawAllTiles": ["8 to 26", "1"],
+      "allTilesAfterSingleStepSeconds": [
+        0.64,
+        0.54
+      ],
+      "allTilesAfterArrowHoldSeconds": [
+        0.97,
+        0.43
+      ],
+      "framesToDrawAllTiles": [
+        "8 to 26",
+        "1"
+      ],
       "intentionalPauseSeconds": 0.4
     },
     "photoStepDehazeCpuMs": [
       1666,
       1408
-    ]
+    ],
+    "commits": [
+      "29e10ac261b39af6801be26e08b516e3dbd15f93",
+      "3a24a0f4abed5671f447718b1d409de4a50b602e",
+      "caf0d2e36e6c7f674520e150e5299bce1e3290b0"
+    ],
+    "firstJpegVisibleClockMs": [
+      124,
+      120,
+      135
+    ],
+    "photoStepDrawnClockMs": {
+      "JPEG": [
+        437,
+        204,
+        198
+      ],
+      "RAW": [
+        226,
+        222,
+        204
+      ]
+    },
+    "photoStepDehazeMethod": "Earlier 0.19.0 and tile-change build, median of 9 and 18 steps with Dehaze at 50. This separate comparison used the 512 px tile source."
   },
   "settings": [
     "1.00 s",
@@ -48,40 +71,40 @@
       {
         "name": "First JPEG in Develop",
         "processor": [
-          172,
-          5200,
-          1100
+          356,
+          5162,
+          868
         ],
-        "includes": "One JPEG after launching flowstate, until Develop was idle."
+        "includes": "From the Develop key until the workspace was idle."
       },
       {
         "name": "JPEG photo step",
         "steps": [
-          182,
-          474,
-          188
+          303,
+          630,
+          303
         ],
-        "includes": "0.17.0 JPEG steps spanned 182 to 356 ms."
+        "includes": ""
       },
       {
         "name": "RAW photo step",
         "steps": [
-          678,
-          1596,
-          1085
+          1074,
+          1709,
+          1187
         ],
-        "includes": "0.17.0 RAW steps spanned 678 to 1,008 ms."
+        "includes": ""
       }
     ],
     "processor": {
       "unit": "s",
       "step": 1000,
-      "how": "Processor time on an Apple M5 Pro with macOS 27.3.1. 0.17.0 was measured once."
+      "how": "Processor time on an Apple M5 Pro with macOS 27.3.1. Median of three fresh runs in each version."
     },
     "steps": {
       "unit": "ms",
       "step": 400,
-      "how": "Processor time after an arrow key in Develop. The 0.19.0 and 0.20.0 bars show the median of nine steps with the film tiles open. 0.17.0 had no film tiles. Its bars show the quickest steps in one run."
+      "how": "Processor time after an arrow key in Develop. Median of nine steps per format and version, with film tiles open where available."
     }
   }
 }

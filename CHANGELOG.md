@@ -18,7 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The fourteen film tiles in **Develop** appear together. In a 20-photo test they arrived in 0.54 s per step, down from 0.64 s, and in 0.43 s after holding the arrow key, down from 0.97 s.
 - Exporting a JPEG with a film takes about 15% less processor time.
-- The first JPEG you open in **Develop** after a start takes 4 seconds less processor time. The film tiles now use a table that comes with the app. The first export of a JPEG with a film is about a third of a second faster.
+- The first JPEG you open in **Develop** after a start takes 0.87 s of processor time, down from 5.16 s. The film tiles now use a table that comes with the app.
+- In the same test, photo steps in **Develop** used 52% less processor time for JPEGs and 31% less for RAWs.
 - Film tiles in **Develop** share one smaller copy of the photo. Photos with Dehaze use a larger copy. The tiles leave out **Grain**, and Develop skips tiles scrolled out of sight.
 - Olympus ORF colour uses the camera matrix when available. Green checkerboard patterns are less visible in ORF photos, and Panasonic V4 RW2 photos show fewer isolated dark dots. Reds under warm light can look brown on some Olympus cameras, and on the E-PL1 more than in 0.19.0.
 - Projects move to rendering version 13 after flowstate saves a dated backup beside the project. 0.19.0 and earlier can’t open the updated project. **After update** lists every ORF and RW2, including offline originals.
