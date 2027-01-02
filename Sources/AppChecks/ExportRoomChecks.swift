@@ -88,8 +88,10 @@ import os
         try stage.click("Export Again")
     }
     func wrote(_ step: String, _ names: [String]) throws {
-        try waitFor("\(step) did not finish: \(stage.state)") { lib.job == nil && lib.replacement == nil }
-        guard try files() == names else { throw Failure("\(step) wrote \(try files()) instead of \(names), \(lib.error ?? lib.status)") }
+        try waitFor("\(step) did not write \(names): \((try? files()) ?? []), \(stage.state)") {
+            guard lib.job == nil, lib.replacement == nil else { return false }
+            return try files() == names
+        }
     }
 
     func whileReaderIsHeld(_ step: String, _ names: [String], _ start: () throws -> Void) throws {
@@ -97,17 +99,16 @@ import os
         gate.enter()
         hold.withLock { $0 = gate }
         let first = Task { await Library.driveRoom(out) }
-        defer {
-            first.cancel()
-            hold.withLock { $0 = nil }
-            gate.leave()
+        do {
+            defer { hold.withLock { $0 = nil }; gate.leave() }
+            try waitFor("\(step) did not start the capacity reader") { heldReads.withLock { $0 } > previous }
+            let neighbour = Task { await Library.driveRoom(base) }
+            defer { neighbour.cancel() }
+            try start()
+            try wrote(step, names)
+            guard heldReads.withLock({ $0 }) == previous + 1 else { throw Failure("\(step) started another capacity read on the same drive") }
         }
-        try waitFor("\(step) did not start the capacity reader") { heldReads.withLock { $0 } > previous }
-        let neighbour = Task { await Library.driveRoom(base) }
-        defer { neighbour.cancel() }
-        try start()
-        try wrote(step, names)
-        guard heldReads.withLock({ $0 }) == previous + 1 else { throw Failure("\(step) started another capacity read on the same drive") }
+        _ = try finished("\(step) did not finish the released capacity read") { await first.value }
     }
 
     // The missing capture time splits the pair. Skipping one name removes its share of the estimate.
