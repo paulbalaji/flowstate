@@ -11,7 +11,7 @@
     ],
     "method": "join18/MEASURED-3A.md. Production Grain and Zig/Metal on macOS 27.3.1, 48 GiB Mac. GiB limits are app policies. Fresh processes in alternating quiet pairs. Four pairs per export setting and two per panorama or reading-and-comparing setting. Exports were 20 full-size JPEGs, Colour Noise 25, Sharpening 40. Wall time and user plus system CPU time start after export planning. Paired wall changes are medians of within-pair percent changes. Memory is the lifetime peak physical footprint in decimal MB. Pairs with swapouts were excluded from exports. Merge jobs open saved photo records after a separate import.",
     "jpegProbe": "early/work/READY-jpeg.md, against released 29e10ac2. First canvas and histogram requested together in the same process.",
-    "heldSliders": "release/SLIDERS-0.18.0.8789d2b4.md, against released 29e10ac2. Consecutive completed Fit draws. The Colour Noise Amount comparison uses p95 on a 60 MP Q3 RAW at the 8 GiB limit."
+    "heldSliders": "release/SLIDERS-0.18.0.md, from 29e10ac2 to 88497367, confirmed against release/SLIDERS-0.18.0.8789d2b4.md. The figures use consecutive completed Fit draws. The Colour Noise Amount comparison uses p95 on a 60 MP Q3 RAW at the 8 GiB limit."
   },
   "table": [
     {
@@ -300,11 +300,11 @@
           "name": "60 MP held Colour Noise Amount, 95th percentile",
           "includes": "",
           "ms": [
-            15.459,
-            15.845
+            16.64,
+            17.041
           ],
           "hidden": true,
-          "sentence": "Across 150 controls, the change in median time per step stayed within 0.13 ms for the group. On a 60-megapixel Leica Q3 RAW with an 8 GiB memory limit, the slow end of Colour Noise Amount (the 95th percentile) went from {0} to {1}."
+          "sentence": "We ran the same comparison twice, with 150 controls on each of two RAWs. In the second run, the overall median time per step for consecutive draws changed by at most 0.15 ms. Colour Noise was slower in both runs. On a 60-megapixel Leica Q3 RAW at the 8 GiB limit, the 95th percentile for Colour Noise Amount went from {0} to {1} across six rounds."
         }
       ]
     }
