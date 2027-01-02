@@ -310,6 +310,10 @@ private let longerChecks = [
             try checkPausedStroke(root)
             return true
         }
+        check("A photo is drawn once its size is known, even one pixel wide") {
+            try checkFirstDrawing(root)
+            return true
+        }
         check("Brush and Subject survive snapshots, export recovery and presets in another catalogue") {
             try checkSavedMasks(root)
             return true
@@ -318,7 +322,8 @@ private let longerChecks = [
         print("PASS Masks drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
         let walks = CropWalks(root: root)
         check("Undo after a mark leaves Crop") { try checkUndoAfterCrop(root) }
-        check("Leaving Crop with Auto Sync") { try checkCropSelection(root) }
+        check("Leaving Crop with Auto Sync") { try checkCropSelection(root, changingTargets: false) }
+        check("Changing Auto Sync targets in Crop") { try checkCropSelection(root, changingTargets: true) }
         check("a turn with Auto Sync leaves the other crops alone") { try walks.turnWithAutoSync() }
         check("Esc puts a dragged angle back") { try walks.escapeInAngle() }
         check("Export waits for a crop that could not be saved") { try walks.refusedCrop() }

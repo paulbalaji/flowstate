@@ -594,25 +594,29 @@ enum UpdateBalanceRead { case beforeUpdate, afterUpdate }
 
 // MARK: Quit
 
+/// What takes its time when Quit arrives: the save of the last edit, or that save or the earlier file for longer than Quit waits.
+private enum Slow { case save, saveTooLong, fileTooLong }
+
 /// Until the project is saved Quit leaves the photo and its file as they were. After that the photo has the new file.
-/// An edit made while Update runs is saved both times.
+/// An edit made while Update runs is saved each time. If that takes too long Quit asks, and Keep Open loses nothing.
 @MainActor func quitWhileUpdating(_ shoot: Shoot) throws {
     let stage = shoot.stage, lib = shoot.lib, names = ["Couple-Cove.dng", "Couple-Cove-2.dng"]
     let made = try shoot.merged(["Couple.dng", "Cove.dng"], as: names[0])
     var share = try shoot.photo(made.name).recipe?.share ?? 0, exposure = 0.0
     /// `hold` stops Update where Quit arrives. What counts is what there is in the moment the app would end.
-    func quit(_ step: String, from name: String, to next: String, saved: Bool, limit: Duration? = nil, files: [String], thrown: Int,
+    func quit(_ step: String, from name: String, to next: String, saved: Bool, slow: Slow = .save, files: [String], thrown: Int,
               _ hold: ((DispatchSemaphore, () -> Bool) throws -> Void) throws -> Void) throws {
-        let quitting = Quitting()
-        var left: (photos: [Photo], files: [String], thrown: Int)?, answer: Bool?
-        quitting.projects = shoot.projects
-        if let limit { quitting.limit = limit }
-        quitting.ask = { $0.messageText == "Quit while merging?" }
-        quitting.end = {
-            answer = $0
-            guard !lib.project.saves.running, let photos = try? lib.project.load(), let files = try? shoot.extra() else { return }
+        let quitting = Quitting(), save = DispatchSemaphore(value: 0), saves = lib.project.saves
+        defer { save.signal() }
+        var left: (photos: [Photo], files: [String], thrown: Int)?, answer: Bool?, questions = [String]()
+        func look() {
+            guard !saves.running, let photos = try? lib.project.load(), let files = try? shoot.extra() else { return }
             left = (photos.filter { $0.recipe != nil }, files, shoot.thrown().count)
         }
+        // Quit's 10 seconds also pass while the whole process is stopped. Only a step about the limit has one.
+        (quitting.projects, quitting.limit) = (shoot.projects, slow == .save ? .seconds(3600) : .milliseconds(200))
+        quitting.ask = { questions.append($0.messageText); return questions.count == 1 }
+        quitting.end = { answer = $0; look() }
         let photo = try shoot.photo(name)
         try shoot.reopen(photo)
         try shoot.settled()
@@ -624,19 +628,32 @@ enum UpdateBalanceRead { case beforeUpdate, afterUpdate }
             Task { try? await PhotoBudget.reading(photo.url) {} }
             try stage.click("Update")
             try waitFor("Update never got \(step): \(lib.status)") { held() }
-            // The last edit waits behind a slow save, except where a short limit is for the earlier file.
-            if limit == nil { try lib.project.saves.submit("the project") { _ in Thread.sleep(forTimeInterval: 1) } }
+            _ = try shoot.photo(saved ? next : name)
+            // The last edit waits behind a slow save.
+            if slow != .fileTooLong { try saves.submit("the project") { _ in save.wait() } }
             exposure += 1
             lib.change(Set(lib.photos.filter { $0.recipe != nil }.map(\.id)), editsOnly: true) { $0.edits.exposure = exposure }
-            if limit != nil { _ = try lib.project.afterSaves() }
+            if slow == .fileTooLong { _ = try lib.project.afterSaves() }
             guard quitting.applicationShouldTerminate(NSApp) == .terminateLater else { throw Failure("Quit \(step) did not wait for Update") }
-            if limit == nil { gate.signal() }
-            try waitFor("Quit \(step) did not end Update") { answer != nil }
+            if slow != .fileTooLong { gate.signal() }
+            try waitFor("Quit \(step) did not end Update") {
+                // Update waits for earlier saves before its own. After that only Quit does.
+                if slow == .save, !saved || saves.sealed { save.signal() }
+                return answer != nil
+            }
+        }
+        if slow == .saveTooLong {
+            guard left == nil else { throw Failure("Quit \(step) came after the save") }
+            save.signal()
+            try shoot.ended()
+            _ = try lib.project.afterSaves()
+            look()
         }
         if saved { share = 100 - other }
-        guard answer == true, let left, left.photos.map(\.name) == [saved ? next : name], left.photos[0].edits.exposure == exposure, left.photos[0].recipe?.share == share,
+        guard answer == (slow != .saveTooLong), questions == ["Quit while merging?"] + (slow == .saveTooLong ? ["Couldn’t save the project"] : []),
+              let left, left.photos.map(\.name) == [saved ? next : name], left.photos[0].edits.exposure == exposure, left.photos[0].recipe?.share == share,
               left.photos[0].digest == (try? sum(left.photos[0].url)), left.files == files, left.thrown == thrown else {
-            throw Failure("Quit \(step): \(answer ?? false), \(left.map { "\($0.photos.map { "\($0.name) \($0.edits.exposure) \($0.recipe?.share ?? 0)" }), \($0.files), \($0.thrown) in the Trash" } ?? "the project wasn’t saved")")
+            throw Failure("Quit \(step): \(answer ?? false) after \(questions), \(left.map { "\($0.photos.map { "\($0.name) \($0.edits.exposure) \($0.recipe?.share ?? 0)" }), \($0.files), \($0.thrown) in the Trash" } ?? "the project wasn’t saved")")
         }
         try shoot.ended()
         menuStep("Quit \(step)")
@@ -644,8 +661,9 @@ enum UpdateBalanceRead { case beforeUpdate, afterUpdate }
     // The new file is read once more before the project is saved. Nobody else knows it yet.
     try quit("before the save", from: names[0], to: names[1], saved: false, files: [names[0]], thrown: 1) { try shoot.holding(0, of: names[1], $0) }
     try quit("after the save", from: names[0], to: names[1], saved: true, files: [names[1]], thrown: 2) { try shoot.holdingOnceSaved(names[1], of: names[0], $0) }
+    try quit("while the save takes too long", from: names[1], to: names[0], saved: true, slow: .saveTooLong, files: [names[0]], thrown: 3) { try shoot.holdingOnceSaved(names[0], of: names[1], $0) }
     // The drive doesn't answer any more, so the earlier file stays.
-    try quit("when the earlier file can’t be read", from: names[1], to: names[0], saved: true, limit: .milliseconds(200), files: names.reversed(), thrown: 2) { try shoot.holdingOnceSaved(names[0], of: names[1], $0) }
+    try quit("when the earlier file can’t be read", from: names[0], to: names[1], saved: true, slow: .fileTooLong, files: names.reversed(), thrown: 3) { try shoot.holdingOnceSaved(names[1], of: names[0], $0) }
 }
 
 // MARK: A crash in the middle

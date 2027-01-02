@@ -209,7 +209,8 @@ private struct DevelopPhoto: View {
             }
             if broken == nil {
                 GeometryReader { area in
-                    let dimensions = native ?? opening?.size ?? size ?? quick.map { fullSize($0) } ?? CGSize(width: 1, height: 1)
+                    let known = native ?? opening?.size ?? size ?? quick.map { fullSize($0) }
+                    let dimensions = known ?? CGSize(width: 1, height: 1)
                     let factor = zoom == 0 ? min(area.size.width / dimensions.width, area.size.height / dimensions.height)
                                            : CGFloat(zoom) / scale
                     let visible = CGSize(width: min(area.size.width, dimensions.width * factor),
@@ -217,7 +218,7 @@ private struct DevelopPhoto: View {
                     let pixels = WorkspaceLayout.viewport(photo: dimensions,
                         backing: CGSize(width: (visible.width * scale).rounded(), height: (visible.height * scale).rounded()),
                         centre: centre.wrappedValue, zoom: zoom)
-                    canvas(dimensions, pixels, quick: quick)
+                    canvas(dimensions, pixels, known: known, quick: quick)
                         .frame(width: visible.width, height: visible.height)
                         .background(alignment: .topLeading) {
                             if let visibleRegion, zoom > 0 {
@@ -319,12 +320,12 @@ private struct DevelopPhoto: View {
         }
     }
 
-    private func canvas(_ dimensions: CGSize, _ pixels: CGRect, quick: CGImage?) -> some View {
+    private func canvas(_ dimensions: CGSize, _ pixels: CGRect, known: CGSize?, quick: CGImage?) -> some View {
         Group {
             if stepping && !shown {
                 Color.clear
             } else {
-                surface(pixels, dimensions)
+                surface(pixels, known)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -413,10 +414,10 @@ private struct DevelopPhoto: View {
         do { whole = (try frame.picture.image(), frame.edits.turns) } catch { failure = error.localizedDescription }
     }
 
-    private func surface(_ pixels: CGRect, _ dimensions: CGSize) -> some View {
+    private func surface(_ pixels: CGRect, _ known: CGSize?) -> some View {
         PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
                     developing: developing, scrubbing: scrubbing, previewing: previewing, covered: opening != nil,
-                    hidden: crop != nil && whole != nil, viewport: pixels, canvas: dimensions,
+                    hidden: crop != nil && whole != nil, viewport: pixels, canvas: known,
                     zoom: native == nil && opening == nil ? 0 : zoom,
                     live: masks?.brush.frame,
                     canPan: main && openingIn != nil && zoom == 1 && !previewing,

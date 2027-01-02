@@ -16,7 +16,8 @@ struct PhotoCanvas: NSViewRepresentable {
     /// The crop tool draws the photo itself.
     let hidden: Bool
     let viewport: CGRect
-    let canvas: CGSize
+    /// The photo's size, or nil until its first picture tells.
+    let canvas: CGSize?
     let zoom: Int
     var live: CanvasFrame?
     var canPan = false
@@ -372,7 +373,7 @@ package final class PhotoSurface: NSView {
         // Reuse the slider path while the preview fits the same
         // viewport. A new crop needs its own dimensions first.
         let native = next.previewing ? await next.engine.nativeSize(next.picture) : nil
-        if next.scrubbing || native == next.canvas, opening == nil, let base = ready, base.request.revision == next.revision,
+        if next.scrubbing || native != nil && native == next.canvas, opening == nil, let base = ready, base.request.revision == next.revision,
            let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base.frame) {
             return Rendered(frame: base.frame, tile: live)
         }
@@ -409,7 +410,7 @@ package final class PhotoSurface: NSView {
     }
 
     private func refine(settling: Bool = false) {
-        guard let view, !view.scrubbing, view.canvas.width > 1, let ready, !ready.request.scrubbing,
+        guard let view, !view.scrubbing, let canvas = view.canvas, let ready, !ready.request.scrubbing,
               ready.request.revision == view.revision,
               ready.request.picture.edits == view.picture.edits else {
             cancelRefinement()
@@ -451,9 +452,9 @@ package final class PhotoSurface: NSView {
             return
         }
         // The new crop can be smaller than the old viewport.
-        if let native = ready.frame.nativeSize, native != view.canvas { return }
+        if let native = ready.frame.nativeSize, native != canvas { return }
         let photo = view.picture
-        let bounds = CGRect(origin: .zero, size: view.canvas)
+        let bounds = CGRect(origin: .zero, size: canvas)
         let pixels = view.viewport
         if let requested, requested.edits == photo.edits, requested.rect.contains(pixels) { return }
         // A reversal can return to the current section before the next one arrives.
@@ -513,11 +514,11 @@ package final class PhotoSurface: NSView {
     }
 
     private func draw(_ frame: CanvasFrame, to target: MTLTexture) -> MTLCommandBuffer? {
-        guard let view, view.zoom > 0 else {
+        guard let view, view.zoom > 0, let canvas = view.canvas else {
             return frame.draw(to: target, clipping: clipping, detail: fadingFit, detailOpacity: detailOpacity)
         }
         let tile = view.live == nil && detail?.edits == ready?.request.picture.edits ? detail : nil
-        return frame.draw(to: target, clipping: clipping, viewport: view.viewport, canvas: view.canvas,
+        return frame.draw(to: target, clipping: clipping, viewport: view.viewport, canvas: canvas,
                           detail: tile?.frame, region: tile?.rect ?? .zero, detailOpacity: detailOpacity)
     }
 
@@ -546,8 +547,8 @@ package final class PhotoSurface: NSView {
     // display to present a drawable on until the window becomes visible.
     private func redraw() {
         // macOS drops every frame of a transparent layer.
-        // The first picture can arrive before the layout knows its size, and would fill a square.
-        guard let view, !view.hidden, view.canvas.width > 1, let ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        // The first picture arrives before the layout knows its size, and would fill a square.
+        guard let view, !view.hidden, view.canvas != nil, let ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
         let frame = ready.frame, request = ready.request
         if view.zoom == 0, view.holdForRefinement, refining != nil { return }
         submission += 1

@@ -19,7 +19,8 @@ extension Checks {
         let path = folder.appending(path: "slider.jpg")
         let away = path.appendingPathExtension("away")
         try fixture(at: path, stripes: true)
-        let viewer = Imaging(previews: folder)
+        // Exercise the low-memory export cleanup on every test host.
+        let viewer = Imaging(previews: folder, memory: 8 << 30)
         let original = try await viewer.ingest(path)
         _ = try await viewer.canvas(original, revision: 0, scrubbing: false, onScreen: true)
         let brush = try BrushSession(recording: original, width: original.width, height: original.height, target: .new)
@@ -101,6 +102,8 @@ extension Checks {
         let reports = try await viewer.export(batch)
         let released = await viewer.paintedMaskOwner == nil
         try expect(reports.first?.written.count == 1 && released, "TIFF export drops the Fit working picture")
+        // Start a new drag, as Develop does after export ends.
+        viewer.trackBrushDrag(exposed.digest)
         _ = try await draw(expose(-1.7))
         try expect(await viewer.paintedMaskOwner != nil, "painting can prepare coverage again after export")
     }
