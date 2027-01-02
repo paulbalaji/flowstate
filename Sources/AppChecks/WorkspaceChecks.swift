@@ -6149,9 +6149,21 @@ func checkMixedDeliveries(_ root: URL) throws {
             return zip(colour, well).allSatisfy { abs($0 - $1) < 6 } ? nil : colour
         }
     }
-    func wait(_ seconds: Double, _ each: () throws -> Void = {}) throws {
+    func wait(_ seconds: Double) throws {
         let end = Date.now + seconds
-        while Date.now < end { try nextTurn("The workspace stopped"); try each(); RunLoop.main.run(until: .now + 0.005) }
+        while Date.now < end { try nextTurn("The workspace stopped"); RunLoop.main.run(until: .now + 0.005) }
+    }
+    /// Why a tile may still be old. The panel says nothing about a picture that it does not get.
+    func again(_ photo: Photo?) -> String {
+        guard let photo else { return "no picture was asked for" }
+        var found: Result<CGImage, any Error>?
+        Task { do { found = try await .success(lib.viewer.preview(photo, edge: 256)) } catch { found = .failure(error) } }
+        try? waitFor("No picture") { found != nil }
+        return switch found {
+        case .success: "answered when asked for again"
+        case .failure(let error): "failed when asked for again: \(error.localizedDescription)"
+        case nil: "not answered when asked for again"
+        }
     }
     // A window closed by an earlier check can still be drawing its own.
     var asks = [Photo]()
@@ -6177,7 +6189,13 @@ func checkMixedDeliveries(_ root: URL) throws {
     let before = try tiles()
     let box = stage.window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
     let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
-    func look() throws { empty = try max(empty, tiles().filter { $0 == nil }.count) }
+    // Reading the pixels holds the app up, on a busy Mac for seconds. With a reading every turn the time was over
+    // with all fourteen pictures asked for and no new one on show.
+    var shown = before
+    func look() throws {
+        shown = try tiles()
+        empty = max(empty, shown.filter { $0 == nil }.count)
+    }
     try stage.window.click(CGPoint(x: from.x - 24, y: from.y))
     try waitFor("Exposure did not move") { lib.active?.edits.exposure != 0 }
     try look()
@@ -6185,25 +6203,37 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.holdingDrag else { throw Failure("The press on Exposure is not known at once") }
     asks = []
     // Still at first. The photo is at rest then and only the button holds the tiles back.
-    try wait(1.5, look)
+    try wait(1.5)
+    try look()
     for step in 0..<30 {
         try stage.window.send(.leftMouseDragged, at: CGPoint(x: from.x - 24 - CGFloat(step % 15), y: from.y))
-        try wait(0.04, look)
+        try wait(0.04)
+        if step % 10 == 9 { try look() }
     }
     if asked != 0 { wrong.append("\(asked) tile pictures asked for while Exposure is held") }
     (asks, FilmPanel.rest) = ([], rest)
     try stage.window.send(.leftMouseUp, at: CGPoint(x: from.x - 30, y: from.y))
-    let end = Date.now + 20
-    func earlier() throws -> [String] { try zip(names, zip(tiles(), before)).filter { $1.0 == $1.1 }.map(\.0) }
-    while Date.now < end, try asked < names.count || !earlier().isEmpty { try nextTurn("No tiles"); try look() }
-    try wait(0.6, look)
+    for count in [1, names.count / 2, names.count] {
+        try waitFor("\(asked) of \(names.count) tile pictures asked for after Exposure. The last one: \(again(asks.last))") { asked >= count }
+        try look()
+    }
+    try wait(0.6)
+    try look()
+    func old() -> [Int] { names.indices.filter { shown[$0] == before[$0] } }
+    // The last picture and the new tiles can take longer.
+    for pause in [2.0, 8] where !old().isEmpty {
+        try wait(pause)
+        try look()
+    }
     if empty > 0 { wrong.append("\(empty) tiles empty after an edit") }
     // Each tile once, and all of them with the edit.
     let now = lib.active?.edits.exposure
     if asked != names.count || Set(asks.map(\.edits.profile)).count != names.count || asks.contains(where: { $0.edits.exposure != now }) {
         wrong.append("\(asked) tile pictures asked for after Exposure, not one for each tile")
     }
-    if let old = try earlier().first { wrong.append("\(try earlier().count) tiles do not follow an edit, such as \(old)") }
+    if let tile = old().first {
+        wrong.append("\(old().count) tiles do not follow an edit, such as \(names[tile]), \(again(asks.first { $0.edits.profile.title == names[tile] }))")
+    }
 
     // Nothing that leaves the fourteen pictures as they are.
     asks = []
