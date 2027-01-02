@@ -546,14 +546,15 @@ package final class PhotoSurface: NSView {
     // display to present a drawable on until the window becomes visible.
     private func redraw() {
         // macOS drops every frame of a transparent layer.
-        guard view?.hidden != true, let ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        // The first picture can arrive before the layout knows its size, and would fill a square.
+        guard let view, !view.hidden, view.canvas.width > 1, let ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
         let frame = ready.frame, request = ready.request
-        if view?.zoom == 0, view?.holdForRefinement == true, refining != nil { return }
+        if view.zoom == 0, view.holdForRefinement, refining != nil { return }
         submission += 1
         let draw = submission, batch = ready.generation
         let size = convertToBacking(bounds).size
         // A zoomed drawable covers the viewport, never the whole original.
-        let fit = view?.zoom == 0
+        let fit = view.zoom == 0
         // Blend at the incoming resolution. Otherwise the sharper crop
         // stays small until the very last frame of the fade.
         let target = fadingFit ?? frame
@@ -561,7 +562,7 @@ package final class PhotoSurface: NSView {
                             height: min(fit ? CGFloat(target.height) : .infinity, max(1, size.height.rounded())))
         if surface.drawableSize != pixels { surface.drawableSize = pixels }
         guard let drawable = surface.nextDrawable(),
-              let command = self.draw(view?.live ?? frame, to: drawable.texture) else { retry(draw); return }
+              let command = self.draw(view.live ?? frame, to: drawable.texture) else { retry(draw); return }
         #if TIMING
         if let answer {
             WindowTiming.submitted(answer, drawable)
@@ -569,10 +570,8 @@ package final class PhotoSurface: NSView {
         #endif
         // Record the tile submitted with this drawable. A later task may have
         // finished by the time Metal calls the presentation handler.
-        let sharp = view.flatMap { current in
-            current.zoom > 0 && detailOpacity == 1 && detail?.edits == request.picture.edits
-                ? PhotoCanvas.sharpArea(current.viewport, tile: detail?.rect) : nil
-        }
+        let sharp = view.zoom > 0 && detailOpacity == 1 && detail?.edits == request.picture.edits
+            ? PhotoCanvas.sharpArea(view.viewport, tile: detail?.rect) : nil
         let shown: @MainActor @Sendable (Bool) -> Void = { [weak self] visible in
             guard let self, generation.withLock({ $0 == batch }), presented < draw else { return }
             if submission == draw { awaitingPresentation = nil }
