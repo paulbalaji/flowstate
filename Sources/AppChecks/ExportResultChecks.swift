@@ -167,13 +167,14 @@ enum ExportResultRun: String { case formats, conflicts, stops }
             try check("RAW and JPEG again", [items[1].1], format, to: folder("RAW and JPEG \(format.rawValue)"))
             try check("a mixed shoot", items.map { $0.0 == "virtual copy" ? ([copy], "solo-2") : $0.1 }, format, to: folder("Mixed \(format.rawValue)"))
         }
-        // Add can leave different camera details on two siblings. Keep both edits, but count the RAW only once.
+        // The same name from another camera leaves both edits separate and each JPEG without a RAW.
         let separate: [Item] = [([a], "stem"), ([b], "stem-2"), ([other], "stem-3")]
         let written = try export(separate, .both, to: folder("Separate siblings"))
         let summary = lib.exportSummary
-        guard written.count == 4, written.contains("stem-2.dng"), summary?.counts == "4 files exported  ·  1 photo without RAW",
+        guard written.count == 4, written.contains("stem-2.dng"), summary?.counts == "4 files exported  ·  2 photos without RAW",
               summary?.total == PhotoCount(files: 3, pairs: 0),
-              summary?.outcomes[a.id] == .exported, summary?.outcomes[other.id]?.words == "JPEG exported, no RAW" else {
+              summary?.outcomes[a.id]?.words == "JPEG exported, no RAW",
+              summary?.outcomes[other.id]?.words == "JPEG exported, no RAW" else {
             throw Failure("Separate siblings wrote \(written), reported \(summary?.counts ?? "")")
         }
         lib.cancelPresentation()

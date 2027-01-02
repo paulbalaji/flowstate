@@ -133,21 +133,18 @@ const Delivery = struct {
     name: Text = "",
 };
 
-fn knownMatch(x: Text, y: Text) bool {
-    return x.len != 0 and std.mem.eql(u8, x, y);
-}
-
 const Family = struct {
     count: usize = 0,
     raw: ?Source = null,
     jpeg: ?Source = null,
 
-    fn pair(self: Family) ?struct { raw: Source, jpeg: Source } {
+    fn pair(self: Family) ?struct { raw: Source, jpeg: Source, confirmed: bool } {
         if (self.count != 2) return null;
         const raw = self.raw orelse return null;
         const jpeg = self.jpeg orelse return null;
-        if (!knownMatch(raw.camera, jpeg.camera) or !knownMatch(raw.capture, jpeg.capture)) return null;
-        return .{ .raw = raw, .jpeg = jpeg };
+        const confirmed = raw.camera.len != 0 and jpeg.camera.len != 0 and raw.capture.len != 0 and jpeg.capture.len != 0;
+        if (confirmed and (!std.mem.eql(u8, raw.camera, jpeg.camera) or !std.mem.eql(u8, raw.capture, jpeg.capture))) return null;
+        return .{ .raw = raw, .jpeg = jpeg, .confirmed = confirmed };
     }
 };
 const Families = std.StringHashMapUnmanaged(Family);
@@ -173,7 +170,9 @@ export fn sg_delivery_pairs(bytes: [*]const u8, photos: [*]const Input, count: u
     @memset(partners[0..count], -1);
     var groups = families.valueIterator();
     while (groups.next()) |group| {
-        if (group.pair()) |pair| partners[pair.raw.slot] = @intCast(pair.jpeg.slot);
+        if (group.pair()) |pair| {
+            if (pair.confirmed) partners[pair.raw.slot] = @intCast(pair.jpeg.slot);
+        }
     }
     return true;
 }
@@ -195,13 +194,16 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch, example: ?*Coun
         if ((try seen.getOrPut(a, p.id)).found_existing) continue;
         var item = Delivery{ .source = slot, .jpeg = if (batch.jpeg) slot else null, .raw = if (p.raw) slot else null };
         const group = families.get(p.family).?;
-        // Different metadata keeps both edits separate. The RAW is still in this export.
-        item.raw_sibling = batch.both and p.jpeg and group.raw != null;
-        if (group.pair()) |pair| {
-            item.raw = pair.raw.slot;
-            if (batch.jpeg) item.jpeg = pair.jpeg.slot;
-            try seen.put(a, pair.raw.id, {});
-            try seen.put(a, pair.jpeg.id, {});
+        const pair = group.pair();
+        // A same-named RAW may still belong to the JPEG when metadata is missing or the family is ambiguous.
+        item.raw_sibling = batch.both and p.jpeg and group.raw != null and (pair != null or group.count > 2);
+        if (pair) |siblings| {
+            if (siblings.confirmed) {
+                item.raw = siblings.raw.slot;
+                if (batch.jpeg) item.jpeg = siblings.jpeg.slot;
+                try seen.put(a, siblings.raw.id, {});
+                try seen.put(a, siblings.jpeg.id, {});
+            }
         }
         // Later siblings still affect pairing and the last valid sequence number.
         // Only the first two output groups need stems for the dialogue.
@@ -290,9 +292,11 @@ test "a repeated counter skips existing families and another family's actual nam
     try std.testing.expectEqualSlices(usize, &.{ 1, 4, 1, 5 }, &counts);
 }
 
-test "JPEG delivery only pairs siblings with a known camera and capture time" {
+test "delivery pairs known siblings and reports JPEGs with a known different RAW" {
     const camera = Span{ .start = 2, .length = 4 };
     const capture = Span{ .start = 6, .length = 19 };
+    const other_camera = Span{ .start = 37, .length = 4 };
+    const other_capture = Span{ .start = 41, .length = 19 };
     const missing = Span{ .start = 0, .length = 0 };
     const raw = Input{
         .id = .{ .start = 0, .length = 1 },
@@ -308,22 +312,31 @@ test "JPEG delivery only pairs siblings with a known camera and capture time" {
     jpeg.id.start = 1;
     jpeg.raw = false;
     jpeg.jpeg = true;
-    const batch = Batch{ .prefix = missing, .first = 1, .padded = true, .jpeg = true, .both = false };
-    for ([_][2]Span{ .{ camera, capture }, .{ missing, missing }, .{ missing, capture }, .{ camera, missing } }, 0..) |fields, index| {
-        jpeg.camera = fields[0];
-        jpeg.capture = fields[1];
-        const output = try plan("abBody2027:01:02 00:00:00Samplesample", &.{ raw, jpeg }, batch, null);
+    const batch = Batch{ .prefix = missing, .first = 1, .padded = true, .jpeg = true, .both = true };
+    const cases = [_]struct { camera: Span, capture: Span, matched: bool = false, uncertain: bool = false }{
+        .{ .camera = camera, .capture = capture, .matched = true },
+        .{ .camera = other_camera, .capture = capture },
+        .{ .camera = camera, .capture = other_capture },
+        .{ .camera = missing, .capture = missing, .uncertain = true },
+        .{ .camera = missing, .capture = other_capture, .uncertain = true },
+        .{ .camera = other_camera, .capture = missing, .uncertain = true },
+    };
+    for (cases) |fields| {
+        jpeg.camera = fields.camera;
+        jpeg.capture = fields.capture;
+        const output = try plan("abBody2027:01:02 00:00:00SamplesampleElse2027:01:02 00:00:01", &.{ raw, jpeg }, batch, null);
         defer alloc.free(output);
         const deliveries = try std.json.parseFromSlice([]Delivery, std.testing.allocator, output, .{});
         defer deliveries.deinit();
         errdefer std.debug.print("JPEG delivery: {s}\n", .{output});
-        if (index == 0) {
+        if (fields.matched) {
             try std.testing.expectEqual(1, deliveries.value.len);
             try std.testing.expectEqual(@as(?usize, 1), deliveries.value[0].jpeg);
         } else {
             try std.testing.expectEqual(2, deliveries.value.len);
             try std.testing.expectEqualStrings("Sample", deliveries.value[0].name);
             try std.testing.expectEqualStrings("Sample-2", deliveries.value[1].name);
+            try std.testing.expectEqual(fields.uncertain, deliveries.value[1].raw_sibling);
         }
     }
 }
