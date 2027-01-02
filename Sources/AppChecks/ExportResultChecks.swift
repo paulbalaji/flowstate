@@ -32,21 +32,22 @@ enum ExportResultRun: String { case formats, conflicts, stops }
         return try result.get()
     }
     let engine = Imaging(previews: base)
-    func photo(_ name: String, _ bytes: Data, paired: Bool = false) throws -> Photo {
+    func photo(_ name: String, _ bytes: Data, matching partner: Photo? = nil) throws -> Photo {
         let url = base.appending(path: name)
         try bytes.write(to: url)
         let photo = try finished("Cannot add \(name)") { try await engine.ingest(url) }
-        guard paired else { return photo }
+        guard let partner else { return photo }
         guard var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] else {
             throw Failure("Expected a photo record")
         }
-        record["camera"] = "Test Camera"
-        record["capture"] = "2026:04:20 05:12:09"
+        record["camera"] = partner.camera
+        record["capture"] = partner.capture
         return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
     }
     let only = try photo("only.jpg", plainPicture(768, 512, white: 0.4))
-    let jpeg = try photo("pair.jpg", plainPicture(768, 512, white: 0.6), paired: true)
-    let raw = try photo("pair.dng", greyDNG(6000), paired: true)
+    let raw = try photo("pair.dng", shot(greyDNG(6000), shutter: 100, time: "2026:04:20 05:12:09"))
+    guard !raw.camera.isEmpty, !raw.capture.isEmpty else { throw Failure("The paired RAW needs its camera and capture time.") }
+    let jpeg = try photo("pair.jpg", plainPicture(768, 512, white: 0.6), matching: raw)
     let solo = try photo("solo.dng", greyDNG(3000))
     var copy = solo.copyVersion()
     copy.edits.exposure = 1
@@ -389,13 +390,18 @@ enum ExportResultRun: String { case formats, conflicts, stops }
     try stage.click("Show in Library")
     try waitFor("Still checking the missing DNGs") { !lib.checkingOriginals }
     var rated = try Data(contentsOf: originals.appending(path: raw.name))
-    // Copy greyDNG’s 23-entry directory to the end, inserting Rating (0x4746) before CFARepeatPatternDim.
-    guard rated.prefix(10) == Data([73, 73, 42, 0, 8, 0, 0, 0, 23, 0]) else { throw Failure("Unexpected DNG header") }
-    let insert = 10 + 13 * 12
-    var directory = Data([24, 0])
-    directory.append(rated[10..<insert])
+    // Copy the DNG's current directory to the end, inserting Rating (0x4746) in tag order.
+    guard rated.count >= 8, rated.prefix(4) == Data([73, 73, 42, 0]) else { throw Failure("Unexpected DNG header") }
+    let offset = rated.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))) }
+    guard offset + 2 <= rated.count else { throw Failure("Missing DNG directory") }
+    func tag(at index: Int) -> UInt16 { UInt16(rated[index]) | UInt16(rated[index + 1]) << 8 }
+    let count = tag(at: offset), start = offset + 2, end = start + Int(count) * 12
+    guard count < UInt16.max, end + 4 <= rated.count else { throw Failure("Incomplete DNG directory") }
+    let insert = stride(from: start, to: end, by: 12).first { tag(at: $0) > 0x4746 } ?? end
+    var directory = withUnsafeBytes(of: (count + 1).littleEndian) { Data($0) }
+    directory.append(rated[start..<insert])
     directory.append(contentsOf: [0x46, 0x47, 3, 0, 1, 0, 0, 0, 4, 0, 0, 0])
-    directory.append(rated[insert..<(10 + 23 * 12 + 4)])
+    directory.append(rated[insert..<(end + 4)])
     withUnsafeBytes(of: UInt32(rated.count).littleEndian) { rated.replaceSubrange(4..<8, with: $0) }
     try (rated + directory).write(to: raw.url, options: .atomic)
     try manager.moveItem(at: originals.appending(path: solo.name), to: solo.url)
