@@ -291,16 +291,23 @@ test "the light in finished.dat is what Colour turns into each finished picture"
         return;
     }
     const then: *align(1) const [film.edge * film.edge * film.edge * 3]f16 = @ptrCast(finished_light);
-    // For colours that Colour can't make, rounding decides where the search ends. That is 1 in 100 values,
-    // and a single one can be off by half of white. So this counts them.
-    var off: usize = 0;
-    for (@as(*const [then.len]f16, @ptrCast(inverse.points)), then) |now, was| {
-        if (!std.math.approxEqAbs(f32, was, now, 0.001 * @as(f32, was) + 1e-5)) off += 1;
+    // Allow one half-precision step just below white. Both Safe and Fast
+    // on arm64 macOS reproduce the shipped table exactly.
+    const tolerance: f32 = 1.0 / 2048.0;
+    var largest: f32 = 0;
+    var channel: usize = 0;
+    for (@as(*const [then.len]f16, @ptrCast(inverse.points)), then, 0..) |now, was, i| {
+        const difference = @abs(@as(f32, now) - @as(f32, was));
+        if (difference > largest or !std.math.isFinite(difference)) {
+            largest = difference;
+            channel = i;
+        }
     }
     errdefer std.debug.print(
-        \\{d} of {d} values are off. If Colour was meant to change, write the file again:
+        \\The largest linear light difference is {d} at channel {d} (limit {d}).
+        \\If Colour was meant to change, write the file again with this command.
         \\FINISHED_LIGHT=$PWD/Zig/films/finished.dat Scripts/zig.sh test-core
         \\
-    , .{ off, then.len });
-    try std.testing.expect(off < then.len / 50);
+    , .{ largest, channel, tolerance });
+    try std.testing.expect(largest <= tolerance);
 }
