@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Export keeps same-named RAW and JPEG files separate when either file has no camera or capture time.
 - System sleep no longer counts towards Quit’s wait for unfinished work and unsaved edits.
+- In **Loupe**, the photo stays on screen while V, Undo or another edit draws the next picture. It used to disappear for a moment with large RAWs.
+- **Before** no longer squeezes the photo for an instant.
+- A click on a photo that has just opened zooms in straight away, even before the picture is there.
 
 ## [0.18.0] - 2027-01-02
 

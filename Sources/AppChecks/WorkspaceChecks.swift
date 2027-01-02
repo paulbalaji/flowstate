@@ -326,6 +326,14 @@ private let longerChecks = [
             try checkFailedFit(root)
             return true
         }
+        check("A photo has its shape and takes a click before its first picture") {
+            try checkEmptyPhoto(root)
+            return true
+        }
+        check("An edit in Loupe keeps the picture until the next one") {
+            try checkLoupeEdit(root)
+            return true
+        }
         check("Brush and Subject survive snapshots, export recovery and presets in another catalogue") {
             try checkSavedMasks(root)
             return true

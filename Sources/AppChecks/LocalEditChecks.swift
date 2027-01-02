@@ -421,6 +421,68 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard failures == 1 else { throw Failure("The same failing Fit ran \(failures) times") }
 }
 
+// A photo has its place before its first picture is there. In a square that picture would be squeezed for
+// a moment, and a click beside it lost.
+@MainActor func checkEmptyPhoto(_ root: URL) throws {
+    let folder = root.appending(path: "Empty photo")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let engine = Imaging(previews: folder), file = folder.appending(path: "Wide.jpg")
+    try plainPicture(480, 320, white: 0.5).write(to: file)
+    let photo = try result("Adding the photo") { try await engine.ingest(file) }
+    func surface(_ view: NSView) -> PhotoSurface? { view as? PhotoSurface ?? view.subviews.lazy.compactMap(surface).first }
+    var wrong = [String]()
+    for (turns, before, shape, aside) in [(0, false, 1.5, 200.0), (0, true, 1.5, 200), (1, false, 1 / 1.5, 90)] {
+        var copy = photo, clicks = 0
+        copy.edits.turns = turns
+        let name = "\(turns) turns\(before ? " in Before" : "")"
+        func open(stepping: Bool) -> PointerWindow {
+            let window = PointerWindow(height: 320)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: FrameView(engine: engine, photo: copy, edge: 2048, before: before, stepping: stepping, toggleZoom: { clicks += 1 }))
+            window.contentView?.layoutSubtreeIfNeeded()
+            return window
+        }
+        // No turn of the run loop yet, so no picture either.
+        let empty = open(stepping: false)
+        defer { empty.close() }
+        guard let view = empty.contentView.flatMap(surface), view.ready == nil else { throw Failure("No empty photo with \(name)") }
+        let size = view.bounds.size
+        // While somebody steps through photos none is asked for.
+        let window = open(stepping: true), point = CGPoint(x: 660 + aside, y: 160)
+        defer { window.close() }
+        window.orderBack(nil)
+        try window.click(point)
+        let end = Date.now + 1
+        while clicks == 0, Date.now < end { RunLoop.main.run(until: .now + 0.02) }
+        if abs(size.width / size.height - shape) > 0.01 { wrong.append("\(name) is \(size)") }
+        if clicks != 1 { wrong.append("\(name) gets \(clicks) clicks of 1") }
+    }
+    guard wrong.isEmpty else { throw Failure("The empty photo with " + wrong.joined(separator: ", ")) }
+}
+
+// An edit in Loupe is not another photo. The picture from before it stays until the new one is there.
+@MainActor func checkLoupeEdit(_ root: URL) throws {
+    let stage = try Stage(localLibrary(root.appending(path: "Loupe edit"))), lib = stage.lib
+    defer { stage.close() }
+    lib.undo = stage.window.undoManager
+    func surface(_ view: NSView) -> PhotoSurface? {
+        if let found = view as? PhotoSurface, found.bounds.width > 300 { return found }
+        return view.subviews.lazy.compactMap(surface).first
+    }
+    try stage.key(14, "e")
+    try waitFor("No picture in Loupe") { surface(stage.spoken.host)?.ready != nil }
+    let view = surface(stage.spoken.host)
+    for step in ["V", "Undo"] {
+        let edits = lib.active?.edits
+        if step == "V" { try stage.key(9, "v") } else { stage.window.undoManager?.undo() }
+        try waitFor("\(step) changes nothing in Loupe") { lib.active?.edits != edits }
+        try waitFor("No new picture after \(step) in Loupe") {
+            guard surface(stage.spoken.host) === view else { throw Failure("\(step) in Loupe starts with an empty photo") }
+            return view?.ready?.request.picture.edits == lib.active?.edits
+        }
+    }
+}
+
 @MainActor func checkHeldEdits(_ root: URL) throws {
     enum Tool: CaseIterable { case brush, gradient, feather, heal, crop, level, slider, glow }
     enum Action: CaseIterable { case paste, sync, preset, auto, reset }
