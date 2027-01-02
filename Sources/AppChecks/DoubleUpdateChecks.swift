@@ -608,6 +608,8 @@ private enum Slow { case save, saveTooLong, fileTooLong }
               _ hold: ((DispatchSemaphore, () -> Bool) throws -> Void) throws -> Void) throws {
         let quitting = Quitting(), save = DispatchSemaphore(value: 0), saves = lib.project.saves
         defer { save.signal() }
+        let cleanup = DispatchSemaphore(value: 0)
+        defer { cleanup.signal() }
         var left: (photos: [Photo], files: [String], thrown: Int)?, answer: Bool?, questions = [String]()
         func look() {
             guard !saves.running, let photos = try? lib.project.load(), let files = try? shoot.extra() else { return }
@@ -629,16 +631,33 @@ private enum Slow { case save, saveTooLong, fileTooLong }
             try stage.click("Update")
             try waitFor("Update never got \(step): \(lib.status)") { held() }
             _ = try shoot.photo(saved ? next : name)
-            // The last edit waits behind a slow save.
-            if slow != .fileTooLong { try saves.submit("the project") { _ in save.wait() } }
-            exposure += 1
-            lib.change(Set(lib.photos.filter { $0.recipe != nil }.map(\.id)), editsOnly: true) { $0.edits.exposure = exposure }
-            if slow == .fileTooLong { _ = try lib.project.afterSaves() }
+            @MainActor func lastEdit() throws {
+                if slow != .fileTooLong { try saves.submit("the project") { _ in save.wait() } }
+                exposure += 1
+                lib.change(Set(lib.photos.filter { $0.recipe != nil }.map(\.id)), editsOnly: true) { $0.edits.exposure = exposure }
+                if slow == .fileTooLong { _ = try lib.project.afterSaves() }
+            }
+            if saved { try lastEdit() }
             guard quitting.applicationShouldTerminate(NSApp) == .terminateLater else { throw Failure("Quit \(step) did not wait for Update") }
-            if slow != .fileTooLong { gate.signal() }
+            if !saved {
+                // Update waits for earlier saves before checking cancellation. Hold its cleanup
+                // instead, so the last edit is still waiting when Quit itself drains the writer.
+                let cleaning = OSAllocatedUnfairLock(initialState: false)
+                PhotoBudget.asking = { url in
+                    guard url.lastPathComponent == next else { return }
+                    cleaning.withLock { $0 = true }
+                    cleanup.wait()
+                    cleanup.signal()
+                }
+                gate.signal()
+                try waitFor("Cancelled Update did not reach cleanup") { cleaning.withLock { $0 } }
+                try lastEdit()
+                cleanup.signal()
+            } else if slow != .fileTooLong {
+                gate.signal()
+            }
             try waitFor("Quit \(step) did not end Update") {
-                // Update waits for earlier saves before its own. After that only Quit does.
-                if slow == .save, !saved || saves.sealed { save.signal() }
+                if slow == .save, saves.sealed { save.signal() }
                 return answer != nil
             }
         }
