@@ -27,6 +27,8 @@ private extension Profile {
 }
 
 struct FilmPanel: View {
+    /// Lets a check count the pictures that the tiles ask for.
+    static var asking: ((Photo) -> Void)?
     let lib: Library
     let photo: Photo
     let width: CGFloat
@@ -35,7 +37,8 @@ struct FilmPanel: View {
     @ViewState private var cursor = 0
     @ViewState private var pointed: Profile?
     @ViewState private var previewing = false
-    @ViewState private var images = [Profile: CGImage]()
+    /// The pictures of one photo, each with the edits it shows.
+    @ViewState private var images: (photo: Photo.RenderID, tiles: [Profile: (image: CGImage, edits: Edits)])?
     @FocusState private var navigating: Bool
 
     private var expanded: Bool { lib.panels.open["Profiles"] ?? true }
@@ -141,13 +144,20 @@ struct FilmPanel: View {
         lib.endPreview()
     }
 
-    // The tiles show the starting settings. Moving a film slider or
-    // selecting a tile leaves the inputs to all fourteen pictures unchanged.
-    private var source: Photo {
-        var copy = photo
-        copy.edits.profile = .colour
-        return copy
+    // The tiles show the starting settings. Moving a film slider, selecting
+    // a tile or a flag leaves the inputs to all fourteen pictures unchanged.
+    private struct Source: Equatable {
+        let photo: Photo.RenderID
+        var edits: Edits
     }
+
+    private var source: Source {
+        var source = Source(photo: photo.renderID, edits: photo.edits)
+        source.edits.profile = .colour
+        return source
+    }
+
+    private var working: Bool { lib.drafting || lib.holdingDrag || lib.masking && lib.masks.sliding }
 
     private var tiles: some View {
         // Spread the fractional remainder between pictures so both
@@ -161,7 +171,7 @@ struct FilmPanel: View {
         }
         .padding(.horizontal, -3)
         .onAppear { FilmCache.showing(true) }
-        .onDisappear { FilmCache.showing(false); pointed = nil; images = [:]; endPreview() }
+        .onDisappear { FilmCache.showing(false); pointed = nil; images = nil; endPreview() }
         .task(id: pointed) {
             guard let pointed else { endPreview(); return }
             if !previewing {
@@ -170,15 +180,29 @@ struct FilmPanel: View {
             if !Task.isCancelled { preview(pointed) }
         }
         .task(id: source) {
-            images = [:]
             guard !lib.originalOffline else { return }
-            for option in Profile.allCases {
-                guard !Task.isCancelled else { return }
-                var candidate = source
+            // Opening the panel draws the tiles at once. Later they wait until
+            // the photo is drawn and nobody has done anything for a moment.
+            let source = source
+            var rested = images == nil
+            if images?.photo != source.photo { images = (source.photo, [:]) }
+            for option in Profile.allCases where images?.tiles[option]?.edits != source.edits {
+                while !rested || working || lib.developSurface?.rests(on: photo) != true {
+                    do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                    rested = true
+                }
+                var candidate = photo
                 candidate.edits.profile = option
-                let picture = try? await lib.viewer.preview(candidate, edge: 512)
+                // Too fine to see in a tile, but more work than all the rest.
+                if case .film(var film) = option {
+                    film.grain = 0
+                    candidate.edits.profile = .film(film)
+                }
+                Self.asking?(candidate)
+                let picture = try? await lib.viewer.preview(candidate, edge: 256)
                 guard !Task.isCancelled else { return }
-                images[option] = picture
+                // Until then a tile keeps the picture from before the edit.
+                if let picture { images?.tiles[option] = (picture, source.edits) }
             }
         }
     }
@@ -192,7 +216,7 @@ struct FilmPanel: View {
             VStack(spacing: 0) {
                 Color.well.frame(width: width, height: height)
                     .overlay {
-                        if let image = images[option] {
+                        if images?.photo == photo.renderID, let image = images?.tiles[option]?.image {
                             Image(decorative: image, scale: 1).resizable().scaledToFill()
                         }
                     }.clipped().clipShape(RoundedRectangle(cornerRadius: Style.radius))

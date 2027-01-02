@@ -409,10 +409,20 @@ package final class PhotoSurface: NSView {
         }
     }
 
+    /// The last frame has everything asked for so far, in full quality.
+    private var drawn: Bool {
+        guard let view, !view.scrubbing, let ready, !ready.request.scrubbing else { return false }
+        return ready.request.revision == view.revision && ready.request.picture.edits == view.picture.edits
+    }
+
+    /// Nothing is left to draw for this photo, neither at Fit nor close up.
+    func rests(on photo: Photo) -> Bool {
+        guard let view, drawn, view.picture.renderID == photo.renderID else { return false }
+        return view.zoom == 0 ? refining == nil : requested == nil
+    }
+
     private func refine(settling: Bool = false) {
-        guard let view, !view.scrubbing, let canvas = view.canvas, let ready, !ready.request.scrubbing,
-              ready.request.revision == view.revision,
-              ready.request.picture.edits == view.picture.edits else {
+        guard let view, let canvas = view.canvas, let ready, drawn else {
             cancelRefinement()
             detail = nil
             return
