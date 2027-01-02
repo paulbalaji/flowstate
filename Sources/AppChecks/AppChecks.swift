@@ -41,6 +41,18 @@ import Grain
             exit(sideBySide([[parts[0]], [parts[1], parts[2]]]))
         case "controls" where arguments.count == 1: exit(sideBySide([controls]))
         case "recipes" where arguments.count == 1: exit(checkMacHost(controls: true, recipes: true))
+        case "export-records" where arguments.count == 4 && !supplied.isEmpty:
+            reportCrashesHere()
+            guard keepSettings(in: home) else { print("FAIL The settings are not separate"); exit(1) }
+            _ = NSApplication.shared.setActivationPolicy(.prohibited)
+            do {
+                let files = arguments.dropFirst().map { URL(fileURLWithPath: $0) }
+                try exportStoredRecords(to: files[0], sources: Array(files.dropFirst()))
+                exit(0)
+            } catch {
+                print("FAIL \(error.localizedDescription)")
+                exit(1)
+            }
         case "everything" where arguments.count == 2:
             // Keep panoramas and the export shortcuts on separate Macs, each with just one set of controls.
             let parts = workspace(arguments[1])
@@ -54,7 +66,7 @@ import Grain
             }
             exit(sequences(arguments[0], count, seed: seed, home: home))
         default:
-            print("Usage: AppChecks workspace flowstate.app | AppChecks controls | AppChecks everything flowstate.app")
+            print("Usage: AppChecks workspace flowstate.app | AppChecks controls | AppChecks everything flowstate.app | AppChecks export-records OUT RAW JPEG")
             exit(2)
         }
     }
