@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.19.0] - 2027-01-02
+
+[See what changed in 0.19.0](https://flowstate.rocks/blog/0-19-0/)
+
 ### Added
 
 - Connect an AI client to a folder you choose over MCP to preview and export photos, edit with the Develop controls, and optionally save presets.
@@ -43,7 +47,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Refreshing the photo list in an AI client keeps the numbers of unchanged photos. Curve boundary errors tell the client which values to correct.
 - A RAW photo looks the same at **Fit** the first time you open it and after you restart flowstate, and **Subject** finds the same mask. Single pixels used to come out slightly lighter or darker, most visibly with strong Exposure and Shadows.
 - RAWs stay editable after Undo, Redo, applying a snapshot or finishing a slider drag that started before the original was read. Paste can use white balance copied before the read while the original’s frame is still in memory.
 - **Locate Original** and double exposure **Update** keep a held Exposure adjustment when the RAW’s As Shot white balance finishes loading during the drag.

@@ -38,7 +38,7 @@ Each successful data command writes one JSON value on stdout. Diagnostics go to 
 
 ## Connect an AI client
 
-Your AI client may send previews off this Mac. By default it gets pictures, photo numbers, dimensions and numeric camera settings. Add `--names` to share filenames, capture times, GPS coordinates and lens text when present. Originals stay untouched. Exports use new filenames and there is no delete tool. flowstate communicates locally over stdio.
+AI access is off until you set it up. flowstate sends replies locally over stdio. Your AI client may send previews off your Mac. By default it gets pictures, photo numbers, dimensions and numeric camera settings. Add `--names` to share filenames, capture times, GPS coordinates and lens text when present. The client gets originals from the chosen folder only, with no subfolders or projects. It previews and exports with the supplied slider numbers and leaves originals and existing exports alone.
 
 The server starts only when a client configured to use it connects. Choose an existing local folder with up to 2,000 photos and a separate existing folder for exports. Replace both folder paths and run the command for your client.
 

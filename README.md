@@ -137,7 +137,7 @@ You need an Apple Silicon Mac with macOS 14 or later.
 
 Apple can't vouch for an app that isn't notarised, so only use downloads from this repository. Each one has a SHA-256 checksum next to it.
 
-The installed app includes a [command-line tool](docs/command-line.md) for trying edits and exporting photos. You can also [connect an AI client](docs/command-line.md#connect-an-ai-client) to a folder you choose.
+The installed app includes a [command-line tool](docs/command-line.md) for trying edits and exporting photos. You can also [connect an AI client](docs/command-line.md#connect-an-ai-client) to one folder of photos and a separate export folder. This is off until you set it up. The client can send the previews it sees off your Mac.
 
 ### Build
 
@@ -458,7 +458,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.18.0](https://flowstate.rocks/blog/0-18-0/), latest** · 2 January 2027 · Twelve films, double exposures, more detail in shadows and more responsive painted masks. Back up your projects first.
+- **[0.19.0](https://flowstate.rocks/blog/0-19-0/), latest** · 2 January 2027 · Connect an AI client to edit a folder of photos. Export estimates how much space it needs.
+- **[0.18.0](https://flowstate.rocks/blog/0-18-0/)** · 2 January 2027 · Twelve films, double exposures, more detail in shadows and more responsive painted masks. Back up your projects first.
 - **[0.17.0](https://flowstate.rocks/blog/0-17-0/)** · 1 January 2027 · Finer grain in night photos, panoramas and faster exports while editing. Back up your projects first.
 - **[0.16.0](https://flowstate.rocks/blog/0-16-0/)** · 1 January 2027 · More colour in bright skies, less waiting during Copy. Back up your projects first.
 - **[0.15.0](https://flowstate.rocks/blog/0-15-0/)** · 31 December 2026 · Faster RAW exports that use less memory.
@@ -485,8 +486,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Several outputs in one export, with an estimate of the space they need.
-- **[After that](https://flowstate.rocks/roadmap/#after)** · Measured colour for more cameras and quicker sliders at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Several outputs in one export, measured colour for more cameras and quicker sliders at 100%.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
