@@ -87,7 +87,7 @@ struct FilmPanel: View {
             if let film = draft.film {
                 VStack(spacing: 0) {
                     DevelopSlider(.filmStrength, value: slider(\.strength, film))
-                    if film.key != .b3 { DevelopSlider(.filmPush, value: slider(\.push, film)) }
+                    if film.key.supportsPush { DevelopSlider(.filmPush, value: slider(\.push, film)) }
                     DevelopSlider(.filmGrain, value: slider(\.grain, film))
                 }.padding(.top, expanded ? 5 : 0)
                     .onAppear { FilmCache.showing(true) }
@@ -100,7 +100,7 @@ struct FilmPanel: View {
 
     private func slider(_ key: WritableKeyPath<Film, Double>, _ start: Film) -> Binding<Double> {
         Binding(get: { (draft.film ?? start)[keyPath: key] }, set: { value in
-            guard var film = draft.film, key != \.push || film.key != .b3 else { return }
+            guard var film = draft.film, key != \.push || film.key.supportsPush else { return }
             film[keyPath: key] = value
             draft = .film(film)
         })

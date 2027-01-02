@@ -338,7 +338,7 @@ import Grain
             lines.append("RAW uses temp \(printed(raw.lowerBound))…\(printed(raw.upperBound)) kelvin instead of temperature. RAW temp and tint start at As Shot.")
         }
         if group == "All" || group == "Profile" {
-            lines.append("profile: \(guide.profiles.joined(separator: ", ")). Choose a film before changing its sliders. Fast has no push.")
+            lines.append("profile: \(guide.profiles.joined(separator: ", ")). Choose a film by name before setting its sliders. A different film resets Strength, Push and Film Grain. Fast has no Push.")
         }
         if group == "All" || group == "Grain" {
             lines.append("grainType: \(guide.grainTypes.map(\.rawValue).joined(separator: ", ")).")

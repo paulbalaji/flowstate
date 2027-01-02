@@ -234,6 +234,8 @@ class AppToolTests(unittest.TestCase):
             ('{"filmGrain":20}', b"Did you mean film.grain?"),
             ('{"temp":5200}', b"unavailable"),
             ('{"profile":"Imaginary"}', b"Profile got"),
+            ('{"profile":"Fast","film.push":0}', b"Fast has no Push slider"),
+            ('{"profile":"Soft","film.push":2.01}', b"Push (film.push) got 2.01"),
             ('{"curves.shadowSplit":60,"curves.midtoneSplit":51}', b"Curve boundaries"),
             ('{"exposure":1,}', b"cannot end"),
             ('{"exposure":1,"exposure":2}', b'Duplicate key "exposure"'),
