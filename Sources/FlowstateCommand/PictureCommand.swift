@@ -320,7 +320,10 @@ enum PictureCommand {
     }
 
     static func outputError(_ output: URL, _ error: Error) -> CommandError {
-        CommandError(.output, file: output, reason: error.localizedDescription,
-                     next: "Choose a new name in a writable output folder.")
+        if let full = Imaging.fullDestination(error) {
+            return CommandError(.output, "\(output.path) · \(full.localizedDescription)")
+        }
+        return CommandError(.output, file: output, reason: error.localizedDescription,
+                            next: "Choose a new name in a writable output folder.")
     }
 }
