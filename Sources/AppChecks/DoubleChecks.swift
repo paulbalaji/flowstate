@@ -4,7 +4,30 @@ import UniformTypeIdentifiers
 @testable import Grain
 import os
 
-enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards", pictures = "Double pictures", update = "Double update", refusals = "Double refusals", slivers = "Double slivers", removal = "Double removal", follows = "Double follows", crash = "Double crash" }
+enum DoubleRun: String, CaseIterable {
+    case window = "Double", trouble = "Double trouble", afterwards = "Double afterwards"
+    case pictures = "Double pictures", update = "Double update", refusals = "Double refusals"
+    case sliversInFront = "Double slivers in front", sliversBehind = "Double slivers behind"
+    case removal = "Double removal", follows = "Double follows", balance = "Double balance"
+    case resolvedBalance = "Double resolved balance", quit = "Double quit", crash = "Double crash"
+}
+
+@MainActor private let doubleFixtures = Result {
+    var files = try ["Couple", "Cove", "Swans"].enumerated().map { i, name in
+        (name + ".dng", try turningRAW(yaw: 0.3 * Double(i), scene: UInt64(i + 1)))
+    }
+    files.append(("Wall.jpg", try plainPicture(768, 512, white: 0.4)))
+    return files
+}
+
+private let sliverShapes = [1, 2, 13, 40].flatMap { short in
+    [(name: "Wide \(short).jpg", width: 10_000, height: short),
+     (name: "Tall \(short).jpg", width: short, height: 10_000)]
+}
+
+@MainActor private let sliverFixtures = Result {
+    try sliverShapes.map { ($0.name, try plainPicture($0.width, $0.height, white: 0.4)) }
+}
 
 /// DOUBLE_PHOTOS and DOUBLE_PICTURES try real photos and keep what the window shows.
 @MainActor func checkDoubles(_ root: URL, _ run: DoubleRun) throws -> Bool {
@@ -15,10 +38,10 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     try project.save([])
     var list = ProjectList(home: home)
     _ = list.opened(project.file, identity: ProjectIdentity(at: project.file), bookmark: nil)
-    for (i, name) in ["Couple", "Cove", "Swans"].enumerated() {
-        try turningRAW(yaw: 0.3 * Double(i), scene: UInt64(i + 1)).write(to: shoot.appending(path: name + ".dng"))
+    let testsSlivers = run == .sliversInFront || run == .sliversBehind
+    for (name, data) in try doubleFixtures.get() where !testsSlivers || name == "Couple.dng" {
+        try data.write(to: shoot.appending(path: name))
     }
-    try plainPicture(768, 512, white: 0.4).write(to: shoot.appending(path: "Wall.jpg"))
     if run == .pictures {
         try finishedPicture(4, .jpeg, orientation: 6, date: "2026:05:09 21:14:07").write(to: shoot.appending(path: "Shore.jpg"))
         try finishedPicture(5, .heic).write(to: shoot.appending(path: "Night.heic"))
@@ -26,11 +49,8 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     }
     // A single row of pixels
     if run == .refusals { try plainPicture(768, 1, white: 0.4).write(to: shoot.appending(path: "Line.jpg")) }
-    if run == .slivers {
-        for short in slivers {
-            try plainPicture(10_000, short, white: 0.4).write(to: shoot.appending(path: "Wide \(short).jpg"))
-            try plainPicture(short, 10_000, white: 0.4).write(to: shoot.appending(path: "Tall \(short).jpg"))
-        }
+    if testsSlivers {
+        for (name, data) in try sliverFixtures.get() { try data.write(to: shoot.appending(path: name)) }
     }
     let output = base.appending(path: "Double.txt")
     defer { if CommandLine.arguments.last == "double" { print((try? String(contentsOf: output, encoding: .utf8)) ?? "") } }
@@ -53,9 +73,13 @@ enum DoubleRun: String, CaseIterable { case window = "Double", trouble = "Double
     case .pictures: try usePictures(shoot)
     case .update: try updateIt(shoot)
     case .refusals: try refuseToWrite(shoot)
-    case .slivers: try showSlivers(shoot, pictures: pictures)
+    case .sliversInFront: try showSlivers(shoot, inFront: true, pictures: pictures)
+    case .sliversBehind: try showSlivers(shoot, inFront: false, pictures: pictures)
     case .removal: try removeCopy(shoot)
     case .follows: try followIt(shoot)
+    case .balance: try followIt(shoot, balance: .afterUpdate)
+    case .resolvedBalance: try followIt(shoot, balance: .beforeUpdate)
+    case .quit: try quitWhileUpdating(shoot)
     case .crash: try crash(shoot, environment["DOUBLE_STEP"] ?? "")
     }
 }
@@ -145,29 +169,27 @@ extension Shoot {
     }
 }
 
-private let slivers = [1, 2, 13, 40]
-
-/// Photos of a few pixels by ten thousand, in front and behind.
-@MainActor private func showSlivers(_ shoot: Shoot, pictures: URL?) throws {
+/// Photos of a few pixels by ten thousand, in front or behind.
+@MainActor private func showSlivers(_ shoot: Shoot, inFront: Bool, pictures: URL?) throws {
     let stage = shoot.stage, lib = shoot.lib, window = stage.window.contentLayoutRect
-    for name in slivers.flatMap({ ["Wide \($0).jpg", "Tall \($0).jpg"] }) {
-        for pair in [[name, "Couple.dng"], ["Couple.dng", name]] where !(pair[0].hasSuffix(" 1.jpg")) {
-            try shoot.double(pair, clicking: false)
-            try shoot.settled()
-            let picture = try shoot.place("Preview of the double exposure")
-            guard let image = try shoot.session.shown?.image, image.width > 0, image.height > 0, try shoot.session.ready, window.insetBy(dx: -1, dy: -1).contains(picture) else {
-                throw Failure("\(pair) shows \(picture) in \(window), \(try shoot.session.problem)")
-            }
-            try shoot.drag(from: CGPoint(x: picture.midX, y: picture.midY), [CGSize(width: 40, height: 25)]) {
-                guard try shoot.session.outlined else { throw Failure("\(pair) doesn’t move") }
-                try shoot.picture("double " + pair.joined(separator: " "), in: pictures)
-            }
-            try shoot.settled()
-            try stage.key(53, "\u{1b}")
-            try shoot.closed("Escape")
+    for shape in sliverShapes where inFront || min(shape.width, shape.height) > 1 {
+        let pair = inFront ? ["Couple.dng", shape.name] : [shape.name, "Couple.dng"]
+        try shoot.double(pair, clicking: false)
+        try shoot.settled()
+        let picture = try shoot.place("Preview of the double exposure")
+        guard let image = try shoot.session.shown?.image, image.width > 0, image.height > 0, try shoot.session.ready, window.insetBy(dx: -1, dy: -1).contains(picture) else {
+            throw Failure("\(pair) shows \(picture) in \(window), \(try shoot.session.problem)")
         }
+        try shoot.drag(from: CGPoint(x: picture.midX, y: picture.midY), [CGSize(width: 40, height: 25)]) {
+            guard try shoot.session.outlined else { throw Failure("\(pair) doesn’t move") }
+            try shoot.picture("double " + pair.joined(separator: " "), in: pictures)
+        }
+        try shoot.settled()
+        try stage.key(53, "\u{1b}")
+        try shoot.closed("Escape")
     }
-    for (frame, second, sandwich) in [("Wide 2", "Tall 1", false), ("Wide 2", "Couple", true), ("Tall 40", "Wide 13", true)] {
+    let saves = inFront ? [("Wide 2", "Tall 1", false)] : [("Wide 2", "Couple", true), ("Tall 40", "Wide 13", true)]
+    for (frame, second, sandwich) in saves {
         let names = [frame + ".jpg", second == "Couple" ? "Couple.dng" : second + ".jpg"]
         try shoot.double(names, clicking: false)
         if sandwich {
@@ -516,9 +538,13 @@ func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     lib.change([try shoot.photo(pair[0]).id], editsOnly: true) { $0.edits.exposure = 1 }
 
     // Copy, Auto Sync and Sync work as with any photo.
-    try shoot.click(pair[0])
+    try shoot.pick([pair[0]])
     try shoot.menu("Copy Settings…")
+    try waitFor("Copy Settings did not show Copy for \(lib.active?.name ?? "no photo")") {
+        lib.sheet == .copySettings && stage.spoken.frame("Copy").width > 0
+    }
     try stage.click("Copy")
+    try waitFor("Copy Settings did not finish") { lib.sheet == nil && lib.canPaste }
     try shoot.click(name)
     try shoot.menu("Paste Settings")
     try waitFor("Paste did not reach it") { exposures() == [1, 0, 1] }

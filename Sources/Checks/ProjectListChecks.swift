@@ -123,6 +123,25 @@ extension Checks {
         try expect(try projects.records.map(\.name) == ["Old"]
                    && manager.contentsOfDirectory(at: home.appending(path: "Projects"), includingPropertiesForKeys: nil)
                        .filter { $0.lastPathComponent.hasPrefix("list damaged ") }.map { try Data(contentsOf: $0) } == [damaged], "a damaged list is kept aside and started again")
+
+        for locked in [false, true] {
+            let folder = root.appending(path: locked ? "Locked List/Projects" : "Unreadable List/Projects"), list = folder.appending(path: "list.json")
+            var two = ProjectList(home: folder.deletingLastPathComponent())
+            for name in ["One", "Two"] { _ = try add(project(name), to: &two) }
+            let before = try Data(contentsOf: list)
+            try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: list.path)
+            if locked { try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path) }
+            var next = ProjectList(home: folder.deletingLastPathComponent(), recents: [old])
+            // Somebody repairs the folder while flowstate is open.
+            try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+            _ = try add(project("Three"), to: &next)
+            let files = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            for file in files { try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+            let kept = try files.filter { try Data(contentsOf: $0) == before }.map(\.lastPathComponent)
+            try expect(next.records.map(\.name) == ["Three", "Old"] && kept.count == 1 && files.count == (locked ? 1 : 2)
+                       && (locked ? kept == ["list.json"] : kept[0].hasPrefix("list damaged ")),
+                       locked ? "a list that can't be read or put aside is never saved over" : "a list that can't be read is kept aside whole")
+        }
     }
 
     /// Reading another project leaves its folder exactly as it was, whatever state it is in.

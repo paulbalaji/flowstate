@@ -200,7 +200,6 @@ final class PicturePreview {
     // the parsed gradients with the preview that borrows them. A brush
     // or a range limit has inputs outside the record and its own owner.
     private var gradients: (json: String, set: MaskSet)?
-
     private func maskInput(_ record: MaskRecord?, _ prepared: MaskSet?) throws -> MaskSet? {
         guard prepared == nil, let record, !record.needsPlane, record.brushFailure == nil else {
             gradients = nil
@@ -235,11 +234,11 @@ final class PicturePreview {
     }
 
     func render(_ edits: Edits, edge: Int, device: MTLDevice, prepared: MaskSet? = nil,
-                reuse: UnsafeMutablePointer<sg_brush_region>? = nil) throws -> CIImage {
+                keepBrushTarget: Bool = false, reuse: UnsafeMutablePointer<sg_brush_region>? = nil) throws -> CIImage {
         try edits.withEngineSettings(edge: edge, raw: camera != nil, mixed: camera?.noise.mix != nil, prepared: maskInput(edits.masks, prepared)) { develop in
             var w = 0, h = 0
             guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
-            guard let image = try Self.image(device, width: w, height: h, target: reuse == nil ? nil : brushTarget, save: { if prepared != nil { self.brushTarget = $0 } }, draw: { texture in
+            guard let image = try Self.image(device, width: w, height: h, target: reuse == nil ? nil : brushTarget, save: { if keepBrushTarget { self.brushTarget = $0 } }, draw: { texture in
                 if let camera {
                     var settings = camera.settings(edits)
                     settings.develop = develop

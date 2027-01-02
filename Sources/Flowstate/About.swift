@@ -13,7 +13,7 @@ struct Wordmark: View {
     }
 }
 
-/// The ƒ of the app icon without its black ground. Only for places without a photo, as red says rejected or missing beside one.
+/// The ƒ of the app icon without its black ground. Never on a photo, where red says rejected or missing.
 struct LogoMark: View {
     let height: CGFloat
     private static let bar = Color(red: 240 / 255, green: 29 / 255, blue: 16 / 255)

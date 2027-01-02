@@ -983,6 +983,18 @@ test "native sections match export across seams, the noise grid and the corners 
         .{ .shadows = 30, .clarity = 20, .luminance = 25, .straighten = 4, .crop = .{ 0.05, 0.05, 0.95, 0.95 }, .glow = .{ .count = 2, .entries = .{ .{ .amount = 60 }, .{ .style = .diffusion, .amount = 40 }, .{}, .{}, .{} } } },
     };
     const textures = @import("grain.zig").texture_count;
+    const check = struct {
+        fn pixel(case_name: []const u8, section: usize, rect: Rect, i: usize, expected: Pixel, actual: Pixel, tolerance: u16, comparison: []const u8) !void {
+            for (expected, actual, 0..) |a, b, channel| {
+                if (@max(a, b) - @min(a, b) <= tolerance) continue;
+                std.debug.print("\n{s}: case {s}, section {d} at ({d},{d}), pixel ({d},{d}), channel {d}: expected {d}, got {d}, tolerance {d}\n", .{
+                    comparison, case_name, section, rect.x, rect.y, rect.x + i % rect.width, rect.y + i / rect.width, channel, a, b, tolerance,
+                });
+                return error.TestUnexpectedResult;
+            }
+        }
+    };
+    const case_names = [_][]const u8{ "detail and grain", "turn and crop", "warped detail", "masks", "warped masks", "glow" };
     for (0..cases.len + 2 * textures) |index| {
         // Compare each texture at 1:1 on the whole photo and a quarter-width crop.
         const s = if (index < cases.len) cases[index] else d.Settings{
@@ -992,11 +1004,18 @@ test "native sections match export across seams, the noise grid and the corners 
             .crop = if (index < cases.len + textures) .{ 0, 0, 1, 1 } else .{ 0.375, 0.375, 0.625, 0.625 },
         };
         const plan = try geometry.Plan.init(w, h, s);
+        var label: [48]u8 = undefined;
+        const case_name = if (index < cases.len) case_names[index] else try std.fmt.bufPrint(&label, "grain {d} ({s})", .{
+            s.grain_type, if (index < cases.len + textures) "whole" else "crop",
+        });
         const settings = raw.Settings{ .develop = &s, .exposure_ev = 0.35 };
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, plan.width, plan.height, &settings));
         // Native detail projects in f64. Check tile boundaries against a
         // single native viewport too when Metal projects in f32.
         const warped = s.distortion != 0 or s.straighten != 0 or s.rotation != 0;
+        // Masked sections run spatial passes on the CPU. The Metal export's
+        // floating-point evaluation can put Shadows two delivery codes apart.
+        const tolerance: u16 = if (warped) 8 else if (s.masks != null and preview.nativeAvailable(&frame)) 2 else 1;
         const reference = try std.testing.allocator.alloc(Pixel, if (warped) plan.width * plan.height else 0);
         defer std.testing.allocator.free(reference);
         if (warped) {
@@ -1022,13 +1041,15 @@ test "native sections match export across seams, the noise grid and the corners 
             if (index_in_case == 2) sg_scene_release(&scene);
             const maps = if (scene.whole and index_in_case == 0) null else measured;
             try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, rect, &repeated, &scene, maps));
-            if (s.glow.on()) try std.testing.expect(scene.pixels != null);
-            try std.testing.expectEqualSlices(Pixel, patch, &repeated);
+            if (s.glow.on() and scene.pixels == null) {
+                std.debug.print("\ncase {s}, section {d} at ({d},{d}): missing repeated scene\n", .{ case_name, index_in_case, rect.x, rect.y });
+                return error.TestUnexpectedResult;
+            }
             for (patch, 0..) |pixel, i| {
                 const at = (rect.y + i / rect.width) * plan.width + rect.x + i % rect.width;
-                const tolerance: u16 = if (warped) 8 else 1;
-                for (full[at], pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= tolerance);
-                if (warped) for (reference[at], pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+                try check.pixel(case_name, index_in_case, rect, i, pixel, repeated[i], 0, "repeated");
+                try check.pixel(case_name, index_in_case, rect, i, full[at], pixel, tolerance, "full export");
+                if (warped) try check.pixel(case_name, index_in_case, rect, i, reference[at], pixel, 1, "full native viewport");
             }
         }
     }

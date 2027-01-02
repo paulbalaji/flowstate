@@ -122,7 +122,7 @@ Positions are fractions of the original's unrotated axes, and the record carries
 
 [Limit to](../Zig/mask_range.zig) samples upright sRGB before Heal and adjustments. Copied masks match the sample against the destination original. Overlay, preview and export multiply the final selection after inversion by that coverage. Metal reads the guide directly, fits with 16-bit weights and stores one byte per pixel. Release filtered RGB, weights and fit buffers after dragging. Develop and export share immutable coverage for matching masks and original within the photo budget. Older frames retain theirs until finished.
 
-Fit, Navigator and the histogram share a canvas keyed by drag state. Releasing the pointer requests a fresh frame even when the last edit is unchanged. For a resized RAW with only Exposure masked and no surrounding detail needed, the native profile reads the crop in original coordinates. Later stages need no second copy of the mask.
+Fit, Navigator and the histogram share a canvas keyed by drag state. When a photo that isn’t RAW opens, the first of them to ask decodes it for all. A waiting view can verify the original and save the preview if the first view cancels. Releasing the pointer requests a fresh frame even when the last edit is unchanged. For a resized RAW with only Exposure masked and no surrounding detail needed, the native profile reads the crop in original coordinates. Later stages need no second copy of the mask.
 
 Only mask records with a limit use version 2. The project schema and rendering version stay the same. In 0.10.0 those records are preserved as newer masks. The photo cannot be rendered with those edits and Reset can remove them. Choose Off on every limited mask in 0.11.0 to save version 1 again.
 
@@ -209,3 +209,5 @@ CI enforces 30 seconds per workspace check except where [WorkspaceChecks.swift](
 To save time, CI compiles Swift once for each job, in groups of files and beside the engine, and then only links. [host.sh](../Scripts/host.sh) lists what each job needs. `Scripts/release.sh` builds the app as one module, runs the workspace and controls checks on it and refuses a tag that CI hasn't passed.
 
 Each tag rebuilds and tests the app. The release uses that run’s Metal library and stops if the commit, shader source or library differs. Local builds without the Metal compiler use source.
+
+For the local release gate, verify both SHA-256 sums in the CI `shaders` artifact, then run `Scripts/zig.sh test -Dmetallib=/absolute/path/to/preview.metallib`. Keep both CI engine jobs for their GPU and OS combinations.

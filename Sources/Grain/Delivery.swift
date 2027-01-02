@@ -91,7 +91,10 @@ package struct Delivery: Sendable {
                     // its fixed cost once, including when Noise is used alone.
                     if self == .tiff { return max(least, bytes(36)) }
                     let cleaned = photo.format != "RAF" && photo.edits.cameraNoise.mixed
-                    return max(least, bytes(24, plus: cleaned ? 85e6 : 64e6))
+                    // An R6 Mark III file took 864 MB. More for every format
+                    // would let only two Q3 exports run at 16 GB, not three.
+                    let noise = photo.format == "CR3" ? 116e6 : 85e6
+                    return max(least, bytes(24, plus: cleaned ? noise : 64e6))
                 case "JPG", "JPEG", "HEIC", "TIF", "TIFF", "PNG":
                     // Finished photos also hold a float RGB plane. Mask
                     // workspaces can exceed 64 bytes/pixel on small photos.
@@ -1372,8 +1375,11 @@ extension Imaging {
     private nonisolated func exportFiles(_ batch: DeliveryBatch, journal: Project.Journal?,
                                          progress: @MainActor @Sendable (Int, [Photo.ID], DeliveryReport) async -> Void) async throws -> [DeliveryReport] {
         let options = batch.options
-        if memory < 16 << 30, options.format != .raw {
-            await releaseNativeSamples()
+        if options.format != .raw {
+            // The visible frame owns its texture. Return the drag's working
+            // picture before reserving the full-size export.
+            await releasePaintedFit()
+            if memory < 16 << 30 { await releaseNativeSamples() }
         }
         let parent = batch.parent.reconnected(at: batch.location)
         let hold = parent.hold()

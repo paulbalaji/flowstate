@@ -292,7 +292,7 @@ extension EngineFrame {
 }
 
 extension Imaging {
-    private nonisolated func brushGuide(_ width: Int, _ height: Int, guided: Bool, photo: Photo? = nil, source: () throws -> CIImage) throws -> BrushGuide {
+    nonisolated func brushGuide(_ width: Int, _ height: Int, guided: Bool, photo: Photo? = nil, source: () throws -> CIImage) throws -> BrushGuide {
         var bytes: Data?
         if guided {
             let image = try source()
@@ -383,7 +383,7 @@ extension Imaging {
                     var region = sg_brush_region()
                     let image = try withUnsafeMutablePointer(to: &region) { bounds in
                         try picture.render(edits, edge: edge, device: renderer.queue.device, prepared: set,
-                                           reuse: previous == nil ? nil : bounds)
+                                           keepBrushTarget: true, reuse: previous == nil ? nil : bounds)
                     }
                     let frame = try CanvasFrame(renderer: renderer, context: display, image: image,
                                                 previous: previous, region: region)

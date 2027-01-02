@@ -47,6 +47,30 @@ private extension Shoot {
         guard saved == all else { throw Failure("The project on the drive has \(saved.map(\.digest)) \(saved.map(\.edits.exposure))") }
         return all
     }
+
+    /// Holds every read of `file` from the moment the project has `next`, so what Update still does with it has to wait.
+    /// Until then Grid may read it, and on a slow Mac it does so late.
+    func holdingOnceSaved(_ next: String, of file: String, _ work: (DispatchSemaphore, () -> Bool) throws -> Void) throws {
+        let gate = DispatchSemaphore(value: 0), state = OSAllocatedUnfairLock(initialState: (saved: false, held: false))
+        whenSaved(lib, next) { state.withLock { $0.saved = true } }
+        PhotoBudget.asking = { url in
+            guard url.lastPathComponent == file, state.withLock({ $0.held = $0.saved; return $0.held }) else { return }
+            gate.wait()
+            gate.signal()
+        }
+        defer { PhotoBudget.asking = { _ in }; gate.signal() }
+        try work(gate) { state.withLock { $0.held } }
+    }
+}
+
+/// Update changes the photos right after its save, before anything happens to the earlier file.
+@MainActor private func whenSaved(_ lib: Library, _ name: String, _ then: @escaping @MainActor () -> Void) {
+    withObservationTracking { _ = lib.photos } onChange: {
+        MainActor.assumeIsolated {
+            if !lib.project.saves.running, (try? lib.project.load())?.contains(where: { $0.name == name }) == true { then() }
+            else { whenSaved(lib, name, then) }
+        }
+    }
 }
 
 private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.shownSize.height - 1) < 0.01 }
@@ -174,14 +198,15 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         }
         try kept(step)
     }
-    func hold(_ file: String, _ then: () throws -> Void) throws {
-        try shoot.holding(file == "Couple.dng" ? 1 : 0, of: file) { gate, held in
+    func hold(_ file: String, onceSaved next: String? = nil, _ then: () throws -> Void) throws {
+        func update(_ gate: DispatchSemaphore, _ held: () -> Bool) throws {
             try shoot.allowed()
             try stage.click("Update")
             try waitFor("Update never read \(file): \(lib.status)") { held() }
             try then()
             gate.signal()
         }
+        if let next { try shoot.holdingOnceSaved(next, of: file, update) } else { try shoot.holding(file == "Couple.dng" ? 1 : 0, of: file, update) }
     }
     // Its look is free, its read waits.
     try hold("Couple.dng") { try stage.click("Stop") }
@@ -228,7 +253,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     // Stop once the project is saved comes too late. A second name keeps the earlier file where it is.
     try same("Another file under the new name")
     try shoot.session.setShare(56)
-    try hold(name) { try stage.click("Stop") }
+    try hold(name, onceSaved: "Couple-Swans.dng") { try stage.click("Stop") }
     try shoot.ended()
     name = "Couple-Swans.dng"
     let third = try shoot.photo(name).url, bytes = try sum(third)
@@ -302,22 +327,6 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     guard try shoot.files.map({ try sum($0) }) == originals else { throw Failure("An original changed") }
 
     menuStep("Without one of the two")
-
-    // Quit as soon as the project is saved still puts the earlier file away.
-    try shoot.reopen(itself)
-    try shoot.settled()
-    try shoot.session.setShare(45)
-    let quitting = Quitting(), away2 = shoot.thrown().count
-    var answer: Bool?
-    (quitting.projects, quitting.ask, quitting.end) = (shoot.projects, { _ in true }, { answer = $0 })
-    try hold(itself.name) {
-        guard quitting.applicationShouldTerminate(NSApp) == .terminateLater else { throw Failure("Quit did not wait for Update") }
-    }
-    try waitFor("Quit did not end Update") { answer == true }
-    let record = try lib.project.savedPhotos().first { $0.name == "Cove-Cove.dng" }
-    guard let record, record.digest == (try sum(record.url)), record.recipe?.share == 55, shoot.thrown().count == away2 + 1 else {
-        throw Failure("After Quit the project has \(record?.digest ?? "no photo") \(record?.recipe?.share ?? 0), \(shoot.thrown())")
-    }
 }
 
 /// What can't be opened again is refused before anybody waits for it, and once more before it gets a name.
@@ -417,8 +426,11 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
 
 // MARK: What follows the photo to its new file
 
+enum UpdateBalanceRead { case beforeUpdate, afterUpdate }
+
 /// Settings copied from it, a slider that is held down, its exports and tracked folders all know the new file.
-@MainActor func followIt(_ shoot: Shoot) throws {
+@MainActor func followIt(_ shoot: Shoot, balance: UpdateBalanceRead? = nil) throws {
+    let pendingBalance = balance != nil
     let stage = shoot.stage, lib = shoot.lib, name = "Couple-Swans.dng", next = "Couple-Swans-2.dng", manager = FileManager.default
     try shoot.pick(["Swans.dng"])
     try stage.key(30, "]", .command)
@@ -458,27 +470,59 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     guard lib.sheet == nil, lib.exportSummary != nil else { throw Failure("Copy took the report away") }
     try shoot.menu("Create Virtual Copy")
     guard let copy = lib.active, copy.virtualCopy != nil else { throw Failure("No virtual copy") }
+    if pendingBalance {
+        try stage.key(5, "g")
+        lib.stopMonitoring()
+    }
 
-    // Exposure is held down on the virtual copy while the photo moves. The frame changes from wide to upright.
+    // Exposure is held on the copy while the frame changes from wide to upright.
     try shoot.reopen(try shoot.photo(name))
     try stage.key(7, "x")
     try shoot.settled()
     try shoot.allowed()
     var early = 0.0
+    var resolvedEdits: Edits?
     try shoot.holding(0, of: next) { gate, held in
         try stage.click("Update")
         try waitFor("Update never read its new file: \(lib.status)") { held() }
+        let oldRead = pendingBalance ? HeldOriginalRead(copy.url) : nil
+        defer { oldRead?.resume() }
         _ = lib.select([copy.id])
+        if pendingBalance {
+            // The Update preview can warm the old photo. Stage the pending
+            // balance after that preview, with both originals behind gates.
+            try shoot.finished("The RAW frame was not evicted") { await lib.viewer.trimCaches(keeping: nil) }
+            guard lib.engineFrame(copy) == nil, let undo = lib.undo else { throw Failure("The copy did not start cold with Undo available") }
+            while undo.groupingLevel > 0 { undo.endUndoGrouping() }
+            undo.groupsByEvent = false
+            undo.beginUndoGrouping()
+            lib.change([copy.id], editsOnly: true) { $0.edits.warmth = 200 }
+            undo.endUndoGrouping()
+            undo.groupsByEvent = true
+            guard lib.active?.id == copy.id, lib.active?.pendingBalance == true else {
+                throw Failure("The selected virtual copy did not start with a pending balance")
+            }
+        }
         try stage.click("Develop")
         try waitFor("No sliders") { stage.spoken.contains("Exposure") }
         let title = try shoot.place("Exposure"), rows = lib.keyboard.rows.allObjects.filter { $0.window != nil }.map { $0.convert($0.bounds, to: nil) }
         guard let row = rows.first(where: { $0.insetBy(dx: -10, dy: -2).contains(CGPoint(x: title.midX, y: title.midY)) }) else { throw Failure("No slider for Exposure") }
         let size = SliderScale.row, thumb = CGPoint(x: row.midX + (size.label_width - size.field_width) / 2, y: row.midY)
         try shoot.drag(from: thumb, [CGSize(width: 12, height: 0), CGSize(width: 12, height: 0)]) {
-            guard let draft = lib.draft, draft.id == copy.id, draft.edits.exposure != 0 else { throw Failure("Exposure isn’t held: \(lib.draft?.edits.exposure ?? 0)") }
+            guard let draft = lib.draft, draft.id == copy.id, draft.edits.exposure != 0, !pendingBalance || draft.pendingBalance else {
+                throw Failure("Held Exposure \(lib.draft?.edits.exposure ?? 0), selected copy \(lib.draft?.id == copy.id), pending \(lib.draft?.pendingBalance == true), old read held \(oldRead?.asked == true)")
+            }
             early = draft.edits.exposure
+            if let oldRead, balance == .beforeUpdate {
+                resolvedEdits = try resolveHeldBalance(lib, read: oldRead, draft: draft)
+            }
             gate.signal()
+            if let oldRead, balance == .afterUpdate {
+                try waitFor("Update did not publish its new file: \(lib.status)") { lib.active?.name == next }
+                oldRead.resume()
+            }
             try waitFor("Update did not end: \(lib.status)") { lib.job == nil }
+            if let error = lib.error { throw Failure(error) }
         }
     }
     try waitFor("The slider stays held") { lib.draft == nil }
@@ -488,6 +532,18 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         throw Failure("A held slider: \(lib.error ?? lib.status), \(family.map { "\($0.edits.exposure) \($0.edits.contrast) \($0.shownSize)" }) instead of \(early)")
     }
     menuStep("A slider held down")
+    if pendingBalance {
+        if let resolvedEdits {
+            let updated = family[1]
+            let expected = resolvedEdits.fitted(from: copy.uprightSize, to: updated.uprightSize)
+            guard updated.edits == expected,
+                  try lib.project.savedPhotos().first(where: { $0.id == updated.id })?.edits == expected else {
+                throw Failure("Update lost the resolved Exposure or white balance")
+            }
+        }
+        try checkUpdatedBalance(shoot, next: next, copy: copy)
+        return
+    }
     try stage.click("Library")
 
     guard let source = lib.copied?.source, source.id == family[0].id, square(source) else { throw Failure("The copied settings are still from \(lib.copied?.source.name ?? "nothing")") }
@@ -514,6 +570,84 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
     guard lib.active?.id == family[0].id, lib.error == nil else { throw Failure("The export before Update belongs to \(lib.active?.name ?? "nothing"): \(lib.error ?? lib.status)") }
 }
 
+@MainActor private func checkUpdatedBalance(_ shoot: Shoot, next: String, copy: Photo) throws {
+    try waitFor("The updated copy did not resolve its balance") {
+        shoot.lib.photos.contains { $0.name == next && $0.virtualCopy == copy.virtualCopy && !$0.pendingBalance }
+    }
+    func updatedCopy() throws -> Photo {
+        guard let photo = try shoot.family(next).first(where: { $0.virtualCopy == copy.virtualCopy }) else {
+            throw Failure("The updated family lost its virtual copy")
+        }
+        return photo
+    }
+    let updated = try updatedCopy()
+    guard updated.edits.white != nil, let undo = shoot.lib.undo else { throw Failure("No resolved balance or Undo after Update") }
+    menuStep("Balance resolved after Update")
+    var previous = updated.edits
+    previous.exposure = 0
+    undo.undo()
+    guard try updatedCopy().edits == previous else { throw Failure("Undo after Update did not keep the resolved balance") }
+    menuStep("Undo kept the balance and the updated copy")
+    undo.redo()
+    guard try updatedCopy().edits == updated.edits else { throw Failure("Redo after Update did not restore Exposure") }
+}
+
+// MARK: Quit
+
+/// Until the project is saved Quit leaves the photo and its file as they were. After that the photo has the new file.
+/// An edit made while Update runs is saved both times.
+@MainActor func quitWhileUpdating(_ shoot: Shoot) throws {
+    let stage = shoot.stage, lib = shoot.lib, names = ["Couple-Cove.dng", "Couple-Cove-2.dng"]
+    let made = try shoot.merged(["Couple.dng", "Cove.dng"], as: names[0])
+    var share = try shoot.photo(made.name).recipe?.share ?? 0, exposure = 0.0
+    /// `hold` stops Update where Quit arrives. What counts is what there is in the moment the app would end.
+    func quit(_ step: String, from name: String, to next: String, saved: Bool, limit: Duration? = nil, files: [String], thrown: Int,
+              _ hold: ((DispatchSemaphore, () -> Bool) throws -> Void) throws -> Void) throws {
+        let quitting = Quitting()
+        var left: (photos: [Photo], files: [String], thrown: Int)?, answer: Bool?
+        quitting.projects = shoot.projects
+        if let limit { quitting.limit = limit }
+        quitting.ask = { $0.messageText == "Quit while merging?" }
+        quitting.end = {
+            answer = $0
+            guard !lib.project.saves.running, let photos = try? lib.project.load(), let files = try? shoot.extra() else { return }
+            left = (photos.filter { $0.recipe != nil }, files, shoot.thrown().count)
+        }
+        let photo = try shoot.photo(name)
+        try shoot.reopen(photo)
+        try shoot.settled()
+        let other = share == 55 ? 40.0 : 45
+        try shoot.session.setShare(other)
+        try hold { gate, held in
+            try shoot.allowed()
+            // Grid can read the earlier file as late as this, which says nothing about the save.
+            Task { try? await PhotoBudget.reading(photo.url) {} }
+            try stage.click("Update")
+            try waitFor("Update never got \(step): \(lib.status)") { held() }
+            // The last edit waits behind a slow save, except where a short limit is for the earlier file.
+            if limit == nil { try lib.project.saves.submit("the project") { _ in Thread.sleep(forTimeInterval: 1) } }
+            exposure += 1
+            lib.change(Set(lib.photos.filter { $0.recipe != nil }.map(\.id)), editsOnly: true) { $0.edits.exposure = exposure }
+            if limit != nil { _ = try lib.project.afterSaves() }
+            guard quitting.applicationShouldTerminate(NSApp) == .terminateLater else { throw Failure("Quit \(step) did not wait for Update") }
+            if limit == nil { gate.signal() }
+            try waitFor("Quit \(step) did not end Update") { answer != nil }
+        }
+        if saved { share = 100 - other }
+        guard answer == true, let left, left.photos.map(\.name) == [saved ? next : name], left.photos[0].edits.exposure == exposure, left.photos[0].recipe?.share == share,
+              left.photos[0].digest == (try? sum(left.photos[0].url)), left.files == files, left.thrown == thrown else {
+            throw Failure("Quit \(step): \(answer ?? false), \(left.map { "\($0.photos.map { "\($0.name) \($0.edits.exposure) \($0.recipe?.share ?? 0)" }), \($0.files), \($0.thrown) in the Trash" } ?? "the project wasn’t saved")")
+        }
+        try shoot.ended()
+        menuStep("Quit \(step)")
+    }
+    // The new file is read once more before the project is saved. Nobody else knows it yet.
+    try quit("before the save", from: names[0], to: names[1], saved: false, files: [names[0]], thrown: 1) { try shoot.holding(0, of: names[1], $0) }
+    try quit("after the save", from: names[0], to: names[1], saved: true, files: [names[1]], thrown: 2) { try shoot.holdingOnceSaved(names[1], of: names[0], $0) }
+    // The drive doesn't answer any more, so the earlier file stays.
+    try quit("when the earlier file can’t be read", from: names[1], to: names[0], saved: true, limit: .milliseconds(200), files: names.reversed(), thrown: 2) { try shoot.holdingOnceSaved(names[0], of: names[1], $0) }
+}
+
 // MARK: A crash in the middle
 
 /// The app ends at once when the new file is there, or when the project knows it and the earlier one is still there.
@@ -529,16 +663,6 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
             try plainPicture(768, 512, white: 0.5).write(to: shoot.appending(path: "New \(step).jpg"))
             try run("open \(step)")
         } catch { throw Failure("\(step) the save: \(error.localizedDescription)") }
-    }
-}
-
-/// Update changes the photos right after its save, before anything happens to the earlier file.
-@MainActor private func crashWhenSaved(_ lib: Library, _ name: String) {
-    withObservationTracking { _ = lib.photos } onChange: {
-        MainActor.assumeIsolated {
-            if !lib.project.saves.running, (try? lib.project.load())?.contains(where: { $0.name == name }) == true { _exit(0) }
-            crashWhenSaved(lib, name)
-        }
     }
 }
 
@@ -566,7 +690,7 @@ private func square(_ photo: Photo) -> Bool { abs(photo.shownSize.width / photo.
         try shoot.settled()
         try waitFor("The originals are still being checked") { !lib.checkingOriginals }
         // The next app only has what this one leaves on the drive. The new file is read before the save.
-        if late { crashWhenSaved(lib, next) } else { PhotoBudget.asking = { if $0.lastPathComponent == next { _exit(0) } } }
+        if late { whenSaved(lib, next) { _exit(0) } } else { PhotoBudget.asking = { if $0.lastPathComponent == next { _exit(0) } } }
         try shoot.confirm()
         try shoot.ended()
         throw Failure("Update never got there: \(lib.error ?? lib.status)")

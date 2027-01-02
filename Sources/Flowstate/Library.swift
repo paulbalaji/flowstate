@@ -423,7 +423,8 @@ final class Library {
         guard let active, active.id == id, let draft, draft.id == id else { return }
         before = false
         saveGesture(active, draft.edits)
-        if reconnecting.isEmpty || self.active?.edits == draft.edits || canRetryGesture { self.draft = nil }
+        // The save can resolve a relative RAW balance that was held in the draft.
+        if reconnecting.isEmpty || self.active?.edits == resolvingBalance(draft).edits || canRetryGesture { self.draft = nil }
     }
 
     // A gesture already in progress needs only the project. A drive can
@@ -1033,7 +1034,7 @@ final class Library {
     /// Find Exported Edit says this about one photo only.
     @ObservationIgnored var matchStatus: String?
     private(set) var upgrade: Project.Upgrade?
-    private var pendingBalances = [String: [Int]]()
+    @ObservationIgnored private var pendingBalances = [String: Set<Int>]()
     @ObservationIgnored private var unorientedCopies = [URL: [Int]]()
 
     private func dismissUpgrade() {
@@ -1054,8 +1055,27 @@ final class Library {
         scope = .updated
     }
 
+    private func resolvingBalance(_ photo: Photo) -> Photo {
+        guard photo.pendingBalance, let frame = viewer.engine.frame(photo.digest) else { return photo }
+        var resolved = photo
+        resolved.resolveBalance(frame.asShotWhite)
+        return resolved
+    }
+
+    private func trackBalance(_ photo: Photo, replacing old: Photo, at slot: Int) {
+        if old.pendingBalance, !photo.pendingBalance || photo.digest != old.digest {
+            pendingBalances[old.digest]?.remove(slot)
+            if pendingBalances[old.digest]?.isEmpty == true { pendingBalances[old.digest] = nil }
+        }
+        if photo.pendingBalance { pendingBalances[photo.digest, default: []].insert(slot) }
+    }
+
+    private func indexPendingBalances() {
+        pendingBalances = Dictionary(grouping: photos.indices.filter { photos[$0].pendingBalance }) { photos[$0].digest }.mapValues(Set.init)
+    }
+
     private func resolveBalances(for digest: String) throws {
-        guard !closed, let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
+        guard !closed, let frame = viewer.engine.frame(digest), let slots = pendingBalances[digest]?.sorted() else { return }
         let changes = updated(slots) { $0.resolveBalance(frame.asShotWhite) }
         try save(changes)
         for (i, photo) in zip(slots, changes) { photos[i] = photo }
@@ -1140,7 +1160,7 @@ final class Library {
             photos[slot] = photo
         }
         if changed {
-            pendingBalances = Dictionary(grouping: photos.indices.filter { photos[$0].pendingBalance }) { photos[$0].digest }
+            indexPendingBalances()
             index(changed: slots)
         }
         return changed
@@ -1520,7 +1540,7 @@ final class Library {
             if !initial { folders.update(photos, moved: moved) }
             let copies = photos.indices.filter { photos[$0].virtualCopy != nil && photos[$0].needsVerifiedOrientation }
             unorientedCopies = Dictionary(grouping: copies) { photos[$0].url }
-            pendingBalances = Dictionary(grouping: photos.indices.filter { photos[$0].pendingBalance }) { photos[$0].digest }
+            indexPendingBalances()
         }
         model.update(photos, at: changed, searchable: searchStarted, restoring: restoring, folder: folders.folder)
         model.update(photos, at: Array(model.count..<photos.count), searchable: searchStarted, folder: folders.folder)
@@ -1836,7 +1856,10 @@ final class Library {
             // A drive may have reconnected while Sync was open. Keep the
             // white balances the dialogue promised to leave alone.
             let pending = sheet == .syncSettings ? sheetPendingBalance : []
-            var previous = source?.edits, change = edits
+            var candidate = source ?? copying
+            candidate?.edits = edits
+            var previous = source.map { resolvingBalance($0).edits }
+            var change = candidate.map { resolvingBalance($0).edits } ?? edits
             if let asShot {
                 if previous?.white == nil { previous?.white = asShot }
                 if change.white == nil { change.white = asShot }
@@ -2331,7 +2354,8 @@ final class Library {
 
     private func saveChanges(at indices: [Int], _ changed: [Photo], editsOnly: Bool = false) {
         do {
-            var changed = changed
+            // All edit replacements, including Undo, pass here before comparison or saving.
+            var changed = changed.map(resolvingBalance)
             for i in changed.indices {
                 guard let record = changed[i].edits.repairs, record != photos[indices[i]].edits.repairs else { continue }
                 let size = repairSize(changed[i])
@@ -2354,6 +2378,7 @@ final class Library {
             }
             var next = photos
             for (i, p) in zip(indices, changed) {
+                trackBalance(p, replacing: photos[i], at: i)
                 if p.id == current, heal.drag != nil || heal.staged != nil {
                     // The pin under the mouse belongs to the framing and the repairs it was picked up in.
                     if !p.edits.sameRepairGeometry(as: photos[i].edits) { heal.cancelDrag() }
@@ -3000,7 +3025,7 @@ final class Library {
             guard !slots.isEmpty else { throw Failure.changedOriginal }
             guard keepBeforeRelink(Set(slots.map { photos[$0].id })) else { throw Failure(error ?? "Finish the current edit before updating.") }
         } while project.saves.hasPendingChanges
-        let family = slots.map { photos[$0] }, moved = family.map { $0.updated(from: found) }
+        let family = slots.map { photos[$0] }, moved = family.map { resolvingBalance($0.updated(from: found)) }
         try project.move(family, to: moved)
         applyRelinks([photo.url: moved])
         for (slot, old) in zip(slots, family) { model.fit(at: slot, from: old.uprightSize, to: found.uprightSize, inverses: inverses.allObjects) }
@@ -3874,6 +3899,7 @@ extension Library {
         var copy = photo.copyVersion()
         let change = edits.map { photo.receiving($0) }
         if let change { copy.edits = change.edits }
+        copy = resolvingBalance(copy)
         do {
             try save([copy])
             photos.append(copy)
@@ -3965,7 +3991,10 @@ extension Library {
             guard records.allSatisfy({ $0.virtualCopy == nil || library.model.find($0.id) == nil }) else {
                 throw Failure("This virtual copy is already in the project.")
             }
-            try library.project.saves.restore(saved, as: records)
+            let pending = Set(records.filter(\.pendingBalance).map(\.id))
+            records = records.map(library.resolvingBalance)
+            let resolved = Set(records.filter { !$0.pendingBalance && pending.contains($0.id) }.map(\.id))
+            try library.project.saves.restore(saved, as: records, saving: resolved)
             if !copyOnly, let existing {
                 library.model.remove([existing])
                 library.photos.remove(at: existing)

@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import, edit and export Olympus and OM System ORF photos, including high resolution shots.
 - Import, edit and export uncompressed 12-bit and compressed 14-bit Pentax PEF photos.
 - **Profile** warns about damaged rows in RW2, ORF and PEF photos that still open.
+- On a Mac that is new to flowstate, the first window shows a sample photo and asks for an appearance. Click **Dark**, **Islands**, **Shell** or **Glow** and the window changes at once. Dark is already chosen, so Return still starts a new project.
 - Open RAW files over 100 megapixels when memory allows. Import explains when a photo is too large to edit on this Mac.
 
 ### Changed
@@ -25,9 +26,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Raising **Shadows** reveals more of the foreground in dark RAW photos and keeps more contrast in backlit subjects.
 - Projects move to rendering version 12 after a dated backup is saved beside the project. **After update** lists photos and virtual copies where **Shadows** can rise above zero, including inside masks. flowstate 0.17.0 and earlier can’t open the updated project.
 - At Fit, the photo starts updating as soon as you move a Develop slider.
+- At Fit, adjusting painted masks reuses brush coverage while you drag.
 
 ### Fixed
 
+- A RAW photo looks the same at **Fit** the first time you open it and after you restart flowstate, and **Subject** finds the same mask. Single pixels used to come out slightly lighter or darker, most visibly with strong Exposure and Shadows.
+- RAWs stay editable after Undo, Redo, applying a snapshot or finishing a slider drag that started before the original was read. Paste can use white balance copied before the read while the original’s frame is still in memory.
+- **Locate Original** and double exposure **Update** keep a held Exposure adjustment when the RAW’s As Shot white balance finishes loading during the drag.
 - Putting your Mac to sleep during a save no longer counts towards the three seconds before editing pauses.
 - **Merge to Panorama…** names up to three photos that added nothing and counts any others.
 - DNGs with many overlapping areas of faulty pixels open faster. Listed pixels stay out of noise measurements even when no neighbour can replace them.
@@ -36,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Black and white films no longer jump in brightness when you move **Strength** up from zero after adjusting B&W Mix and tone.
 - **Profile** says when only the first exposure in a multi-shot DNG is used.
 - Import no longer reports unsupported 16-bit Fujifilm RAF files as damaged.
+- If the list of your projects can’t be read at start, flowstate keeps it in its folder instead of saving a new one over it.
 
 ## [0.17.0] - 2027-01-01
 
@@ -74,6 +80,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Detail** and **Contrast** no longer show under Noise Reduction for RAW photos that use the new one. Their values stay in your photos, presets and copied settings.
 - The first time you use Noise on a photo, flowstate reads the original again. If its drive is away, the photo stays on screen and a label says that Noise is approximate or still the earlier one. If the photo can’t follow while you hold the slider, the slider goes back to the last value you saw. A quick release keeps the new value, and the label says **Showing the earlier Noise** until the drive is back.
 - With the filmstrip open, Grid finishes showing edited RAW photos sooner after **Sync** or applying a preset.
+- JPEG, HEIC, PNG and TIFF photos open faster in **Develop** and use less memory while they do.
 
 ### Fixed
 

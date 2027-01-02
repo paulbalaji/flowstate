@@ -93,7 +93,7 @@ private let longerChecks = [
             CFPreferencesCopyMultiple(nil, "com.paulbalaji.flowstate" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         }
         guard keepSettings(in: root) else { throw Failure("Cannot keep the settings of a test run apart") }
-        guard checkProcessSettings() else { return 1 }
+        guard checkAppearanceSetting() else { return 1 }
         // Projects that a check opens belong on a list of their own.
         setenv("FLOWSTATE_HOME", root.appending(path: "Home").path, 1)
         let before = saved()
@@ -336,7 +336,7 @@ private let longerChecks = [
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
         check("A RAW read resumes after two drive interruptions") { try walks.interruptedRAW(cancelRetry: false) }
         check("A RAW read resumes after cancelling a retry") { try walks.interruptedRAW(cancelRetry: true) }
-        check("Grid pastes to a restored RAW without opening it") { try walks.restoredRAW(locate: false) }
+        check("Check Originals restores a RAW and Paste skips it while its balance is pending") { try walks.restoredRAW(locate: false) }
         check("Grid pastes after Locate Original returns to a formerly replaced RAW") { try walks.restoredRAW(locate: true) }
         check("A replaced RAW stops repeated reads and skips Exposure") { try walks.replacedRAW() }
         check("Locate Original leaves another photo’s crop cancellable") { try walks.locateDuring(.cancel) }
@@ -351,8 +351,14 @@ private let longerChecks = [
         check("Locate Original keeps the crop targets for later Auto Sync") { try walks.locateDuring(.syncLater) }
         check("Locate Original leaves a number on another photo open") { try walks.locateDuring(.typing) }
         check("A photo leaving the folder leaves Exposure open on its neighbour") { try walks.locateDuring(.typing, leavingFolder: true) }
+        check("Finishing a slider held through the RAW read keeps the resolved white balance") { try walks.keepBalanceThroughRead(snapshot: false) }
+        check("A snapshot made before the RAW read keeps the resolved white balance") { try walks.keepBalanceThroughRead(snapshot: true) }
+        check("Redo keeps a warm RAW resolved and Undo lets a cold RAW resolve when opened") { try walks.reopenBalanceAfterUndo() }
+        check("Try Again keeps the resolved RAW balance on disk, in the list and in Undo") { try walks.retryBalanceSave() }
+        check("Paste of a balance copied before the read works after Undo removal and restoring History") { try walks.pasteBalanceCopiedBeforeRead() }
         check("Locate Original keeps Crop while RAW white balance is pending") { try walks.locateDuringEdit(crop: true, raw: true) }
         check("Locate Original keeps held Exposure while RAW white balance is pending") { try walks.locateDuringEdit(crop: false, raw: true) }
+        check("Locate Original keeps held Exposure after As Shot resolves") { try walks.locateDuringEdit(crop: false, raw: true, readsBeforeLocate: true) }
         check("Locate Original keeps the open crop as one Undo step") { try walks.locateDuringEdit(crop: true) }
         check("Locate Original keeps the held slider as one Undo step") { try walks.locateDuringEdit(crop: false) }
         check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
@@ -390,6 +396,8 @@ private let longerChecks = [
             try checkProjectStart(root)
             return true
         }
+        check("the first page asks for an appearance only on a Mac without a trace of any version") { try checkFirstOpen(root) }
+        check("first page: clicks, arrows, Tab, Return, VoiceOver and a folder from Finder at 820 × 500") { try checkFirstPage(root) }
         check("A stalled project keeps queued ratings, held edits and names") { try checkQueuedSaves(root) }
         check("Auto Sync keeps a typed number through a failed save and a change of collection") { try checkRetryNumbers(root) }
         try checkQuitSave(root, check)
@@ -468,10 +476,14 @@ private let longerChecks = [
     check("A double exposure takes edits, snapshots and copies like any photo") { try checkDoubles(root, .afterwards) }
     check("JPEG, HEIC and TIFF make a double exposure, and one over itself looks the same") { try checkDoubles(root, .pictures) }
     check("Edit Double Exposure opens it as it was, and Update moves the photo with its edits to a new file") { try checkDoubles(root, .update) }
-    check("The double exposure window shows photos of a few pixels by ten thousand, in front and behind") { try checkDoubles(root, .slivers) }
+    check("The double exposure window shows photos of a few pixels by ten thousand in front") { try checkDoubles(root, .sliversInFront) }
+    check("The double exposure window shows photos of a few pixels by ten thousand behind") { try checkDoubles(root, .sliversBehind) }
     check("A double exposure that the app couldn’t open is refused before it’s written and never gets a name") { try checkDoubles(root, .refusals) }
     check("A virtual copy that comes back after Update has the new file’s frame and recipe, and its own edits") { try checkDoubles(root, .removal) }
     check("Copied settings, a held slider and exports follow a double exposure to the file that Update writes") { try checkDoubles(root, .follows) }
+    check("Update holds Exposure while the copy’s balance is pending") { try checkDoubles(root, .balance) }
+    check("Update keeps held Exposure after As Shot resolves") { try checkDoubles(root, .resolvedBalance) }
+    check("Quit during Update keeps the photo and its edits, with the earlier file until the project is saved and the new one from then on") { try checkDoubles(root, .quit) }
     check("A crash right before or after Update saves leaves a whole double exposure, and no folder offers the other file") { try checkDoubles(root, .crash) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
@@ -488,6 +500,7 @@ private let longerChecks = [
     check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
     check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
     check("An empty Library says how many photos it looked through") { try checkNothingFound(root) }
+    check("first page: readable and lit by its own photo in every appearance, also at 820 × 500") { try checkFirstPageAppearance(root) }
     check("Library panels stay in place and readable in every appearance") { try checkLibraryAppearance(root) }
     check("Develop panels stay in place and readable in every appearance") { try checkDevelopAppearance(root) }
     check("Masks stays readable in Dark and Shell on any photo") { try checkMaskAppearance(root, transparent: true, in: [.dark, .shell]) }
@@ -2021,6 +2034,8 @@ let menuCheck = "--check-menu"
     return true
 }
 
+private let menuFailurePrefix = "Check failed: "
+
 /// Starts flowstate itself for a check that needs its menu bar.
 @MainActor func runInApp(_ arguments: [String], home: URL, output: URL, environment: [String: String] = [:]) throws {
     let app = Process()
@@ -2047,7 +2062,11 @@ let menuCheck = "--check-menu"
         try waitFor("The app did not check its menu\n\(trace())") { try log.offset() != start || !app.isRunning }
     }
     guard app.terminationStatus == 0 else {
-        throw Failure(trace())
+        let output = trace().trimmingCharacters(in: .whitespacesAndNewlines)
+        if let marker = output.range(of: "\n" + menuFailurePrefix, options: .backwards) {
+            throw Failure("\(output[marker.upperBound...])\n\n\(output[..<marker.lowerBound])")
+        }
+        throw Failure("Menu check exited with status \(app.terminationStatus)\n\(output)")
     }
 }
 
@@ -2186,6 +2205,18 @@ let menuCheck = "--check-menu"
     try waitFor("An older project stays without a picture") { projects.list[entry]?.picture != nil }
     guard projects.title == "Start A", projects.list[entry]?.summary?.photos == 1, try Data(contentsOf: older) == bytes,
           FileManager.default.fileExists(atPath: projects.list.picture(entry).path) else { throw Failure("Cannot fill in an older project beside \(projects.title)") }
+
+    // The list can't be read at this start. What is saved from now on goes into a new one.
+    let folder = home.appending(path: "Projects"), file = folder.appending(path: "list.json"), written = try Data(contentsOf: file)
+    guard projects.list.records.count >= 2 else { throw Failure("Only \(projects.list.records.count) on the list") }
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+    projects = try start("A list that can't be read")
+    projects.open(older)
+    try waitFor("A project without a list") { !projects.opening && projects.title == "Start Older" }
+    projects.shown()
+    let lists = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+    for list in lists { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: list.path) }
+    guard try lists.contains(where: { try Data(contentsOf: $0) == written }) else { throw Failure("A list that can't be read is gone. There are \(lists.map(\.lastPathComponent))") }
 }
 
 /// Work that ends after its project was closed. SQLite refuses every change on the closed project's connection,
@@ -2432,8 +2463,8 @@ let menuCheck = "--check-menu"
         .frame(width: 1320, height: 830).environment(\.controlActiveState, .key), in: window)
     defer { view.close() }
     window.orderBack(nil)
-    try waitFor("The first start doesn’t offer one project-sized button and Open Other") {
-        view.labels.filter { $0 == "New Project…" }.count == 1 && view.frame("New Project…").width >= 260 && view.contains("Open Other…")
+    try waitFor("An empty list doesn’t offer New Project… and Open Project…") {
+        view.labels.filter { $0 == "New Project…" }.count == 1 && view.contains("Open Project…") && !view.contains("Open Other…")
     }
     for file in files {
         projects.open(file)
@@ -2521,7 +2552,7 @@ func menuStep(_ name: String) {
 /// Runs in the app that `checkAppMenu` starts. The menu bar only stays up to date while the app's own event loop goes on.
 @MainActor func checkMenu(_ projects: Projects) {
     reportCrashesHere()
-    guard checkProcessSettings() else { exit(1) }
+    guard checkAppearanceSetting() else { exit(1) }
     menuStep("Open project")
     @MainActor func wait(_ failure: @autoclosure () -> String, _ ready: @MainActor () -> Bool) async throws {
         for _ in 0..<100 {
@@ -2545,7 +2576,7 @@ func menuStep(_ name: String) {
                         if let transform { try checkTransformTransfers(projects, transform) } else if let panorama { try checkPanorama(projects, panorama) } else if let double { try checkDouble(projects, double) } else { try checkExportVisits(projects) }
                         exit(0)
                     }
-                    catch { print(error.localizedDescription); exit(1) }
+                    catch { print(menuFailurePrefix + error.localizedDescription); exit(1) }
                 }
             }
         }
@@ -2629,7 +2660,7 @@ func menuStep(_ name: String) {
             }
             exit(0)
         } catch {
-            print(error.localizedDescription)
+            print(menuFailurePrefix + error.localizedDescription)
             exit(1)
         }
     }
@@ -2828,7 +2859,7 @@ func menuStep(_ name: String) {
 }
 
 /// Deliver the whole burst before SwiftUI gets a turn to put a field in the window.
-@MainActor private func queued(_ events: [NSEvent]) throws {
+@MainActor func queued(_ events: [NSEvent]) throws {
     for event in events.reversed() { NSApp.postEvent(event, atStart: true) }
     let burst = try events.map { key in
         guard let event = NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .default, dequeue: true),

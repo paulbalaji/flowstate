@@ -109,6 +109,69 @@ package actor Imaging {
 
     private var canvasRenderer: CanvasFrame.Renderer?
     private var lastCanvas: (source: Photo.RenderID, revision: Int, edits: Edits, scrubbing: Bool, frame: CanvasFrame)?
+    private var paintedRAW: (source: Photo.RenderID, url: URL, stamp: FileStamp)?
+    private var paintedFit: PaintedFit?
+    var paintedMaskOwner: ObjectIdentifier? { paintedFit.map { ObjectIdentifier($0.owner) } }
+
+    // The brush heads can survive the end of the drag without keeping the
+    // Metal working buffers alive during a full-size redraw.
+    private final class PaintedFit {
+        let source: Photo.RenderID
+        let turns: Int
+        let width, height: UInt32
+        let owner: MaskSet
+        let bytes: UInt64
+
+        init(photo: Photo, width: UInt32, height: UInt32, owner: MaskSet, bytes: UInt64) {
+            source = photo.renderID
+            turns = photo.edits.turns
+            (self.width, self.height) = (width, height)
+            self.owner = owner
+            self.bytes = bytes
+            PhotoBudget.detail(from: 0, to: bytes)
+        }
+
+        deinit { PhotoBudget.detail(from: bytes, to: 0) }
+
+        func matches(_ photo: Photo) -> Bool {
+            guard source == photo.renderID, turns == photo.edits.turns, !photo.edits.cropped,
+                  let record = photo.edits.masks, !record.limited, !record.incomplete, let book = record.book else { return false }
+            return sg_brush_fit_matches(owner.handle, book.handle)
+        }
+    }
+
+    private func paintedMask(_ record: MaskRecord, photo: Photo, picture: PicturePreview,
+                             guide: () throws -> BrushGuide?) throws -> MaskSet? {
+        guard !record.incomplete, !record.limited, let book = record.book else { return nil }
+        let set = try MaskSet(record)
+        let w = UInt32(picture.width), h = UInt32(picture.height)
+        if let paintedFit, paintedFit.matches(photo), paintedFit.width == w, paintedFit.height == h {
+            guard sg_brush_borrow_fit(set.handle, paintedFit.owner.handle) else { return nil }
+            return set
+        }
+        paintedFit = nil
+        let bytes = sg_brush_fit_bytes(book.handle, w, h)
+        guard bytes <= 64 << 20, let source = try guide() else { return nil }
+        guard source.withPixels({ sg_brush_bind_fit(set.handle, book.handle, w, h, UInt32(source.width), UInt32(source.height), $0) }) else {
+            throw Failure("Could not draw the saved masks.")
+        }
+        paintedFit = PaintedFit(photo: photo, width: w, height: h, owner: set, bytes: bytes)
+        return set
+    }
+
+    // A visible surface checks the stamp and withdraws the frame if it
+    // changed. Other callers check the drive before using the cached input.
+    private func paintedRAWStamp(_ photo: Photo, onScreen: Bool) async throws -> FileStamp? {
+        let checked = paintedRAW.flatMap { $0.source == photo.renderID && $0.url == photo.url ? $0.stamp : nil }
+        if onScreen, let checked { return checked }
+        guard let stamp = try await photo.askStamp() else { return nil }
+        if checked == stamp { return stamp }
+        _ = try await engine.read(photo, stamp: stamp)
+        guard let current = try await stamp.recheckOriginal(photo.url, digest: photo.digest) else { throw Failure.changedOriginal }
+        try Task.checkCancellation()
+        paintedRAW = (photo.renderID, photo.url, current)
+        return current
+    }
 
     // Grid can reuse the finished Fit texture without keeping the buffers
     // used to recompute it on every slider change.
@@ -119,6 +182,8 @@ package actor Imaging {
         guard !Task.isCancelled else { return }
         discardFocus()
         livePicture = nil
+        paintedFit = nil
+        paintedRAW = nil
         activePicture = nil
         previousPicture = nil
         activePreview = nil
@@ -129,13 +194,27 @@ package actor Imaging {
     // can read the native samples again after a large export.
     func releaseNativeSamples() async {
         stopBrushDrag()
+        paintedFit = nil
+        paintedRAW = nil
         activePicture?.original = nil
         await engine.releaseNativeSamples()
         context.clearCaches()
     }
 
+    func releasePaintedFit() {
+        if let paintedFit {
+            if activePicture?.digest == paintedFit.source.digest { activePicture?.original = nil }
+            self.paintedFit = nil
+            livePicture = nil
+            context.clearCaches()
+        }
+        paintedRAW = nil
+    }
+
     package func trimCaches(keeping photo: Photo?) async {
         stopBrushDrag()
+        paintedFit = nil
+        paintedRAW = nil
         frames.withLock { cache in
             cache = cache.mapValues { frames in
                 frames.filter { $0.source.digest == photo?.digest && $0.edits == photo?.edits }
@@ -167,6 +246,8 @@ package actor Imaging {
 
     private func drawCanvas(_ photo: Photo, revision: Int, scrubbing: Bool, onScreen: Bool) async throws -> (CanvasFrame, FileStamp?) {
         let masks = photo.edits.masks
+        if paintedFit?.matches(photo) == false { paintedFit = nil }
+        if paintedRAW?.source != photo.renderID { paintedRAW = nil }
         // While dragging, read native coverage over the Fit picture.
         // The settled photo and export apply the limit before reduction.
         updateBrushDrag()
@@ -174,6 +255,11 @@ package actor Imaging {
         let guide = quickLimit ? try await savedGuide(photo) : nil
         if let guide, brushDrag == photo.digest { dragGuide = guide }
         let native = masks?.needsOriginal == true && guide == nil
+        // The ordinary Metal Fit picture can apply the current adjustments
+        // while the exact native draw is reserved for the end of the drag.
+        let usePaint = native && scrubbing && brushDrag == photo.digest &&
+            (photo.isJPEG || photo.isRaw && photo.edits.masksNoise == 0) &&
+            !photo.edits.cropped && masks?.book != nil && masks?.limited == false && masks?.incomplete == false
         // Coalesce cold requests with preparation for the inspector. The
         // actor stays available for thumbnails while the original loads.
         var away = false
@@ -184,8 +270,11 @@ package actor Imaging {
             default: break
             }
         }
+        let rawStamp = usePaint && photo.isRaw && !away ? try await paintedRAWStamp(photo, onScreen: onScreen) : nil
+        let quickPaint = usePaint && (!photo.isRaw || rawStamp != nil)
         try Task.checkCancellation()
         func current() -> CanvasFrame? {
+            if usePaint && photo.isRaw && rawStamp == nil { return nil }
             guard let lastCanvas, lastCanvas.source == photo.renderID,
                   lastCanvas.revision == revision, lastCanvas.edits == photo.edits else { return nil }
             // A mask limit can change quality on release. An unmasked
@@ -193,15 +282,18 @@ package actor Imaging {
             if lastCanvas.scrubbing != scrubbing, masks != nil || lastCanvas.frame.source != .rendered { return nil }
             return lastCanvas.frame
         }
-        let held = onScreen && !photo.isRaw ? heldPicture(photo) : nil
-        if let frame = current() { return (frame, held?.stamp) }
+        var held = onScreen && !photo.isRaw ? heldPicture(photo) : nil
+        if let frame = current() { return (frame, rawStamp ?? held?.stamp) }
         let painted = native && photo.isRaw ? try await engine.paintedSource(photo, imaging: self) : nil
         let source: CIImage?
-        if let held { source = held.frame }
-        else { source = native || photo.isRaw ? nil : try await picturePreview(photo) }
+        if let held, !quickPaint || held.original != nil { source = held.frame }
+        else {
+            source = (native && !quickPaint) || photo.isRaw ? nil : try await picturePreview(photo, retainingOriginal: quickPaint)
+            if quickPaint && !photo.isRaw { held = heldPicture(photo) }
+        }
         // Fit and Navigator can both be waiting for the same original.
         try Task.checkCancellation()
-        if let frame = current() { return (frame, held?.stamp) }
+        if let frame = current() { return (frame, rawStamp ?? held?.stamp) }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
         // A drag can run for many frames without yielding the thread.
@@ -209,8 +301,9 @@ package actor Imaging {
         let live = try autoreleasepool { () throws -> CanvasFrame? in
             var limits: MaskSet?
             var shown = Preview.Source.rendered
-            if native {
+            if native && !quickPaint {
                 livePicture = nil
+                return nil
             } else if photo.isRaw {
                 if let guide, let masks { limits = try guide.prepared(masks) }
                 var camera = engine.frame(photo, masks: limits)
@@ -237,10 +330,26 @@ package actor Imaging {
             if let livePicture, livePicture.opaque {
                 let prepared = try masks.flatMap { record -> MaskSet? in
                     if let guide { return try limits ?? guide.prepared(record) }
+                    if quickPaint {
+                        return try paintedMask(record, photo: photo, picture: livePicture) {
+                            if !record.needsGuide { return BrushGuide(width: livePicture.width, height: livePicture.height, rgba: nil) }
+                            if let activeGuide, activeGuide.matches(photo) { return activeGuide }
+                            if photo.isRaw {
+                                guard let painted else { return nil }
+                                return try brushGuide(painted.width, painted.height, guided: true) { try painted.brushImage() }
+                            }
+                            guard let original = held?.original else { return nil }
+                            return try brushGuide(Int(original.extent.width), Int(original.extent.height), guided: true) { original }
+                        }
+                    }
                     guard let book = record.book else { return nil }
                     let set = try MaskSet(record)
                     try BrushGuide(width: livePicture.width, height: livePicture.height, rgba: nil).bind(set.handle, book: book)
                     return set
+                }
+                if quickPaint, prepared == nil {
+                    self.livePicture = nil
+                    return nil
                 }
                 let image = try livePicture.render(photo.edits, edge: 2048, device: renderer.queue.device, prepared: prepared)
                 unreadable.withLock { _ = $0.remove(photo.id) }
@@ -258,7 +367,7 @@ package actor Imaging {
         } else {
             // Saved proxies and transparent pixels need their export stages.
             let picture = try await load(photo, edge: 2048, original: false, geometryOnly: false, prepared: nil, painted: painted)
-            if let frame = current() { return (frame, held?.stamp) }
+            if let frame = current() { return (frame, rawStamp ?? held?.stamp) }
             let size = picture.nativeSize ?? (native || livePicture != nil ? nativeSize(photo) : nil)
             frame = try autoreleasepool {
                 try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
@@ -267,7 +376,7 @@ package actor Imaging {
         }
         try Task.checkCancellation()
         lastCanvas = (photo.renderID, revision, photo.edits, scrubbing, frame)
-        return (frame, held?.stamp)
+        return (frame, rawStamp ?? held?.stamp)
     }
 
     let context: CIContext
@@ -279,7 +388,16 @@ package actor Imaging {
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
-    private typealias HeldPicture = (digest: String, stamp: FileStamp, url: URL, frame: CIImage, original: CIImage?)
+    private struct HeldPicture {
+        let digest: String
+        var stamp: FileStamp
+        let url: URL
+        let frame: CIImage
+        var original: CIImage?
+        let orientation: Int?
+        var verified = false
+        let id = UUID()
+    }
     private var activePicture: HeldPicture?
     // A step away and back needs the reduced picture, never a second full original.
     private var previousPicture: HeldPicture?
@@ -1073,50 +1191,95 @@ package actor Imaging {
 
     private func heldPicture(_ photo: Photo) -> HeldPicture? {
         guard engine.readFailure(photo) == nil else { return nil }
-        if let activePicture, activePicture.digest == photo.digest, activePicture.url == photo.url { return activePicture }
-        if let previousPicture, previousPicture.digest == photo.digest, previousPicture.url == photo.url { return previousPicture }
+        if let activePicture, activePicture.verified, activePicture.digest == photo.digest, activePicture.url == photo.url { return activePicture }
+        if let previousPicture, previousPicture.verified, previousPicture.digest == photo.digest, previousPicture.url == photo.url { return previousPicture }
         return nil
     }
 
     package func stillCurrent(_ photo: Photo, stamp: FileStamp) async throws -> Bool {
         guard try await photo.askStamp() != stamp else { return true }
         // Re-enter the ordinary checked path, including offline previews and metadata-only changes.
-        if activePicture?.url == photo.url, activePicture?.stamp == stamp { activePicture = nil }
+        if paintedRAW?.source == photo.renderID, paintedRAW?.stamp == stamp {
+            livePicture = nil
+            paintedFit = nil
+            paintedRAW = nil
+        }
+        if activePicture?.url == photo.url, activePicture?.stamp == stamp {
+            if livePicture?.source === activePicture?.frame { livePicture = nil }
+            if paintedFit?.source == photo.renderID { paintedFit = nil }
+            activePicture = nil
+        }
         if previousPicture?.url == photo.url, previousPicture?.stamp == stamp { previousPicture = nil }
         if lastCanvas?.source == photo.renderID { lastCanvas = nil }
         return false
     }
 
-    func picturePreview(_ photo: Photo) async throws -> CIImage? {
+    func picturePreview(_ photo: Photo, retainingOriginal: Bool = false,
+                        recheck: @Sendable (FileStamp, Photo) async throws -> FileStamp? = {
+                            try await $0.recheckOriginal($1.url, digest: $1.digest)
+                        }) async throws -> CIImage? {
         guard let stamp = try await photo.askStamp() else { return nil }
-        if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
-            return activePicture.frame
+        func active() -> HeldPicture? {
+            activePicture.flatMap { $0.digest == photo.digest && $0.stamp == stamp && $0.url == photo.url ? $0 : nil }
         }
-        if let activePicture, activePicture.url != photo.url {
-            previousPicture = activePicture
-            previousPicture?.original = nil
+        if let ready = active() {
+            if !retainingOriginal || ready.original != nil {
+                if ready.verified { return ready.frame }
+                return try await finishPicture(ready, photo: photo, recheck: recheck)
+            }
+        } else {
+            if let activePicture, activePicture.url != photo.url, activePicture.verified {
+                previousPicture = activePicture
+                previousPicture?.original = nil
+            }
+            activePicture = nil
         }
-        activePicture = nil
         let data = try await engine.read(photo, limit: Int(memory / 4))
+        // Fit and the histogram can both be waiting for the same original.
+        // A drag after export may also need to restore its full-size image.
+        let ready = active()
+        if let ready, !retainingOriginal || ready.original != nil {
+            return try await finishPicture(ready, photo: photo, recheck: recheck)
+        }
         let (original, orientation) = try decodedPicture(photo.url, data: data, readOrientation: photo.exifOrientation == nil)
-        let frame = try reducedPicture(original, edge: 2048)
-        // The file can be swapped after it was hashed.
-        guard let current = try await stamp.recheckOriginal(photo.url, digest: photo.digest) else { throw Failure.changedOriginal }
-        try Task.checkCancellation()
-        photo.verifiedOrientation(orientation)?.publish()
-        if original !== frame, let saved = file(neutralKey(photo, lens: true)),
+        let frame = try ready?.frame ?? reducedPicture(original, edge: 2048)
+        let picture = HeldPicture(digest: photo.digest, stamp: stamp, url: photo.url, frame: frame,
+                                  original: original, orientation: orientation)
+        activePicture = picture
+        return try await finishPicture(picture, photo: photo, recheck: recheck)
+    }
+
+    private func finishPicture(_ picture: HeldPicture, photo: Photo,
+                               recheck: @Sendable (FileStamp, Photo) async throws -> FileStamp?) async throws -> CIImage {
+        do {
+            guard let current = try await recheck(picture.stamp, photo) else { throw Failure.changedOriginal }
+            try Task.checkCancellation()
+            if activePicture?.id == picture.id {
+                activePicture?.stamp = current
+                if activePicture?.verified == true { return picture.frame }
+                activePicture?.verified = true
+            }
+        } catch is CancellationError {
+            // A waiting view can finish verifying and saving this decode.
+            throw CancellationError()
+        } catch {
+            if activePicture?.id == picture.id { activePicture = nil }
+            throw error
+        }
+        photo.verifiedOrientation(picture.orientation)?.publish()
+        if picture.original !== picture.frame, let saved = file(neutralKey(photo, lens: true)),
            !FileManager.default.fileExists(atPath: saved.path) {
             var base = photo
             base.edits = photo.initialEdits
-            try? savePreview(savedPicture(frame), for: base, to: saved)
+            try? savePreview(savedPicture(picture.frame), for: base, to: saved)
         }
-        activePicture = (photo.digest, current, photo.url, frame, original)
-        return frame
+        return picture.frame
     }
 
     func activeOriginal(_ photo: Photo) async -> CIImage? {
-        guard let activePicture, activePicture.digest == photo.digest, activePicture.url == photo.url,
-              activePicture.stamp == (try? await photo.askStamp()) else { return nil }
+        let stamp = try? await photo.askStamp()
+        guard let activePicture, activePicture.verified, activePicture.digest == photo.digest,
+              activePicture.url == photo.url, activePicture.stamp == stamp else { return nil }
         return activePicture.original
     }
 
