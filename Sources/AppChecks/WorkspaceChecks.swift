@@ -316,6 +316,10 @@ private let longerChecks = [
             try checkFirstDrawing(root)
             return true
         }
+        check("A photo that cannot be drawn in full comes to rest") {
+            try checkFailedFit(root)
+            return true
+        }
         check("Brush and Subject survive snapshots, export recovery and presets in another catalogue") {
             try checkSavedMasks(root)
             return true
@@ -5992,7 +5996,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let project = try Project.fixture(at: folder.appending(path: "Project"))
     // Two colours in turn, so that a tile of the photo before gives itself away.
-    try project.save((0..<12).map { i in
+    try project.save((0..<13).map { i in
         let file = folder.appending(path: "Tile-\(i).jpg")
         let jpeg = try plainPicture(600, 400, colour: i % 2 == 0 ? .orange : .cyan)
         try jpeg.write(to: file)
@@ -6022,9 +6026,11 @@ func checkMixedDeliveries(_ root: URL) throws {
         while Date.now < end { try nextTurn("The workspace stopped"); try each(); RunLoop.main.run(until: .now + 0.005) }
     }
     // A window closed by an earlier check can still be drawing its own.
-    var asked = 0
-    FilmPanel.asking = { if $0.url.lastPathComponent.hasPrefix("Tile-") { asked += 1 } }
-    defer { FilmPanel.asking = nil }
+    var asks = [Photo]()
+    var asked: Int { asks.count }
+    FilmPanel.asking = { if $0.url.lastPathComponent.hasPrefix("Tile-") { asks.append($0) } }
+    let rest = FilmPanel.rest
+    defer { (FilmPanel.asking, FilmPanel.rest) = (nil, rest) }
     func settled(_ what: String) throws {
         try waitFor("\(what): \(asked) tile pictures asked for, \(try? tiles().filter { $0 == nil }.count) empty") {
             try asked >= names.count && tiles().allSatisfy { $0 != nil }
@@ -6037,8 +6043,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     try waitFor("No film tiles") { stage.spoken.frame("Soft").width > 0 }
     try settled("Opening Develop")
 
-    // An edit, and at once a drag on the same slider.
-    asked = 0
+    // An edit, and at once a drag on the same slider. The rest after the edit ends
+    // while the button is down, however long this Mac takes from one to the other.
+    FilmPanel.rest = .seconds(1)
     let before = try tiles()
     let box = stage.window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
     let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
@@ -6047,21 +6054,31 @@ func checkMixedDeliveries(_ root: URL) throws {
     try waitFor("Exposure did not move") { lib.active?.edits.exposure != 0 }
     try look()
     try stage.window.send(.leftMouseDown, at: CGPoint(x: from.x - 24, y: from.y))
+    guard lib.holdingDrag else { throw Failure("The press on Exposure is not known at once") }
+    asks = []
+    // Still at first. The photo is at rest then and only the button holds the tiles back.
+    try wait(1.5, look)
     for step in 0..<30 {
         try stage.window.send(.leftMouseDragged, at: CGPoint(x: from.x - 24 - CGFloat(step % 15), y: from.y))
-        try wait(0.03, look)
+        try wait(0.04, look)
     }
     if asked != 0 { wrong.append("\(asked) tile pictures asked for while Exposure is held") }
-    asked = 0
+    (asks, FilmPanel.rest) = ([], rest)
     try stage.window.send(.leftMouseUp, at: CGPoint(x: from.x - 30, y: from.y))
     let end = Date.now + 20
-    while Date.now < end, try asked < names.count || tiles()[0] == before[0] { try nextTurn("No tiles"); try look() }
+    func earlier() throws -> [String] { try zip(names, zip(tiles(), before)).filter { $1.0 == $1.1 }.map(\.0) }
+    while Date.now < end, try asked < names.count || !earlier().isEmpty { try nextTurn("No tiles"); try look() }
+    try wait(0.6, look)
     if empty > 0 { wrong.append("\(empty) tiles empty after an edit") }
-    guard try tiles() != before else { throw Failure("The tiles do not follow an edit") }
-    try wait(0.6)
+    // Each tile once, and all of them with the edit.
+    let now = lib.active?.edits.exposure
+    if asked != names.count || Set(asks.map(\.edits.profile)).count != names.count || asks.contains(where: { $0.edits.exposure != now }) {
+        wrong.append("\(asked) tile pictures asked for after Exposure, not one for each tile")
+    }
+    if let old = try earlier().first { wrong.append("\(try earlier().count) tiles do not follow an edit, such as \(old)") }
 
     // Nothing that leaves the fourteen pictures as they are.
-    asked = 0
+    asks = []
     try stage.click("Soft")
     try waitFor("Soft was not chosen") { lib.active?.edits.profile == .film(Film(.n1)) }
     var film = Film(.n1)
@@ -6069,13 +6086,13 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.change { $0.edits.profile = .film(film) }
     try wait(0.6)
     if asked != 0 { wrong.append("\(asked) tile pictures asked for after a film and its Strength") }
-    asked = 0
+    asks = []
     lib.change { $0.flag = .pick }
     try wait(0.6)
     if asked != 0 { wrong.append("\(asked) tile pictures asked for after a flag") }
 
-    // An arrow key held through ten photos.
-    asked = 0
+    // An arrow key held through ten photos, each sooner than the rest after the one before.
+    (asks, FilmPanel.rest) = ([], .seconds(60))
     let first = try tiles()[0]
     for step in 1...10 {
         try stage.key(124, "\u{f703}", [.numericPad, .function])
@@ -6087,9 +6104,25 @@ func checkMixedDeliveries(_ root: URL) throws {
         try wait(0.05)
     }
     if asked != 0 { wrong.append("\(asked) tile pictures asked for during ten photo steps") }
-    asked = 0
-    if wrong.isEmpty { try settled("The photo after ten steps") }
     guard wrong.isEmpty else { throw Failure(wrong.joined(separator: ", ")) }
+    (asks, FilmPanel.rest) = ([], rest)
+    try stage.key(124, "\u{f703}", [.numericPad, .function])
+    try settled("The photo after ten steps")
+
+    // Opened while its drive is away, a photo gets its tiles once the original is back.
+    let away = lib.photos[12].url, aside = away.appendingPathExtension("away")
+    try FileManager.default.moveItem(at: away, to: aside)
+    lib.monitor?.request()
+    try waitFor("The missing original was not noticed") { lib.issue(for: lib.photos[12]) == .offline }
+    asks = []
+    try stage.key(124, "\u{f703}", [.numericPad, .function])
+    try waitFor("No step to the offline photo") { lib.current == lib.photos[12].id && lib.originalOffline }
+    try wait(1)
+    guard asked == 0 else { throw Failure("\(asked) tile pictures asked for without the original") }
+    try FileManager.default.moveItem(at: aside, to: away)
+    lib.monitor?.request()
+    try waitFor("The original is back unnoticed") { !lib.originalOffline }
+    try settled("The original is back")
 }
 
 @MainActor private func checkProfiles(_ root: URL) throws {

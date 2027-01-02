@@ -29,6 +29,8 @@ private extension Profile {
 struct FilmPanel: View {
     /// Lets a check count the pictures that the tiles ask for.
     static var asking: ((Photo) -> Void)?
+    /// How long the tiles wait after an edit or another photo. Only a check changes it.
+    static var rest = Duration.milliseconds(400)
     let lib: Library
     let photo: Photo
     let width: CGFloat
@@ -146,13 +148,15 @@ struct FilmPanel: View {
 
     // The tiles show the starting settings. Moving a film slider, selecting
     // a tile or a flag leaves the inputs to all fourteen pictures unchanged.
+    // They start again when the original is back.
     private struct Source: Equatable {
         let photo: Photo.RenderID
+        let offline: Bool
         var edits: Edits
     }
 
     private var source: Source {
-        var source = Source(photo: photo.renderID, edits: photo.edits)
+        var source = Source(photo: photo.renderID, offline: lib.originalOffline, edits: photo.edits)
         source.edits.profile = .colour
         return source
     }
@@ -180,15 +184,15 @@ struct FilmPanel: View {
             if !Task.isCancelled { preview(pointed) }
         }
         .task(id: source) {
-            guard !lib.originalOffline else { return }
+            let source = source
+            guard !source.offline else { return }
             // Opening the panel draws the tiles at once. Later they wait until
             // the photo is drawn and nobody has done anything for a moment.
-            let source = source
             var rested = images == nil
             if images?.photo != source.photo { images = (source.photo, [:]) }
             for option in Profile.allCases where images?.tiles[option]?.edits != source.edits {
                 while !rested || working || lib.developSurface?.rests(on: photo) != true {
-                    do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                    do { try await Task.sleep(for: Self.rest) } catch { return }
                     rested = true
                 }
                 var candidate = photo
