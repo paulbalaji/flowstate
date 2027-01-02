@@ -387,6 +387,40 @@ private let drawingSize = CGSize(width: 480, height: 320)
     }
 }
 
+// The film tiles wait for the photo. They must not wait for one that failed.
+@MainActor func checkFailedFit(_ root: URL) throws {
+    let folder = root.appending(path: "Failed Fit")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let engine = Imaging(previews: folder), file = folder.appending(path: "Sharp.jpg"), size = CGSize(width: 2400, height: 60)
+    try plainPicture(2400, 60, white: 0.5).write(to: file)
+    var photo = try result("Adding the photo") { try await engine.ingest(file) }
+    // Sharpening needs the original at Fit. Another file has its place by then.
+    var sharp = FinishingEdits()
+    sharp.sharpen = 50
+    photo.edits.finishing = sharp
+    let view = PhotoSurface(), other = try plainPicture(2400, 60, white: 0.2)
+    defer { view.stop() }
+    var ready = false, failures = 0
+    func show() {
+        view.request(PhotoCanvas(engine: engine, picture: photo, revision: 0, clipping: false, main: true, developing: true,
+            scrubbing: false, previewing: false, covered: false, hidden: false, viewport: CGRect(origin: .zero, size: size),
+            canvas: size, zoom: 0, live: nil, prepared: { _, _ in
+                if !ready { try? other.write(to: file, options: .atomic) }
+                ready = true
+            }, changed: { if case .failure = $0 { failures += 1 } }))
+    }
+    show()
+    try waitFor("No first picture") { ready }
+    guard !view.rests(on: photo) else { throw Failure("A photo rests before it is drawn in full") }
+    try waitFor("The original was replaced and Fit did not fail") { failures > 0 }
+    // FrameView shows the message and asks for the same photo again.
+    show()
+    let end = Date.now + 0.6
+    while Date.now < end { try nextTurn("The photo stopped") }
+    guard view.rests(on: photo) else { throw Failure("A photo whose Fit failed never comes to rest") }
+    guard failures == 1 else { throw Failure("The same failing Fit ran \(failures) times") }
+}
+
 @MainActor func checkHeldEdits(_ root: URL) throws {
     enum Tool: CaseIterable { case brush, gradient, feather, heal, crop, level, slider, glow }
     enum Action: CaseIterable { case paste, sync, preset, auto, reset }

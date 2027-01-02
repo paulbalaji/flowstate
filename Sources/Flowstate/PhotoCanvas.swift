@@ -456,7 +456,9 @@ package final class PhotoSurface: NSView {
                     if let frame { view.prepared(settled, view.picture.needsDetails ? nil : frame.nativeSize) }
                     redraw()
                 } catch {
-                    if !Task.isCancelled { view.changed(.failure(error)) }
+                    guard let self, !Task.isCancelled else { return }
+                    refining = nil
+                    view.changed(.failure(error))
                 }
             }
             return
