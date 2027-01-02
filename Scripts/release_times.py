@@ -253,11 +253,9 @@ def parts(data):
             found[measure] = table(data, data["table"], rows, measure)
     for name, row in rows.items():
         if "sentence" in row:
-            values = table_times(row, decimal_seconds=data.get("decimalSeconds", False)) if "ms" in row else ()
             sentence = row["sentence"].format(
-                *values,
-                seconds=[ms / 1000 for ms in row.get("ms", ())],
-                **row,
+                *table_times(row, decimal_seconds=data.get("decimalSeconds", False)),
+                seconds=[ms / 1000 for ms in row["ms"]],
             )
             found[name] = "        <p>" + escape(sentence) + "</p>\n"
     if not found.get("table"):
