@@ -28,7 +28,7 @@ Film Grain scales the stock’s own texture. It and the Grain panel use independ
 
 ## Tiles
 
-The fourteen tiles draw from the picture Develop already has in memory, reduced to 512 pixels before the film and without Film Grain. At full Fit size one round took 6 seconds of processor time, and far more with a brush. Tiles wait until the photo is drawn and nobody has edited it for 400 ms. Until then each keeps its picture, except on another photo.
+The fourteen tiles draw from the picture Develop already has in memory. It is reduced once for all of them, to what fills the widest tile at two pixels a point, or to more if the photo is cropped. With Dehaze, also in a mask, it is 512 pixels. Dehaze measures the haze in the picture it gets, and a smaller one moved the colour of a tile further than the closest films are apart. They leave out Film Grain and Grain, which are too fine to see there. A round takes 40 to 80 ms of processor time, with Dehaze about 400. At full Fit size it took 6 seconds, and far more with a brush. Tiles wait until the photo is drawn and nobody has edited it for 400 ms. Until then each keeps its picture, except on another photo. Nothing is drawn while the tiles are folded or scrolled out of sight.
 
 ## Finished pictures
 

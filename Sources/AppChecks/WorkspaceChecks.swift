@@ -242,6 +242,10 @@ private let longerChecks = [
         print("PASS Film tiles, Strength reset, V, Undo and folding")
         try checkTilesAtRest(root)
         print("PASS Film tiles keep their pictures and wait while somebody works")
+        try checkTileWork(root)
+        print("PASS Fourteen film tiles are less than half the work of the photo once")
+        try checkTileColours(root)
+        print("PASS No slider changes the colour of a film tile because its picture is small")
         try checkProfiles(root)
         print("PASS Profiles through V, Copy, Paste, Sync, Undo and Redo")
         try checkAutoTarget(root)
@@ -6005,6 +6009,113 @@ func checkMixedDeliveries(_ root: URL) throws {
     try waitFor("Colour did not remove the film") { lib.active?.edits.profile == .colour }
 }
 
+/// All film tiles start from one small picture, no larger than a tile.
+@MainActor private func checkTileWork(_ root: URL) throws {
+    let folder = root.appending(path: "Work of the tiles")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "Large.jpg"), jpeg = try plainPicture(3000, 2000, colour: .orange)
+    try jpeg.write(to: file)
+    let photo = try workspacePhoto(file, bytes: jpeg, width: 3000, height: 2000), engine = Imaging(previews: folder)
+    FilmCache.showing(true)
+    defer { FilmCache.showing(false) }
+    func processor() -> Double { Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)) / 1e6 }
+    /// Milliseconds for the photo with every film, after a first round that prepares the photo and the films.
+    func work(edge: Int) throws -> Double {
+        var found: Result<Double, Error>?
+        Task {
+            do {
+                var start = 0.0
+                for exposure in [0.1, 0.2] {
+                    start = processor()
+                    for profile in Profile.allCases {
+                        var candidate = photo
+                        (candidate.edits.profile, candidate.edits.exposure) = (profile, exposure)
+                        // The panel leaves Film Grain out as well.
+                        if var film = profile.film { film.grain = 0; candidate.edits.profile = .film(film) }
+                        _ = try await engine.preview(candidate, edge: edge)
+                    }
+                }
+                found = .success(processor() - start)
+            } catch { found = .failure(error) }
+        }
+        try waitFor("The photo with every film is not done") { found != nil }
+        return try found?.get() ?? 0
+    }
+    let once = try work(edge: 512) / Double(Profile.allCases.count), tiles = try work(edge: 256)
+    guard 2 * tiles < once else { throw Failure("The tiles take \(Int(tiles)) ms of processor time, the photo once \(Int(once)) ms") }
+    print("  \(Int(tiles)) ms of processor time for the tiles, \(Int(once)) ms for the photo once")
+}
+
+/// A tile starts from a picture that just fills it. With each slider at both ends it has to look as from 512 pixels.
+/// The two closest films are 1.6 of 255 apart.
+@MainActor private func checkTileColours(_ root: URL) throws {
+    let folder = root.appending(path: "Colours of the tiles")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
+    let file = folder.appending(path: "Ridge.jpg"), engine = Imaging(previews: folder)
+    try FileManager.default.copyItem(at: sample, to: file)
+    func colour(_ image: CGImage) throws -> [Double] {
+        let width = 65, height = 43
+        var pixels = [UInt8](repeating: 0, count: width * height * 4), sums = [0.0, 0.0, 0.0]
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let canvas = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw Failure("No canvas") }
+        canvas.interpolationQuality = .high
+        canvas.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        for i in 0..<width * height { for c in 0..<3 { sums[c] += Double(pixels[4 * i + c]) } }
+        return sums.map { $0 / Double(width * height) }
+    }
+    var found: Result<[(name: String, far: Double)], Error>?
+    Task {
+        do {
+            let photo = try await engine.ingest(file)
+            guard let picture = try await engine.picturePreview(photo) else { throw Failure("No picture") }
+            let large = try await engine.reducedPicture(picture, edge: 512)
+            var edited = [(String, Edits)]()
+            guard let neutral = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Edits.neutralGroups)) as? [String: Any] else { throw Failure("No edits") }
+            func set(_ value: Double, _ path: ArraySlice<Substring>, in record: [String: Any]) -> [String: Any] {
+                var record = record
+                guard let key = path.first.map(String.init) else { return record }
+                record[key] = path.count == 1 ? value : set(value, path.dropFirst(), in: record[key] as? [String: Any] ?? [:])
+                return record
+            }
+            // Those with a star in their path change one colour or one point of a curve, and each pixel alone.
+            for control in EditControl.allCases where !control.slider.path.contains("*") {
+                let slider = control.slider
+                for number in [slider.range.lowerBound, slider.range.upperBound] where number != slider.start {
+                    let record = set(control.stored(number), slider.path.split(separator: ".")[...], in: neutral)
+                    guard let edits = try? JSONDecoder().decode(Edits.self, from: JSONSerialization.data(withJSONObject: record)), edits != Edits.neutralGroups else { continue }
+                    edited.append(("\(slider.group) \(slider.name) \(Int(number))", edits))
+                }
+            }
+            var masked = photo.edits
+            masked.masks = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"dehaze":100},"components":[{"id":"top","shape":{"linear":{"start":[0.5,0.1],"end":[0.5,0.8]}}}]}]}"#)
+            edited.append(("a mask with Dehaze", masked))
+            var glowing = photo.edits
+            var glows = sg_glow_list()
+            for style in 1...4 { _ = sg_glow_edit(&glows, 0, UInt32(SG_GLOW_ADD), UInt32(style)) }
+            glowing.glow = GlowList(glows)
+            edited.append(("every Glow", glowing))
+            var apart = [(name: String, far: Double)]()
+            for (name, edits) in edited {
+                var candidate = photo
+                candidate.edits = edits
+                candidate.edits.finishing?.grain = 0 // As in the panel
+                let tile = try await colour(engine.preview(candidate, edge: 256))
+                let before = try colour(engine.develop(large, edits: candidate.edits, edge: 256, nativeEdge: max(photo.width, photo.height)))
+                apart.append((name, zip(tile, before).map { abs($0 - $1) }.max() ?? 0))
+            }
+            found = .success(apart)
+        } catch { found = .failure(error) }
+    }
+    try waitFor("The tiles with every slider are not done") { found != nil }
+    let apart = try found?.get().sorted { $0.far > $1.far } ?? []
+    guard apart.count > 40, ["Basic Dehaze", "Basic Clarity", "Basic Texture", "Sharpening Amount"].allSatisfy({ name in apart.contains { $0.name.hasPrefix(name) } }) else { throw Failure("Not all sliders: \(apart.map(\.name))") }
+    print("  \(apart.count) tiles, the furthest: " + apart.prefix(6).map { "\($0.name) \(($0.far * 100).rounded() / 100)" }.joined(separator: ", "))
+    let wrong = apart.filter { $0.far > 1.6 }
+    guard wrong.isEmpty else { throw Failure("A small picture changes the colour of a tile: " + wrong.map { "\($0.name) by \(($0.far * 10).rounded() / 10)" }.joined(separator: ", ")) }
+}
+
 // Fourteen pictures are more work than the photo itself. They wait for it and for whoever is editing.
 @MainActor private func checkTilesAtRest(_ root: URL) throws {
     let folder = root.appending(path: "Tiles at rest")
@@ -6123,6 +6234,29 @@ func checkMixedDeliveries(_ root: URL) throws {
     (asks, FilmPanel.rest) = ([], rest)
     try stage.key(124, "\u{f703}", [.numericPad, .function])
     try settled("The photo after ten steps")
+
+    // Scrolled away, nobody sees them.
+    func scrolls(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls) }
+    let place = host.convert(stage.window.convertFromScreen(stage.spoken.frame("Soft")), from: nil)
+    guard let panel = scrolls(host).first(where: { $0.convert($0.bounds, to: host).contains(CGPoint(x: place.midX, y: place.midY)) }) else {
+        throw Failure("The tiles are in no scroll view")
+    }
+    func scroll(to y: CGFloat) throws {
+        panel.contentView.scroll(to: CGPoint(x: 0, y: y))
+        panel.reflectScrolledClipView(panel.contentView)
+        try wait(0.1)
+    }
+    try scroll(to: 400)
+    asks = []
+    try stage.key(123, "\u{f702}", [.numericPad, .function])
+    try waitFor("No step back") { lib.current == lib.photos[10].id }
+    try wait(1)
+    guard asked == 0 else { throw Failure("\(asked) tile pictures asked for while the panels are scrolled away from them") }
+    try scroll(to: 0)
+    try settled("The tiles back in view")
+    asks = []
+    try stage.key(124, "\u{f703}", [.numericPad, .function])
+    try settled("The photo after scrolling")
 
     // Opened while its drive is away, a photo gets its tiles once the original is back.
     let away = lib.photos[12].url, aside = away.appendingPathExtension("away")

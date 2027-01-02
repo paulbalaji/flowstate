@@ -1411,6 +1411,7 @@ extension Imaging {
         let prepared = try geometryOnly ? nil : prepared ?? brushMasks(edits, on: frame)
         let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly, prepared: prepared)
         try Task.checkCancellation()
+        if edge == 256, max(image.width, image.height) < 256 { return image } // A tile. SwiftUI draws ProPhoto samples as they are, but reduces them roughly.
         return try context.convert(image, format: .RGBA8, space: Self.rgb)
     }
 
@@ -1441,6 +1442,7 @@ extension Imaging {
             }
         }
         try Task.checkCancellation()
+        if edge == 256, max(image.width, image.height) < 256 { return image }
         return try context.convert(image, format: format, space: outputSpace)
     }
 
