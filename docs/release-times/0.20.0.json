@@ -84,7 +84,7 @@
         "includes": ""
       },
       {
-        "name": "Three JPEG steps",
+        "name": "Three JPEG steps without film tiles",
         "stepMedians": [
           [
             306,
@@ -105,7 +105,7 @@
         "includes": ""
       },
       {
-        "name": "Three RAW steps",
+        "name": "Three RAW steps without film tiles",
         "stepMedians": [
           [
             1094,
@@ -126,7 +126,7 @@
         "includes": ""
       },
       {
-        "name": "First JPEG",
+        "name": "First JPEG, added by the tiles",
         "tiles": [
           4857,
           529
@@ -134,7 +134,7 @@
         "includes": ""
       },
       {
-        "name": "First RAW",
+        "name": "First RAW, added by the tiles",
         "tiles": [
           1069,
           538
@@ -142,7 +142,7 @@
         "includes": ""
       },
       {
-        "name": "Three JPEG steps",
+        "name": "Three JPEG steps, added by the tiles",
         "tiles": [
           1132,
           229
@@ -150,7 +150,7 @@
         "includes": ""
       },
       {
-        "name": "Three RAW steps",
+        "name": "Three RAW steps, added by the tiles",
         "tiles": [
           1867,
           173

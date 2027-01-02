@@ -86,6 +86,28 @@
       <h2 id="develop-title">The film tiles cost far less</h2>
       <div>
         <p>0.18.0 added fourteen film previews beside the photo in Develop. We left the processor cost of those previews out of the 0.18.0 and 0.19.0 notes. Folding the Profile panel stops drawing them.</p>
+        <!-- times: tiles -->
+        <figure class="times bars">
+          <div role="img" aria-label="First JPEG, added by the tiles, 4,857 ms before and 529 ms now. First RAW, added by the tiles, 1,069 ms before and 538 ms now. Three JPEG steps, added by the tiles, 1,132 ms before and 229 ms now. Three RAW steps, added by the tiles, 1,867 ms before and 173 ms now.">
+            <p>First JPEG, added by the tiles</p>
+            <div><span>0.19.0</span><svg class="old" width="97.140%"><rect width="100%" height="100%"/></svg><span>4,857 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="10.580%"><rect width="100%" height="100%"/></svg><span>529 ms</span></div>
+            <p>First RAW, added by the tiles</p>
+            <div><span>0.19.0</span><svg class="old" width="21.380%"><rect width="100%" height="100%"/></svg><span>1,069 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="10.760%"><rect width="100%" height="100%"/></svg><span>538 ms</span></div>
+            <p>Three JPEG steps, added by the tiles</p>
+            <div><span>0.19.0</span><svg class="old" width="22.640%"><rect width="100%" height="100%"/></svg><span>1,132 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="4.580%"><rect width="100%" height="100%"/></svg><span>229 ms</span></div>
+            <p>Three RAW steps, added by the tiles</p>
+            <div><span>0.19.0</span><svg class="old" width="37.340%"><rect width="100%" height="100%"/></svg><span>1,867 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="3.460%"><rect width="100%" height="100%"/></svg><span>173 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="20.000%" x2="20.000%" y2="100%"/><text class="between" x="20.000%" y="100%" dy="1.4em">1,000</text><line x1="40.000%" x2="40.000%" y2="100%"/><text class="between" x="40.000%" y="100%" dy="1.4em">2,000</text><line x1="60.000%" x2="60.000%" y2="100%"/><text class="between" x="60.000%" y="100%" dy="1.4em">3,000</text><line x1="80.000%" x2="80.000%" y2="100%"/><text class="between" x="80.000%" y="100%" dy="1.4em">4,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">5,000 ms</text></svg>
+          </div>
+          <figcaption>Shorter is better. Additional processor time with the film tiles open. For each photo, we subtracted the median with the panel folded from the median with it open. Each ran three times.</figcaption>
+        </figure>
+        <!-- /times -->
+        <p>The previews added 529&nbsp;ms of processor work to the first JPEG in 0.20.0, down from 4,857&nbsp;ms in 0.19.0. The colour table now comes with the app, and the tiles share a smaller copy of the photo.</p>
+        <p>In <a href="/blog/five-seconds-of-work-nobody-waited-for/">our earlier open-panel test</a>, the first JPEG with its previews used 0.87&nbsp;s of processor time, down from 5.16&nbsp;s.</p>
         <!-- times: processor -->
         <figure class="times bars">
           <div role="img" aria-label="First JPEG without film tiles, 353 ms in 0.17.0, 360 ms in 0.19.0, 355 ms in 0.20.0. First RAW without film tiles, 339 ms in 0.17.0, 331 ms in 0.19.0, 349 ms in 0.20.0.">
@@ -104,12 +126,12 @@
         <!-- /times -->
         <!-- times: steps -->
         <figure class="times bars">
-          <div role="img" aria-label="Three JPEG steps, 897 ms in 0.17.0, 634 ms in 0.19.0, 631 ms in 0.20.0. Three RAW steps, 2,970 ms in 0.17.0, 3,312 ms in 0.19.0, 3,325 ms in 0.20.0.">
-            <p>Three JPEG steps</p>
+          <div role="img" aria-label="Three JPEG steps without film tiles, 897 ms in 0.17.0, 634 ms in 0.19.0, 631 ms in 0.20.0. Three RAW steps without film tiles, 2,970 ms in 0.17.0, 3,312 ms in 0.19.0, 3,325 ms in 0.20.0.">
+            <p>Three JPEG steps without film tiles</p>
             <div><span>0.17.0</span><svg class="old" width="22.425%"><rect width="100%" height="100%"/></svg><span>897 ms</span></div>
             <div><span>0.19.0</span><svg class="old" width="15.850%"><rect width="100%" height="100%"/></svg><span>634 ms</span></div>
             <div><span>0.20.0</span><svg class="new" width="15.775%"><rect width="100%" height="100%"/></svg><span>631 ms</span></div>
-            <p>Three RAW steps</p>
+            <p>Three RAW steps without film tiles</p>
             <div><span>0.17.0</span><svg class="old" width="74.250%"><rect width="100%" height="100%"/></svg><span>2,970 ms</span></div>
             <div><span>0.19.0</span><svg class="old" width="82.800%"><rect width="100%" height="100%"/></svg><span>3,312 ms</span></div>
             <div><span>0.20.0</span><svg class="new" width="83.125%"><rect width="100%" height="100%"/></svg><span>3,325 ms</span></div>
@@ -119,28 +141,6 @@
         </figure>
         <!-- /times -->
         <p>With the Profile panel folded, the first JPEG and RAW use about the same processor time as in 0.17.0. Three JPEG steps use 30% less processor time. The three photos were ready in about half the time, 632&nbsp;ms in total against 1,312&nbsp;ms.</p>
-        <!-- times: tiles -->
-        <figure class="times bars">
-          <div role="img" aria-label="First JPEG, 4,857 ms before and 529 ms now. First RAW, 1,069 ms before and 538 ms now. Three JPEG steps, 1,132 ms before and 229 ms now. Three RAW steps, 1,867 ms before and 173 ms now.">
-            <p>First JPEG</p>
-            <div><span>0.19.0</span><svg class="old" width="97.140%"><rect width="100%" height="100%"/></svg><span>4,857 ms</span></div>
-            <div><span>0.20.0</span><svg class="new" width="10.580%"><rect width="100%" height="100%"/></svg><span>529 ms</span></div>
-            <p>First RAW</p>
-            <div><span>0.19.0</span><svg class="old" width="21.380%"><rect width="100%" height="100%"/></svg><span>1,069 ms</span></div>
-            <div><span>0.20.0</span><svg class="new" width="10.760%"><rect width="100%" height="100%"/></svg><span>538 ms</span></div>
-            <p>Three JPEG steps</p>
-            <div><span>0.19.0</span><svg class="old" width="22.640%"><rect width="100%" height="100%"/></svg><span>1,132 ms</span></div>
-            <div><span>0.20.0</span><svg class="new" width="4.580%"><rect width="100%" height="100%"/></svg><span>229 ms</span></div>
-            <p>Three RAW steps</p>
-            <div><span>0.19.0</span><svg class="old" width="37.340%"><rect width="100%" height="100%"/></svg><span>1,867 ms</span></div>
-            <div><span>0.20.0</span><svg class="new" width="3.460%"><rect width="100%" height="100%"/></svg><span>173 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="20.000%" x2="20.000%" y2="100%"/><text class="between" x="20.000%" y="100%" dy="1.4em">1,000</text><line x1="40.000%" x2="40.000%" y2="100%"/><text class="between" x="40.000%" y="100%" dy="1.4em">2,000</text><line x1="60.000%" x2="60.000%" y2="100%"/><text class="between" x="60.000%" y="100%" dy="1.4em">3,000</text><line x1="80.000%" x2="80.000%" y2="100%"/><text class="between" x="80.000%" y="100%" dy="1.4em">4,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">5,000 ms</text></svg>
-          </div>
-          <figcaption>Shorter is better. Additional processor time with the film tiles open. For each photo, we subtracted the median with the panel folded from the median with it open. Each ran three times.</figcaption>
-        </figure>
-        <!-- /times -->
-        <p>The previews added 529&nbsp;ms of processor work to the first JPEG in 0.20.0, down from 4,857&nbsp;ms in 0.19.0. The colour table now comes with the app, and the tiles share a smaller copy of the photo.</p>
-        <p>In <a href="/blog/five-seconds-of-work-nobody-waited-for/">our earlier open-panel test</a>, the first JPEG with its previews used 0.87&nbsp;s of processor time, down from 5.16&nbsp;s.</p>
         <p>In a recording through 20 mixed photos, all fourteen tiles now appear together, a median 0.54&nbsp;s after a step (0.64&nbsp;s in 0.19.0, seven steps) and 0.43&nbsp;s after we let go of the arrow key (0.97&nbsp;s).</p>
         <p>Across 150 Develop sliders, redraw times at Fit were level with 0.19.0 on the two cameras we measured.</p>
       </div>
