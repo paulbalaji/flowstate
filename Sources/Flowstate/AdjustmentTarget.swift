@@ -60,7 +60,7 @@ extension View {
 }
 
 extension Photo {
-    var temperatureRange: ClosedRange<Double> { 2000...(isRaw ? 50000 : 10000) }
+    var temperatureRange: ClosedRange<Double> { (isRaw ? EditControl.rawTemperature : .temperature).slider.range }
 }
 
 struct AdjustmentTarget {

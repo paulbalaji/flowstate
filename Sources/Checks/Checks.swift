@@ -674,6 +674,12 @@ import UniformTypeIdentifiers
         do {
             defer { try? FileManager.default.removeItem(at: root) }
             if CommandLine.arguments.dropFirst().first == "--export-memory" { return try await exportMemory() }
+            if CommandLine.arguments.dropFirst().first == "--cli-parity" {
+                return try await cliParity(Array(CommandLine.arguments.dropFirst(2)), in: root)
+            }
+            if CommandLine.arguments.dropFirst().first == "--cli-warm" {
+                return try await cliWarm(Array(CommandLine.arguments.dropFirst(2)), in: root)
+            }
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
             if CommandLine.arguments.dropFirst().first == "--move-earlier" { return try await moveEarlierProject() }

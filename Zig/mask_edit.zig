@@ -12,22 +12,22 @@ const Allocator = std.mem.Allocator;
 
 /// The sliders of a mask in Develop's order. This is the only list. Set
 /// `ready` once the engine's response is finished.
-const sliders = [_]struct { field: []const u8, name: [:0]const u8, group: [:0]const u8, lower: f64 = -100, upper: f64 = 100, digits: u32 = 0, ready: bool = true }{
-    .{ .field = "temperature", .name = "Temp", .group = "White Balance" },
-    .{ .field = "tint", .name = "Tint", .group = "White Balance" },
-    .{ .field = "exposure", .name = "Exposure", .group = "Tone", .lower = -4, .upper = 4, .digits = 2 },
-    .{ .field = "contrast", .name = "Contrast", .group = "Tone" },
-    .{ .field = "highlights", .name = "Highlights", .group = "Tone" },
-    .{ .field = "shadows", .name = "Shadows", .group = "Tone" },
-    .{ .field = "whites", .name = "Whites", .group = "Tone" },
-    .{ .field = "blacks", .name = "Blacks", .group = "Tone" },
-    .{ .field = "texture", .name = "Texture", .group = "Presence" },
-    .{ .field = "clarity", .name = "Clarity", .group = "Presence" },
-    .{ .field = "dehaze", .name = "Dehaze", .group = "Presence" },
-    .{ .field = "hue", .name = "Hue", .group = "Colour", .lower = -180, .upper = 180, .ready = false },
-    .{ .field = "saturation", .name = "Saturation", .group = "Colour" },
-    .{ .field = "sharpness", .name = "Sharpness", .group = "Detail", .lower = 0 },
-    .{ .field = "noise", .name = "Noise", .group = "Detail" },
+const sliders = [_]struct { field: [:0]const u8, name: [:0]const u8, group: [:0]const u8, action: [:0]const u8, lower: f64 = -100, upper: f64 = 100, digits: u32 = 0, ready: bool = true }{
+    .{ .field = "temperature", .name = "Temp", .group = "White Balance", .action = "Adjusts blue to yellow balance" },
+    .{ .field = "tint", .name = "Tint", .group = "White Balance", .action = "Adjusts green to magenta balance" },
+    .{ .field = "exposure", .name = "Exposure", .group = "Tone", .action = "Brightens or darkens the masked area", .lower = -4, .upper = 4, .digits = 2 },
+    .{ .field = "contrast", .name = "Contrast", .group = "Tone", .action = "Changes how far light and dark tones sit apart" },
+    .{ .field = "highlights", .name = "Highlights", .group = "Tone", .action = "Changes bright detail" },
+    .{ .field = "shadows", .name = "Shadows", .group = "Tone", .action = "Changes dark detail" },
+    .{ .field = "whites", .name = "Whites", .group = "Tone", .action = "Sets the brightest tones" },
+    .{ .field = "blacks", .name = "Blacks", .group = "Tone", .action = "Sets the darkest tones" },
+    .{ .field = "texture", .name = "Texture", .group = "Presence", .action = "Changes contrast in fine surface detail" },
+    .{ .field = "clarity", .name = "Clarity", .group = "Presence", .action = "Changes midtone contrast around edges" },
+    .{ .field = "dehaze", .name = "Dehaze", .group = "Presence", .action = "Changes the strength of haze" },
+    .{ .field = "hue", .name = "Hue", .group = "Colour", .action = "Turns colours around the hue wheel", .lower = -180, .upper = 180, .ready = false },
+    .{ .field = "saturation", .name = "Saturation", .group = "Colour", .action = "Changes colour strength" },
+    .{ .field = "sharpness", .name = "Sharpness", .group = "Detail", .action = "Strengthens edges", .lower = 0 },
+    .{ .field = "noise", .name = "Noise", .group = "Detail", .action = "Smooths noise" },
 };
 
 const Text = extern struct {
@@ -37,7 +37,7 @@ const Text = extern struct {
         return .{ .bytes = s.ptr, .count = s.len };
     }
 };
-const Slider = extern struct { name: [*:0]const u8, group: [*:0]const u8, lower: f64, upper: f64, digits: u32 };
+const Slider = extern struct { name: [*:0]const u8, group: [*:0]const u8, field: [*:0]const u8, action: [*:0]const u8, lower: f64, upper: f64, digits: u32 };
 const Point = handles.P;
 const Gradient = handles.Gradient;
 const View = handles.View;
@@ -140,7 +140,7 @@ pub export fn sg_mask_slider_at(index: usize, out: *Slider) bool {
     comptime var offered = 0;
     inline for (sliders) |s| if (comptime s.ready) {
         if (index == offered) {
-            out.* = .{ .name = s.name.ptr, .group = s.group.ptr, .lower = s.lower, .upper = s.upper, .digits = s.digits };
+            out.* = .{ .name = s.name.ptr, .group = s.group.ptr, .field = s.field.ptr, .action = s.action.ptr, .lower = s.lower, .upper = s.upper, .digits = s.digits };
             return true;
         }
         offered += 1;

@@ -20,15 +20,14 @@ struct GlowPanel: View {
         finish()
     }
 
-    private func slider(_ title: String, _ key: WritableKeyPath<sg_glow, Float>,
-                        _ range: ClosedRange<Double> = 0...100, neutral: Double = 0) -> some View {
+    private func slider(_ control: EditControl, _ key: WritableKeyPath<sg_glow, Float>) -> some View {
         let binding = Binding<Double>(get: {
-            value?.shown(lib.selectedGlow).map { Double($0[keyPath: key]) } ?? neutral
+            value?.shown(lib.selectedGlow).map { Double($0[keyPath: key]) } ?? control.slider.start ?? 0
         }, set: { amount in
             guard let style = value?.shown(lib.selectedGlow)?.style else { return }
             value = value?.setting(key, to: Float(amount), on: style)
         })
-        return DevelopSlider(title, value: binding, range: range, neutral: neutral)
+        return DevelopSlider(control, value: binding)
     }
 
     private func row(_ item: sg_glow, shown: Bool) -> some View {
@@ -69,13 +68,13 @@ struct GlowPanel: View {
                     ForEach(glows, id: \.style) { row($0, shown: $0.style == shown?.style) }
                     if let item = shown {
                         VStack(spacing: 0) {
-                            slider("Amount", \.amount)
-                            slider("Range", \.range, neutral: 50)
-                            slider("Spread", \.spread, neutral: 50)
-                            slider("Warmth", \.warmth, -100...100)
+                            slider(.glowAmount, \.amount)
+                            slider(.glowRange, \.range)
+                            slider(.glowSpread, \.spread)
+                            slider(.glowWarmth, \.warmth)
                             if item.directional {
-                                slider("Softness", \.softness, neutral: 50)
-                                slider("Direction", \.direction, -180...180)
+                                slider(.glowSoftness, \.softness)
+                                slider(.glowDirection, \.direction)
                             }
                         }.adjustmentGroup("Glow").padding(.top, Style.groupGap)
                     }

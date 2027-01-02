@@ -40,6 +40,7 @@ import Grain
             let parts = workspace(arguments[1])
             exit(sideBySide([[parts[0]], [parts[1], parts[2]]]))
         case "controls" where arguments.count == 1: exit(sideBySide([controls]))
+        case "recipes" where arguments.count == 1: exit(checkMacHost(controls: true, recipes: true))
         case "everything" where arguments.count == 2:
             // Keep panoramas and the export shortcuts on separate Macs, each with just one set of controls.
             let parts = workspace(arguments[1])

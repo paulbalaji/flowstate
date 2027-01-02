@@ -1828,8 +1828,21 @@ package actor Imaging {
         return try develop(CIImage(cgImage: source), edits: edits, edge: edge, nativeEdge: native, geometryOnly: geometryOnly)
     }
 
+    struct FinishedOriginal: Sendable {
+        let data: Data
+        let image: CIImage
+        let orientation: Int?
+    }
+
+    nonisolated(nonsending) func readFinished(_ photo: Photo) async throws -> FinishedOriginal {
+        let data = try await engine.read(photo, limit: Int(memory / 4))
+        let (image, orientation) = try decodedPicture(photo.url, data: data, readOrientation: photo.exifOrientation == nil)
+        return FinishedOriginal(data: data, image: image, orientation: orientation)
+    }
+
     nonisolated(nonsending) func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb,
-                                 includeCredit: Bool? = nil, guide: BrushGuide? = nil) async throws -> (image: CGImage, metadata: [CFString: Any], estimatedColour: Bool?, originalSize: CGSize) {
+                                 includeCredit: Bool? = nil, guide: BrushGuide? = nil,
+                                 finished: ExportOriginal? = nil) async throws -> (image: CGImage, metadata: [CFString: Any], estimatedColour: Bool?, originalSize: CGSize, whiteBalance: WhiteBalance?) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
@@ -1850,16 +1863,23 @@ package actor Imaging {
                 image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
             }
             try Task.checkCancellation()
-            return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour, frame.originalSize)
+            return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour,
+                    frame.originalSize, frame.exportWhite(photo.edits))
         }
-        let stamp = try await FileStamp.requireOriginal(photo.url)
-        let data = try await engine.read(photo, limit: Int(memory / 4))
-        let (full, orientation) = try decodedPicture(photo.url, data: data, readOrientation: photo.exifOrientation == nil)
-        let image = try develop(full, edits: photo.edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
-        let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
-        guard try await stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
-        photo.verifiedOrientation(orientation)?.publish()
-        return (image, metadata, nil, full.extent.size)
+        let scoped = ScopedOriginal.current
+        let stamp: FileStamp
+        if let scoped {
+            try scoped.require(photo.url)
+            stamp = scoped.stamp
+        } else { stamp = try await FileStamp.requireOriginal(photo.url) }
+        let opened = if let finished { try await finished.openFinished(photo, imaging: self, stamp: stamp) }
+                     else { try await readFinished(photo) }
+        let image = try develop(opened.image, edits: photo.edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
+        let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: opened.data) } ?? [:]
+        if let scoped { try scoped.require(photo.url) }
+        else if try await stamp.recheckOriginal(photo.url, digest: photo.digest) == nil { throw Failure.changedOriginal }
+        photo.verifiedOrientation(opened.orientation)?.publish()
+        return (image, metadata, nil, opened.image.extent.size, nil)
     }
 
     // Use the reference only for its embedded output profile. Keep the original
@@ -1903,13 +1923,17 @@ package actor Imaging {
 
     package func writeRenderedTIFF(_ image: CGImage, to destination: URL) throws {
         let data = try exportTIFF(image)
-        try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
+        try Self.publish(data, to: destination)
+    }
+
+    package func renderedJPEG(_ image: CGImage, options: ExportOptions) throws -> Data {
+        try Task.checkCancellation()
+        return try exportJPEG(Self.onWhite(image), options: options)
     }
 
     package func writeRenderedJPEG(_ image: CGImage, to destination: URL, options: ExportOptions) throws {
-        try Task.checkCancellation()
-        let data = try exportJPEG(Self.onWhite(image), options: options)
-        try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
+        let data = try renderedJPEG(image, options: options)
+        try Self.publish(data, to: destination)
     }
 }
 

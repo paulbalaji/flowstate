@@ -170,9 +170,9 @@ struct MaskPanel: View {
     private var brushControls: some View {
         @Bindable var brush = session.brush
         return VStack(alignment: .leading, spacing: 0) {
-            DevelopSlider("Size", value: $brush.size, range: 1...100, neutral: 12).help("Change size with [ and ]")
-            DevelopSlider("Feather", value: $brush.feather, range: 0...100, neutral: 50).help("Change feather with Shift and [ or ]")
-            DevelopSlider("Flow", value: $brush.flow, range: 1...100, neutral: 100)
+            DevelopSlider(.brushSize, value: $brush.size).help("Change size with [ and ]")
+            DevelopSlider(.brushFeather, value: $brush.feather).help("Change feather with Shift and [ or ]")
+            DevelopSlider(.brushFlow, value: $brush.flow)
             Toggle("Follow edges", isOn: $brush.follow).toggleStyle(StudioToggleStyle())
                 .onChange(of: brush.follow) { brush.prepareEdges(in: session) }
                 .frame(height: Style.row)
@@ -182,13 +182,12 @@ struct MaskPanel: View {
 
     private func settings(_ item: MaskItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            DevelopSlider("Amount", value: Binding(get: { session.selected?.amount ?? 100 }, set: { session.setAmount($0) }),
-                          range: 0...200, neutral: 100)
+            DevelopSlider(.maskAmount, value: Binding(get: { session.selected?.amount ?? 100 }, set: { session.setAmount($0) }))
             if let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }) { control(exposure) }
             if session.brush.armed { brushControls }
             if let part = session.selectedPartIndex, item.parts[part].gradient?.radial == true {
-                DevelopSlider("Feather", value: Binding(get: { session.selected?.parts[safe: part]?.gradient?.feather ?? 50 },
-                                                        set: { session.soften($0) }), range: 0...100, neutral: 50)
+                DevelopSlider(.gradientFeather, value: Binding(get: { session.selected?.parts[safe: part]?.gradient?.feather ?? 50 },
+                                                              set: { session.soften($0) }))
             }
             limit(item)
             ForEach(Self.groups, id: \.name) { group in
@@ -212,7 +211,7 @@ struct MaskPanel: View {
     private func control(_ slider: MaskSlider) -> some View {
         DevelopSlider(slider.name, value: Binding(get: { session.selected?.values[safe: slider.id] ?? 0 },
                                                   set: { session.slide(slider.id, $0) }),
-                      range: slider.range, digits: slider.digits,
+                      range: slider.range, neutral: slider.start, digits: slider.digits,
                       colors: Self.colours[slider.name] ?? [])
     }
 
@@ -225,8 +224,8 @@ struct MaskPanel: View {
                 .chip(appearance == .dark ? .clear : appearance.selectedKey)
         }.frame(height: Style.row)
         if session.mode == .brightness {
-            end("From", \.low, 0)
-            end("To", \.high, 100)
+            end(.maskLow, \.low)
+            end(.maskHigh, \.high)
         } else if session.mode == .colour {
             let samples = item.limit?.picks ?? []
             HStack(spacing: 5) {
@@ -246,16 +245,17 @@ struct MaskPanel: View {
                     Button("Add sample") { session.chooseLimit(.colour) }
                 }
             }.frame(height: Style.row)
-            end("Width", \.width, 50).disabled(samples.isEmpty)
+            end(.maskWidth, \.width).disabled(samples.isEmpty)
             if session.picking {
                 notice(session.guide == nil ? "Reading original…" : "Click or drag to sample up to five colours. Or use the arrow keys and Return.")
             }
         }
     }
 
-    private func end(_ name: String, _ key: WritableKeyPath<MaskLimit, Double>, _ neutral: Double) -> some View {
-        DevelopSlider(name, value: Binding(get: { session.selected?.limit?[keyPath: key] ?? neutral },
-                                          set: { session.changeLimit(key, $0) }), range: 0...100, neutral: neutral)
+    private func end(_ control: EditControl, _ key: WritableKeyPath<MaskLimit, Double>) -> some View {
+        let neutral = control.slider.start ?? 0
+        return DevelopSlider(control, value: Binding(get: { session.selected?.limit?[keyPath: key] ?? neutral },
+                                                     set: { session.changeLimit(key, $0) }))
     }
 
     private static let colours: [String: [Color]] = ["Temp": [.blue, .yellow], "Tint": [.green, .purple]]

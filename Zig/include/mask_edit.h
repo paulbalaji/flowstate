@@ -56,7 +56,7 @@ bool sg_masks_part(const struct sg_masks *set, size_t mask, size_t part, size_t 
 // The sliders to offer, in order. Unfinished ones are left out, so an index
 // is only valid within one build. Names and groups are terminated and static.
 typedef struct {
-    const char *name, *group;
+    const char *name, *group, *field, *action;
     double lower, upper;
     uint32_t digits;
 } sg_mask_slider;

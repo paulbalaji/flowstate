@@ -100,6 +100,10 @@ const Project = struct {
 
     // A newer build can save edits that this one would drop. Leave its project alone.
     fn refuseNewer(self: *Project) Error!void {
+        const header = try self.prepare("PRAGMA user_version");
+        defer _ = c.sqlite3_finalize(header);
+        if (c.sqlite3_step(header) != c.SQLITE_ROW) return self.sqliteFail();
+        if (c.sqlite3_column_int64(header, 0) > self.newest) return self.fail(newer_failure);
         if (!try self.hasColumn("rendering")) return;
         const query = try self.prepare("SELECT 1 FROM photos WHERE json_extract(rendering,'$.version') > ? LIMIT 1");
         defer _ = c.sqlite3_finalize(query);

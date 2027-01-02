@@ -90,15 +90,57 @@ extension Imaging {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    // Publish only complete files. A concurrent writer can win the name even
-    // after the export plan has checked it, so never replace the destination.
-    static func publish(to destination: URL, write: (URL) throws -> Void) throws {
+    // Publish only complete files. On APFS, unlink the staging name before
+    // writing bytes and publish from its descriptor. A killed writer leaves
+    // nothing in the export folder.
+    package static func publish(_ bytes: Data, to destination: URL) throws {
+        let parent = try FolderDiscovery.openLocal(destination.deletingLastPathComponent(), directory: true)
+        defer { try? parent.close() }
+        _ = try publish(bytes, in: parent.fileDescriptor, names: [destination.lastPathComponent])
+    }
+
+    package static func publish(_ bytes: Data, in directory: Int32, names: [String]) throws -> String {
         try Task.checkCancellation()
-        let temporary = destination.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        try write(temporary)
-        try Task.checkCancellation()
-        try publishExclusive(temporary.path, to: destination.path)
+        let staging = ".flowstate-\(UUID().uuidString).partial"
+        let descriptor = openat(directory, staging, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o666)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var named = true
+        defer {
+            var opened = stat(), entry = stat()
+            if named, fstat(descriptor, &opened) == 0, fstatat(directory, staging, &entry, AT_SYMLINK_NOFOLLOW) == 0,
+               opened.st_dev == entry.st_dev, opened.st_ino == entry.st_ino {
+                unlinkat(directory, staging, 0)
+            }
+            try? file.close()
+        }
+        var volume = statfs()
+        if fstatfs(directory, &volume) == 0, withUnsafePointer(to: &volume.f_fstypename, {
+            $0.withMemoryRebound(to: CChar.self, capacity: 16) { String(cString: $0) == "apfs" }
+        }) {
+            guard unlinkat(directory, staging, 0) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            named = false
+        }
+        try file.write(contentsOf: bytes)
+        try file.synchronize()
+        for name in names {
+            try Task.checkCancellation()
+            guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.utf8.contains(0) else {
+                throw POSIXError(.EINVAL)
+            }
+            do {
+                if named { try publishExclusive(staging, to: name, in: directory) }
+                // The clone's exclusive lookup must treat even a dangling link
+                // as the destination entry, never open the link's target.
+                else if fclonefileat(descriptor, directory, name, UInt32(CLONE_NOFOLLOW)) != 0 {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                return name
+            } catch let issue as POSIXError where issue.code == .EEXIST {
+                continue
+            }
+        }
+        throw POSIXError(.EEXIST)
     }
 
     package static func flush(_ fd: Int32) throws {
@@ -306,17 +348,24 @@ extension Imaging {
         return try await read(input, digest: nil, photographer: photographer).photo
     }
 
+    /// Read a file as Add would, without developing or storing a library preview.
+    package func inspect(_ input: URL) async throws -> Photo {
+        try await read(input, digest: nil, photographer: "", preview: false).photo
+    }
+
     typealias Opened = (photo: Photo, reduced: EngineFrame?, camera: Bool)
 
-    func read(_ input: URL, digest: String?, photographer: String, camera: Bool = false) async throws -> Opened {
+    func read(_ input: URL, digest: String?, photographer: String, camera: Bool = false, preview: Bool = true) async throws -> Opened {
         let raw = Self.raw.contains(input.pathExtension.lowercased())
-        try await checkImportSize(input)
+        let scoped = ScopedOriginal.current
+        if scoped == nil { try await checkImportSize(input) }
         let limit = raw ? Self.originalLimit(input) : Int(memory / 4)
-        let bytes = try await PhotoBudget.reading(input, .bytes(limit)) {
-            try Self.readCameraFile(raw ? input : input.resolvingSymlinksInPath(), limit: limit)
+        let bytes = try await PhotoBudget.reading(input, scoped.map { .openFile($0.id, limit) } ?? .bytes(limit)) {
+            if let scoped { return try scoped.bytes(input, limit: limit) }
+            return try Self.readCameraFile(raw ? input : input.resolvingSymlinksInPath(), limit: limit)
         }
         return try autoreleasepool {
-            try readSource(input, bytes: bytes, photographer: photographer, expected: digest, embedded: camera && raw)
+            try readSource(input, bytes: bytes, photographer: photographer, expected: digest, embedded: camera && raw, preview: preview)
         }
     }
 
@@ -354,7 +403,8 @@ extension Imaging {
         return tiff?[kCGImagePropertyTIFFSoftware] as? String == "flowstate" || !sg_camera_tuned(tiff?[kCGImagePropertyTIFFModel] as? String ?? "", "DNG")
     }
 
-    private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Opened {
+    private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil,
+                            embedded: Bool, preview: Bool = true) throws -> Opened {
         try PhotoBudget.checkReader()
         if Self.raw.contains(input.pathExtension.lowercased()) { try PhotoBudget.checkRaw(bytes, memory: memory) }
         let digest = PreviewKey.hex(SHA256.hash(data: bytes))
@@ -375,9 +425,39 @@ extension Imaging {
             }
         }
         let developedSize = Self.needsDevelopedSize(ext, metadata)
-        var useEmbedded = embedded && !developedSize && source != nil
-        var corrections: sg_lens_corrections?
+        let raw = Self.raw.contains(ext)
         let noiseReduced = ext == "dng" && MergedFile.noiseReduced(bytes)
+
+        func sizeFromFrame(_ frame: EngineFrame) {
+            let turn = Int(sg_dng_orientation(frame.handle))
+            if turn != 0 { properties[kCGImagePropertyOrientation] = turn }
+            let sideways = (5...8).contains(properties[kCGImagePropertyOrientation] as? Int ?? 1)
+            properties[kCGImagePropertyPixelWidth] = sideways ? frame.height : frame.width
+            properties[kCGImagePropertyPixelHeight] = sideways ? frame.width : frame.height
+        }
+
+        func makePhoto(_ image: CGImage?) -> Photo {
+            let corrections = raw ? LensCorrections.read(bytes) : nil
+            var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer,
+                                     correctable: corrections?.adjustable == true, width: image?.width ?? 0, height: image?.height ?? 0)
+            photo.dngDigest = Self.dngDigest(input, bytes)
+            if noiseReduced { photo.startWithoutNoise() }
+            if ext == "dng" { photo.recipe = MergedFile.recipe(bytes) }
+            photo.picture = image.flatMap(Picture.init)?.signature
+            photo.requiresLensWarp = corrections?.required ?? false
+            if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
+            return photo
+        }
+
+        if !preview {
+            if raw {
+                if developedSize || ext == "raf" { try sizeFromFrame(EngineFrame(bytes)) }
+                else { try EngineFrame.checkHeader(bytes) }
+            }
+            return (makePhoto(nil), nil, false)
+        }
+
+        var useEmbedded = embedded && !developedSize && source != nil
         var thumbnail: CGImage?
         var reduced: EngineFrame?
         if useEmbedded, let source {
@@ -416,14 +496,7 @@ extension Imaging {
             try PhotoBudget.checkReader()
             let start = noiseReduced ? Edits.cleanDefaults : .rawDefaults
             let frame = try EngineFrame.forImport(bytes, start: start)
-            if developedSize || ext == "raf" {
-                // Store the sensor dimensions and the turn separately.
-                let turn = Int(sg_dng_orientation(frame.handle))
-                if turn != 0 { properties[kCGImagePropertyOrientation] = turn }
-                let sideways = (5...8).contains(properties[kCGImagePropertyOrientation] as? Int ?? 1)
-                properties[kCGImagePropertyPixelWidth] = sideways ? frame.height : frame.width
-                properties[kCGImagePropertyPixelHeight] = sideways ? frame.width : frame.height
-            }
+            if developedSize || ext == "raf" { sizeFromFrame(frame) }
             try PhotoBudget.checkReader()
             let loupe = try frame.forLoupe(start)
             try PhotoBudget.checkReader()
@@ -437,22 +510,13 @@ extension Imaging {
             try PhotoBudget.checkReader()
             image = try savedPicture(reducedPicture(original.image, edge: 2048))
         }
-        if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
-        var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
-                                 width: image.width, height: image.height)
-        photo.dngDigest = Self.dngDigest(input, bytes)
-        if noiseReduced { photo.startWithoutNoise() }
-        if ext == "dng" { photo.recipe = MergedFile.recipe(bytes) }
-        photo.picture = Picture(image)?.signature
-        let preview = !useEmbedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
+        let photo = makePhoto(image)
+        let key = !useEmbedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         try PhotoBudget.checkReader()
-        if let file = file(preview) {
+        if let file = file(key) {
             if !useEmbedded { try savePreview(image, for: photo, to: file) }
             else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
         }
-        // Ingest has already verified the original and any destination copy.
-        photo.requiresLensWarp = corrections?.required ?? false
-        if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
         return (photo, reduced, useEmbedded)
     }
 

@@ -113,7 +113,7 @@ Scripts/zig.sh render -- --q3-sdr "$raw" "$dcp" "$output" "$mono_xmp" --perturbe
 "$py" Scripts/camera_check.py "$q3" "$r6iii" "$zr" "$eos5div" "$a7iv" "$a7" "$gr3" "$iphone18pro"
 ```
 
-The first three treatments all render Colour, `mono` renders Monochrome. The default `--path apple` is an old name for these profiles, and `--path matched` can't score anything because `RenderPairs` refuses it. `camera_check.py` needs no Lightroom. It checks that one file from each camera exports at full size, gets brighter at +1 EV and stays unchanged on disk.
+The first three treatments all render Colour, and `mono` renders Monochrome. The default `--path apple` is an old name for these profiles. `camera_check.py` needs no Lightroom. It uses the [command-line tool](command-line.md) to check that one file from each camera exports at full size, gets brighter at +1 EV and stays unchanged on disk.
 
 ## What we learnt for the engine
 

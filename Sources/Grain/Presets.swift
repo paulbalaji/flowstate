@@ -136,7 +136,7 @@ package struct Preset: Identifiable, Sendable {
         effect(on: photo, omitted: photo.map(omissions) ?? [])
     }
 
-    private func effect(on photo: Photo?, omitted: [String]) -> Effect {
+    package func effect(on photo: Photo?, omitted: [String]) -> Effect {
         if let saved {
             let applied = photo.map { saved.applicable(raw: $0.isRaw) } ?? saved.groups
             var skipped = saved.groups.subtracting(applied).map(\.title)
@@ -301,7 +301,7 @@ package struct Preset: Identifiable, Sendable {
         ProfileReport(requested: requestedProfiles, applied: [], nativeLook: edits.profile.title)
     }
 
-    private init(url: URL) throws {
+    package init(url: URL) throws {
         let invalid = Failure("Invalid or unsupported preset.")
         let limit = 8 * 1024 * 1024
         let suffix = url.pathExtension.lowercased()

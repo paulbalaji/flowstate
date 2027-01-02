@@ -38,7 +38,7 @@ class CIJobTests(unittest.TestCase):
         for script in ("build.zig", "Scripts/host.sh", "Scripts/zig.sh", "Scripts/package.sh"):
             for name in re.findall(r"(?:Scripts|Resources)/[\w-]+\.\w+", (ROOT / script).read_text()):
                 self.assertLessEqual(APP, jobs_for(name), f"{script} uses {name}")
-        for products, jobs in (("KernelBench|Checks", {"native"}), ("RenderPairs|Screenshots", {"package", "install-15"}), ("FlowstateMac", APP)):
+        for products, jobs in (("KernelBench|Checks", {"native"}), ("FlowstateCLI|RenderPairs|Screenshots", {"package", "install-15"}), ("FlowstateMac", APP)):
             for product in products.split("|"):
                 self.assertIn(product, host + (ROOT / "build.zig").read_text())
                 self.assertLessEqual(jobs, jobs_for(f"Sources/{product.removesuffix('Mac')}/New.swift"))

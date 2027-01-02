@@ -321,9 +321,9 @@ struct Inspector: View {
             // Without the photo there is no As Shot number to show or to start from.
             let white = shownWhite(edits), neutral = asShot ?? white ?? WhiteBalance(6000, 0)
             let placeholder = white == nil ? "As Shot" : nil
-            DevelopSlider("Temp", value: balance(\.temperature), range: photo.temperatureRange, neutral: neutral.temperature,
-                          colors: Color.railTemperature, placeholder: placeholder, unit: "kelvin")
-            DevelopSlider("Tint", value: balance(\.tint), range: -150...150, neutral: neutral.tint,
+            DevelopSlider(photo.isRaw ? .rawTemperature : .temperature, value: balance(\.temperature), neutral: neutral.temperature,
+                          colors: Color.railTemperature, placeholder: placeholder)
+            DevelopSlider(photo.isRaw ? .rawTint : .tint, value: balance(\.tint), neutral: neutral.tint,
                           colors: Color.railTint, placeholder: placeholder)
             groupTitle("Tone", .tone)
                 .overlay(alignment: .bottomTrailing) {
@@ -331,21 +331,21 @@ struct Inspector: View {
                         .buttonStyle(ToolButtonStyle(word: true, width: nil, height: 20)).padding(.trailing, -6)
                         .help("Set tone automatically").accessibilityLabel("Auto tone")
                 }
-            DevelopSlider("Exposure", value: stage(\.exposure), range: -5...5, digits: 2, unit: "EV")
-            DevelopSlider("Contrast", value: stage(\.contrastAmount))
+            DevelopSlider(.exposure, value: stage(\.exposure))
+            DevelopSlider(.contrast, value: stage(\.contrastAmount))
             PanelRule(soft: true).padding(.vertical, 3)
-            DevelopSlider("Highlights", value: values.highlights)
-            DevelopSlider("Shadows", value: values.shadows)
-            DevelopSlider("Whites", value: values.whites)
-            DevelopSlider("Blacks", value: values.blacks)
+            DevelopSlider(.highlights, value: values.highlights)
+            DevelopSlider(.shadows, value: values.shadows)
+            DevelopSlider(.whites, value: values.whites)
+            DevelopSlider(.blacks, value: values.blacks)
             groupTitle("Presence", .presence)
-            DevelopSlider("Texture", value: values.texture)
-            DevelopSlider("Clarity", value: values.clarity)
-            DevelopSlider("Dehaze", value: values.dehaze)
+            DevelopSlider(.texture, value: values.texture)
+            DevelopSlider(.clarity, value: values.clarity)
+            DevelopSlider(.dehaze, value: values.dehaze)
             if !values.wrappedValue.profile.isMonochrome {
                 PanelRule(soft: true).padding(.vertical, 5)
-                DevelopSlider("Vibrance", value: stage(\.vibranceAmount), colors: rainbow)
-                DevelopSlider("Saturation", value: stage(\.saturationAmount), colors: rainbow)
+                DevelopSlider(.vibrance, value: stage(\.vibranceAmount), colors: rainbow)
+                DevelopSlider(.saturation, value: stage(\.saturationAmount), colors: rainbow)
             }
         }
     }
@@ -493,20 +493,20 @@ private extension Edits {
     }
 
     var vibranceAmount: Double {
-        get { (vibrance ?? 0) * 100 }
-        set { vibrance = newValue == 0 ? nil : newValue / 100 }
+        get { EditControl.vibrance.displayed(vibrance ?? 0) }
+        set { vibrance = newValue == 0 ? nil : EditControl.vibrance.stored(newValue) }
     }
     var temperature: Double {
-        get { warmth + 6500 }
-        set { warmth = newValue - 6500 }
+        get { EditControl.temperature.displayed(warmth) }
+        set { warmth = EditControl.temperature.stored(newValue) }
     }
     var contrastAmount: Double {
-        get { (contrast - 1) * 200 }
-        set { contrast = 1 + newValue / 200 }
+        get { EditControl.contrast.displayed(contrast) }
+        set { contrast = EditControl.contrast.stored(newValue) }
     }
     var saturationAmount: Double {
-        get { (saturation - 1) * 100 }
-        set { saturation = 1 + newValue / 100 }
+        get { EditControl.saturation.displayed(saturation) }
+        set { saturation = EditControl.saturation.stored(newValue) }
     }
 }
 

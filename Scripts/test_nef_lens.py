@@ -1,4 +1,4 @@
-"""Opt-in test. Set RENDER_PAIRS to an absolute executable path and
+"""Opt-in test. Set FLOWSTATE_CLI to an absolute executable path and
 NEF_LENS_SAMPLES to the folder containing ZR.NEF and A4.ARW.
 """
 import json
@@ -19,11 +19,11 @@ else:
     from tone_metrics import read_tiff
 
 
-@unittest.skipUnless(os.environ.get("RENDER_PAIRS") and os.environ.get("NEF_LENS_SAMPLES"),
-                     "requires RenderPairs and the Nikon ZR and Sony α7 IV samples")
+@unittest.skipUnless(os.environ.get("FLOWSTATE_CLI") and os.environ.get("NEF_LENS_SAMPLES"),
+                     "requires flowstate CLI and the Nikon ZR and Sony α7 IV samples")
 class LensPresetTests(unittest.TestCase):
     def test_required_and_optional_lens_correction(self):
-        binary = Path(os.environ["RENDER_PAIRS"])
+        binary = Path(os.environ["FLOWSTATE_CLI"])
         self.assertTrue(binary.is_absolute() and binary.is_file() and os.access(binary, os.X_OK))
         samples = Path(os.environ["NEF_LENS_SAMPLES"]).resolve()
         toggle = "LensProfileEnable"
@@ -39,12 +39,11 @@ class LensPresetTests(unittest.TestCase):
                     ET.SubElement(node, RDF + "Description", {CRS + toggle: str(enabled)})
                     ET.ElementTree(node).write(path)
                     pairs.append(dict(raw=str(source), settings=str(path), tiff=True))
-                (root / "inputs.json").write_text(json.dumps(pairs))
-                subprocess.run([binary, root], check=True, timeout=120)
+                results = json.loads(subprocess.check_output([binary, "render", "--pairs", root], input=json.dumps(pairs), text=True, timeout=120))
 
                 frames = []
                 for enabled in (0, 1):
-                    info = json.loads((root / f"{enabled}.json").read_text())
+                    info = results[enabled]
                     self.assertEqual(info["index"], enabled)
                     self.assertTrue(info["written"])
                     frames.append(read_tiff(root / str(enabled) / "frame-0001.tif", mmap=True))

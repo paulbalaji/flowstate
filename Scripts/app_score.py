@@ -125,7 +125,7 @@ def read_manifest(path):
 
 
 def render_pair(row, path, scratch):
-    """Describe one RenderPairs job. This is the only place that selects the render path."""
+    """Describe one comparison render, including the requested output profile."""
     pair = dict(raw=str(row["original"]), settings=str(scratch / f"{row['treatment']}.xmp"),
                 neutral=row["treatment"] == "import", tiff=True, proPhotoReference=str(row["reference"]))
     if path == "matched":

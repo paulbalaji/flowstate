@@ -66,6 +66,8 @@ struct DevelopSlider: View {
     /// A preference such as thumbnail size, which has no edited state to show.
     private let setting: Bool
     private let unit: String
+    private var control: EditControl?
+    private var targets: [String] = []
     @Environment(\.isEnabled) private var enabled
     // Shown in place of a value that is not known yet. The slider waits.
     private let placeholder: String?
@@ -93,6 +95,15 @@ struct DevelopSlider: View {
         self.compact = compact
         self.setting = setting
         self.unit = unit
+    }
+
+    init(_ control: EditControl, value: Binding<Double>, title: String? = nil, neutral: Double? = nil,
+         colors: [Color] = [], placeholder: String? = nil, target: String? = nil) {
+        let slider = control.slider
+        self.init(title ?? slider.name, value: value, range: slider.range, neutral: neutral ?? slider.start ?? 0,
+                  digits: slider.digits, colors: colors, placeholder: placeholder, unit: slider.unit)
+        self.control = control
+        if let target { targets = [target] }
     }
 
     private var available: Bool { enabled && placeholder == nil }
@@ -220,7 +231,11 @@ struct DevelopSlider: View {
         .disabled(placeholder != nil)
         .focusable(available, interactions: .edit)
         .focusEffectDisabled().focused($focused).focusedValue(\.slider, true)
-        .background(SliderRow(keyboard: lib.keyboard, enabled: enabled && placeholder == nil, focused: focused, focus: { focused = true }, step: { step($0, coarse: $1, fine: $2) }))
+        .background(SliderRow(keyboard: lib.keyboard, enabled: available, focused: focused, focus: { focused = true },
+                              step: { step($0, coarse: $1, fine: $2) },
+                              numbers: lib.keyboard.inspectValues
+                                  ? control.map { [.init(control: $0, targets: targets, write: commit)] } ?? []
+                                  : []))
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
             guard editing == nil, available, key.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
             step(key.key == .upArrow || key.key == .rightArrow ? 1 : -1, coarse: key.modifiers.contains(.shift),

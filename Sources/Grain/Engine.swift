@@ -511,6 +511,11 @@ package final class EngineFrame: @unchecked Sendable {
         }
     }
 
+    func exportWhite(_ edits: Edits) -> WhiteBalance {
+        let chosen = settings(edits)
+        return WhiteBalance(chosen.temperature, chosen.tint)
+    }
+
     func settings(_ edits: Edits) -> sg_raw_settings {
         var settings = asShot
         settings.exposure_ev = edits.exposure

@@ -4,6 +4,7 @@ from collections import Counter, defaultdict, namedtuple
 import filecmp
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -250,9 +251,14 @@ def project_pairs(project, pairs, skipped):
 
 
 def render(pairs, scratch):
-    (scratch / "inputs.json").write_text(json.dumps(pairs))
-    subprocess.run(["Scripts/zig.sh", "render", "--", str(scratch)], check=True, cwd=ROOT,
-                   stdout=sys.stderr)
+    binary = os.environ.get("FLOWSTATE_CLI")
+    if binary is None:
+        subprocess.run(["Scripts/zig.sh", "cli"], check=True, cwd=ROOT, stdout=sys.stderr)
+        binary = ROOT / ".build/bin/flowstate"
+    results = subprocess.check_output([binary, "render", "--pairs", scratch], input=json.dumps(pairs), text=True, cwd=ROOT)
+    for result in json.loads(results):
+        with (scratch / f"{result['index']}.json").open("x") as status:
+            json.dump(result, status)
 
 
 def validation_sources(pairs, validation=None, raw_dir=None):

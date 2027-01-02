@@ -19,6 +19,13 @@ final class BrushBook: @unchecked Sendable {
 
 extension MaskRecord {
     package var needsGuide: Bool { limited || book?.guided == true }
+
+    package mutating func readEditBrushes(_ data: Data?) throws {
+        guard try !MaskSet(self).newer else { throw Failure("This mask needs a newer version of flowstate.") }
+        try readBrushes(from: data ?? Data())
+        if incomplete { throw Failure("Part of a mask is missing.") }
+    }
+
     mutating func readBrushes(from data: Data) throws {
         let set = try MaskSet(self)
         guard !set.newer else { return }

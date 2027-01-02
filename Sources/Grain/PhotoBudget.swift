@@ -357,7 +357,7 @@ package struct PhotoBudget {
 
     package enum Read: Equatable {
         case stamp, bytes(Int), digest(FileStamp), thumbnail, header, date(FileStamp?)
-        case separate(UUID)
+        case separate(UUID), openFile(UUID, Int)
     }
 
     package static func reading<T: Sendable>(_ url: URL, _ kind: Read = .separate(UUID()),
@@ -633,14 +633,18 @@ private actor OriginalReads {
             request.running = true
             request.activity.withLock { $0 = .now }
             let read = request.read, activity = request.activity, url = request.url, token = request.token
-            let place = request.listeners.values.first?.turn.id, resolved = request.resolved
+            let place = request.listeners.values.first?.turn.id, resolved = request.resolved, kind = request.kind
             DispatchQueue.global(qos: .userInitiated).async {
                 let reply = Result {
                     try PhotoBudget.$activity.withValue(activity) {
                         try PhotoBudget.Turn.$current.withValue(place) {
                             // Resolve links on the reader thread, never on the shared actor.
-                            let target = url.resolvingSymlinksInPath()
-                            resolved.withLock { $0 = target }
+                            if case .openFile = kind {
+                                // The caller has already opened the authorised original.
+                            } else {
+                                let target = url.resolvingSymlinksInPath()
+                                resolved.withLock { $0 = target }
+                            }
                             PhotoBudget.asking(url)
                             try PhotoBudget.progress()
                             return try autoreleasepool(invoking: read)

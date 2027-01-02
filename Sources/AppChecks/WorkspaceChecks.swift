@@ -80,7 +80,7 @@ private let longerChecks = [
 
 // Exercise the app and its native bridges without opening
 // the user's projects, restoring windows or starting the import observers.
-@MainActor func checkMacHost(controls: Bool, packaged: URL? = nil) -> Int32 {
+@MainActor func checkMacHost(controls: Bool, packaged: URL? = nil, recipes: Bool = false) -> Int32 {
     reportCrashesHere()
     Watchdog.shared.start()
     OriginalMonitor.settling = .milliseconds(50)
@@ -108,8 +108,14 @@ private let longerChecks = [
         }
         print("PASS a test run has its own writable settings")
         if controls {
-            Watchdog.shared.begin("Held controls")
-            print(try checkHeldControls(root))
+            if !recipes {
+                Watchdog.shared.begin("Held controls")
+                print(try checkHeldControls(root))
+            }
+            if try recipes || part().index == 0 {
+                Watchdog.shared.begin("Develop recipes")
+                print(try checkHeldControls(root.appending(path: "Recipes"), recipes: true))
+            }
             return 0
         }
         // Each of these says what it found, so one run shows every failure.
@@ -5761,14 +5767,14 @@ func checkMixedDeliveries(_ root: URL) throws {
         edits.finishing = value == FinishingEdits() ? nil : value
         lib.commit(photo, edits)
     })
-    let controls: [(WritableKeyPath<FinishingEdits, Double>, EditGroup)] = [
-        (\.sharpen, .sharpening), (\.luminance, .luminanceNoise), (\.chroma, .colorNoise)
+    let controls: [(WritableKeyPath<FinishingEdits, Double>, EditGroup, EditControl)] = [
+        (\.sharpen, .sharpening, .sharpen), (\.luminance, .luminanceNoise, .luminanceNoise), (\.chroma, .colorNoise, .colourNoise)
     ]
     var remaining = Set(controls.map { $0.1 })
     guard first.modifiedGroups == remaining else { throw Failure("Missing RAW detail settings") }
-    for (key, group) in controls {
+    for (key, group, control) in controls {
         func slider() -> DevelopSlider {
-            DetailPanel(value: binding, lib: lib, photo: first).amount(group.title, key)
+            DetailPanel(value: binding, lib: lib, photo: first).amount(control, key)
         }
         let before = lib.photos.map(\.edits)
         undo.groupsByEvent = false
@@ -7048,6 +7054,30 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.commit(lib.photos[0], unheld[0])
 
     lib.autoSync = false
+    try update()
+
+    // Enter the endpoints and start values through the workspace's numeric
+    // field. These are the same records that the command-line checks expect.
+    lib.select(photos[0])
+    try update()
+    let initial = lib.photos[0].edits
+    for (index, values, stored, read) in [
+        (0, ["2000", "10000", "6500"], [-4500.0, 3500, 0], \Edits.warmth),
+        (2, ["-5", "5", "0"], [-5.0, 5, 0], \Edits.exposure),
+        (3, ["-100", "100", "0"], [0.5, 1.5, 1], \Edits.contrast),
+    ] {
+        let bounds = try place(index)
+        for (value, expected) in zip(values, stored) {
+            try clickText(CGPoint(x: bounds.maxX - 18, y: bounds.midY))
+            let entry = try editor("Cannot type a slider value")
+            entry.insertText(value, replacementRange: entry.selectedRange())
+            try press(36, "\r")
+            guard lib.photos[0].edits[keyPath: read] == expected else {
+                throw Failure("Typing \(value) into slider \(index) did not store \(expected)")
+            }
+        }
+    }
+    lib.commit(lib.photos[0], initial)
     try update()
 
     // An entry that resigns to the window should leave the photo ready for Space.

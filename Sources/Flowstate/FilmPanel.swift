@@ -86,9 +86,9 @@ struct FilmPanel: View {
             if expanded { tiles }
             if let film = draft.film {
                 VStack(spacing: 0) {
-                    DevelopSlider("Strength", value: slider(\.strength, film), range: 0...100, neutral: 100)
-                    if film.key != .b3 { DevelopSlider("Push", value: slider(\.push, film), range: 0...2, digits: 1) }
-                    DevelopSlider("Film Grain", value: slider(\.grain, film), range: 0...100, neutral: 25)
+                    DevelopSlider(.filmStrength, value: slider(\.strength, film))
+                    if film.key != .b3 { DevelopSlider(.filmPush, value: slider(\.push, film)) }
+                    DevelopSlider(.filmGrain, value: slider(\.grain, film))
                 }.padding(.top, expanded ? 5 : 0)
                     .onAppear { FilmCache.showing(true) }
                     .onDisappear { FilmCache.showing(false) }
