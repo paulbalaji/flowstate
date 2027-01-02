@@ -3,25 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.">
+  <meta name="description" content="One grey patch on black and on white. 0.15.0 lifted it the same on both, Lightroom Classic didn’t.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-26T22:00:00Z">
   <meta property="article:modified_time" content="2026-12-31T14:31:00Z">
   <meta property="article:section" content="Colour and detail">
   <meta property="article:tag" content="0.1.0">
   <meta property="og:url" content="https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/">
-  <meta property="og:title" content="One grey patch, two answers at Shadows +50 · flowstate">
-  <meta property="og:description" content="At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.">
+  <meta property="og:title" content="Does Shadows see the background? · flowstate">
+  <meta property="og:description" content="One grey patch on black and on white. 0.15.0 lifted it the same on both, Lightroom Classic didn’t.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="One grey patch, two answers at Shadows +50, Colour. At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white. The same grey patch after Shadows +50: lighter on a dark field, darker on a light one">
+  <meta property="og:image:alt" content="Does Shadows see the background?, Colour. One grey patch on black and on white. 0.15.0 lifted it the same on both, Lightroom Classic didn’t. One grey patch on black and on white. In the upper pair both patches are equal, in the lower pair they aren’t">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.">
+  <meta name="twitter:description" content="One grey patch on black and on white. 0.15.0 lifted it the same on both, Lightroom Classic didn’t.">
   <meta name="theme-color" content="#0e0e0e">
-  <title>One grey patch, two answers at Shadows +50 · flowstate</title>
+  <title>Does Shadows see the background? · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/">
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
@@ -56,12 +56,12 @@
       </div>
       <article class="story">
       <div class="topic">
-        <h1>One grey patch, two answers at Shadows +50</h1>
-        <p class="line">At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.</p>
+        <h1>Does Shadows see the background?</h1>
+        <p class="line">One grey patch on black and on white. 0.15.0 lifted it the same on both, Lightroom Classic didn’t.</p>
       </div>
       <!-- story -->
-<p>In Lightroom Classic we took a grey patch at 0.0722 and set Shadows to +50. It came out at 0.3747. Swap the black around it for white, keep the histogram the same and it came out at 0.2256. We got 0.0926 both times in flowstate.</p>
-<p>We could make our slider stronger. Which of those two numbers should we aim for?</p>
+<p>On 31 December we ran the 0.15.0 renderer from a script on a grey patch surrounded by black, then by white. At Shadows +50 the patch came out at 0.1482 both times, where white is 1. In Lightroom Classic it came out at 0.3747 on black and 0.2256 on white, although the two charts have the same histogram.</p>
+<p>We could make Shadows stronger. Which of Lightroom’s two numbers should we aim for?</p>
 
 <h2 id="how-do-you-change-the-background-without-changing-the-histogram">How do you change the background without changing the histogram?</h2>
 <p>We made a RAW file with a grey ramp along the top and six patches in a row at 0%, 1%, 5%, 18%, 50% and 100% of full brightness. We made half the background black and half white. Then we swapped the two halves under the same patches.</p>
@@ -73,7 +73,7 @@
 <figure class="code" data-language="shell">
 <pre><code><span class="l">python <b>Scripts/synthetic_dng.py</b> Left<wbr>.dng <b>--surround</b> <b>left-dark</b>
 </span><span class="l">python <b>Scripts/synthetic_dng.py</b> Right<wbr>.dng <b>--surround</b> <b>right-dark</b></span></code></pre>
-<figcaption>The script is in the repository, and so is the recipe for the exports. Anyone with Lightroom can repeat this.</figcaption>
+<figcaption>The script is in the repository, and so is the recipe for the exports.</figcaption>
 </figure>
 <p>In Lightroom Classic we used process version 15.4, the embedded profile and As Shot white balance. We set all six tone controls to zero and turned off sharpening, noise reduction and lens corrections. Each change got its own full-size 16-bit TIFF. We exported the unchanged chart before and after each set of seven changes. Every pixel matched.</p>
 
@@ -102,20 +102,20 @@
 </fieldset>
 <div class="fields" hidden>
 <div><p>Lightroom Classic</p><span id="patch-theirs"><i></i></span></div>
-<div><p>Ours, 23 December</p><span id="patch-ours"><i></i></span></div>
+<div><p>flowstate 0.15.0</p><span id="patch-ours"><i></i></span></div>
 </div>
-<p data-longest="On black, Shadows +50: Lightroom Classic 0.3747, ours 0.0926. That is 2.38 stops up in Lightroom Classic and 0.52 in ours." role="status" id="patch-say" hidden></p>
+<p data-longest="On black, Shadows +50: Lightroom Classic 0.3747, flowstate 0.1482. That is 2.38 stops up in Lightroom Classic and 1.05 in flowstate." role="status" id="patch-say" hidden></p>
 <table>
 <thead><tr><td></td><th>Shadows 0</th><th>+50 on black</th><th>+50 on white</th></tr></thead>
 <tbody>
 <tr><th>Lightroom Classic</th><td>0.0722</td><td>0.3747</td><td>0.2256</td></tr>
-<tr><th>Ours, 23 December</th><td>0.0644</td><td>0.0926</td><td>0.0926</td></tr>
+<tr><th>flowstate 0.15.0</th><td>0.0717</td><td>0.1482</td><td>0.1482</td></tr>
 </tbody>
 </table>
-<figcaption>The 5% patch, linear brightness, from 16-bit exports. <span class="play">Switch the field and the slider. The patches are drawn from the measured numbers, they aren’t the exports.</span> Only 0 and +50 were measured, so there’s nothing between them to show. A grey looks darker on white to the eye anyway: read the numbers.</figcaption>
+<figcaption>Linear brightness of the 5% patch in 16-bit files. A script ran flowstate’s renderer. Lightroom used Export. <span class="play">Switch the field and the slider. The patches are drawn from the measured numbers, they aren’t the files.</span> Only 0 and +50 were measured, so there’s nothing between them to show. A grey looks darker on white to the eye anyway: read the numbers.</figcaption>
 <script>
 {
-  const measured = { theirs: { 0: { black: .0722, white: .0722 }, 50: { black: .3747, white: .2256 } }, ours: { 0: { black: .0644, white: .0644 }, 50: { black: .0926, white: .0926 } } }
+  const measured = { theirs: { 0: { black: .0722, white: .0722 }, 50: { black: .3747, white: .2256 } }, ours: { 0: { black: .0717, white: .0717 }, 50: { black: .1482, white: .1482 } } }
   const figure = document.getElementById('patch'), say = document.getElementById('patch-say')
   const grey = value => { const level = Math.round(255 * (value <= .0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - .055)); return `rgb(${level} ${level} ${level})` }
   const stops = (to, from) => Math.log2(to / from).toFixed(2)
@@ -126,7 +126,7 @@
       box.style.background = field; box.firstElementChild.style.background = grey(measured[who][shadows][field])
     }
     const theirs = measured.theirs[shadows][field], ours = measured.ours[shadows][field]
-    say.textContent = 'On ' + field + ', Shadows ' + (shadows === '50' ? '+50' : '0') + ': Lightroom Classic ' + theirs.toFixed(4) + ', ours ' + ours.toFixed(4) + '.' + (shadows === '50' ? ' That is ' + stops(theirs, .0722) + ' stops up in Lightroom Classic and ' + stops(ours, .0644) + ' in ours.' : '')
+    say.textContent = 'On ' + field + ', Shadows ' + (shadows === '50' ? '+50' : '0') + ': Lightroom Classic ' + theirs.toFixed(4) + ', flowstate ' + ours.toFixed(4) + '.' + (shadows === '50' ? ' That is ' + stops(theirs, .0722) + ' stops up in Lightroom Classic and ' + stops(ours, .0717) + ' in flowstate.' : '')
   }
   figure.addEventListener('change', show)
   for (const hidden of figure.querySelectorAll('[hidden]')) hidden.hidden = false
@@ -134,11 +134,11 @@
 }
 </script>
 </figure>
-<p>Lightroom Classic lifted the patch 2.38 stops on black and 1.64 on white. We lifted it 0.52 stops on both. How far we moved it was only part of the problem.</p>
+<p>Lightroom Classic lifted the patch 2.38 stops on black and 1.64 on white. We lifted it 1.05 stops on both. How far we moved it was only part of the problem.</p>
 
 <h2 id="how-far-from-the-patch-does-shadows-look">How far from the patch does Shadows look?</h2>
 <p>Whatever shape you give a tone curve, put 0.0722 in and you get one number out. We needed 0.3747 in one place and 0.2256 in another. Something outside the patch mattered. With fields that big the chart can’t tell us whether it was the nearest pixels or the other side of the picture.</p>
-<p>Two days later we tried changing just the outside of the sensor data in two RAW files. We left a rectangle in the middle alone. Make the outside two stops brighter and the shadows inside that rectangle came out darker. All 18 pairs of exports matched.</p>
+<p>On 25 December we tried changing just the outside of the sensor data in two RAW files. We left a rectangle in the middle alone. Make the outside two stops brighter and the shadows inside that rectangle came out darker. All 18 pairs of exports matched.</p>
 <p>Does that settle it? We hadn’t moved a slider. We’d shown that distant pixels could affect the rendering before we touched Shadows. We still didn’t know how far Shadows itself looked. That run used Classic 16.1, process version 15.4. For the chart we only recorded the process version.</p>
 
 <h2 id="could-a-curve-still-be-useful">Could a curve still be useful?</h2>
@@ -149,12 +149,12 @@
 <h2 id="what-else-would-we-need-to-check">What else would we need to check?</h2>
 <ul>
 <li>Only +50. There are two points for each field, so nothing here says how the effect grows along the slider.</li>
-<li>The untouched chart was exported before and after each set of seven changes, not between the single ones.</li>
 <li>We used flat fields with hard edges and as much contrast as we could give them.</li>
 </ul>
+<p>On 23 December, before any release, our 5% patch went from 0.0644 to 0.0926 on both backgrounds.</p>
 <aside>
-<p><strong>Since then, 27 December, 0.2.0.</strong> flowstate’s Shadows uses a guide built from smaller copies of the photo. We keep strong edges in the guide to limit how much light crosses them. So what happens if we run the same chart again?</p>
-<p>In 0.15.0 the 5% patch goes from 0.0717 to 0.1482 on both backgrounds, a lift of 1.05 stops. On the 1% patch we get 0.0193 on black and 0.0187 on white.</p>
+<p><strong>Since then, 27 December, 0.2.0.</strong> We gave Shadows a guide built from smaller copies of the photo. It keeps strong edges to limit how much light crosses them.</p>
+<p>At +50 in 0.15.0 the darker 1% patch does see the background. It measures 0.0193 on black and 0.0187 on white.</p>
 </aside>
 <figure class="code" data-file="Zig/develop_local.zig" data-lines="17-23" data-commit="63aee6bf95617f3a3e74a46cecbb952769b022e5">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/63aee6bf95617f3a3e74a46cecbb952769b022e5/Zig/develop_local.zig#L17-L23">Zig/develop_local.zig</a> <span>Lines 17 to 23</span></p><!-- /drawn -->

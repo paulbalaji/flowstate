@@ -481,7 +481,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Several outputs in one export, with an estimate of the space they need.
+- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Editing with an AI client you connect, and an estimate of the space an export needs.
 - **[After that](https://flowstate.rocks/roadmap/#after)** · Measured colour for more cameras and quicker sliders at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
