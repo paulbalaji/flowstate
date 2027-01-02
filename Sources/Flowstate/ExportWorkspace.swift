@@ -170,6 +170,7 @@ struct ExportWorkspace: View {
 
     private func checkNames() async {
         let request = request
+        (estimate, drive) = (nil, nil)
         planned = nil
         warning = nil
         existingFiles = nil

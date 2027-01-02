@@ -155,6 +155,12 @@ import os
         try waitFor("The old estimate survived a rename with the same number of files") {
             lib.exportDraft?.options.prefix == "t" && !stage.spoken.texts.contains { $0.hasPrefix("About 6.3 MB") }
         }
+        // The first name returns before its plan does. The old size may be wrong by now, so it stays away.
+        try stage.key(51, "\u{7f}")
+        try waitFor("The prefix stayed") { lib.exportDraft?.options.prefix == "" }
+        try nextTurn("No turn after the prefix was gone")
+        guard !stage.spoken.texts.contains(where: { $0.hasPrefix("About 6.3 MB") }) else { throw Failure("An old estimate came back with the old prefix") }
+        try stage.key(17, "t")
     }
     try shows("After renaming", ["About 6.3 MB, 1.2 TB free on Field"])
     try stage.key(53, "\u{1b}")
