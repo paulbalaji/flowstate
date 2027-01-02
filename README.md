@@ -4,9 +4,9 @@ Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-b
 
 **[Download 0.20.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.20.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-[0.20.0](https://flowstate.rocks/blog/0-20-0/) uses less processor time in Develop and opens more Panasonic, Olympus and Pentax RAWs. Back up each project before updating.
+[0.20.0](https://flowstate.rocks/blog/0-20-0/) uses less processor time in Develop and opens more Panasonic, Olympus and Pentax RAWs.
 
-**Updating from 0.17.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your settings stay the same. Check **After update** for photos whose rendering may have changed, including photos with raised Shadows. 0.17.0 and earlier can’t open an updated project. [How to go back](#projects-and-backups)
+**Updating from 0.19.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Check **After update** for photos whose rendering may have changed, including every Olympus ORF and Panasonic RW2. 0.19.0 and earlier can’t open an updated project. [How to go back](#projects-and-backups)
 
 [![Develop workspace with film profiles, tone controls and a filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -356,9 +356,9 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v13 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
-0.18.0 uses rendering version 12. Raising **Shadows** lifts dark foregrounds and keeps more contrast in backlit subjects. **After update** lists photos and virtual copies where Shadows can rise above zero, including masks.
-
 0.20.0 uses rendering version 13. **After update** lists every ORF and RW2, even when the original is offline. 0.19.0 and earlier can’t open the updated project.
+
+0.18.0 uses rendering version 12. Raising **Shadows** lifts dark foregrounds and keeps more contrast in backlit subjects. **After update** lists photos and virtual copies where Shadows can rise above zero, including masks.
 
 0.17.0 uses rendering version 11. **Saturation** keeps skin closer to its original colour in warm light. Photos you’ve already adjusted can look a little different when you open the project. Your slider values stay the same. **After update** lists every DNG and Sony ARW. Without the originals, a project can’t tell which DNGs mark dead pixels or which ARWs need the revised lens correction. It also lists photos with sharpening or Saturation changes and RAWs other than RAF with Noise Reduction, an ISO above 400 or no recorded ISO. Active masks and snapshots count too. Each virtual copy counts separately.
 

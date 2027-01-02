@@ -112,7 +112,8 @@ def bars(data, chart, rows, amount=False):
     drawn, said = [], []
     for row in rows:
         why = f'<span>{escape(row["why"])}</span>' if "why" in row else ""
-        drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"][-2:], unit, amount)}</strong>{why}</p>')
+        delta = f' <strong>{change(*row["ms"], unit, amount)}</strong>' if len(versions) == 2 else ""
+        drawn.append(f'            <p>{escape(row["name"])}{delta}{why}</p>')
         drawn += [bar(version, "new" if version == versions[-1] else "old", ms, longest, unit,
                       decimal_seconds=decimal_seconds) for version, ms in zip(versions, row["ms"])]
         values = [show(ms, unit, decimal_seconds=decimal_seconds) for ms in row["ms"]]

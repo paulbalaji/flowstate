@@ -18,7 +18,7 @@
     "processor": {
       "unit": "s",
       "step": 1000,
-      "how": "Processor time on an Apple M5 Pro with macOS 27.3.1. The 0.17.0 number is from the earlier run."
+      "how": "Processor time on an Apple M5 Pro with macOS 27.3.1. 0.17.0 was measured once."
     }
   }
 }
