@@ -356,6 +356,14 @@ def problems(pages):
     for earlier, later in zip(versions, versions[1:]):
         if later.published <= earlier.published:
             yield f"{later.path} came out at {later.published}, but {earlier.path} at {earlier.published}. Use publishedAt of the GitHub release"
+    # Each release goes above the one before it, and only the first one is the latest.
+    listed = re.findall(r'<h2><a href="(/blog/[\d-]+/)">.*?</h2>', releases.main, re.S)
+    wanted = [page.path for page in reversed(versions)]
+    if listed != wanted:
+        wrong = next((path for path, other in zip(listed, wanted) if path != other), None)
+        yield f"/releases/ isn't newest first: {wrong} is in the wrong place" if wrong else "/releases/ doesn't list every release once"
+    if re.findall(r'<li class="released">\s*<h2><a href="([^"]*)"', releases.main) != wanted[:1] or re.findall(r'<h2><a href="([^"]*)">[^<]*</a> <span class="when">Latest', releases.main) != wanted[:1]:
+        yield f"/releases/ has to mark {wanted[0]} as the latest, and only that"
     for page in versions:
         # The post and the list of releases show the day in words.
         when = stories.day(stories.moment(page.published))
