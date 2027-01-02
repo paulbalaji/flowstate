@@ -137,14 +137,23 @@ fn knownMatch(x: Text, y: Text) bool {
     return x.len != 0 and std.mem.eql(u8, x, y);
 }
 
-fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch, example: ?*Counts) ![]u8 {
-    var arena = std.heap.ArenaAllocator.init(alloc);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const prefix = batch.prefix.read(bytes);
-    if (example) |counts| counts.* = .{};
-    const Family = struct { count: usize = 0, raw: ?Source = null, jpeg: ?Source = null };
-    var families: std.StringHashMapUnmanaged(Family) = .empty;
+const Family = struct {
+    count: usize = 0,
+    raw: ?Source = null,
+    jpeg: ?Source = null,
+
+    fn pair(self: Family) ?struct { raw: Source, jpeg: Source } {
+        if (self.count != 2) return null;
+        const raw = self.raw orelse return null;
+        const jpeg = self.jpeg orelse return null;
+        if (!knownMatch(raw.camera, jpeg.camera) or !knownMatch(raw.capture, jpeg.capture)) return null;
+        return .{ .raw = raw, .jpeg = jpeg };
+    }
+};
+const Families = std.StringHashMapUnmanaged(Family);
+
+fn deliveryFamilies(a: std.mem.Allocator, bytes: [*]const u8, photos: []const Input) !Families {
+    var families: Families = .empty;
     for (photos, 0..) |input, slot| {
         const p = input.read(bytes, slot);
         const entry = try families.getOrPut(a, p.family);
@@ -154,6 +163,28 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch, example: ?*Coun
         if (p.raw) group.raw = p;
         if (p.jpeg) group.jpeg = p;
     }
+    return families;
+}
+
+export fn sg_delivery_pairs(bytes: [*]const u8, photos: [*]const Input, count: usize, partners: [*]isize) bool {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const families = deliveryFamilies(arena.allocator(), bytes, photos[0..count]) catch return false;
+    @memset(partners[0..count], -1);
+    var groups = families.valueIterator();
+    while (groups.next()) |group| {
+        if (group.pair()) |pair| partners[pair.raw.slot] = @intCast(pair.jpeg.slot);
+    }
+    return true;
+}
+
+fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch, example: ?*Counts) ![]u8 {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const prefix = batch.prefix.read(bytes);
+    if (example) |counts| counts.* = .{};
+    const families = try deliveryFamilies(a, bytes, photos);
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     var names: std.StringHashMapUnmanaged(usize) = .empty;
     var candidate: std.ArrayList(u8) = .empty;
@@ -166,15 +197,11 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch, example: ?*Coun
         const group = families.get(p.family).?;
         // Different metadata keeps both edits separate. The RAW is still in this export.
         item.raw_sibling = batch.both and p.jpeg and group.raw != null;
-        if (group.count == 2 and group.raw != null and group.jpeg != null) {
-            const raw = group.raw.?;
-            const jpeg = group.jpeg.?;
-            if (knownMatch(raw.camera, jpeg.camera) and knownMatch(raw.capture, jpeg.capture)) {
-                item.raw = raw.slot;
-                if (batch.jpeg) item.jpeg = jpeg.slot;
-                try seen.put(a, raw.id, {});
-                try seen.put(a, jpeg.id, {});
-            }
+        if (group.pair()) |pair| {
+            item.raw = pair.raw.slot;
+            if (batch.jpeg) item.jpeg = pair.jpeg.slot;
+            try seen.put(a, pair.raw.id, {});
+            try seen.put(a, pair.jpeg.id, {});
         }
         // Later siblings still affect pairing and the last valid sequence number.
         // Only the first two output groups need stems for the dialogue.

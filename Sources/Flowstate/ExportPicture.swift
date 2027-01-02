@@ -17,7 +17,7 @@ struct ExportPicture: View {
     var outcomes: [Photo.ID: ExportOutcome]?
     var finished = false
     /// Gets every picture at the size it will be exported.
-    var drawn: ((CGImage, Photo) async -> Void)?
+    var drawn: ((CGImage, Photo, Int) async -> Void)?
 
     private func outcome(_ photo: Photo) -> ExportOutcome? {
         guard let outcomes else {
@@ -72,7 +72,7 @@ struct ExportPicture: View {
                         let picture = try await lib.viewer.exportPreview(source, options: options)
                         guard !Task.isCancelled else { return }
                         image = picture
-                        await drawn?(picture, source)
+                        await drawn?(picture, source, request.edge)
                     } catch { if !Task.isCancelled { problem = error.localizedDescription } }
                 }
                 HStack {

@@ -59,11 +59,11 @@
         <p class="line">Contrast alone widened the colour difference between two cameras in 14 of 14 pairs, by 9% on average at +50.</p>
       </div>
       <!-- story -->
-<p>We wanted to know which part of a preset made two cameras disagree more about the colour of the same chart. We could get it to happen without touching a colour slider. Contrast +50 did it in every pair.</p>
-<p>The mean colour difference went from 2.84 to 3.09. That’s 9%. We can’t tell you whether you’d notice it. What interested us was that it went the same way every time.</p>
+<p>We wanted to know which part of a preset made two cameras disagree more about the colour of the same chart. We could get it to happen without touching a colour slider. Contrast +50 did it in every pair. We measured it again four days later with 0.15.0’s renderer, run by a script over just the chart in each photo.</p>
+<p>The mean colour difference went from 2.84 to 3.09. That’s 9%. We can’t tell you whether you’d notice it.</p>
 
 <h2 id="what-if-we-move-just-one-slider">What if we move just one slider?</h2>
-<p>We first saw this with three bundles of settings we’d put together for a test. For this post we ran it again on the last day of December with flowstate 0.15.0 and Contrast alone. All the measurements below come from that run.</p>
+<p>We first saw this with three bundles of settings we’d put together for a test. The measurements are from 31 December, with Contrast alone.</p>
 <p>The files are public RAW files of two test scenes that contain a colour chart: the studio scene of <a href="https://www.dpreview.com/">DPReview</a>, in daylight and in low light, and the test scene of <a href="https://www.heise.de/ct/">c’t</a>. Four cameras, the Canon EOS 5D Mark IV and R6 Mark III, the Ricoh GR III and the Sony α7 IV, give 12 photos.</p>
 <p>Both Sony files from DPReview had the model name blanked out. We put it back in memory. Without it flowstate opens the photos but doesn’t know which camera took them.</p>
 <p>We developed each photo with the Colour profile and Colour Noise at 25. Before touching Contrast we set white balance and exposure to make one grey patch neutral at L* 50. Then we left both alone. How close were the other 23 patches?</p>
@@ -88,7 +88,7 @@
 <tr><th>Mean of 14 pairs</th><td>2.64</td><td>2.84</td><td>3.09</td><td>3.35</td></tr>
 </tbody>
 </table>
-<figcaption>Mean colour difference between two cameras over 23 chart patches, flowstate 0.15.0. Lower means the cameras agree more.</figcaption>
+<figcaption>Mean colour difference between two cameras over 23 chart patches. 0.15.0’s renderer on the chart regions, run by a script. Lower means the cameras agree more.</figcaption>
 </figure>
 <p>At all seven settings we tried from +10 to +100, every pair was further apart than at 0. At +35 the mean was 3.01. Go the other way, to −20, −35 or −50, and all 14 came closer together.</p>
 <figure class="table">

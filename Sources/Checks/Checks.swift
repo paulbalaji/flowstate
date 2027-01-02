@@ -226,11 +226,25 @@ import UniformTypeIdentifiers
         let expected = try ExportOptions().plan([raw, jpeg])
         try expect(raw.edits.finishing?.chroma == 25 && !raw.developed && expected.first?.photoIDs == [jpeg.id],
                    "a ProRAW record at its start leaves the JPEG in the pair")
-        for unknown in [photo("a.JPG", camera: ""), photo("a.JPG", capture: "")] {
-            let example = try await ExportOptions().example([raw, unknown])
-            try expect(example.count == 2 && example.selection.partner(of: raw) == nil,
-                       "the Export dialogue counts and names two photos when camera or time is missing")
+        let pairOutput = folder.appending(path: "Pair counts")
+        try FileManager.default.createDirectory(at: pairOutput, withIntermediateDirectories: true)
+        for (sibling, reason) in [(photo("a.JPG", camera: ""), "the camera is missing"),
+                                  (photo("a.JPG", capture: ""), "the time is missing"),
+                                  (photo("a.JPG", camera: "Nikon ZR"), "the cameras differ"),
+                                  (photo("a.JPG", capture: "2026:02:01 00:00:00"), "the times differ")] {
+            let selection = [raw, sibling], options = ExportOptions()
+            let example = try await options.example(selection)
+            let batch = try await engine.prepareExport(selection, project: selection, folder: pairOutput, options: options)
+            try expect(example.count == 2 && example.selection.partner(of: raw) == nil &&
+                       batch.photoCount == PhotoCount(files: 2, pairs: 0) && batch.preview.files.count == 2,
+                       "the Export dialogue and plan count two separate photos when \(reason)")
         }
+        let selection = [raw, jpeg], jpegOptions = ExportOptions()
+        let example = try await jpegOptions.example(selection)
+        let pairedBatch = try await engine.prepareExport(selection, project: selection, folder: pairOutput, options: jpegOptions)
+        try expect(example.count == 1 && example.selection.partner(of: raw) == jpeg.id &&
+                   pairedBatch.photoCount.photos == 1 && pairedBatch.preview.files.count == 1,
+                   "the Export dialogue and plan count one photo from a healthy pair")
         var edited = [raw, jpeg, other, photo("B.dng"), photo("C.JPG")]
         for i in edited.indices { edited[i].edits.exposure = 1 }
         var options = ExportOptions()

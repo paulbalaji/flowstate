@@ -636,6 +636,20 @@ extension Photo {
     var isJPEG: Bool { ["JPG", "JPEG"].contains(format) }
 }
 
+extension Fields {
+    mutating func deliverySources(_ selection: [Photo]) -> [sg_delivery_source] {
+        selection.map { photo in
+            let stem = photo.url.deletingPathExtension().lastPathComponent
+            // Only the camera originals form a pair. Each virtual copy is a separate edit.
+            let family = photo.virtualCopy == nil ? ImportedPhotos.family(photo.url).value : photo.projectKey
+            return sg_delivery_source(id: raw(photo.projectKey), family: raw(family),
+                                      camera: put(photo.camera), capture: put(photo.capture),
+                                      stem: raw(stem), folded: put(stem.lowercased()),
+                                      raw: photo.isRaw, jpeg: photo.isJPEG)
+        }
+    }
+}
+
 extension ExportOptions {
     private struct Output: Decodable {
         let source: Int
@@ -688,16 +702,7 @@ extension ExportOptions {
     private func plan(_ selection: [Photo], example: UnsafeMutablePointer<sg_delivery_counts>?) throws -> [Delivery] {
         let prefix = try validPrefix()
         var fields = Fields()
-        let inputs = selection.map { photo in
-            let root = photo.url.deletingPathExtension()
-            let stem = root.lastPathComponent
-            // Only the camera originals form a pair. Each virtual copy is a separate edit.
-            let family = photo.virtualCopy == nil ? ImportedPhotos.family(photo.url).value : photo.projectKey
-            return sg_delivery_source(id: fields.raw(photo.projectKey), family: fields.raw(family),
-                                      camera: fields.put(photo.camera), capture: fields.put(photo.capture),
-                                      stem: fields.raw(stem), folded: fields.put(stem.lowercased()),
-                                      raw: photo.isRaw, jpeg: photo.isJPEG)
-        }
+        let inputs = fields.deliverySources(selection)
         // Only Original RAW skips numbering for JPEG-only photos. TIFF also
         // needs a name for these, but prefers the RAW in a selected pair.
         let batch = sg_delivery_batch(prefix: fields.raw(prefix), first: Int64(startNumber),
@@ -904,10 +909,8 @@ package struct DeliveryBatch: Sendable {
     }
 
     package var pictures: [Photo] { plans.compactMap(\.proof) }
-    package var photoCount: PhotoCount {
-        let pictures = pictures
-        return PhotoCount(files: pictures.count, pairs: ImportedPhotos.Listing(export: pictures).jpeg.count)
-    }
+    /// Each proof represents one of the planner's groups.
+    package var photoCount: PhotoCount { PhotoCount(files: pictures.count, pairs: 0) }
 
     package var existingFiles: String? {
         existing > 1 ? "\(PhotoCount.fileLabel(existing)) already exist." : nil

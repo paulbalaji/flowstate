@@ -12,7 +12,7 @@ struct ExportProgress: View {
         HStack(spacing: appearance.frame.divider) {
             if let batch {
                 let pictures = lib.exportSummary.map(lib.reportedPictures) ?? batch.pictures
-                ExportPicture(lib: lib, photos: pictures, selection: .init(export: pictures), current: $current, options: batch.options,
+                ExportPicture(lib: lib, photos: pictures, selection: .init(), current: $current, options: batch.options,
                               names: batch.preview.names, remove: nil, undo: nil,
                               outcomes: lib.exportSummary?.outcomes ?? lib.exportOutcomes, finished: lib.exportSummary != nil)
                     .modifier(PanelSurface(appearance: appearance, dark: .well, kind: .stage))

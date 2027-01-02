@@ -32,10 +32,9 @@ struct ExportWorkspace: View {
     @ViewState private var pendingReturn = false
     @ViewState private var warning: String?
     @ViewState private var existingFiles: String?
-    @ViewState private var proofs: DeliveryBatch.Preview?
-    @ViewState private var plan = 0
-    @ViewState private var estimate: (files: Int, size: ExportSize)?
-    @ViewState private var drive: (folder: URL, room: DriveRoom)?
+    @ViewState private var planned: (request: Destination, preview: DeliveryBatch.Preview)?
+    @ViewState private var estimate: (request: Destination, size: ExportSize)?
+    @ViewState private var drive: (request: Destination, room: DriveRoom)?
     @FocusState private var onPhoto: Bool
 
     private var photos: [Photo] { lib.selection }
@@ -80,7 +79,7 @@ struct ExportWorkspace: View {
         do {
             guard let example = try sample?.get(), example.format == export.format else { return ("Preparing filenames…", nil) }
             guard try !example.filenames(export).isEmpty else { return ("Nothing to export in this format", nil) }
-            return (PhotoCount.fileLabel(fileCount ?? example.count), export)
+            return (PhotoCount.fileLabel(example.count), export)
         } catch {
             return (error.localizedDescription, nil)
         }
@@ -90,22 +89,19 @@ struct ExportWorkspace: View {
         let format: ExportFormat, ids: [Photo.ID]
     }
     private struct Destination: Equatable {
-        let folder: URL?, options: ExportOptions?, ids: [Photo.ID]
+        let folder: URL?, options: ExportOptions?, photos: [Photo]
     }
 
     private var listing: Listing { Listing(format: options.format, ids: photos.map(\.id)) }
-    private var request: Destination { Destination(folder: destination, options: preview.options, ids: photos.map(\.id)) }
+    private var request: Destination { Destination(folder: destination, options: preview.options, photos: photos) }
 
     private var selection: ImportedPhotos.Listing {
         (try? sample?.get().selection) ?? .init(export: photos)
     }
 
-    private var fileCount: Int? { proofs?.files.count ?? (try? sample?.get().count) }
+    private var proofs: DeliveryBatch.Preview? { planned?.request == request ? planned?.preview : nil }
 
-    private var size: ExportSize? {
-        guard let estimate, estimate.files == fileCount else { return nil }
-        return estimate.size
-    }
+    private var size: ExportSize? { estimate?.request == request ? estimate?.size : nil }
 
     var body: some View {
         GeometryReader { area in
@@ -140,7 +136,7 @@ struct ExportWorkspace: View {
         .task { await restoreFolder() }
         .task(id: listing) { await examples() }
         .task(id: request) { await checkNames() }
-        .task(id: Weight(plan: plan, folder: room, drawn: draft.drawn, mounts: draft.mounts)) { await weigh() }
+        .task(id: Weight(request: request, prepared: proofs != nil, folder: room, drawn: draft.drawn, mounts: draft.mounts)) { await weigh() }
         .onChange(of: lib.exportAsked, initial: true) {
             if lib.exportAsked { lib.exportAsked = false; submit() }
         }
@@ -173,60 +169,57 @@ struct ExportWorkspace: View {
     }
 
     private func checkNames() async {
-        proofs = nil
+        let request = request
+        planned = nil
         warning = nil
         existingFiles = nil
-        guard let settings = preview.options else { return }
+        guard let settings = request.options else { return }
         do {
-            let selection = photos
-            guard let destination, suggestion?.new != true else {
-                let planned = try await DeliveryBatch.preview(selection, options: settings)
+            guard let destination = request.folder, suggestion?.new != true else {
+                let preview = try await DeliveryBatch.preview(request.photos, options: settings)
                 try Task.checkCancellation()
-                proofs = planned
-                plan += 1
+                planned = (request, preview)
                 return
             }
             try await Task.sleep(for: .milliseconds(140))
-            let batch = try await lib.worker.prepareExport(selection, project: lib.photos, folder: destination, options: settings,
+            let batch = try await lib.worker.prepareExport(request.photos, project: lib.photos, folder: destination, options: settings,
                                                            journal: Project.Journal(lib.project))
             try Task.checkCancellation()
-            proofs = batch.preview
-            plan += 1
+            planned = (request, batch.preview)
             warning = batch.warning
             existingFiles = batch.existingFiles
         } catch { if !Task.isCancelled { warning = error.localizedDescription } }
     }
 
     private struct Weight: Equatable {
-        let plan: Int, folder: URL?, drawn: [ExportSample], mounts: Int
+        let request: Destination, prepared: Bool, folder: URL?, drawn: [ExportSample], mounts: Int
     }
 
     /// The suggested folder isn't there yet. The one it goes into is on the same drive.
     private var room: URL? { draft.destination == nil && suggestion?.new == true ? destination?.deletingLastPathComponent() : destination }
 
-    private func sampled(_ picture: CGImage, _ photo: Photo) async {
-        let edge = options.longEdge
+    private func sampled(_ picture: CGImage, _ photo: Photo, _ edge: Int) async {
         guard includesJPEG, let sample = try? await lib.viewer.exportSample(picture, of: photo, edge: edge), !Task.isCancelled else { return }
         draft.drawn = draft.drawn.suffix(23) + [sample]
     }
 
-    /// Keep the last answer on screen until there is a new one.
     private func weigh() async {
-        guard let files = proofs?.files, let settings = preview.options else { return }
+        let request = request
+        guard let files = proofs?.files, let settings = request.options else { return }
         let size = try? await lib.worker.exportSize(files, options: settings, drawn: draft.drawn)
         guard !Task.isCancelled else { return }
-        estimate = size.map { (files: files.count, size: $0) }
+        estimate = size.map { (request, $0) }
         guard let room else { drive = nil; return }
-        if drive?.folder != room { drive = nil }
         let free = await Library.driveRoom(room)
-        if !Task.isCancelled { drive = free.map { (room, $0) } }
+        if !Task.isCancelled { drive = free.map { (request, $0) } }
     }
 
     @ViewBuilder private var weight: some View {
         if let size {
-            let label = size.label(drive?.room)
+            let room = drive?.request == request ? drive?.room : nil
+            let label = size.label(room)
             Text(label).lineLimit(1).truncationMode(.tail).help(label)
-                .foregroundStyle(size.crowds(drive?.room) ? Color.warning : appearance.caption)
+                .foregroundStyle(size.crowds(room) ? Color.warning : appearance.caption)
         }
     }
 
@@ -352,7 +345,7 @@ struct ExportWorkspace: View {
     @ViewBuilder private var total: some View {
         if let missing = photos.first(where: { lib.issue(for: $0) != nil }) {
             Text(missing.name + "  ·  Original unavailable").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.warning)
-        } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
+        } else { Text(proofs.map { PhotoCount.fileLabel($0.files.count) } ?? preview.text).lineLimit(1).truncationMode(.middle) }
         if warning == nil, let suggestion {
             Text("·  Exports beside your project").fixedSize().help(suggestion.folder.path)
         }

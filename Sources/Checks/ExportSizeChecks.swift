@@ -10,8 +10,8 @@ extension Checks {
         let files = FileManager.default, base = root.appending(path: "sizes"), out = base.appending(path: "Out", directoryHint: .isDirectory)
         try files.createDirectory(at: out, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: base) }
-        func picture(_ name: String, rough: Int) throws -> URL {
-            let w = 2400, h = 1600
+        func picture(_ name: String, rough: Int, width w: Int = 2400) throws -> URL {
+            let h = w * 2 / 3
             var seed: UInt32 = 7
             let bytes = Data((0..<w * h * 4).map { i in
                 seed = seed &* 1_664_525 &+ 1_013_904_223
@@ -27,6 +27,32 @@ extension Checks {
             guard CGImageDestinationFinalize(writer) else { throw Failure("No fixture") }
             return url
         }
+        // Every preset and a Custom size, on a photo bigger than every preset.
+        let largePhoto = try await engine.ingest(picture("large.jpg", rough: 30, width: 6120))
+        let edges = [0, 1280, 2048, 3000, 4096, 6000, 1800]
+        var samples = [(ExportOptions, ExportSample, ExportSize?)]()
+        var mislabeled: ExportSample?
+        for edge in edges {
+            var options = ExportOptions()
+            options.longEdge = edge
+            let image = try await engine.exportPreview(largePhoto, options: options)
+            guard let sample = try await engine.exportSample(image, of: largePhoto, edge: edge) else { throw Failure("No sample at \(edge)") }
+            samples.append((options, sample, try await size([largePhoto], options, [sample])))
+            if edge == 1280 { mislabeled = try await engine.exportSample(image, of: largePhoto, edge: 0) }
+        }
+        for (target, fresh, expected) in samples {
+            let unsampled = try await size([largePhoto], target)
+            try expect(expected != unsampled, "a fresh drawing contributes at \(target.longEdge)")
+            for (previous, old, _) in samples where previous.longEdge != target.longEdge {
+                try expect(try await size([largePhoto], target, [old]) == unsampled,
+                           "the estimate falls back before \(target.longEdge) has drawn")
+                try expect(try await size([largePhoto], target, [old, fresh]) == expected,
+                           "switching from \(previous.longEdge) to \(target.longEdge) gives the fresh estimate")
+            }
+        }
+        guard let mislabeled else { throw Failure("No sample at 1280") }
+        try expect(try await size([largePhoto], ExportOptions(), [mislabeled]) == size([largePhoto], ExportOptions()),
+                   "a mislabeled 1280 drawing cannot describe Full Size")
         func length(_ url: URL) throws -> Int64 { Int64(try files.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0) }
         func written(_ photos: [Photo], _ options: ExportOptions) async throws -> Int64 {
             var total: Int64 = 0

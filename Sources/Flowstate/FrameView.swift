@@ -76,18 +76,18 @@ struct FrameView: View {
         Image(systemName: "camera.filters").font(.system(size: 9)).foregroundStyle(Color.warning).photoPlate(3)
     }
 
-    // Another photo gets a new view, an edit in Develop doesn't: a new one is empty until its first frame.
-    // Loupe in the Library starts with a preview saved for exactly these edits.
+    // Another photo gets a new view, an edit doesn't: a new one is empty until its first frame.
+    // Loupe in the Library starts with a saved preview, Develop with the original.
     private struct Source: Hashable {
         let engine: ObjectIdentifier
         let picture: Photo.RenderID
         let before: Bool
-        let loupeEdits: Edits?
+        let loupe: Bool
     }
 
     var body: some View {
         let source = Source(engine: ObjectIdentifier(engine), picture: photo.renderID, before: before,
-                            loupeEdits: openingIn?.develop == false ? photo.edits : nil)
+                            loupe: openingIn?.develop == false)
         if edge == 640 {
             Thumbnail(engine: engine, camera: camera, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, marks: marks, issue: issue, trial: trial, tried: tried)
         } else {
@@ -210,7 +210,8 @@ private struct DevelopPhoto: View {
             if broken == nil {
                 GeometryReader { area in
                     let known = native ?? opening?.size ?? size ?? quick.map { fullSize($0) }
-                    let dimensions = known ?? CGSize(width: 1, height: 1)
+                    // Until the first picture, go by the original. In a square that picture would be squeezed.
+                    let dimensions = known ?? Imaging.outputSize(photo, native: photo.uprightSize) ?? CGSize(width: 1, height: 1)
                     let factor = zoom == 0 ? min(area.size.width / dimensions.width, area.size.height / dimensions.height)
                                            : CGFloat(zoom) / scale
                     let visible = CGSize(width: min(area.size.width, dimensions.width * factor),
@@ -349,7 +350,8 @@ private struct DevelopPhoto: View {
             }
         }
         .overlay {
-            if (size != nil || quick != nil), crop == nil, failure == nil {
+            // Masks and Heal need the picture. A click only needs its place.
+            if size != nil || quick != nil || masks == nil && heal == nil, crop == nil, failure == nil {
                 if let masks {
                     GeometryReader { area in
                         let factor = area.size.width / pixels.width

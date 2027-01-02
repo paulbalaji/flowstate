@@ -3,25 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.">
+  <meta name="description" content="Since 0.7.0 Try starts with the rows you can see in full. Before, a half-hidden row could go first.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-28T09:20:00Z">
   <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
   <meta property="article:section" content="Speed">
   <meta property="article:tag" content="0.7.0">
   <meta property="og:url" content="https://flowstate.rocks/blog/only-the-order-changed/">
-  <meta property="og:title" content="Nothing got faster, only the order changed · flowstate">
-  <meta property="og:description" content="Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.">
+  <meta property="og:title" content="Which two of sixteen RAWs should open first? · flowstate">
+  <meta property="og:description" content="Since 0.7.0 Try starts with the rows you can see in full. Before, a half-hidden row could go first.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/only-the-order-changed/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Nothing got faster, only the order changed, Speed. Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner. The same four tiles twice, 1 2 3 4 and below them 4 1 2 3. The two rows are equally long">
+  <meta property="og:image:alt" content="Which two of sixteen RAWs should open first?, Speed. Since 0.7.0 Try starts with the rows you can see in full. Before, a half-hidden row could go first. Rows of tiles in a window. The first two are red. The bottom row is cut off by the edge">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.">
+  <meta name="twitter:description" content="Since 0.7.0 Try starts with the rows you can see in full. Before, a half-hidden row could go first.">
   <meta name="theme-color" content="#0e0e0e">
-  <title>Nothing got faster, only the order changed · flowstate</title>
+  <title>Which two of sixteen RAWs should open first? · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/only-the-order-changed/">
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
@@ -55,17 +55,43 @@
       </div>
       <article class="story">
       <div class="topic">
-        <h1>Nothing got faster, only the order changed</h1>
-        <p class="line">Sixteen RAWs took 4.4&nbsp;s to open before and after. The twelve you could see in full were ready 23% sooner.</p>
+        <h1>Which two of sixteen RAWs should open first?</h1>
+        <p class="line">Since 0.7.0 Try starts with the rows you can see in full. Before, a half-hidden row could go first.</p>
       </div>
       <!-- story -->
-<p>At the median we went from 4,422&nbsp;ms to 4,441&nbsp;ms for all sixteen. But you could only see twelve photos in full. Those took 3,408&nbsp;ms where they used to take all 4,422. We changed which photos we opened first.</p>
+<p>Try a preset and sixteen tiles can ask for their RAWs at once. In 0.6.0 we opened two at a time. Both could come from the half-hidden bottom row while the others waited. In 0.7.0 we still opened two, but the rows in full view went first. That changes which photos you wait for.</p>
+<figure class="diagram">
+<svg height="212" role="img" aria-label="A grid of four tiles a row. The three rows in full view are marked 0 and the first two tiles are red. The fourth row, cut by the bottom of the window, is marked 1. The row below the window is marked 2">
+<rect class="box on" x="1%" y="4" width="23%" height="32"/><text x="12.5%" y="25" text-anchor="middle">0</text>
+<rect class="box on" x="26%" y="4" width="23%" height="32"/><text x="37.5%" y="25" text-anchor="middle">0</text>
+<rect class="box" x="51%" y="4" width="23%" height="32"/><text x="62.5%" y="25" text-anchor="middle">0</text>
+<rect class="box" x="76%" y="4" width="23%" height="32"/><text x="87.5%" y="25" text-anchor="middle">0</text>
+<rect class="box" x="1%" y="44" width="23%" height="32"/><text x="12.5%" y="65" text-anchor="middle">0</text>
+<rect class="box" x="26%" y="44" width="23%" height="32"/><text x="37.5%" y="65" text-anchor="middle">0</text>
+<rect class="box" x="51%" y="44" width="23%" height="32"/><text x="62.5%" y="65" text-anchor="middle">0</text>
+<rect class="box" x="76%" y="44" width="23%" height="32"/><text x="87.5%" y="65" text-anchor="middle">0</text>
+<rect class="box" x="1%" y="84" width="23%" height="32"/><text x="12.5%" y="105" text-anchor="middle">0</text>
+<rect class="box" x="26%" y="84" width="23%" height="32"/><text x="37.5%" y="105" text-anchor="middle">0</text>
+<rect class="box" x="51%" y="84" width="23%" height="32"/><text x="62.5%" y="105" text-anchor="middle">0</text>
+<rect class="box" x="76%" y="84" width="23%" height="32"/><text x="87.5%" y="105" text-anchor="middle">0</text>
+<rect class="box" x="1%" y="124" width="23%" height="32"/><text x="12.5%" y="137" text-anchor="middle">1</text>
+<rect class="box" x="26%" y="124" width="23%" height="32"/><text x="37.5%" y="137" text-anchor="middle">1</text>
+<rect class="box" x="51%" y="124" width="23%" height="32"/><text x="62.5%" y="137" text-anchor="middle">1</text>
+<rect class="box" x="76%" y="124" width="23%" height="32"/><text x="87.5%" y="137" text-anchor="middle">1</text>
+<rect class="box" x="1%" y="176" width="23%" height="32"/><text x="12.5%" y="197" text-anchor="middle">2</text>
+<rect class="box" x="26%" y="176" width="23%" height="32"/><text x="37.5%" y="197" text-anchor="middle">2</text>
+<rect class="box" x="51%" y="176" width="23%" height="32"/><text x="62.5%" y="197" text-anchor="middle">2</text>
+<rect class="box" x="76%" y="176" width="23%" height="32"/><text x="87.5%" y="197" text-anchor="middle">2</text>
+<line class="wire" stroke-dasharray="4 3" x1="0" y1="142" x2="100%" y2="142"/>
+</svg>
+<figcaption>The order in 0.7.0. The lowest number opens first: 0 in full view, 1 cut off by the window, 2 out of sight. The dashed line is the bottom of the window. Red is the first two.</figcaption>
+</figure>
 
 <h2 id="why-were-we-opening-sixteen-raws">Why were we opening sixteen RAWs?</h2>
-<p>Try a preset and flowstate shows you what it does to a grid of your photos. For a RAW we need the original. In our test window we could see three full rows of four. The fourth row started at 664&nbsp;pt and the view ended at 786&nbsp;pt. That left 122&nbsp;pt of each 217&nbsp;pt tile showing, enough for all four to ask for their RAWs.</p>
-<p>Opening a RAW keeps most cores busy so we only open two at a time. Which two?</p>
-<figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="205-215" data-commit="4211cd97d80ee259874489b8765b565bcc294d43">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4211cd97d80ee259874489b8765b565bcc294d43/Sources/Flowstate/PresetTrial.swift#L205-L215">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 205 to 215</span></p><!-- /drawn -->
+<p>Try shows the preset on a grid of photos. For a RAW we need the original. In our test window we could see three full rows of four. The fourth row started at 664&nbsp;pt and the view ended at 786&nbsp;pt. That left 122&nbsp;pt of each 217&nbsp;pt tile showing, enough for all four to ask for their RAWs.</p>
+<p>Opening a RAW keeps most cores busy, so we set the limit at two. Which two?</p>
+<figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="205-215" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Sources/Flowstate/PresetTrial.swift#L205-L215">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 205 to 215</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Reading a RAW keeps most cores busy, so two at a time. The row that came into</i>
 </span><span class="l"><b><i>//</i></b><i> view last goes first, and a quick scroll never waits for photos it has passed.</i>
 </span><span class="l"><span class="k">func</span> <span class="f">opening</span>&lt;<span class="t">T</span>: <b class="w"><b><span class="t">Sendable</span>&gt;(_</b> work: () <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span>)</b> <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span> {
@@ -77,12 +103,12 @@
 </span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="k">try</span> <span class="k">await</span> work()
 </span><span class="l">}</span></code></pre>
-<figcaption>Before. When an opening finishes, the next one is the first request that arrived within 30&nbsp;ms of the newest.</figcaption>
+<figcaption>0.6.0. When an opening finishes, the next one is the first request that arrived within 30&nbsp;ms of the newest.</figcaption>
 </figure>
-<p>Scroll quickly and the last requests tend to come from the row you’ve just reached. It makes sense to serve those first. But when sixteen tiles ask almost at once, how do you know which four are half hidden?</p>
+<p>Scroll quickly and the last requests tend to come from the row you’ve just reached. But when sixteen tiles ask almost at once, how do you know which four are half hidden?</p>
 
 <h2 id="which-tile-got-in-first">Which tile got in first?</h2>
-<p>We traced one run of each build. Watch the bottom row on the left, then the selected photo at the top left of each grid.</p>
+<p>We traced one run each of two development builds, with the old order and the new one. Watch the bottom row on the left, then the selected photo at the top left of each grid.</p>
 <figure class="own" id="order">
 <style>
 #order svg { display: block; width: 100%; height: auto }
@@ -131,7 +157,7 @@
 <input id="order-time" type="range" min="0" max="4600" step="20" value="1100" hidden>
 <button type="button" class="moving" id="order-play" hidden>Play</button>
 <p data-longest="3,840&nbsp;ms after choosing the preset. Before: 10 of the twelve in full view are ready. After: 12." id="order-say" role="status">1,100&nbsp;ms after choosing the preset. Before: 1 of the twelve in full view is ready. After: 4.</p>
-<figcaption>One traced run of each build, with the start and end of every RAW opening, rounded to milliseconds. These two runs aren’t among the five pairs measured below, so their times differ a little. The number on a tile is its place in the order. Grey is being opened, red has finished opening, and the dashed line is the bottom of the window. <span class="play">Drag the time.<span class="moving"> Press Play to run it at its real speed.</span></span> The first two openings start before 0 because tiles ask for their photo as soon as they exist, and the preset was chosen 200&nbsp;ms later.</figcaption>
+<figcaption>Two development runs, with the start and end of every RAW opening. The number on a tile is its place in the order. Grey is being opened, red has finished opening, and the dashed line is the bottom of the window. <span class="play">Drag the time.<span class="moving"> Press Play to run it at its real speed.</span></span> The first two openings start before 0 because tiles ask for their photo as soon as they exist, and the preset was chosen 200&nbsp;ms later.</figcaption>
 <script>
 {
   const figure = document.getElementById('order'), time = document.getElementById('order-time'), play = document.getElementById('order-play')
@@ -167,9 +193,9 @@
 <p>When we chose the preset we were already opening two photos from the bottom row. A third followed. The first photo in full view came fourth and finished opening after 1,011&nbsp;ms. We opened the selected photo eleventh. In the new trace it went first, finished opening after 118&nbsp;ms, and the bottom row went last.</p>
 
 <h2 id="where-is-the-tile-now">Where is the tile now?</h2>
-<p>Each tile reports 0 if it’s fully in view, 1 if it’s partly visible and 2 otherwise. Whenever a place frees up we compare the waiting tiles using their latest positions.</p>
-<figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="210-220" data-commit="7d8a17c45326dc5b2edc04600972b4382c107da3">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7d8a17c45326dc5b2edc04600972b4382c107da3/Sources/Flowstate/PresetTrial.swift#L210-L220">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 210 to 220</span></p><!-- /drawn -->
+<p>Each tile reports its 0, 1 or 2. Whenever a place frees up we compare the waiting tiles using their latest positions. The two RAWs already opening get to finish.</p>
+<figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="210-220" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/PresetTrial.swift#L210-L220">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 210 to 220</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">admit</span>() {
 </span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">func</span> <b><span class="f">priority</span>(_ id: <span class="t">Photo</span>.<span class="t">ID</span>)</b> <b>-&gt;</b> <b>(<span class="t">Int</span>, <span class="t">Int</span>, <span class="t">Int</span>)</b> {</mark>
 </span><span class="l" style="--in:8"><mark><span class="in">        </span>(<wbr>visibility[<wbr>id] <b>??</b> <span class="n">2</span>, id <b>==</b> hovered ? <span class="n">0</span> : id <b>==</b> current ? <span class="n">1</span> : <span class="n">2</span>, index[<wbr>id] <b>??</b> <span class="n">0</span>)</mark>
@@ -183,10 +209,9 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>0.7.0. Swift compares tuples from the left: how visible, then the tile under the pointer, then the selected photo, then position in the grid.</figcaption>
 </figure>
-<p>We let the two RAWs that were already opening finish. In a separate run we jumped to the end of 400 photos while two were opening. Every photo we started afterwards belonged to the last screen.</p>
 
 <h2 id="how-often-did-that-help">How often did that help?</h2>
-<p>We left the two traced runs out of the timings below.</p>
+<p>We ran five more pairs of these builds. We don’t have these times for the release.</p>
 <figure class="bars" data-unit="ms" data-change="no">
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
@@ -210,10 +235,10 @@
 <tr><th>All sixteen</th><td>4,422</td><td>4,441</td></tr>
 </tbody>
 </table>
-<figcaption>Shorter is better. Medians of five alternating pairs after a warm-up pair, each in a fresh process, on an M5 Pro with macOS 27.3.1. 400 photos in the grid, made from sixteen different RAWs. Time from choosing the Exposure preset until the edited previews are ready, before the display shows them. This includes work after the RAW opens.</figcaption>
+<figcaption>Shorter is better. Development builds, medians of five alternating pairs after a warm-up pair, each in a fresh process, on an M5 Pro with macOS 27.3.1. 400 photos in the grid, made from sixteen different RAWs. Time from choosing the Exposure preset until the edited previews are ready, before the display shows them.</figcaption>
 </figure>
-<p>By the time the twelve were ready we’d used 38.5&nbsp;s of processor time, down from 49.7&nbsp;s. Once the bottom row was ready both builds had used about the same amount, 49.6 to 49.7&nbsp;s. Median peak resident memory rose 3.8%, from 2,190&nbsp;MB to 2,273&nbsp;MB.</p>
-<p>The first tile used to take 1,193, 1,230, 1,068, 807 and 50&nbsp;ms across the five pairs. Now it took 131 to 144&nbsp;ms. The old build won the one pair where its first tile took 50&nbsp;ms. For all sixteen we lost three of the five pairs and finished 0.4% later at the median.</p>
+<p>By the time the twelve were ready we’d used 38.5&nbsp;s of processor time, down from 49.7&nbsp;s. Median peak resident memory rose 3.8%, from 2,190&nbsp;MB to 2,273&nbsp;MB.</p>
+<p>The first tile used to take 1,193, 1,230, 1,068, 807 and 50&nbsp;ms across the five pairs. Now it took 131 to 144&nbsp;ms. The old build won the one pair where its first tile took 50&nbsp;ms. For all sixteen we lost three of the five pairs and finished 19&nbsp;ms later at the median.</p>
 <p>The sixteen RAWs came from <a href="https://www.fotopolis.pl/">Fotopolis</a>, <a href="https://www.photographyblog.com/">Photography Blog</a>, <a href="https://froknowsphoto.com/">FroKnowsPhoto</a>, <a href="https://www.dkamera.de/">dkamera</a>, <a href="https://www.prophotos.ru/">Prophotos</a>, <a href="https://dc.watch.impress.co.jp/">DC Watch</a>, <a href="https://discuss.pixls.us/">PIXLS.US</a> and the CC0 set at <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he/lightcraft-r6iii-cc0-samples</a>. We haven’t measured this with the pointer over a tile or on a Mac with 8&nbsp;GB.</p>
       <!-- /story -->
       </article>

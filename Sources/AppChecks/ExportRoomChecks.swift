@@ -10,12 +10,18 @@ import os
     let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "ExportRoom", directoryHint: .isDirectory)
     let out = base.appending(path: "Out", directoryHint: .isDirectory)
     try manager.createDirectory(at: out, withIntermediateDirectories: true)
-    // Nil is a drive that never answers.
     let free = OSAllocatedUnfairLock<Int64?>(initialState: 1_234_000_000_000), before = Library.driveRoom
-    Library.driveRoom = { _ in
-        if let free = free.withLock({ $0 }) { return DriveRoom(free: free, name: "Field") }
-        try? await Task.sleep(for: .seconds(60))
-        return nil
+    let hold = OSAllocatedUnfairLock<DispatchGroup?>(initialState: nil)
+    let heldReads = OSAllocatedUnfairLock(initialState: 0)
+    Library.driveRoom = { folder in
+        await DriveRoom.read(folder) { _ in
+            if let gate = hold.withLock({ $0 }) {
+                heldReads.withLock { $0 += 1 }
+                gate.wait()
+                return nil
+            }
+            return free.withLock { $0.map { DriveRoom(free: $0, name: "Field") } }
+        }
     }
     defer { Library.driveRoom = before }
 
@@ -82,8 +88,27 @@ import os
         try stage.click("Export Again")
     }
     func wrote(_ step: String, _ names: [String]) throws {
-        try waitFor("\(step) did not finish: \(stage.state)") { lib.job == nil && lib.replacement == nil }
-        guard try files() == names else { throw Failure("\(step) wrote \(try files()) instead of \(names), \(lib.error ?? lib.status)") }
+        try waitFor("\(step) did not write \(names): \((try? files()) ?? []), \(stage.state)") {
+            guard lib.job == nil, lib.replacement == nil else { return false }
+            return try files() == names
+        }
+    }
+
+    func whileReaderIsHeld(_ step: String, _ names: [String], _ start: () throws -> Void) throws {
+        let gate = DispatchGroup(), previous = heldReads.withLock { $0 }
+        gate.enter()
+        hold.withLock { $0 = gate }
+        let first = Task { await Library.driveRoom(out) }
+        do {
+            defer { hold.withLock { $0 = nil }; gate.leave() }
+            try waitFor("\(step) did not start the capacity reader") { heldReads.withLock { $0 } > previous }
+            let neighbour = Task { await Library.driveRoom(base) }
+            defer { neighbour.cancel() }
+            try start()
+            try wrote(step, names)
+            guard heldReads.withLock({ $0 }) == previous + 1 else { throw Failure("\(step) started another capacity read on the same drive") }
+        }
+        _ = try finished("\(step) did not finish the released capacity read") { await first.value }
     }
 
     // The missing capture time splits the pair. Skipping one name removes its share of the estimate.
@@ -113,6 +138,25 @@ import os
     try shows("Without one photo", ["About 3.1 MB, 1.2 TB free on Field"])
     try stage.key(6, "z", .command)
     try shows("After Undo", ["About 6.3 MB, 1.2 TB free on Field"])
+    // Renaming keeps the same count. Hold destination planning so the old estimate would stay visible.
+    try stage.clickField("Filename prefix")
+    do {
+        let gate = DispatchGroup(), reading = OSAllocatedUnfairLock(initialState: false)
+        gate.enter()
+        let blocked = Task {
+            try await PhotoBudget.reading(out) {
+                reading.withLock { $0 = true }
+                gate.wait()
+            }
+        }
+        defer { gate.leave(); blocked.cancel() }
+        try waitFor("Destination planning was not held") { reading.withLock { $0 } }
+        try stage.key(17, "t")
+        try waitFor("The old estimate survived a rename with the same number of files") {
+            lib.exportDraft?.options.prefix == "t" && !stage.spoken.texts.contains { $0.hasPrefix("About 6.3 MB") }
+        }
+    }
+    try shows("After renaming", ["About 6.3 MB, 1.2 TB free on Field"])
     try stage.key(53, "\u{1b}")
     try waitFor("Escape left Export open") { lib.sheet == nil }
 
@@ -159,6 +203,14 @@ import os
     try again()
     try wrote("Export Again", ["one.jpg", "two.jpg"])
 
+    try clear()
+    try plan(.jpeg)
+    try open("Export 2 photos")
+    try shows("Before holding the Export capacity read", ["1.2 TB free on Field"])
+    try whileReaderIsHeld("Export while the drive won't report capacity", ["one.jpg", "two.jpg"]) { try stage.click("Export 2 photos") }
+    try clear()
+    try whileReaderIsHeld("Export Again while the drive won't report capacity", ["one.jpg", "two.jpg"]) { try again() }
+
     // Try Again asks above its report, and Escape keeps the report. RAW copies have exact sizes.
     try clear()
     try plan(.raw)
@@ -178,11 +230,6 @@ import os
     try asks("Export anyway?", "Needs ")
     try stage.key(53, "\u{1b}")
     try waitFor("Escape lost the report: \(stage.state)") { lib.replacement == nil && lib.exportSummary?.retry != nil && stage.spoken.contains("Try Again") }
-    // A drive that doesn't answer never holds up an export.
-    drive(nil)
-    let start = ContinuousClock.now
-    try stage.click("Try Again")
-    try wrote("Try Again", ["raw.dng"])
-    guard ContinuousClock.now - start < .seconds(20) else { throw Failure("A silent drive held up the export") }
+    try whileReaderIsHeld("Try Again while the drive won't report capacity", ["raw.dng"]) { try stage.click("Try Again") }
     return true
 }
