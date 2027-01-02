@@ -486,7 +486,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Several outputs in one export, measured colour for more cameras and quicker sliders at 100%.
+- **[Planned next](https://flowstate.rocks/roadmap/#next)** · Measured colour for more cameras and quicker sliders at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
