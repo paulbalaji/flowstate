@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>A block of memory full of AA in red, and a photo that still waits outside it</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+<rect x="24" y="36" width="396" height="264" fill="#f01d10"/>
+<g fill="#191919" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-weight="600" font-size="116" letter-spacing="-2">
+<text x="44" y="150">AA</text><text x="232" y="150">AA</text>
+<text x="44" y="272">AA</text><text x="232" y="272">AA</text>
+</g>
+<path fill="#191919" d="M316 192h260v180H316z"/>
+<path fill="#555" d="M328 204h248v165H328z"/>
+<circle cx="520" cy="246" r="20" fill="#cfcfcf"/>
+<path fill="#cfcfcf" d="M328 369v-30l74-76 52 54 30-28 92 80z"/>
+</svg>

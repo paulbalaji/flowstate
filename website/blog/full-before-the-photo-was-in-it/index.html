@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A 0.18.0 test build joined and saved three test photos at 441 MB peak, down from 805 MB in 0.17.0.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-02T01:25:00Z">
+  <meta property="article:modified_time" content="2027-01-02T01:28:00Z">
+  <meta property="article:section" content="Speed">
+  <meta property="article:tag" content="0.18.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/full-before-the-photo-was-in-it/">
+  <meta property="og:title" content="The memory was full before the photo was in it · flowstate">
+  <meta property="og:description" content="A 0.18.0 test build joined and saved three test photos at 441 MB peak, down from 805 MB in 0.17.0.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/full-before-the-photo-was-in-it/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The memory was full before the photo was in it, Speed. A 0.18.0 test build joined and saved three test photos at 441 MB peak, down from 805 MB in 0.17.0. A block of memory full of AA in red, and a photo that still waits outside it">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A 0.18.0 test build joined and saved three test photos at 441 MB peak, down from 805 MB in 0.17.0.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>The memory was full before the photo was in it · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/full-before-the-photo-was-in-it/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2027-01-02T01:25:00Z">2 January 2027</time>, <a href="/blog/0-18-0/">0.18.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#an-empty-picture-92-mb">An empty picture, 92 MB</a></li>
+            <li><a href="#a-crop-that-cut-nothing-off">A crop that cut nothing off</a></li>
+            <li><a href="#four-at-a-time-was-too-slow">Four at a time was too slow</a></li>
+            <li><a href="#where-it-cost-more">Where it cost more</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>The memory was full before the photo was in it</h1>
+        <p class="line">A 0.18.0 test build joined and saved three test photos at 441 MB peak, down from 805 MB in 0.17.0.</p>
+      </div>
+      <!-- story -->
+<p>When flowstate 0.17.0 prepared our test photos for a panorama, it filled the memory for a photo before a single pixel went in. Zig’s safety checks wrote 0xAA to every byte of the new buffer, and macOS counted the memory as soon as we wrote to it.</p>
+<p>In 0.18.0 we leave that buffer alone until we have pixels to put in it. We timed prerelease build <code>3dee320f</code> on the same steps as <strong>Photo → Merge to Panorama…</strong>, from the first sketch to the saved panorama. Peak memory fell from 805&nbsp;MB to 441&nbsp;MB. The time was about the same, 721&nbsp;ms against 747&nbsp;ms in 0.17.0.</p>
+<p>For the separate load test we gave both versions 15 RAWs, the original camera files, from a Canon EOS R6 Mark III. We used 14 files from unrelated scenes and repeated one. Both builds read and compared the selection, then refused to join it. Peak memory fell from 2,996&nbsp;MB to 1,045&nbsp;MB. We haven’t measured a finished panorama of 15 photos.</p>
+<figure class="bars" data-unit="MB">
+      <!-- drawn --><div class="times wordy" style="--version: 9.25rem; --label: 5rem" aria-hidden="true">
+        <div>
+          <p>Three photos, joined and saved <strong>45% less</strong></p>
+          <div><span>0.17.0</span><svg class="old" width="26.833%"><rect width="100%" height="100%"/></svg><span>805 MB</span></div>
+          <div><span>0.18.0 test build</span><svg class="new" width="14.700%"><rect width="100%" height="100%"/></svg><span>441 MB</span></div>
+          <p>15 files, 48 GiB policy <strong>65% less</strong></p>
+          <div><span>0.17.0</span><svg class="old" width="99.867%"><rect width="100%" height="100%"/></svg><span>2,996 MB</span></div>
+          <div><span>0.18.0 test build</span><svg class="new" width="34.833%"><rect width="100%" height="100%"/></svg><span>1,045 MB</span></div>
+          <p>15 files, 16 GiB policy <strong>50% less</strong></p>
+          <div><span>0.17.0</span><svg class="old" width="68.400%"><rect width="100%" height="100%"/></svg><span>2,052 MB</span></div>
+          <div><span>0.18.0 test build</span><svg class="new" width="33.867%"><rect width="100%" height="100%"/></svg><span>1,016 MB</span></div>
+          <p>15 files, 8 GiB policy <strong>34% less</strong></p>
+          <div><span>0.17.0</span><svg class="old" width="40.400%"><rect width="100%" height="100%"/></svg><span>1,212 MB</span></div>
+          <div><span>0.18.0 test build</span><svg class="new" width="26.567%"><rect width="100%" height="100%"/></svg><span>797 MB</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">1,000</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">2,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">3,000 MB</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>0.17.0</th><th>0.18.0 test build</th></tr></thead>
+<tbody>
+<tr><th>Three photos, joined and saved</th><td>805</td><td>441</td></tr>
+<tr><th>15 files, 48&nbsp;GiB policy</th><td>2,996</td><td>1,045</td></tr>
+<tr><th>15 files, 16&nbsp;GiB policy</th><td>2,052</td><td>1,016</td></tr>
+<tr><th>15 files, 8&nbsp;GiB policy</th><td>1,212</td><td>797</td></tr>
+</tbody>
+</table>
+<figcaption>Peak physical footprint of the test process, in decimal MB. We set three memory policies in software on one 48&nbsp;GiB Mac with an M5 Pro and macOS 27.3.1. Each policy sets the app’s budget for a Mac of that size. The three photos are made-up DNGs of 4,800 by 3,200 pixels, joined under the 48&nbsp;GiB policy. Timing for the 15 files runs from the start of alignment to the refusal. Each bar shows the median of two process peaks per build, taken in turns.</figcaption>
+</figure>
+<h2 id="an-empty-picture-92-mb">An empty picture, 92&nbsp;MB</h2>
+<p>To find the overlap we need a small copy of each photo. If Develop, the photo editor, has saved one, we use it. Otherwise we read the full RAW and shrink it to 1,024 pixels on the long side. The unpacked sensor values take 2 bytes per pixel and the colour picture we make from them takes 6. Here’s the size of the colour buffer for one test photo.</p>
+<p class="formula">4,800&nbsp;×&nbsp;3,200&nbsp;×&nbsp;6 bytes = 92&nbsp;MB</p>
+<p>We keep Zig’s safety checks on. If a bug reads a value we haven’t written yet, the 0xAA pattern makes it easier to spot. In the old allocation path, asking for those 92&nbsp;MB also meant filling them.</p>
+<figure class="own" id="fill">
+<style>
+#fill [role=radiogroup] { display: flex; flex-wrap: wrap; column-gap: var(--step) }
+#fill svg { display: block; width: 100%; margin: var(--step) 0 var(--half) }
+#fill text { fill: var(--bright); font-size: 15px }
+#fill .fill-mb { text-anchor: end; font-variant-numeric: tabular-nums }
+#fill rect { stroke-width: 1.5 }
+#fill .fill-photo { fill: var(--text); fill-opacity: .35 }
+#fill .fill-waste { fill: var(--red); stroke: var(--red) }
+#fill .fill-asked { fill: none; stroke: var(--text); stroke-dasharray: 4 4 }
+#fill p { font-variant-numeric: tabular-nums }
+</style>
+<div role="radiogroup" aria-label="Step">
+<label><input type="radio" name="fill-step" value="0" checked>Ask for memory</label>
+<label><input type="radio" name="fill-step" value="1">Unpack the RAW</label>
+<label><input type="radio" name="fill-step" value="2">Work out colours</label>
+<label><input type="radio" name="fill-step" value="3">Crop</label>
+<label><input type="radio" name="fill-step" value="4">Shrink</label>
+</div>
+<svg height="172" role="img" aria-label="Memory for one test photo at the chosen step, 0.17.0 above 0.18.0" aria-describedby="fill-says"><text x="0" y="15">0.17.0</text><text class="fill-mb" x="100%" y="15">123 MB</text><g><rect class="fill-waste" x="0%" y="26" width="16.3%" height="48"/><text x="1.2%" y="56">RAW</text><rect class="fill-waste" x="16.67%" y="26" width="49.6%" height="48"/><text x="17.87%" y="56">Colours</text></g><text x="0" y="113">0.18.0</text><text class="fill-mb" x="100%" y="113">0 MB</text><g><rect class="fill-asked" x="0%" y="124" width="16.3%" height="47"/><text x="1.2%" y="154">RAW</text><rect class="fill-asked" x="16.67%" y="124" width="49.6%" height="47"/><text x="17.87%" y="154">Colours</text></g></svg>
+<p id="fill-says" role="status" data-longest="0.17.0 copies the picture, and for a moment there are 184&nbsp;MB. 0.18.0 keeps the one it has, 92&nbsp;MB.">0.17.0 has filled 123 MB without a single pixel in it. 0.18.0 has only asked.</p>
+<figcaption>One test photo of 4,800 by 3,200 pixels. Grey blocks hold the photo. Red ones hold 0xAA or a copy we didn’t need. Dashed ones are asked for and still empty, so they don’t count. Sizes worked out from the code. The file itself and short-lived working memory aren’t drawn.</figcaption>
+<script>
+{
+  const figure = document.getElementById('fill'), svg = figure.querySelector('svg'), says = figure.querySelector('[role=status]')
+  const pixels = 4800 * 3200, raw = pixels * 2, colour = pixels * 6, small = 1024 * Math.round(1024 * 3200 / 4800) * 16
+  const block = (name, bytes, kind) => ({ name, bytes, kind })
+  const steps = [
+    { old: [block('RAW', raw, 'waste'), block('Colours', colour, 'waste')], now: [block('RAW', raw, 'asked'), block('Colours', colour, 'asked')],
+      says: (a, b) => `0.17.0 has filled ${a} without a single pixel in it. 0.18.0 has only asked.` },
+    { old: [block('RAW', raw, 'photo'), block('Colours', colour, 'waste')], now: [block('RAW', raw, 'photo'), block('Colours', colour, 'asked')],
+      says: (a, b) => `The RAW is in. In 0.17.0 the colour picture still holds nothing but 0xAA. ${a} against ${b}.` },
+    { old: [block('RAW', raw, 'photo'), block('Colours', colour, 'photo')], now: [block('RAW', raw, 'photo'), block('Colours', colour, 'photo')],
+      says: (a, b) => `Now both versions hold the RAW and its colours, ${a}.` },
+    { old: [block('Colours', colour, 'photo'), block('Cropped copy', colour, 'waste')], now: [block('Colours', colour, 'photo')],
+      says: (a, b) => `0.17.0 copies the picture, and for a moment there are ${a}. 0.18.0 keeps the one it has, ${b}.` },
+    { old: [block('1,024 pixels', small, 'photo')], now: [block('1,024 pixels', small, 'photo')],
+      says: (a, b) => `The small copy is ready and the big pictures are gone. ${a} are left in both.` }
+  ]
+  const full = 2 * colour, size = bytes => `${Math.round(bytes / 1e6)}\u00a0MB`
+  const held = blocks => blocks.reduce((sum, b) => sum + (b.kind === 'asked' ? 0 : b.bytes), 0)
+  function strip(blocks, top, height) {
+    let x = 0
+    return blocks.map(b => {
+      const share = b.bytes / full * 100, beside = share < 10
+      const drawn = `<rect class="fill-${b.kind}" x="${x}%" y="${top}" width="${share - .37}%" height="${height}"/><text x="${x + (beside ? share : 0) + 1.2}%" y="${top + 30}">${b.name}</text>`
+      x += share
+      return drawn
+    }).join('')
+  }
+  figure.addEventListener('change', event => {
+    const step = steps[event.target.value], [before, after] = svg.querySelectorAll('g'), [a, b] = [held(step.old), held(step.now)].map(size), labels = svg.querySelectorAll('.fill-mb')
+    before.innerHTML = strip(step.old, 26, 48)
+    after.innerHTML = strip(step.now, 124, 47)
+    labels[0].textContent = a
+    labels[1].textContent = b
+    says.textContent = step.says(a, b)
+  })
+}
+</script>
+</figure>
+<p>The graphics chip works out colours for one photo at a time, and the others queue for it. With the old DNG reader, each of these test photos stood in that queue with 92&nbsp;MB of nothing.</p>
+<h2 id="a-crop-that-cut-nothing-off">A crop that cut nothing off</h2>
+<p>Choose Crop above and there’s another red block. Once we had the colours, we copied the part of the photo the camera wanted shown into a new buffer. Our test photos had no margin to cut off. We copied all 92&nbsp;MB anyway.</p>
+<figure class="code" data-file="Zig/dng_reader.zig" data-lines="1283-1284,1334-1339" data-commit="3dee320f259eca4c379a7cce3e3e0b788afe652a" data-before="29e10ac261b39af6801be26e08b516e3dbd15f93">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/3dee320f259eca4c379a7cce3e3e0b788afe652a/Zig/dng_reader.zig#L1283-L1284">Zig/dng_reader.zig</a> <span>Lines 1283 to 1284 and 1334 to 1339</span></p><!-- /drawn -->
+<pre><code><span class="l"><del><span class="k">const</span> camera = <span class="k">try</span> <b class="w">allocator<wbr>.alloc(<span class="t"><wbr>Camera</span>, g<wbr>.w * g<wbr>.h);</b></del>
+</span><span class="l"><del><span class="k">defer</span> allocator.free(camera);</del>
+</span><span class="l"><ins><span class="k">const</span> camera = <span class="k">try</span> <b class="w">pages<wbr>.buffer(<wbr>allocator, <span class="t">Camera</span>, g<wbr>.w * g<wbr>.h);</b></ins>
+</span><span class="l"><ins><span class="k">errdefer</span> pages<wbr>.discard(<wbr>allocator, camera);</ins>
+</span><span class="l">…
+</span><span class="l"><del><span class="k">const</span> pixels = <span class="k">try</span> <b>crop(raw, g, camera, scale);</b></del>
+</span><span class="l"><ins><b><i>//</i></b><i> With no crop or third opcode list, the interpolated plane is the result.</i></ins>
+</span><span class="l">…
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">const</span> cropped = <span class="k">try</span> <b class="w">crop(<wbr>raw, g, camera, scale);</b></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span>pages<wbr>.discard(<wbr>allocator, camera);</ins></span></code></pre>
+<figcaption><code>alloc</code> fills the memory, <code>pages.buffer</code> only asks for it. The line we left out checks whether there’s anything to cut off or correct. If there isn’t, the picture stays where it is. Opcode lists are corrections a DNG brings along, such as one for the lens.</figcaption>
+</figure>
+<p>Files straight from a camera often have a margin to cut off or a lens to correct. Those can still need two full pictures for a moment.</p>
+<h2 id="four-at-a-time-was-too-slow">Four at a time was too slow</h2>
+<p>Both versions read the three test photos together. How many we let in at once starts to matter with 15. On this Mac 0.17.0 reads up to seven, one for every two processor cores. We tried cutting that to four. In that earlier trial, the 15 Canon files peaked at 1,953&nbsp;MB against 2,892&nbsp;MB in a separate 0.17.0 session. Preparing and searching the small copies took 1,490&nbsp;ms against 1,172&nbsp;ms in that session, 28% longer.</p>
+<p>In 0.18.0 we set a memory budget for the photos being read. A 33-megapixel photo counts as 230&nbsp;MB and there’s room for 1&nbsp;GB, so four fit. At 60 megapixels the budget grows to 2.3&nbsp;GB and five fit. The whole app still has its own limit.</p>
+<figure class="code" data-file="Sources/Grain/Panorama.swift" data-lines="194-208" data-commit="3dee320f259eca4c379a7cce3e3e0b788afe652a">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/3dee320f259eca4c379a7cce3e3e0b788afe652a/Sources/Grain/Panorama.swift#L194-L208">Sources/Grain/Panorama.swift</a> <span>Lines 194 to 208</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Allow for the original and the decoder's scratch alongside camera RGB.</i>
+</span><span class="l">…
+</span><span class="l"><mark><span class="k">let</span> charges = pixels<wbr>.map { <b class="w"><span class="t">UInt64</span>(<wbr>max(<span class="n"><wbr>210e6</span>, <b>$0</b> * <span class="n">6</span> + <span class="n">32e6</span>))</b> }</mark>
+</span><span class="l"><span class="k">let</span> largest = pixels.max() ?? <span class="n">0</span>
+</span><span class="l"><span class="k">let</span> large = min(<span class="n"><wbr>1</span>, <b class="w">max(<span class="n"><wbr>0</span>, <b>(largest - <span class="n">33e6</span>)</b> / <span class="n">27e6</span>))</b>
+</span><span class="l"><span class="k">let</span> room = <b><span class="t">UInt64</span>(<span class="n">1e9</span> + large * <span class="n">1.3e9</span>)</b>
+</span><span class="l">…
+</span><span class="l"><span class="k">while</span> next &lt; charges<wbr>.count, reserved <b>==</b> <span class="n">0</span> <b>||</b> reserved + charges[<wbr>next] &lt;= room {</span></code></pre>
+<figcaption>Six bytes per pixel for the colours and 32&nbsp;MB on top. Even a small photo counts as 210&nbsp;MB.</figcaption>
+</figure>
+<p>That’s still four for the Canon. As soon as a small copy is ready, the next RAW can use its share of the budget. In 0.17.0 it had to wait while we searched the copy for details to match. In the standalone trial below, preparing and searching the copies was at least as fast as in 0.17.0 for all six cameras.</p>
+<figure class="table">
+<table>
+<thead><tr><th>15 files from</th><th>0.17.0</th><th>After</th><th>Change</th></tr></thead>
+<tbody>
+<tr><th>Canon EOS R6 Mark III</th><td>3,227&nbsp;MB</td><td>1,066&nbsp;MB</td><td>66% less</td></tr>
+<tr><th>Sony α7 IV</th><td>3,121&nbsp;MB</td><td>1,234&nbsp;MB</td><td>60% less</td></tr>
+<tr><th>Canon EOS 5D Mark IV</th><td>2,810&nbsp;MB</td><td>1,294&nbsp;MB</td><td>53% less</td></tr>
+<tr><th>Ricoh GR III</th><td>2,037&nbsp;MB</td><td>1,070&nbsp;MB</td><td>47% less</td></tr>
+<tr><th>Nikon ZR</th><td>2,003&nbsp;MB</td><td>1,371&nbsp;MB</td><td>31% less</td></tr>
+<tr><th>Leica Q3</th><td>1,927&nbsp;MB</td><td>1,735&nbsp;MB</td><td>9% less</td></tr>
+</tbody>
+</table>
+<figcaption>Peak memory under the 48&nbsp;GiB policy in runs that stopped after preparing and searching the small copies, before the match was solved. “After” is the standalone build <code>0cdaf051</code>, before we joined it with the rest of 0.18.0. Median of two runs each. Where we had fewer than 15 files we repeated some. They’re public samples from <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">GitHub</a>, <a href="https://www.photographyblog.com/reviews/canon_eos_r6_mark_iii_review">Photography Blog</a>, <a href="https://www.prophotos.ru/reviews/24819-canon-eos-r6-mark-iii-review">Prophotos</a>, <a href="https://rawdb.dnglab.org/sets/Nikon/ZR">RawDB</a>, <a href="https://foto-download.heise.de/df2201/html/kameras.htm">Heise</a>, <a href="https://discuss.pixls.us/t/47443">pixls.us</a>, <a href="https://froknowsphoto.com/canon-5d-mark-iv-real-world-review/">FroKnowsPhoto</a>, <a href="https://www.dkamera.de/testbericht/canon-eos-5d-mark-iv/beispielaufnahmen.html">dkamera</a> and <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a>.</figcaption>
+</figure>
+<p>We chose to spend more memory on the Leica. A separate four-at-a-time trial peaked at 1,234&nbsp;MB. The standalone build let in a fifth and peaked at 1,735&nbsp;MB. In its paired runs against 0.17.0, the add step took 1,553&nbsp;ms instead of 1,670&nbsp;ms.</p>
+<h2 id="where-it-cost-more">Where it cost more</h2>
+<p>Under the 48&nbsp;GiB policy the 15 Canon files took 1,253&nbsp;ms to reach refusal in <code>3dee320f</code>, up from 1,221&nbsp;ms in 0.17.0. At 16&nbsp;GiB that time fell from 1,514 to 1,273&nbsp;ms, and at 8&nbsp;GiB it fell from 2,481 to 2,065&nbsp;ms.</p>
+<p>One case needed more memory. We repeated a <a href="https://rawdb.dnglab.org/sets/Apple/iPhone%2012%20Pro">ProRAW photo from an iPhone 12 Pro</a> 15 times for the same add test as the six cameras. Under the 8&nbsp;GiB policy the peak rose from 783&nbsp;MB in 0.17.0 to 991&nbsp;MB in the standalone build. We haven’t traced why.</p>
+<p>The timed three-photo merge ended when the panorama was saved. In separate tests on the earlier build <code>3824ade6</code>, reopening, editing and exporting the finished file used more memory than either aligning the photos or saving the panorama.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/right-alone-green-together/" rel="prev"><span>Previous</span> <strong>Each fix was right alone. Together they made the sky green</strong></a>
+      <a class="next" href="/blog/the-photo-not-in-the-pack/" rel="next"><span>Next</span> <strong>A comparison only sees the photos you put in it</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

@@ -45,17 +45,33 @@
       <!-- stories -->
       <style>.stories:has(#speed:target) li:not(.speed) { display: none } .stories:has(#colour:target) li:not(.colour) { display: none } .stories:has(#files:target) li:not(.files) { display: none } .stories:has(#interface:target) li:not(.interface) { display: none } .stories:has(#tests:target) li:not(.tests) { display: none } .stories:has(#made:target) li:not(.made) { display: none }</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><span id="all">All</span> <small>77</small></a>
-        <a href="#speed"><span id="speed">Speed</span> <small>17</small></a>
+        <a href="#all"><span id="all">All</span> <small>79</small></a>
+        <a href="#speed"><span id="speed">Speed</span> <small>18</small></a>
         <a href="#colour"><span id="colour">Colour</span> <small>17</small></a>
         <a href="#files"><span id="files">Files</span> <small>16</small></a>
         <a href="#interface"><span id="interface">Interface</span> <small>9</small></a>
-        <a href="#tests"><span id="tests">Testing</span> <small>14</small></a>
+        <a href="#tests"><span id="tests">Testing</span> <small>15</small></a>
         <a href="#made"><span id="made">How it’s made</span> <small>4</small></a>
       </nav>
       <ol>
+        <li class="tests">
+          <img src="/blog/the-photo-not-in-the-pack/cover.svg" fetchpriority="high" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2027-01-02T01:26:00Z">2 January 2027</time> <span>Testing</span></p>
+            <h2><a href="/blog/the-photo-not-in-the-pack/">A comparison only sees the photos you put in it</a></h2>
+            <p>A trial fix for red lettering never shipped. It changed how we choose which photos to test.</p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/full-before-the-photo-was-in-it/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2027-01-02T01:25:00Z">2 January 2027</time> <span>Speed</span></p>
+            <h2><a href="/blog/full-before-the-photo-was-in-it/">The memory was full before the photo was in it</a></h2>
+            <p>A 0.18.0 test build joined and saved three test photos at 441 MB peak, down from 805 MB in 0.17.0.</p>
+          </div>
+        </li>
         <li class="colour">
-          <img src="/blog/right-alone-green-together/cover.svg" fetchpriority="high" width="1200" height="800" alt="">
+          <img src="/blog/right-alone-green-together/cover.svg" decoding="async" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2027-01-01T07:30:00Z">1 January 2027</time> <span>Colour</span></p>
             <h2><a href="/blog/right-alone-green-together/">Each fix was right alone. Together they made the sky green</a></h2>
@@ -79,7 +95,7 @@
           </div>
         </li>
         <li class="colour">
-          <img src="/blog/the-colour-of-a-clipped-cloud/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <img src="/blog/the-colour-of-a-clipped-cloud/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2027-01-01T06:47:00Z">1 January 2027</time> <span>Colour</span></p>
             <h2><a href="/blog/the-colour-of-a-clipped-cloud/">A clipped channel, rebuilt from the two that held</a></h2>
@@ -87,7 +103,7 @@
           </div>
         </li>
         <li class="colour">
-          <img src="/blog/four-whites-in-sixteen-bits/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <img src="/blog/four-whites-in-sixteen-bits/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2027-01-01T06:42:00Z">1 January 2027</time> <span>Colour</span></p>
             <h2><a href="/blog/four-whites-in-sixteen-bits/">Four times white in sixteen bits</a></h2>

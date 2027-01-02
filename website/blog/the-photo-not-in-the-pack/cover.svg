@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>Six photos inside a frame, and a red one outside it</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+<path fill="none" stroke="#8f8f8f" stroke-width="10" d="M29 41h362v318H29z"/>
+<path fill="#555" d="M58 72h88v118H58zM166 72h88v118h-88zM274 72h88v118h-88zM58 210h88v118H58zM166 210h88v118h-88zM274 210h88v118h-88z"/>
+<path fill="#cfcfcf" d="M58 190v-34l32-34 22 24 12-10 22 24v30zM166 190v-34l32-34 22 24 12-10 22 24v30zM274 190v-34l32-34 22 24 12-10 22 24v30zM58 328v-34l32-34 22 24 12-10 22 24v30zM166 328v-34l32-34 22 24 12-10 22 24v30zM274 328v-34l32-34 22 24 12-10 22 24v30z"/>
+<path fill="#f01d10" d="M446 126h130v174H446z"/>
+<path fill="#cfcfcf" d="M446 300v-50l47-50 33 35 18-15 32 35v45z"/>
+</svg>

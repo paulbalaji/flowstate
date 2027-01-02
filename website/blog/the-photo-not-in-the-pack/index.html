@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A trial fix for red lettering never shipped. It changed how we choose which photos to test.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2027-01-02T01:26:00Z">
+  <meta property="article:modified_time" content="2027-01-02T01:28:00Z">
+  <meta property="article:section" content="How we test">
+  <meta property="article:tag" content="0.18.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/the-photo-not-in-the-pack/">
+  <meta property="og:title" content="A comparison only sees the photos you put in it · flowstate">
+  <meta property="og:description" content="A trial fix for red lettering never shipped. It changed how we choose which photos to test.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/the-photo-not-in-the-pack/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A comparison only sees the photos you put in it, Testing. A trial fix for red lettering never shipped. It changed how we choose which photos to test. Six photos inside a frame, and a red one outside it">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A trial fix for red lettering never shipped. It changed how we choose which photos to test.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>A comparison only sees the photos you put in it · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/the-photo-not-in-the-pack/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2027-01-02T01:26:00Z">2 January 2027</time>, <a href="/blog/0-18-0/">0.18.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#why-the-red-moved">Why the red moved</a></li>
+            <li><a href="#what-the-blue-sign-showed-us">What the blue sign showed us</a></li>
+            <li><a href="#how-much-can-20-photos-miss">How much can 20 photos miss?</a></li>
+            <li><a href="#the-worst-places-first">The worst places first</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>A comparison only sees the photos you put in it</h1>
+        <p class="line">A trial fix for red lettering never shipped. It changed how we choose which photos to test.</p>
+      </div>
+      <!-- story -->
+<p>With noise reduction on, red letters in high-ISO Bayer RAWs can bleed into white. We tried a fix. It drew colours that weren’t there and never shipped. The photos that caught it changed how we choose what to test.</p>
+<p>In an automated blind comparison we hid which version made each picture. The revised fix won 9 pairs, lost none and left 14 undecided. On a second run it won 10, lost none and left 13. The photos that ruled it out were outside that set.</p>
+<h2 id="why-the-red-moved">Why the red moved</h2>
+<p>To remove coloured specks, flowstate averages colour over blocks of 8 by 8 pixels and keeps each pixel’s brightness. At a red letter that mixes some of the red into the white behind it. The letter stays darker, so we can still find the edge in the brightness.</p>
+<p>We took nine pixels around the edge, plotted colour against brightness and fitted a straight line. We could then use a pixel’s brightness to read its colour off the line. On a red barrier in a <a href="https://www.dkamera.de/testbericht/sony-cyber-shot-dsc-rx10-iv/beispielaufnahmen.html">dkamera photo</a>, the blurred edge narrowed from 9.34 pixels to 2.92. We measured the width from 10% to 90% of the change in red minus green, with Noise and Colour Noise both at 25.</p>
+<figure class="toggle">
+<div><p>Real</p><img src="/blog/the-photo-not-in-the-pack/sale-real.png" width="696" height="384" alt="The word SALE in red capitals on off-white, slightly tilted"></div>
+<div><p>Averaged</p><img src="/blog/the-photo-not-in-the-pack/sale-averaged.png" width="696" height="384" alt="The same word with brownish letters and a pink glow around them"></div>
+<div><p>Corrected</p><img src="/blog/the-photo-not-in-the-pack/sale-corrected.png" width="696" height="384" alt="The letters are redder again and the pink glow is fainter"></div>
+<div><p>What moved</p><img src="/blog/the-photo-not-in-the-pack/sale-moved.png" width="696" height="384" alt="The outlines of the letters filled with light grey, no red anywhere"></div>
+<figcaption>A drawing, 174 by 96 pixels, enlarged. The drawing uses the second version of the trial fix. The averaging before it is a simplified copy of ours, so the bleeding isn’t exactly what you’d see in flowstate. In the last picture grey pixels came closer to the real drawing and red ones moved away. In 8-bit sRGB, 5,158 pixels came closer by more than six units of colour distance. Zero moved further away by that much.</figcaption>
+</figure>
+<p>For the first version we’d picked 20 pairs for their red edges. It won 10, lost none and left 10 undecided, then 13, none and 7. About an hour later we saw it draw a dotted line along a blue neon sign.</p>
+<h2 id="what-the-blue-sign-showed-us">What the blue sign showed us</h2>
+<p>Blue can make very little difference to the brightness we calculate from a camera’s readings. That’s <code>Y</code> below, and if it barely changes there’s little to predict the blue from. In a <a href="https://www.prophotos.ru/reviews/23028-sony-a7-iv-test">Prophotos sample</a> a pixel went from a strong blue, 0, 45, 179 in 8-bit sRGB, to 40, 40, 48.</p>
+<p>We restricted the fix to edges where red dominates. The next 23 pairs included six blue, two green and two violet ones. The revised fix got the scores above, and every blue pair was undecided. That was what we wanted.</p>
+<figure class="code" data-file="Zig/clean_mix.zig" data-lines="122-132" data-commit="4369f88fb6dc92af929dd2cf36dd7db16683cf3d">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4369f88fb6dc92af929dd2cf36dd7db16683cf3d/Zig/clean_mix.zig#L122-L132">Zig/clean_mix.zig</a> <span>Lines 122 to 132</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">const</span> mean = sum / splat(<span class="n">9</span>);
+</span><span class="l"><mark><b><i>//</i></b><i> A blue light can have very little camera Y. The fit then pulls</i></mark>
+</span><span class="l"><mark><b><i>//</i></b><i> individual pixels to grey. Fade in only on red edges, using the</i></mark>
+</span><span class="l"><b><i>//</i></b><i> whole neighbourhood so white lettering gets the same correction.</i>
+</span><span class="l"><span class="k">const</span> balanced = mean * <b><span class="f">@as</span>(<span class="t">RGB</span>, f.gain);</b>
+</span><span class="l"><span class="k">const</span> red = rise(<span class="n"><wbr>0</span>, <span class="n">0.1</span>, <span class="n">1</span> - <b><span class="f">@max</span>(balanced[<span class="n">1</span>], balanced[<span class="n">2</span>])</b> / <b><span class="f">@max</span>(<span class="n">1</span>, balanced[<span class="n">0</span>]));</b>
+</span><span class="l"><span class="k">if</span> (red == <span class="n">0</span>) <span class="k">return</span> colour;
+</span><span class="l"><span class="k">const</span> m = dot(mean, f.weights);
+</span><span class="l"><span class="k">const</span> cov = product - sum * splat(<wbr>m);
+</span><span class="l"><span class="k">const</span> slope = cov / <b class="w"><b>splat(<span class="f">@max</span>(<span class="n">1</span>,</b> <b>dot(cov, f.weights)));</b></b>
+</span><span class="l"><span class="k">const</span> same = mean + <b>splat(y - m)</b> * slope;</span></code></pre>
+<figcaption>The last four lines draw the line and read the colour off it. This is trial code. No version of flowstate has it.</figcaption>
+</figure>
+<p>About half an hour after those runs, we dropped the trial fix. Outside those 23 pairs it drew a grey-green line about 40 pixels long under a car’s red light. The black gap between orange and pink pencils turned red. Dark red dashes appeared in the paint below a white lid.</p>
+<figure class="table">
+<table>
+<thead><tr><th>Pixels that moved a lot</th><th>Closer</th><th>Further away</th></tr></thead>
+<tbody>
+<tr><th>Car light</th><td>64</td><td>165</td></tr>
+<tr><th>Pencils</th><td>2</td><td>48</td></tr>
+<tr><th>Pot of paint</th><td>0</td><td>260</td></tr>
+</tbody>
+</table>
+<figcaption>At Noise 100 and Colour Noise 25, compared with a slightly blurred copy at Noise 0. We counted large moves towards or away from that copy. The car is from <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a>, the pencils and paint from one <a href="https://foto-download.heise.de/df2302/html/kameras.htm">Heise chart</a>. We can’t show those photos here.</figcaption>
+</figure>
+<p>Two points can sit on a straight line. Add a third colour and its point can land off the line. All three photos had a third colour next to the red. We don’t know how much that explains in the photos, but we can make it happen in a drawing.</p>
+<figure class="toggle">
+<div><p>Real</p><img src="/blog/the-photo-not-in-the-pack/pencils-real.png" width="696" height="384" alt="Coloured pencils side by side on a dark ground, with narrow dark gaps between them"></div>
+<div><p>Averaged</p><img src="/blog/the-photo-not-in-the-pack/pencils-averaged.png" width="696" height="384" alt="The same pencils with colours running into their neighbours and into the gaps"></div>
+<div><p>Corrected</p><img src="/blog/the-photo-not-in-the-pack/pencils-corrected.png" width="696" height="384" alt="Nearly the same picture, with a few odd streaks along the red and the blue pencils"></div>
+<div><p>What moved</p><img src="/blog/the-photo-not-in-the-pack/pencils-moved.png" width="696" height="384" alt="Small light grey patches along the pencils, with red specks between them"></div>
+<figcaption>The same trial and the same measure on another drawing. 685 pixels came closer, 133 moved further away.</figcaption>
+</figure>
+<h2 id="how-much-can-20-photos-miss">How much can 20 photos miss?</h2>
+<p>Take 200 photos and pick 20 at random. How often do you miss every example of the fault?</p>
+<figure class="own" id="pack">
+<style>
+#pack svg { display: block; width: 100%; height: auto; margin-bottom: var(--step) }
+#pack .pack-all { fill: var(--line) }
+#pack .pack-bad { fill: var(--red) }
+#pack .pack-taken { fill: none; stroke: var(--bright); stroke-width: 2.5 }
+#pack p { font-variant-numeric: tabular-nums }
+#pack button { margin-bottom: var(--half) }
+</style>
+<svg viewBox="0 0 696 222" role="img" aria-label="200 photos as small squares. Red ones show the fault, outlined ones are in the pack" aria-describedby="pack-says"><path class="pack-all" d="M0 0h24v24h-24zM28 0h24v24h-24zM56 0h24v24h-24zM84 0h24v24h-24zM112 0h24v24h-24zM140 0h24v24h-24zM168 0h24v24h-24zM196 0h24v24h-24zM224 0h24v24h-24zM252 0h24v24h-24zM280 0h24v24h-24zM308 0h24v24h-24zM336 0h24v24h-24zM364 0h24v24h-24zM392 0h24v24h-24zM420 0h24v24h-24zM448 0h24v24h-24zM476 0h24v24h-24zM504 0h24v24h-24zM532 0h24v24h-24zM560 0h24v24h-24zM588 0h24v24h-24zM616 0h24v24h-24zM644 0h24v24h-24zM672 0h24v24h-24zM0 28h24v24h-24zM28 28h24v24h-24zM56 28h24v24h-24zM84 28h24v24h-24zM112 28h24v24h-24zM140 28h24v24h-24zM168 28h24v24h-24zM196 28h24v24h-24zM224 28h24v24h-24zM252 28h24v24h-24zM280 28h24v24h-24zM308 28h24v24h-24zM336 28h24v24h-24zM364 28h24v24h-24zM392 28h24v24h-24zM420 28h24v24h-24zM448 28h24v24h-24zM476 28h24v24h-24zM504 28h24v24h-24zM532 28h24v24h-24zM560 28h24v24h-24zM588 28h24v24h-24zM616 28h24v24h-24zM644 28h24v24h-24zM672 28h24v24h-24zM0 56h24v24h-24zM28 56h24v24h-24zM56 56h24v24h-24zM84 56h24v24h-24zM112 56h24v24h-24zM140 56h24v24h-24zM168 56h24v24h-24zM196 56h24v24h-24zM224 56h24v24h-24zM252 56h24v24h-24zM280 56h24v24h-24zM308 56h24v24h-24zM336 56h24v24h-24zM364 56h24v24h-24zM392 56h24v24h-24zM420 56h24v24h-24zM448 56h24v24h-24zM476 56h24v24h-24zM504 56h24v24h-24zM532 56h24v24h-24zM560 56h24v24h-24zM588 56h24v24h-24zM616 56h24v24h-24zM644 56h24v24h-24zM672 56h24v24h-24zM0 84h24v24h-24zM28 84h24v24h-24zM56 84h24v24h-24zM84 84h24v24h-24zM112 84h24v24h-24zM140 84h24v24h-24zM168 84h24v24h-24zM196 84h24v24h-24zM224 84h24v24h-24zM252 84h24v24h-24zM280 84h24v24h-24zM308 84h24v24h-24zM336 84h24v24h-24zM364 84h24v24h-24zM392 84h24v24h-24zM420 84h24v24h-24zM448 84h24v24h-24zM476 84h24v24h-24zM504 84h24v24h-24zM532 84h24v24h-24zM560 84h24v24h-24zM588 84h24v24h-24zM616 84h24v24h-24zM644 84h24v24h-24zM672 84h24v24h-24zM0 112h24v24h-24zM28 112h24v24h-24zM56 112h24v24h-24zM84 112h24v24h-24zM112 112h24v24h-24zM140 112h24v24h-24zM168 112h24v24h-24zM196 112h24v24h-24zM224 112h24v24h-24zM252 112h24v24h-24zM280 112h24v24h-24zM308 112h24v24h-24zM336 112h24v24h-24zM364 112h24v24h-24zM392 112h24v24h-24zM420 112h24v24h-24zM448 112h24v24h-24zM476 112h24v24h-24zM504 112h24v24h-24zM532 112h24v24h-24zM560 112h24v24h-24zM588 112h24v24h-24zM616 112h24v24h-24zM644 112h24v24h-24zM672 112h24v24h-24zM0 140h24v24h-24zM28 140h24v24h-24zM56 140h24v24h-24zM84 140h24v24h-24zM112 140h24v24h-24zM140 140h24v24h-24zM168 140h24v24h-24zM196 140h24v24h-24zM224 140h24v24h-24zM252 140h24v24h-24zM280 140h24v24h-24zM308 140h24v24h-24zM336 140h24v24h-24zM364 140h24v24h-24zM392 140h24v24h-24zM420 140h24v24h-24zM448 140h24v24h-24zM476 140h24v24h-24zM504 140h24v24h-24zM532 140h24v24h-24zM560 140h24v24h-24zM588 140h24v24h-24zM616 140h24v24h-24zM644 140h24v24h-24zM672 140h24v24h-24zM0 168h24v24h-24zM28 168h24v24h-24zM56 168h24v24h-24zM84 168h24v24h-24zM112 168h24v24h-24zM140 168h24v24h-24zM168 168h24v24h-24zM196 168h24v24h-24zM224 168h24v24h-24zM252 168h24v24h-24zM280 168h24v24h-24zM308 168h24v24h-24zM336 168h24v24h-24zM364 168h24v24h-24zM392 168h24v24h-24zM420 168h24v24h-24zM448 168h24v24h-24zM476 168h24v24h-24zM504 168h24v24h-24zM532 168h24v24h-24zM560 168h24v24h-24zM588 168h24v24h-24zM616 168h24v24h-24zM644 168h24v24h-24zM672 168h24v24h-24zM0 196h24v24h-24zM28 196h24v24h-24zM56 196h24v24h-24zM84 196h24v24h-24zM112 196h24v24h-24zM140 196h24v24h-24zM168 196h24v24h-24zM196 196h24v24h-24zM224 196h24v24h-24zM252 196h24v24h-24zM280 196h24v24h-24zM308 196h24v24h-24zM336 196h24v24h-24zM364 196h24v24h-24zM392 196h24v24h-24zM420 196h24v24h-24zM448 196h24v24h-24zM476 196h24v24h-24zM504 196h24v24h-24zM532 196h24v24h-24zM560 196h24v24h-24zM588 196h24v24h-24zM616 196h24v24h-24zM644 196h24v24h-24zM672 196h24v24h-24z"/><path class="pack-bad" d="M3 3h18v18h-18zM143 115h18v18h-18zM507 115h18v18h-18zM59 115h18v18h-18zM619 115h18v18h-18zM395 199h18v18h-18z"/><path class="pack-taken" d="M449.5 113.5h21v21h-21zM1.5 57.5h21v21h-21zM29.5 57.5h21v21h-21zM421.5 1.5h21v21h-21zM113.5 141.5h21v21h-21zM533.5 113.5h21v21h-21zM141.5 1.5h21v21h-21zM281.5 197.5h21v21h-21zM281.5 1.5h21v21h-21zM505.5 197.5h21v21h-21zM533.5 141.5h21v21h-21zM141.5 169.5h21v21h-21zM477.5 197.5h21v21h-21zM57.5 197.5h21v21h-21zM141.5 29.5h21v21h-21zM617.5 29.5h21v21h-21zM85.5 197.5h21v21h-21zM449.5 29.5h21v21h-21zM169.5 85.5h21v21h-21zM337.5 1.5h21v21h-21z"/></svg>
+<label for="pack-share">Photos that show the fault</label>
+<input id="pack-share" type="range" min="1" max="20" value="3">
+<button type="button">Take another 20</button>
+<p id="pack-says" role="status" data-longest="10% show the fault. None of them is in your 20. A pack like this has none of them 11% of the time.">3% show the fault. None of them is in your 20. A pack like this has none of them 53% of the time.</p>
+<figcaption>Red photos show the fault, outlined ones are in your pack. We take each photo at most once per pack. <span class="play">Take a few packs and count how often you’d have said it’s fine.</span></figcaption>
+<script>
+{
+  const box = document.getElementById('pack'), share = box.querySelector('input'), says = box.querySelector('[role=status]')
+  const draw = (name, list, inset) => box.querySelector('.pack-' + name).setAttribute('d', squares(list, inset))
+  const squares = (list, inset) => list.map(i => { const x = i % 25 * 28 + inset, y = Math.floor(i / 25) * 28 + inset, side = 24 - 2 * inset; return `M${x} ${y}h${side}v${side}h-${side}z` }).join('')
+  function sentence(bad, taken) {
+    const hit = taken.filter(i => bad.includes(i)).length
+    let miss = 1
+    for (let i = 0; i < 20; i++) miss *= (200 - bad.length - i) / (200 - i)
+    const found = hit ? hit === 1 ? 'One of them is in your 20.' : `${hit} of them are in your 20.` : 'None of them is in your 20.'
+    return `${bad.length / 2}% show the fault. ${found} A pack like this has none of them ${Math.round(miss * 100)}% of the time.`
+  }
+  const order = () => Array.from({ length: 200 }, (_, i) => [Math.random(), i]).sort((a, b) => a[0] - b[0]).map(pair => pair[1])
+  let bad = [0, 105, 118, 102, 122, 189, 137, 143, 132, 17, 49, 42, 198, 104, 84, 87, 138, 82, 116, 22, 140, 173, 94, 91, 34, 86, 55, 181, 179, 124, 47, 164, 171, 192, 130, 3, 89, 129, 107, 63], taken = [116, 50, 51, 15, 129, 119, 5, 185, 10, 193, 144, 155, 192, 177, 30, 47, 178, 41, 81, 12]
+  function show() {
+    const count = share.value * 2
+    draw('bad', bad.slice(0, count), 3)
+    draw('taken', taken, 1.5)
+    says.textContent = sentence(bad.slice(0, count), taken)
+  }
+  share.addEventListener('input', show)
+  box.querySelector('button').addEventListener('click', () => { taken = order().slice(0, 20); show() })
+}
+</script>
+</figure>
+<p>With 28 faulty photos out of 200, about one in seven, a random sample of 20 misses them all about once in 24 tries. We hadn’t even picked ours at random. We’d gone looking for red edges.</p>
+<p>A comparison does help with what’s in it. An even earlier version lost 4 of 26 pairs on one run. All four had a colour in them that wasn’t there before, such as a teal line beside red on black, and we fixed that. But how would a better score on those photos tell us what we’d done to a blue light?</p>
+<h2 id="the-worst-places-first">The worst places first</h2>
+<p>Now a search helps pick the pairs. We run the old and new versions over at least 20 photos nobody chose by eye. We take a slightly blurred copy of the photo without noise reduction and check where the changed pixels moved furthest from it. We look at those places first. They supply a third of the pairs, including places where the new version looks worse.</p>
+<p>One change that did ship went through a search of this kind. Since 0.17.0, smooth areas in noisy Bayer RAWs have fewer dark specks, even with Noise Reduction at zero. At 25% strength the change won 13 to 2 with 11 undecided, then 11 to 1 with 14 undecided. It also took detail out of fine fabric, so we turned it down to 15%. Then we ran old and new over 29 photos at ISO 1600 or higher, 4,058,074 blocks of 16 by 16 pixels, and sorted them by what got rougher, what looked more like a chequerboard and what lost fine diagonal lines.</p>
+<p>The eight places that got roughest went into the next 26 pairs. At 15% it won 9 to 0 with 17 undecided, then 7 to 2 with 17 undecided. The two runs split on fine weave. Fine fabric can look slightly softer since 0.17.0, and the changelog says so.</p>
+<p>We tuned the search until it put all eight known faults from the red fix on its first page. Then we tried it on 48 photos from 14 cameras, taken in turn from a list. It found orange outlines round white letters on a red sign in a <a href="https://www.photographyblog.com/reviews/sony_a7_review">Photography Blog sample</a>. In one crop of that sign, 112 pixels square, the trial moved 6,695 pixels further from the blurred reference and brought 76 closer, counting changes of at least one ΔE76 and distance shifts over 0.35 ΔE76.</p>
+<p>Keeping the edges sharp kept some of the outlines. Clearing them left the edges almost as blurred as before. We stopped before another comparison. Red letters still bleed in 0.18.0.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/full-before-the-photo-was-in-it/" rel="prev"><span>Previous</span> <strong>The memory was full before the photo was in it</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
