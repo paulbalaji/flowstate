@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-02
+
+[See what changed in 0.18.0](https://flowstate.rocks/blog/0-18-0/)
+
 ### Added
 
 - Lay two photos over each other like two exposures on one frame of film, or like two negatives in one enlarger, with **Photo → Merge to Double Exposure…**. Choose how much each one counts, move and size the second photo, and edit the result like any other RAW. **Edit Double Exposure…** or **Edit Sandwich…** opens the two again, and **Update** writes a new file and moves your edits there.
@@ -26,7 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Raising **Shadows** reveals more of the foreground in dark RAW photos and keeps more contrast in backlit subjects.
 - Projects move to rendering version 12 after a dated backup is saved beside the project. **After update** lists photos and virtual copies where **Shadows** can rise above zero, including inside masks. flowstate 0.17.0 and earlier can’t open the updated project.
 - At Fit, the photo starts updating as soon as you move a Develop slider.
-- At Fit, adjusting painted masks reuses brush coverage while you drag.
+- At Fit, painted masks follow the slider as you drag, including on 60-megapixel photos.
+- Large JPEGs open faster in Develop and use less memory to show the photo and histogram.
 
 ### Fixed
 
@@ -854,7 +859,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.17.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/paulbalaji/flowstate/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/paulbalaji/flowstate/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/paulbalaji/flowstate/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...v0.15.0

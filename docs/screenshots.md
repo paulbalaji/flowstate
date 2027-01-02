@@ -35,9 +35,9 @@ The About window uses the same public domain Howe Ridge photograph, credited to 
 
 ## 0.18.0 examples
 
-- **Films:** Clements Mountain exported in colour and black and white. Use each film’s starting settings. For the preset pair use Exposure +0.30, Highlights −35 and Contrast +15 with Soft and Cinema. Compare Silver with Monochrome at the same settings. All exports are sRGB.
-- **Double Exposure:** Many Glacier gives the frame and Clements Mountain 36% of the light. **Sandwich:** Apgar gives the frame and Flowers and Milky Way 32%. Keep the second photo centred and filling the frame, merge to DNG, then export without edits. The two originals are shown with each result. Credits are in the table above.
-- **Shadows:** [Bar interior by Paolo Neo](https://pixnio.com/interiors-and-exteriors-design/bar-pub-club-interior), public domain. Compare Shadows 0 with +70, holding the other settings.
+- **Films:** Use the [three credited RAWs in the release post](https://flowstate.rocks/blog/0-18-0/#film) and export sRGB at each film’s starting settings. On the dusk RAW, put Blue hour on Soft and Vivid. Set the composite curve to (0, 0.065), (0.29, 0.27), (0.68, 0.75), (1, 0.96). Grade shadows at hue 210 and saturation 25, and highlights at hue 42 and saturation 37. Compare Silver and Monochrome on the portrait.
+- **Double Exposure:** Use the [couple and swans in the release post](https://flowstate.rocks/blog/0-18-0/#double). The couple contributes 71%. Set the second photo’s horizontal offset to −0.21, vertical offset to +0.10 and scale to 1.55. **Sandwich:** Apgar gives the frame and Flowers and Milky Way 32%. Keep the second photo centred and filling the frame. Merge to DNG, then export without edits.
+- **Shadows:** [Lizard by micharambou](https://discuss.pixls.us/t/49668), CC BY-SA. Export the whole RAW at Shadows +100.
 - **Close-up:** Use the real Develop window at Fit for Golden Valley. Press N to open the 100% close-up on the cliff. Use the full capture at 2640 × 1660. The ordinary Develop capture shows the film tiles and leaves the Navigator open.
 
 ## Refresh the two workspace screenshots

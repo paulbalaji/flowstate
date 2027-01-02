@@ -337,6 +337,10 @@ tbody [scope=rowgroup] { padding-top: var(--step); color: var(--bright); font-we
 tbody tr:not(:first-child) > * { border-top: 1px solid var(--line) }
 td:last-child { color: var(--bright) }
 .prose .fine { margin-top: var(--step); font-size: .875rem }
+@media (min-width: 40.01rem) {
+  #measurements:has(#painted-masks) table { table-layout: fixed }
+  #measurements:has(#painted-masks) thead th { width: 6.5rem }
+}
 /* What got faster, in words, bars and a table. Scripts/release_times.py draws them. The version before is grey, the new one red. */
 .topic + .boasts { padding-top: clamp(2rem, 4vw, 3.5rem) }
 .boasts ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--block) var(--gutter) }

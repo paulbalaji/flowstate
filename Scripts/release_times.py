@@ -42,10 +42,10 @@ def at_or_before_app_version(version):
     return tuple(map(int, version.split("."))) <= tuple(map(int, released.split(".")))
 
 
-def show(ms, unit, sampled=False):
+def show(ms, unit, sampled=False, decimal_seconds=False):
     """Milliseconds as ms or s, or megabytes as they are. Enough decimals to follow the change beside it."""
     value = Decimal(str(ms)) / (1000 if unit == "s" else 1)
-    places = "0.01" if unit == "s" and value < 10 else "0.1" if unit == "s" or unit == "ms" and value < 100 else "1"
+    places = "0.01" if unit == "s" and (decimal_seconds or value < 10) else "0.1" if unit == "s" or unit == "ms" and value < 100 else "1"
     if sampled and unit == "ms" and value < 10:
         places = "0.01"
     return f"{value.quantize(Decimal(places), ROUND_HALF_UP):,}\N{NO-BREAK SPACE}{unit}"
@@ -99,21 +99,24 @@ def axis(longest, step, unit):
     return f'            <svg class="axis" aria-hidden="true">{"".join(lines)}</svg>'
 
 
-def bar(version, name, ms, longest, unit, inside=""):
+def bar(version, name, ms, longest, unit, inside="", decimal_seconds=False):
     """The length is the time. release_times.problems measures it again."""
-    return f'            <div><span>{version}</span><svg class="{name}" width="{100 * ms / longest:.3f}%"><rect width="100%" height="100%"/>{inside}</svg><span>{show(ms, unit)}</span></div>'
+    return f'            <div><span>{version}</span><svg class="{name}" width="{100 * ms / longest:.3f}%"><rect width="100%" height="100%"/>{inside}</svg><span>{show(ms, unit, decimal_seconds=decimal_seconds)}</span></div>'
 
 
 def bars(data, chart, rows, amount=False):
     unit = chart["unit"]
+    decimal_seconds = data.get("decimalSeconds", False)
     versions = chart.get("versions", data["versions"])
     longest = whole(max(max(row["ms"]) for row in rows), chart["step"])
     drawn, said = [], []
     for row in rows:
         why = f'<span>{escape(row["why"])}</span>' if "why" in row else ""
         drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"], unit, amount)}</strong>{why}</p>')
-        drawn += [bar(version, name, ms, longest, unit) for version, ms, name in zip(versions, row["ms"], ("old", "new"))]
-        said.append(f'{row["name"]}, {show(row["ms"][0], unit)} before and {show(row["ms"][1], unit)} now.' + (f' {row["why"]}.' if why else ""))
+        drawn += [bar(version, name, ms, longest, unit, decimal_seconds=decimal_seconds)
+                  for version, ms, name in zip(versions, row["ms"], ("old", "new"))]
+        before, after = (show(ms, unit, decimal_seconds=decimal_seconds) for ms in row["ms"])
+        said.append(f'{row["name"]}, {before} before and {after} now.' + (f' {row["why"]}.' if why else ""))
     return figure("bars", " ".join(said), drawn + [axis(longest, chart["step"], unit)], " ".join(["Shorter is better.", chart["how"], *dict.fromkeys(row["includes"] for row in rows if row.get("includes"))]))
 
 
@@ -182,19 +185,24 @@ def note(row):
     return f"<span>{escape(row['includes'])}</span>" if row.get("includes") else ""
 
 
-def table_unit(row, measure):
-    return "MB" if measure == "peakMB" else unit(row[measure])
+def table_unit(row, measure, decimal_seconds=False):
+    if measure == "peakMB":
+        return "MB"
+    return "s" if decimal_seconds and min(row[measure]) >= 1000 else unit(row[measure])
 
 
-def table_times(row, measure="ms"):
-    return [show(value, table_unit(row, measure), "samples" in row) for value in row[measure]]
+def table_times(row, measure="ms", decimal_seconds=False):
+    units = table_unit(row, measure, decimal_seconds)
+    return [show(value, units, "samples" in row, decimal_seconds) for value in row[measure]]
 
 
 def table(data, groups, _, measure="ms"):
+    decimal_seconds = data.get("decimalSeconds", False)
+
     def line(row, metric):
         label = escape(row["name"]) + (note(row) if metric == "ms" else "")
-        unit = table_unit(row, metric)
-        values = table_times(row, metric)
+        unit = table_unit(row, metric, decimal_seconds)
+        values = table_times(row, metric, decimal_seconds)
         if "samples" in row:
             values = [f'{value}<small>{show(min(runs), unit, True)}<br>{show(max(runs), unit, True)}</small>'
                       for value, runs in zip(values, row["samples"])]
@@ -245,7 +253,12 @@ def parts(data):
             found[measure] = table(data, data["table"], rows, measure)
     for name, row in rows.items():
         if "sentence" in row:
-            sentence = row["sentence"].format(*table_times(row), seconds=[ms / 1000 for ms in row["ms"]])
+            values = table_times(row, decimal_seconds=data.get("decimalSeconds", False)) if "ms" in row else ()
+            sentence = row["sentence"].format(
+                *values,
+                seconds=[ms / 1000 for ms in row.get("ms", ())],
+                **row,
+            )
             found[name] = "        <p>" + escape(sentence) + "</p>\n"
     if not found.get("table"):
         found.pop("table", None)  # The charts already show every row.

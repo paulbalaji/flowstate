@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Twelve films. Two photos on one frame. More detail in shadows.">
   <meta property="og:type" content="article">
-  <meta property="article:published_time" content="2027-01-05T12:00:00Z">
+  <meta property="article:published_time" content="2027-01-02T12:00:00Z">
   <meta property="og:url" content="https://flowstate.rocks/blog/0-18-0/">
   <meta property="og:title" content="0.18.0 Release Notes · flowstate">
   <meta property="og:description" content="Twelve films. Two photos on one frame. More detail in shadows.">
@@ -40,7 +40,7 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when">5 January 2027</p>
+        <p class="when">2 January 2027</p>
         <h1 id="title">0.18.0 Release Notes</h1>
         <p class="line">Twelve films. Two photos on one frame. More detail in shadows.</p>
       </div>
@@ -74,13 +74,13 @@
         #film-switch .film-switch-fallback { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--half) }
         #film-switch .film-switch-frame { display: block }
         #film-switch .film-switch-frame img { width: 100%; aspect-ratio: 3 / 2; object-fit: contain }
-        #film-switch .film-switch-profiles { margin-top: var(--half) }
-        #film-switch .film-switch-profiles button { flex: 1 0 8.5rem }
+        #film-switch .film-switch-profiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: var(--half) }
+        #film-switch .film-switch-profiles button { min-width: 0; min-height: 2.75rem; padding: .25rem; font-size: clamp(.8125rem, 2.65vw, 1rem) }
         #film-switch .film-switch-status { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0 }
       </style>
       <div class="film-switch-fallback">
-        <div><a href="/photos/film/film-portrait-colour.jpg"><img src="/photos/film/film-portrait-colour.jpg" width="1120" height="630" fetchpriority="high" alt="Portrait in Colour"></a><p>Colour</p></div>
-        <div><a href="/photos/film/film-portrait-mono.jpg"><img src="/photos/film/film-portrait-mono.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Monochrome"></a><p>Monochrome</p></div>
+        <div><a href="/photos/film/film-portrait-colour.jpg"><img src="/photos/film/film-portrait-colour.jpg" width="1120" height="630" fetchpriority="high" data-card="50% 42%" alt="Portrait in Colour"></a><p>Colour</p></div>
+        <div><a href="/photos/film/film-portrait-mono.jpg"><img src="/photos/film/film-portrait-mono.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Monochrome"></a><p>Mono</p></div>
         <div><a href="/photos/film/film-portrait-n1.jpg"><img src="/photos/film/film-portrait-n1.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Soft"></a><p>Soft</p></div>
         <div><a href="/photos/film/film-portrait-n6.jpg"><img src="/photos/film/film-portrait-n6.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Everyday"></a><p>Everyday</p></div>
         <div><a href="/photos/film/film-portrait-n8.jpg"><img src="/photos/film/film-portrait-n8.jpg" width="1120" height="630" loading="lazy" alt="Portrait in Deep"></a><p>Deep</p></div>
@@ -160,7 +160,7 @@
         <div><a href="/blog/0-18-0/preset-n1.jpg"><img src="/blog/0-18-0/preset-n1.jpg" width="1120" height="747" loading="lazy" alt="The house in Soft with hazy blue shadows and golden light"></a><p>Soft with preset</p></div>
         <div><a href="/blog/0-18-0/preset-s2.jpg"><img src="/blog/0-18-0/preset-s2.jpg" width="1120" height="747" loading="lazy" alt="The house in Vivid with deeper blues and orange light"></a><p>Vivid with preset</p></div>
       </div>
-      <figcaption>The same preset on Soft and Vivid. It fades the blacks, grades the shadows blue and warms the highlights. <a href="/blog/0-18-0/blue-hour.fspreset" download>Download Blue hour</a> and copy it to <code>~/Library/Application Support/flowstate/Presets</code>. Choose <strong>Settings → Read Presets Again</strong>. <cite>Photo by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">@ddddavid-he</a>, developed from a RAW shared under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>.</cite></figcaption>
+      <figcaption>Blue hour on Soft and Vivid lifts the curve’s black point to 6.5%, grades shadows at 210° / 25 and highlights at 42° / 37. <cite>Photo by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">@ddddavid-he</a>, developed from a RAW shared under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>.</cite></figcaption>
     </figure>
     <figure class="release-photo">
       <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem">
@@ -198,15 +198,12 @@
     <section class="prose" id="shadows" aria-labelledby="shadows-title">
       <h2 id="shadows-title">Open up a dark foreground</h2>
       <div>
-        <p>Raise <strong>Shadows</strong> on a backlit photo or in a mask. A shaded foreground opens up, and a backlit subject keeps more contrast. Try it on a photo with a wide stretch of deep shadow.</p>
+        <p>Raise <strong>Shadows</strong> on a backlit photo or in a mask. Positive values now reach further into a dark foreground and hold more of the subject’s contrast.</p>
       </div>
     </section>
     <figure class="release-photo">
-      <div class="raw-pair" style="padding: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem">
-        <div><a href="/blog/0-18-0/shadows-before.jpg"><img src="/blog/0-18-0/shadows-before-detail.jpg" width="650" height="574" loading="lazy" alt="Shaded trousers and paving with Shadows +100 in 0.17.0"></a><p>0.17.0</p></div>
-        <div><a href="/blog/0-18-0/shadows-after.jpg"><img src="/blog/0-18-0/shadows-after-detail.jpg" width="650" height="574" loading="lazy" alt="The same crop with more detail in the shaded trousers and paving in 0.18.0"></a><p>0.18.0</p></div>
-      </div>
-      <figcaption>The same RAW at Shadows +100 in both versions. Look at the folds in the trousers and the paving at the lower right. Click either crop for the whole photo. <cite>Photo by <a href="https://discuss.pixls.us/t/54881">pu.photograph on Play Raw</a>, developed and cropped under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</cite></figcaption>
+      <a href="/blog/0-18-0/shadows-after.jpg"><img src="/blog/0-18-0/shadows-after.jpg" width="1100" height="733" loading="lazy" alt="A lizard on a sunlit rock with pebbles in the shadow below"></a>
+      <figcaption>Shadows at +100. Look at the pebbles in the shade below the rock. <cite>Photo by <a href="https://discuss.pixls.us/t/49668">micharambou on Play Raw</a>, developed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</cite></figcaption>
     </figure>
 
     <section class="prose" id="close-up" aria-labelledby="close-title">
@@ -221,7 +218,6 @@
       <figcaption>The whole frame stays in view while the close-up shows one patch of rock. <cite><a href="https://www.flickr.com/photos/glaciernps/51420895269/">Golden Valley</a>, National Park Service. Public domain.</cite></figcaption>
     </figure>
 
-    <!-- OPTIONAL_FIRST_WINDOW -->
     <section class="prose" id="first-window" aria-labelledby="first-window-title">
       <h2 id="first-window-title">Choose how the window looks</h2>
       <div><p>The first window lets you choose an appearance before opening a project.</p></div>
@@ -230,7 +226,6 @@
       <a href="/blog/0-18-0/first-window.jpg"><img src="/blog/0-18-0/first-window.jpg" width="1320" height="830" loading="lazy" alt="The first Projects window with Dark, Islands, Shell and Glow beneath the sample photo"></a>
       <figcaption>Dark, Islands, Shell and Glow. You can change your choice later in <strong>View → Appearance</strong>. <cite><a href="https://www.flickr.com/photos/glaciernps/25711252203/">Howe Ridge</a> by Jacob W. Frank, National Park Service. Public domain.</cite></figcaption>
     </figure>
-    <!-- END_OPTIONAL_FIRST_WINDOW -->
 
     <section class="prose" id="raw" aria-labelledby="raw-title">
       <h2 id="raw-title">Three more RAW formats</h2>
@@ -239,12 +234,10 @@
       </div>
     </section>
 
-    <!-- OPTIONAL_REOPEN_FIT -->
     <section class="prose" id="fixes" aria-labelledby="fixes-title">
       <h2 id="fixes-title">Fixes</h2>
       <div><p>The whole photo at Fit looks the same after you quit and open the project again.</p></div>
     </section>
-    <!-- END_OPTIONAL_REOPEN_FIT -->
 
     <section class="prose" id="light" aria-labelledby="light-title">
       <h2 id="light-title">The film takes the light</h2>
@@ -302,22 +295,37 @@
     <section class="measured timings" id="measurements" aria-labelledby="measurements-title">
       <div>
         <h2 id="measurements-title">Time, processor work and memory</h2>
-        <p>We compared 0.17.0 with the 3dee320f build of 0.18.0 on a 48&nbsp;GiB Mac running macOS 27.3.1. The smaller memory limits were set in flowstate. Peak memory is the highest physical footprint in each run.</p>
+        <p>We compared 0.17.0 with the 3dee320f build for the export and panorama tests on a 48&nbsp;GiB Mac running macOS 27.3.1. The smaller memory limits were set in flowstate. Peak memory is the highest physical footprint in each run.</p>
       </div>
       <div>
+        <h3 id="painted-masks">Painted masks and large JPEGs</h3>
+        <p>At Fit, painted masks keep up as you drag a slider, even on 60-megapixel photos. While you hold it, fine detail, strong Glow and strong Sharpening may look slightly different. The full-quality picture settles when you let go.</p>
+        <!-- times: jpegOpen -->
+        <p>When we asked for the photo and histogram together, the first 60-megapixel JPEG took 281 ms, down from 510 ms.</p>
+        <!-- /times -->
+        <!-- times: jpegBudget -->
+        <p>A 33-megapixel JPEG took 164 ms, down from 280 ms. Both used about 15% less peak memory and 16% less processor time in this test.</p>
+        <!-- /times -->
+        <!-- times: heldColourNoise -->
+        <p>Across 150 controls, the change in median time per step stayed within 0.13&nbsp;ms. On a 60-megapixel RAW, Colour Noise took 15.6 ms per step, up from 15.3 ms.</p>
+        <!-- /times -->
+        <!-- times: heldNoise50 -->
+        <p>With Noise at 50, Colour Noise took 0.59&nbsp;ms longer per step (1.5%) in a separate test. The photo now looks the same when you reopen it.</p>
+        <!-- /times -->
+        <h3>Export and panorama</h3>
         <p>Each export batch wrote 20 full-size JPEGs with Colour Noise 25 and Sharpening 40. Timing starts after planning.</p>
         <!-- times: exportSummary -->
         <p>At Noise 50, the batches took 11 to 13% less time, using the median change across four alternating pairs for each setting.</p>
         <!-- /times -->
         <!-- times: noiseWall -->
         <figure class="times bars">
-          <div role="img" aria-label="Mixed RAW, 16 GiB, Noise 50, 4.46 s before and 3.97 s now. Leica Q3, 8 GiB, Noise 50, 11.7 s before and 10.3 s now. Leica Q3, 16 GiB, Noise 50, 7.95 s before and 7.02 s now.">
+          <div role="img" aria-label="Mixed RAW, 16 GiB, Noise 50, 4.46 s before and 3.97 s now. Leica Q3, 8 GiB, Noise 50, 11.75 s before and 10.29 s now. Leica Q3, 16 GiB, Noise 50, 7.95 s before and 7.02 s now.">
             <p>Mixed RAW, 16&nbsp;GiB, Noise 50 <strong>1.1x faster</strong></p>
             <div><span>0.17.0</span><svg class="old" width="37.201%"><rect width="100%" height="100%"/></svg><span>4.46 s</span></div>
             <div><span>0.18.0</span><svg class="new" width="33.049%"><rect width="100%" height="100%"/></svg><span>3.97 s</span></div>
             <p>Leica Q3, 8&nbsp;GiB, Noise 50 <strong>1.1x faster</strong></p>
-            <div><span>0.17.0</span><svg class="old" width="97.903%"><rect width="100%" height="100%"/></svg><span>11.7 s</span></div>
-            <div><span>0.18.0</span><svg class="new" width="85.713%"><rect width="100%" height="100%"/></svg><span>10.3 s</span></div>
+            <div><span>0.17.0</span><svg class="old" width="97.903%"><rect width="100%" height="100%"/></svg><span>11.75 s</span></div>
+            <div><span>0.18.0</span><svg class="new" width="85.713%"><rect width="100%" height="100%"/></svg><span>10.29 s</span></div>
             <p>Leica Q3, 16&nbsp;GiB, Noise 50 <strong>1.1x faster</strong></p>
             <div><span>0.17.0</span><svg class="old" width="66.216%"><rect width="100%" height="100%"/></svg><span>7.95 s</span></div>
             <div><span>0.18.0</span><svg class="new" width="58.536%"><rect width="100%" height="100%"/></svg><span>7.02 s</span></div>
@@ -327,20 +335,20 @@
         </figure>
         <!-- /times -->
         <!-- times: mixedProcessor -->
-        <p>With Noise at 0 and a 16&nbsp;GiB limit, the mixed batch used 8% more processor time. It used 13.2 s across all cores, up from 12.2 s.</p>
+        <p>With Noise at 0 and a 16&nbsp;GiB limit, the mixed batch used 8% more processor time. It used 13.22 s across all cores, up from 12.19 s.</p>
         <!-- /times -->
         <!-- times: cpu -->
         <figure class="times bars">
-          <div role="img" aria-label="Mixed RAW, 16 GiB, 20.3 s before and 19.0 s now. Leica Q3, 8 GiB, 26.4 s before and 21.7 s now. Leica Q3, 16 GiB, 25.7 s before and 21.5 s now.">
+          <div role="img" aria-label="Mixed RAW, 16 GiB, 20.25 s before and 19.04 s now. Leica Q3, 8 GiB, 26.37 s before and 21.69 s now. Leica Q3, 16 GiB, 25.65 s before and 21.55 s now.">
             <p>Mixed RAW, 16&nbsp;GiB <strong>6% less</strong></p>
-            <div><span>0.17.0</span><svg class="old" width="67.504%"><rect width="100%" height="100%"/></svg><span>20.3 s</span></div>
-            <div><span>0.18.0</span><svg class="new" width="63.474%"><rect width="100%" height="100%"/></svg><span>19.0 s</span></div>
+            <div><span>0.17.0</span><svg class="old" width="67.504%"><rect width="100%" height="100%"/></svg><span>20.25 s</span></div>
+            <div><span>0.18.0</span><svg class="new" width="63.474%"><rect width="100%" height="100%"/></svg><span>19.04 s</span></div>
             <p>Leica Q3, 8&nbsp;GiB <strong>17% less</strong></p>
-            <div><span>0.17.0</span><svg class="old" width="87.909%"><rect width="100%" height="100%"/></svg><span>26.4 s</span></div>
-            <div><span>0.18.0</span><svg class="new" width="72.311%"><rect width="100%" height="100%"/></svg><span>21.7 s</span></div>
+            <div><span>0.17.0</span><svg class="old" width="87.909%"><rect width="100%" height="100%"/></svg><span>26.37 s</span></div>
+            <div><span>0.18.0</span><svg class="new" width="72.311%"><rect width="100%" height="100%"/></svg><span>21.69 s</span></div>
             <p>Leica Q3, 16&nbsp;GiB <strong>16% less</strong></p>
-            <div><span>0.17.0</span><svg class="old" width="85.502%"><rect width="100%" height="100%"/></svg><span>25.7 s</span></div>
-            <div><span>0.18.0</span><svg class="new" width="71.822%"><rect width="100%" height="100%"/></svg><span>21.5 s</span></div>
+            <div><span>0.17.0</span><svg class="old" width="85.502%"><rect width="100%" height="100%"/></svg><span>25.65 s</span></div>
+            <div><span>0.18.0</span><svg class="new" width="71.822%"><rect width="100%" height="100%"/></svg><span>21.55 s</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="16.667%" x2="16.667%" y2="100%"/><text class="between" x="16.667%" y="100%" dy="1.4em">5</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">10</text><line x1="50.000%" x2="50.000%" y2="100%"/><text class="between" x="50.000%" y="100%" dy="1.4em">15</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">20</text><line x1="83.333%" x2="83.333%" y2="100%"/><text class="between" x="83.333%" y="100%" dy="1.4em">25</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">30 s</text></svg>
           </div>
           <figcaption>Shorter is better. Total processor time for 20 full-size JPEGs at Noise 50, summed across cores.</figcaption>
@@ -380,8 +388,8 @@
             <tr><th scope="row">Three-photo panorama, 16&nbsp;GiB</th><td>734 ms</td><td>710 ms</td><td>level</td></tr>
             <tr><th scope="row">Three-photo panorama, 48&nbsp;GiB</th><td>747 ms</td><td>721 ms</td><td>level</td></tr>
             <tr><th scope="row">Reading and comparing 15 R6 III photos, 8&nbsp;GiB</th><td>2.48 s</td><td>2.06 s</td><td>1.2x faster</td></tr>
-            <tr><th scope="row">Reading and comparing 15 R6 III photos, 16&nbsp;GiB</th><td>1,514 ms</td><td>1,273 ms</td><td>1.1x faster</td></tr>
-            <tr><th scope="row">Reading and comparing 15 R6 III photos, 48&nbsp;GiB</th><td>1,221 ms</td><td>1,253 ms</td><td>level</td></tr>
+            <tr><th scope="row">Reading and comparing 15 R6 III photos, 16&nbsp;GiB</th><td>1.51 s</td><td>1.27 s</td><td>1.1x faster</td></tr>
+            <tr><th scope="row">Reading and comparing 15 R6 III photos, 48&nbsp;GiB</th><td>1.22 s</td><td>1.25 s</td><td>level</td></tr>
           </tbody>
         </table>
         <!-- /times -->
@@ -391,8 +399,8 @@
           <thead><tr><td></td><th scope="col">0.17.0</th><th scope="col">0.18.0</th><th scope="col">Change</th></tr></thead>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Full-size JPEG export</th></tr>
-            <tr><th scope="row">Leica Q3, 8&nbsp;GiB, Noise 0</th><td>17.5 s</td><td>17.4 s</td><td>level</td></tr>
-            <tr><th scope="row">Leica Q3, 16&nbsp;GiB, Noise 0</th><td>17.4 s</td><td>17.2 s</td><td>level</td></tr>
+            <tr><th scope="row">Leica Q3, 8&nbsp;GiB, Noise 0</th><td>17.51 s</td><td>17.42 s</td><td>level</td></tr>
+            <tr><th scope="row">Leica Q3, 16&nbsp;GiB, Noise 0</th><td>17.39 s</td><td>17.23 s</td><td>level</td></tr>
           </tbody>
         </table>
         <!-- /times -->
