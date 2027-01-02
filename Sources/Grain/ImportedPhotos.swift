@@ -78,6 +78,14 @@ package enum ImportedPhotos {
             return other.map { PathKey($0.path) }
         }
 
+        /// The names can suggest a pair in Import before metadata is read. Export already knows which details are missing.
+        package init(export photos: [Photo]) {
+            self = PhotoCount.listing(photos)
+            guard !jpeg.isEmpty else { return }
+            let identified = Set(photos.lazy.filter { $0.virtualCopy == nil && !$0.camera.isEmpty && !$0.capture.isEmpty }.map(\.url))
+            jpeg = jpeg.filter { identified.contains($0.key) && identified.contains($0.value) }
+        }
+
         /// A tracked review is already a fixed list. Do not read the folders again.
         package init(review files: [URL]) {
             for group in Dictionary(grouping: files, by: ImportedPhotos.family).values {

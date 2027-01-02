@@ -669,7 +669,7 @@ extension ExportOptions {
         var totals = sg_delivery_counts()
         let plans = try options.plan(selection, example: &totals)
         let files = plans.enumerated().flatMap { index, plan in plan.filenames.map { (index, $0) } }
-        return Example(format: format, count: totals.files, selection: PhotoCount.listing(selection),
+        return Example(format: format, count: totals.files, selection: .init(export: selection),
                        groups: totals.groups, files: files)
     }
 
@@ -904,6 +904,10 @@ package struct DeliveryBatch: Sendable {
     }
 
     package var pictures: [Photo] { plans.compactMap(\.proof) }
+    package var photoCount: PhotoCount {
+        let pictures = pictures
+        return PhotoCount(files: pictures.count, pairs: ImportedPhotos.Listing(export: pictures).jpeg.count)
+    }
 
     package var existingFiles: String? {
         existing > 1 ? "\(PhotoCount.fileLabel(existing)) already exist." : nil

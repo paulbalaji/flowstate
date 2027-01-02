@@ -216,9 +216,9 @@ import UniformTypeIdentifiers
 
     // No disk collation required. Keep A.JPG and a.JPG distinct throughout.
     static func pairChecks(_ folder: URL, engine: Imaging) async throws {
-        func photo(_ name: String) -> Photo {
+        func photo(_ name: String, camera: String = "iPhone 18 Pro", capture: String = "2026:01:31 23:58:00") -> Photo {
             Photo(url: folder.appending(path: name), digest: name, width: 900, height: 600,
-                  camera: "iPhone 18 Pro", lens: "", capture: "2026:01:31 23:58:00", settings: "", correctable: false)
+                  camera: camera, lens: "", capture: capture, settings: "", correctable: false)
         }
         var raw = photo("A.DNG")
         raw.edits = raw.initialEdits
@@ -226,6 +226,11 @@ import UniformTypeIdentifiers
         let expected = try ExportOptions().plan([raw, jpeg])
         try expect(raw.edits.finishing?.chroma == 25 && !raw.developed && expected.first?.photoIDs == [jpeg.id],
                    "a ProRAW record at its start leaves the JPEG in the pair")
+        for unknown in [photo("a.JPG", camera: ""), photo("a.JPG", capture: "")] {
+            let example = try await ExportOptions().example([raw, unknown])
+            try expect(example.count == 2 && example.selection.partner(of: raw) == nil,
+                       "the Export dialogue counts and names two photos when camera or time is missing")
+        }
         var edited = [raw, jpeg, other, photo("B.dng"), photo("C.JPG")]
         for i in edited.indices { edited[i].edits.exposure = 1 }
         var options = ExportOptions()

@@ -133,8 +133,8 @@ const Delivery = struct {
     name: Text = "",
 };
 
-fn compatible(x: Text, y: Text) bool {
-    return x.len == 0 or y.len == 0 or std.mem.eql(u8, x, y);
+fn knownMatch(x: Text, y: Text) bool {
+    return x.len != 0 and std.mem.eql(u8, x, y);
 }
 
 fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch, example: ?*Counts) ![]u8 {
@@ -169,7 +169,7 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch, example: ?*Coun
         if (group.count == 2 and group.raw != null and group.jpeg != null) {
             const raw = group.raw.?;
             const jpeg = group.jpeg.?;
-            if (compatible(raw.camera, jpeg.camera) and compatible(raw.capture, jpeg.capture)) {
+            if (knownMatch(raw.camera, jpeg.camera) and knownMatch(raw.capture, jpeg.capture)) {
                 item.raw = raw.slot;
                 if (batch.jpeg) item.jpeg = jpeg.slot;
                 try seen.put(a, raw.id, {});
@@ -261,4 +261,42 @@ test "a repeated counter skips existing families and another family's actual nam
     var counts: [stems.len]usize = undefined;
     try cardNames(bytes, &stems, &.{.{ .start = 5, .length = 5 }}, &counts);
     try std.testing.expectEqualSlices(usize, &.{ 1, 4, 1, 5 }, &counts);
+}
+
+test "JPEG delivery only pairs siblings with a known camera and capture time" {
+    const camera = Span{ .start = 2, .length = 4 };
+    const capture = Span{ .start = 6, .length = 19 };
+    const missing = Span{ .start = 0, .length = 0 };
+    const raw = Input{
+        .id = .{ .start = 0, .length = 1 },
+        .family = .{ .start = 25, .length = 6 },
+        .camera = camera,
+        .capture = capture,
+        .stem = .{ .start = 25, .length = 6 },
+        .folded = .{ .start = 31, .length = 6 },
+        .raw = true,
+        .jpeg = false,
+    };
+    var jpeg = raw;
+    jpeg.id.start = 1;
+    jpeg.raw = false;
+    jpeg.jpeg = true;
+    const batch = Batch{ .prefix = missing, .first = 1, .padded = true, .jpeg = true, .both = false };
+    for ([_][2]Span{ .{ camera, capture }, .{ missing, missing }, .{ missing, capture }, .{ camera, missing } }, 0..) |fields, index| {
+        jpeg.camera = fields[0];
+        jpeg.capture = fields[1];
+        const output = try plan("abBody2027:01:02 00:00:00Samplesample", &.{ raw, jpeg }, batch, null);
+        defer alloc.free(output);
+        const deliveries = try std.json.parseFromSlice([]Delivery, std.testing.allocator, output, .{});
+        defer deliveries.deinit();
+        errdefer std.debug.print("JPEG delivery: {s}\n", .{output});
+        if (index == 0) {
+            try std.testing.expectEqual(1, deliveries.value.len);
+            try std.testing.expectEqual(@as(?usize, 1), deliveries.value[0].jpeg);
+        } else {
+            try std.testing.expectEqual(2, deliveries.value.len);
+            try std.testing.expectEqualStrings("Sample", deliveries.value[0].name);
+            try std.testing.expectEqualStrings("Sample-2", deliveries.value[1].name);
+        }
+    }
 }

@@ -472,12 +472,12 @@ import os
         return data as Data
     }
 
-    private func legacy(_ name: String, replaced: Bool = false) throws -> (Library, Photo) {
+    private func legacy(_ name: String, replaced: Bool = false, camera: String = "") throws -> (Library, Photo) {
         let folder = root.appending(path: name)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let bytes = try jpeg(6), url = folder.appending(path: "frame.jpg")
         try bytes.write(to: url)
-        let photo = try workspacePhoto(url, bytes: bytes, width: 480, height: 320, orientation: nil)
+        let photo = try workspacePhoto(url, bytes: bytes, camera: camera, width: 480, height: 320, orientation: nil)
         let project = try Project.fixture(at: folder.appending(path: "Catalogue"))
         var copy = photo
         copy.virtualCopy = "Proof"
@@ -1171,10 +1171,10 @@ import os
     }
 
     func pairedCrop() throws -> Bool {
-        let (_, photo) = try legacy("Paired crop")
+        let (_, photo) = try legacy("Paired crop", camera: "Test Camera")
         var jpeg = photo
         jpeg.edits.crop = .classicPortrait
-        var raw = try workspacePhoto(photo.url.deletingPathExtension().appendingPathExtension("dng"), bytes: Data([1]))
+        var raw = try workspacePhoto(photo.url.deletingPathExtension().appendingPathExtension("dng"), bytes: Data([1]), camera: photo.camera)
         raw.edits.exposure = 1
         try FileManager.default.removeItem(at: photo.url)
         let reads = Photo.headerReadsOnMain

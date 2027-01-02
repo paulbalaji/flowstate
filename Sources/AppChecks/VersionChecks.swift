@@ -6,11 +6,11 @@ import Foundation
     let cache = root.appending(path: "Versions")
     let project = try Project.fixture(at: cache)
     let url = cache.appending(path: "Wedding.jpg"), bytes = Data([3, 2, 1])
-    var photo = try workspacePhoto(url, bytes: bytes)
+    var photo = try workspacePhoto(url, bytes: bytes, camera: "Test Camera")
     photo.edits.exposure = 1
     photo.edits.grainType = .nightColour
     photo.editKeywords("Dress", replacing: [])
-    let raw = try workspacePhoto(cache.appending(path: "Wedding.DNG"), bytes: Data([4]))
+    let raw = try workspacePhoto(cache.appending(path: "Wedding.DNG"), bytes: Data([4]), camera: "Test Camera")
     try project.save([photo, raw])
     let library = try Library(project: project)
     let undo = UndoManager()
