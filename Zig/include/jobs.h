@@ -24,6 +24,9 @@ typedef struct { sg_span prefix; int64_t first; bool padded, jpeg, both; } sg_de
 // Non-null counts request just the first two files and totals for the whole selection.
 typedef struct { size_t groups, files; } sg_delivery_counts;
 
+// Each RAW's JPEG slot, or -1 for every other source.
+bool sg_delivery_pairs(const uint8_t *data, const sg_delivery_source *photos, size_t count, ptrdiff_t *partners);
+
 // Returns an owned plan, released with sg_bytes_free. NULL and size=1
 // means the requested numbering sequence would be invalid.
 uint8_t *sg_delivery_plan(const uint8_t *data, const sg_delivery_source *photos, size_t count,

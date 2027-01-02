@@ -1,4 +1,5 @@
 import Foundation
+import GrainZig
 
 /// Count the files in the action, pairing only when both originals take part.
 /// Each virtual copy is a separate version even when it shares a path.
@@ -80,13 +81,13 @@ package enum ImportedPhotos {
 
         /// Import can suggest a pair by name. Export requires matching camera and capture metadata.
         package init(export photos: [Photo]) {
-            self = PhotoCount.listing(photos)
-            guard !jpeg.isEmpty else { return }
-            let identified = Dictionary(photos.lazy.filter { $0.virtualCopy == nil && !$0.camera.isEmpty && !$0.capture.isEmpty }
-                .map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
-            jpeg = jpeg.filter {
-                guard let raw = identified[$0.key], let sibling = identified[$0.value] else { return false }
-                return raw.camera == sibling.camera && raw.capture == sibling.capture
+            guard photos.count > 1, photos.contains(where: { $0.isRaw && $0.virtualCopy == nil }) else { return }
+            var fields = Fields()
+            let sources = fields.deliverySources(photos)
+            var partners = [Int](repeating: -1, count: sources.count)
+            guard sg_delivery_pairs(fields.bytes, sources, sources.count, &partners) else { return }
+            for (raw, sibling) in partners.enumerated() where sibling >= 0 {
+                jpeg[photos[raw].url] = photos[sibling].url
             }
         }
 

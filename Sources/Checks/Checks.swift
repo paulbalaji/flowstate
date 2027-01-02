@@ -239,6 +239,12 @@ import UniformTypeIdentifiers
                        batch.photoCount == PhotoCount(files: 2, pairs: 0) && batch.preview.files.count == 2,
                        "the Export dialogue and plan count two separate photos when \(reason)")
         }
+        let selection = [raw, jpeg], jpegOptions = ExportOptions()
+        let example = try await jpegOptions.example(selection)
+        let pairedBatch = try await engine.prepareExport(selection, project: selection, folder: pairOutput, options: jpegOptions)
+        try expect(example.count == 1 && example.selection.partner(of: raw) == jpeg.id &&
+                   pairedBatch.photoCount.photos == 1 && pairedBatch.preview.files.count == 1,
+                   "the Export dialogue and plan count one photo from a healthy pair")
         var edited = [raw, jpeg, other, photo("B.dng"), photo("C.JPG")]
         for i in edited.indices { edited[i].edits.exposure = 1 }
         var options = ExportOptions()
