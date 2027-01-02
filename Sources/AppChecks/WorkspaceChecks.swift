@@ -447,7 +447,9 @@ private let longerChecks = [
         }
         check("Export takes the first letters and Escape cancels just the name") { try checkExportName(root) }
         check("Export keeps the cursor in the prefix from the first letter") { try checkExportPrefix(root) }
-        check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
+        check("The window’s buttons, the project and the four views share one row in every appearance and size") { try checkTopBar(root, .row) }
+        check("The project and the four views in the bar answer clicks, also behind a message and a running export") { try checkTopBar(root, .clicks) }
+        check("The empty bar drags and double-clicks, and keys keep the window’s buttons clear") { try checkTopBar(root, .empty) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
             return true

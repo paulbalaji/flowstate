@@ -12,10 +12,13 @@ final class BarWindow: PointerWindow {
     override func performMiniaturize(_ sender: Any?) { asked.append("minimise") }
 }
 
+/// What a check of the bar looks at. Each opens a window of its own.
+enum TopBarPart { case row, clicks, empty }
+
 /// One row for the window's own buttons, the project and the four views, in a window as the app has it.
-@MainActor func checkTopBar(_ root: URL) throws -> Bool {
+@MainActor func checkTopBar(_ root: URL, _ part: TopBarPart) throws -> Bool {
     guard hasSession else { return false }
-    let home = root.appending(path: "Top bar"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    let home = root.appending(path: "Top bar \(part)"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
     guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
     defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -105,142 +108,145 @@ final class BarWindow: PointerWindow {
     }
     let usual = try look()
 
-    let large = CGSize(width: 1900, height: 900)
-    try inEveryAppearance { appearance in
-        try row("Changing appearance", appearance)
-        window.setFrame(CGRect(origin: CGPoint(x: -20000, y: -20000), size: large), display: false)
-        try row("A larger window", appearance, size: large)
-        window.setContentSize(WorkspaceLayout.minimum)
-        try row("Small again", appearance)
+    switch part {
+    case .row:
+        let large = CGSize(width: 1900, height: 900)
+        try inEveryAppearance { appearance in
+            try row("Changing appearance", appearance)
+            window.setFrame(CGRect(origin: CGPoint(x: -20000, y: -20000), size: large), display: false)
+            try row("A larger window", appearance, size: large)
+            window.setContentSize(WorkspaceLayout.minimum)
+            try row("Small again", appearance)
 
-        // Rebuild the title bar as on leaving full screen, without taking over the display.
-        let style = window.styleMask
-        window.styleMask = .borderless
-        try nextTurn("The title bar did not go away")
-        window.styleMask = style
-        try row("Restoring the title bar", appearance)
-    }
-    try row("Back to Dark", .dark)
-    // Glow and Dark have the same margins. The row can fit before SwiftUI has drawn Dark again.
-    try waitFor("The project’s name did not return to Dark") { try look() == usual }
-
-    // Clicks, down to the corners. Above and beside them macOS resizes the window.
-    try click("Develop")
-    try shows(.develop, "Develop")
-    let export = try place("Export")
-    try click("Export", at: CGPoint(x: export.maxX - 6, y: export.minY + 1))
-    try shows(.export, "The corner of Export")
-    try waitFor("The project’s name looks broken on Export") { try look() == usual }
-    // The projects and back, with everything as it was.
-    guard let draft = lib.exportDraft else { throw Failure("Export has no choices") }
-    (draft.customEdge, draft.kilobytes) = ("1234", "567")
-    try click(forward)
-    try waitFor("The project’s name on Export does not show the others") { projects.showsWall && view.contains(back) }
-    guard projects.locked == nil, !projects.busy else { throw Failure("Export holds the project: \(projects.locked ?? "busy")") }
-    try click(back)
-    try shows(.export, "Back from the projects")
-    guard lib.exportDraft === draft, draft.customEdge == "1234", draft.kilobytes == "567" else { throw Failure("The projects cost Export its choices") }
-    // Not while it works. Then the name is a piece of the empty bar.
-    lib.job = Task { try? await Task.sleep(for: .seconds(60)) }
-    try waitFor("The project can be left behind a running export") { !enabled(forward, in: view) }
-    try click(forward, asks: ["drag"])
-    guard !projects.showsWall, try look() == usual else { throw Failure("A click behind a running export opens the projects or dims the name") }
-    lib.job?.cancel()
-    lib.job = nil
-    lib.offeredCard = card
-    let first = try place("Import")
-    try click("Import", at: CGPoint(x: first.minX + 1, y: first.minY + 1))
-    try shows(.importing, "The corner of Import")
-    try waitFor("The project’s name looks broken on Import") { try look() == usual }
-    try click("Develop")
-    try shows(.develop, "Develop after Import")
-    guard lib.sheet == nil else { throw Failure("Import stays open") }
-    lib.show(.export)
-    lib.cancelPresentation()
-    try shows(.develop, "Escape")
-    let library = try place("Library")
-    lib.error = "A message"
-    try waitFor("The message has no button") { view.contains("OK") }
-    try waitFor("The project’s name ignores a message") { try look() != usual }
-    try window.click(CGPoint(x: library.midX, y: library.midY))
-    guard lib.page == .develop, lib.error != nil else { throw Failure("A click beside a message leaves Develop") }
-    try click("OK")
-    try waitFor("The message stays: \(view.labels)") { lib.error == nil && !view.contains("OK") }
-    try usable(Page.allCases, "After a message")
-    try click("Library")
-    try shows(.library, "Library")
-    lib.job = Task { try? await Task.sleep(for: .seconds(60)) }
-    lib.unfinished = UnfinishedWork(left: 3, total: PhotoCount(files: 4, pairs: 0))
-    try usable([.library, .develop, .export], "A running export")
-    guard lib.exportProgress == 0.25 else { throw Failure("One of four photos fills \(lib.exportProgress ?? -1) of the line") }
-    lib.job?.cancel()
-    (lib.job, lib.unfinished) = (nil, nil)
-    try usable(Page.allCases, "The end of an export")
-
-    // The empty middle, the wordmark in it and the lowest point.
-    let empty = [CGPoint(x: 410, y: top - height / 2), CGPoint(x: 470, y: top - height + 1), CGPoint(x: 470, y: top - 6)], setting = WindowGrip.setting
-    defer { WindowGrip.setting = setting }
-    for (choice, action) in [("Maximize", ["zoom"]), ("Fill", ["zoom"]), (nil, ["zoom"]), ("Minimize", ["minimise"]), ("None", [])] as [(String?, [String])] {
-        WindowGrip.setting = { choice }
-        for point in empty {
-            window.asked = []
-            for count in 1...2 { try window.click(point, count: count) }
-            guard window.asked == ["drag"] + action else { throw Failure("A click and a double-click at \(point) with \(choice ?? "nothing") set: \(window.asked)") }
+            // Rebuild the title bar as on leaving full screen, without taking over the display.
+            let style = window.styleMask
+            window.styleMask = .borderless
+            try nextTurn("The title bar did not go away")
+            window.styleMask = style
+            try row("Restoring the title bar", appearance)
         }
-    }
-
-    // The place of the project and of Back is the same.
-    let projectName = try place(forward)
-    try click(forward)
-    try waitFor("The project’s name does not show the others") { projects.showsWall && view.contains(back) }
-    guard try abs(place(back).minX - projectName.minX) < 0.5, view.contains("Projects"), !view.contains("Develop") else { throw Failure("The bar of the projects says \(view.labels)") }
-    try click(back, at: CGPoint(x: projectName.minX + 8, y: projectName.midY))
-    try waitFor("A second click does not go back") { !projects.showsWall && view.contains(forward) }
-
-    // Nothing but the bar is ever under the window's buttons.
-    func under(_ step: String, bar: Bool) throws {
-        try waitFor("\(step) \(bar ? "hides" : "keeps") the bar") { view.contains("Develop") == bar }
-        view.host.layoutSubtreeIfNeeded()
-        for x in stride(from: 4.0, through: 80, by: 4) {
-            let hit = window.contentView?.superview?.hitTest(CGPoint(x: x, y: top - height + 2))
-            guard hit is WindowGrip.Grip else { throw Failure("\(step): \(hit.map { "\(type(of: $0))" } ?? "nothing") at \(x) under the window’s buttons") }
+        try row("Back to Dark", .dark)
+        // Glow and Dark have the same margins. The row can fit before SwiftUI has drawn Dark again.
+        try waitFor("The project’s name did not return to Dark") { try look() == usual }
+    case .clicks:
+        // Clicks, down to the corners. Above and beside them macOS resizes the window.
+        try click("Develop")
+        try shows(.develop, "Develop")
+        let export = try place("Export")
+        try click("Export", at: CGPoint(x: export.maxX - 6, y: export.minY + 1))
+        try shows(.export, "The corner of Export")
+        try waitFor("The project’s name looks broken on Export") { try look() == usual }
+        // The projects and back, with everything as it was.
+        guard let draft = lib.exportDraft else { throw Failure("Export has no choices") }
+        (draft.customEdge, draft.kilobytes) = ("1234", "567")
+        try click(forward)
+        try waitFor("The project’s name on Export does not show the others") { projects.showsWall && view.contains(back) }
+        guard projects.locked == nil, !projects.busy else { throw Failure("Export holds the project: \(projects.locked ?? "busy")") }
+        try click(back)
+        try shows(.export, "Back from the projects")
+        guard lib.exportDraft === draft, draft.customEdge == "1234", draft.kilobytes == "567" else { throw Failure("The projects cost Export its choices") }
+        // Not while it works. Then the name is a piece of the empty bar.
+        lib.job = Task { try? await Task.sleep(for: .seconds(60)) }
+        try waitFor("The project can be left behind a running export") { !enabled(forward, in: view) }
+        try click(forward, asks: ["drag"])
+        guard !projects.showsWall, try look() == usual else { throw Failure("A click behind a running export opens the projects or dims the name") }
+        lib.job?.cancel()
+        lib.job = nil
+        lib.offeredCard = card
+        let first = try place("Import")
+        try click("Import", at: CGPoint(x: first.minX + 1, y: first.minY + 1))
+        try shows(.importing, "The corner of Import")
+        try waitFor("The project’s name looks broken on Import") { try look() == usual }
+        try click("Develop")
+        try shows(.develop, "Develop after Import")
+        guard lib.sheet == nil else { throw Failure("Import stays open") }
+        lib.show(.export)
+        lib.cancelPresentation()
+        try shows(.develop, "Escape")
+        let library = try place("Library")
+        lib.error = "A message"
+        try waitFor("The message has no button") { view.contains("OK") }
+        try waitFor("The project’s name ignores a message") { try look() != usual }
+        try window.click(CGPoint(x: library.midX, y: library.midY))
+        guard lib.page == .develop, lib.error != nil else { throw Failure("A click beside a message leaves Develop") }
+        try click("OK")
+        try waitFor("The message stays: \(view.labels)") { lib.error == nil && !view.contains("OK") }
+        try usable(Page.allCases, "After a message")
+        try click("Library")
+        try shows(.library, "Library")
+        lib.job = Task { try? await Task.sleep(for: .seconds(60)) }
+        lib.unfinished = UnfinishedWork(left: 3, total: PhotoCount(files: 4, pairs: 0))
+        try usable([.library, .develop, .export], "A running export")
+        guard lib.exportProgress == 0.25 else { throw Failure("One of four photos fills \(lib.exportProgress ?? -1) of the line") }
+        lib.job?.cancel()
+        (lib.job, lib.unfinished) = (nil, nil)
+        try usable(Page.allCases, "The end of an export")
+    case .empty:
+        // The empty middle, the wordmark in it and the lowest point.
+        let empty = [CGPoint(x: 410, y: top - height / 2), CGPoint(x: 470, y: top - height + 1), CGPoint(x: 470, y: top - 6)], setting = WindowGrip.setting
+        defer { WindowGrip.setting = setting }
+        for (choice, action) in [("Maximize", ["zoom"]), ("Fill", ["zoom"]), (nil, ["zoom"]), ("Minimize", ["minimise"]), ("None", [])] as [(String?, [String])] {
+            WindowGrip.setting = { choice }
+            for point in empty {
+                window.asked = []
+                for count in 1...2 { try window.click(point, count: count) }
+                guard window.asked == ["drag"] + action else { throw Failure("A click and a double-click at \(point) with \(choice ?? "nothing") set: \(window.asked)") }
+            }
         }
-    }
-    func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
-        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code),
-            try window.handles(event, in: lib) else { throw Failure("Key \(code) does nothing") }
-        try nextTurn("The key did nothing")
-    }
-    lib.keyboard.reachesAll = { false }
-    try waitFor("The photo has no keyboard") { lib.keyboard.owner(slider: false, browsing: true) == .photo }
-    try under("Grid", bar: true)
-    try key(48, "\t")
-    try under("Tab", bar: true)
-    try key(48, "\u{19}", .shift)
-    guard !lib.workspace.sidebar, !lib.workspace.strip else { throw Failure("Shift-Tab leaves panels") }
-    try under("Shift-Tab", bar: true)
-    try key(48, "\u{19}", .shift)
-    try key(3, "f")
-    try under("F", bar: false)
-    try key(53, "\u{1b}")
-    try under("Escape", bar: true)
 
-    // Full screen has no buttons to keep clear, so F gives the photo everything.
-    let screen = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1024, height: 640), styleMask: .borderless, backing: .buffered, defer: false)
-    lib.send(.full)
-    let whole = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: screen)
-    defer { whole.close() }
-    try waitFor("F keeps a bar in full screen") {
-        whole.host.layoutSubtreeIfNeeded()
-        return !(screen.contentView?.hitTest(CGPoint(x: 500, y: 638)) is WindowGrip.Grip)
-    }
-    lib.send(.full)
+        // The place of the project and of Back is the same.
+        let projectName = try place(forward)
+        try click(forward)
+        try waitFor("The project’s name does not show the others") { projects.showsWall && view.contains(back) }
+        guard try abs(place(back).minX - projectName.minX) < 0.5, view.contains("Projects"), !view.contains("Develop") else { throw Failure("The bar of the projects says \(view.labels)") }
+        try click(back, at: CGPoint(x: projectName.minX + 8, y: projectName.midY))
+        try waitFor("A second click does not go back") { !projects.showsWall && view.contains(forward) }
 
-    // Nothing to develop or export without a photo.
-    let none = try SpokenView(MainView(projects: Projects(library: Library(project: Project.fixture(at: home.appending(path: "Empty")))), canvasShade: .constant(Style.canvasShade)),
-                              size: WorkspaceLayout.minimum)
-    defer { none.close() }
-    try usable([.importing, .library], "Opening an empty project", in: none)
+        // Nothing but the bar is ever under the window's buttons.
+        func under(_ step: String, bar: Bool) throws {
+            try waitFor("\(step) \(bar ? "hides" : "keeps") the bar") { view.contains("Develop") == bar }
+            view.host.layoutSubtreeIfNeeded()
+            for x in stride(from: 4.0, through: 80, by: 4) {
+                let hit = window.contentView?.superview?.hitTest(CGPoint(x: x, y: top - height + 2))
+                guard hit is WindowGrip.Grip else { throw Failure("\(step): \(hit.map { "\(type(of: $0))" } ?? "nothing") at \(x) under the window’s buttons") }
+            }
+        }
+        func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code),
+                try window.handles(event, in: lib) else { throw Failure("Key \(code) does nothing") }
+            try nextTurn("The key did nothing")
+        }
+        lib.keyboard.reachesAll = { false }
+        try waitFor("The photo has no keyboard") { lib.keyboard.owner(slider: false, browsing: true) == .photo }
+        try under("Grid", bar: true)
+        try key(48, "\t")
+        try under("Tab", bar: true)
+        try key(48, "\u{19}", .shift)
+        guard !lib.workspace.sidebar, !lib.workspace.strip else { throw Failure("Shift-Tab leaves panels") }
+        try under("Shift-Tab", bar: true)
+        try key(48, "\u{19}", .shift)
+        try key(3, "f")
+        try under("F", bar: false)
+        try key(53, "\u{1b}")
+        try under("Escape", bar: true)
+
+        // Full screen has no buttons to keep clear, so F gives the photo everything.
+        let screen = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1024, height: 640), styleMask: .borderless, backing: .buffered, defer: false)
+        lib.send(.full)
+        let whole = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: screen)
+        defer { whole.close() }
+        try waitFor("F keeps a bar in full screen") {
+            whole.host.layoutSubtreeIfNeeded()
+            return !(screen.contentView?.hitTest(CGPoint(x: 500, y: 638)) is WindowGrip.Grip)
+        }
+        lib.send(.full)
+
+        // Nothing to develop or export without a photo.
+        let none = try SpokenView(MainView(projects: Projects(library: Library(project: Project.fixture(at: home.appending(path: "Empty")))), canvasShade: .constant(Style.canvasShade)),
+                                  size: WorkspaceLayout.minimum)
+        defer { none.close() }
+        try usable([.importing, .library], "Opening an empty project", in: none)
+    }
     return true
 }
