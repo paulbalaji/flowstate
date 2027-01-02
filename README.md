@@ -31,7 +31,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Project…** for your edits and collections.
 - **Export any versions you want to keep before updating.** A backup preserves your edits, but an update can change how they look. If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
-- **Check your camera and file type below.** Other Bayer and linear DNGs, more Sony ARWs and supported RW2, ORF and PEF files can also open.
+- **Check your camera and file type below.** Other Bayer and linear DNGs and more Sony ARWs can also open.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
 
@@ -57,10 +57,9 @@ Opening a file doesn’t mean we’ve checked every setting on that camera. Colo
 
 - **Nikon NEF.** More 12-bit and 14-bit files open, including lossless, uncompressed and some older compressed files. Bright blue skies look less violet, including on the ZR. For High Efficiency or High Efficiency★, choose lossless compression on the camera for future photos.
 - **Canon CR2 and CR3.** More full-size RAW and C-RAW photos open, including stills from the R5, R5 C, R5 Mark II, R6 and R6 Mark II, and some reduced mRAW and sRAW CR2s. For Dual Pixel RAW, flowstate uses the main image. For a RAW burst, extract a single photo on the camera first. Check wide-angle framing and dark corners. [How Canon corrections work](docs/raw-formats.md).
-- **Panasonic RW2.** Open V4 (12-bit), V6 (14-bit) and V8 (12, 14 or 16-bit) files, including high resolution shots. V5 files don’t open. Colour is estimated. Check the crop and lens distortion before export.
-- **Olympus and OM System ORF.** Open packed, uncompressed and compressed 12-bit photos, including interleaved rows, and compressed 14-bit photos. Colour is estimated. Check lens distortion before export.
-- **Pentax PEF.** Open uncompressed 12-bit photos and compressed 14-bit photos with a compression table in the file. Compressed 12-bit files don’t open. For multi-shot files, Develop and rendered exports use the first exposure. Export Original RAW to keep all exposures. Colour is estimated. Check the crop and lens distortion before export.
 - **Fujifilm X-Trans RAF.** Check fine lines and high ISO shadows at 100%. Bayer RAF files don’t open. [RAF formats and limits](docs/raf.md).
+
+More Panasonic RW2, Olympus and OM System ORF, and Pentax PEF photos can open experimentally. Support is limited to the eight cameras in the table above. In a test of 25 previously unseen photos per format, 24 RW2, 21 ORF and 8 PEF opened. Colour is estimated and can differ from the camera JPEG. Some Olympus skies come out violet. **Profile** warns if a file opens with damaged rows. [Which file variants can open](docs/raw-formats.md)
 
 For large RAW files, flowstate checks the sensor size against the memory available for one photo. If the photo is too large, try a Mac with more memory or import a smaller TIFF.
 

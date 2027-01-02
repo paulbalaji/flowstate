@@ -67,9 +67,6 @@
         <li><strong>Fujifilm RAF</strong> X-Trans photos open. Bayer RAFs don’t. Check fine branches and high ISO shadows at 100%.</li>
         <li><strong>DNG</strong> Files with a Bayer pattern or linear RGB can open. Colour comes from the calibration in the file. If there’s none flowstate can use, it takes an average of measured sensors.</li>
         <li><strong>Sony ARW</strong> Colour starts from an average of four measured Sony sensors.</li>
-        <li><strong>Panasonic RW2</strong> V4, 14-bit V6 and V8 open, including some high resolution formats. V5 waits.</li>
-        <li><strong>Olympus and OM System ORF</strong> Standard and high resolution photos open, including packed and compressed files.</li>
-        <li><strong>Pentax PEF</strong> Uncompressed 12-bit and compressed 14-bit files open.</li>
         <li><strong>Large RAW files</strong> Photos over 100 megapixels can open when memory allows. Import says when a file is too large to edit on this Mac.</li>
         <li><strong>Not yet</strong> Black and white cameras and some types of compression.</li>
       </ul>
@@ -80,7 +77,8 @@
       <div>
         <p>Check exposure and colour on a few photos first. Bright skies and shadows can differ from the camera’s preview.</p>
         <p>Metadata says when we haven’t checked the camera. In Develop, “Colour and exposure are estimated.” under <strong>Profile</strong> means flowstate had to estimate a starting value. It can also tell you when it estimated white balance. <a href="/roadmap/#cameras">Cameras we plan to check</a></p>
-        <p>If an RW2, ORF or PEF opens with damaged rows, <strong>Profile</strong> warns you. Check wide-angle photos for dark corners and curved lines. If the file has no lens corrections, flowstate can’t apply them. If it skips an enabled correction, you’ll see a warning under <strong>Profile</strong>.</p>
+        <p>More Panasonic RW2, Olympus and OM System ORF, and Pentax PEF photos can open experimentally. The supported list above covers eight cameras. In a test of 25 previously unseen photos per format, 24 RW2, 21 ORF and 8 PEF opened. Colour is estimated and can differ from the camera JPEG. Some Olympus skies come out violet. <strong>Profile</strong> warns when a file opens with damaged rows.</p>
+        <p>Check wide-angle photos for dark corners and curved lines. If the file has no lens corrections, flowstate can’t apply them. If it skips an enabled correction, you’ll see a warning under <strong>Profile</strong>.</p>
       </div>
     </section>
 

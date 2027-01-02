@@ -15,12 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Lay two photos over each other like two exposures on one frame of film, or like two negatives in one enlarger, with **Photo → Merge to Double Exposure…**. Choose how much each one counts, move and size the second photo, and edit the result like any other RAW. **Edit Double Exposure…** or **Edit Sandwich…** opens the two again, and **Update** writes a new file and moves your edits there.
 - Check focus, sharpening, noise and grain at 100% while the whole photo stays in view. In Develop press **N** and click a spot on the photo.
 - Preview twelve films on your own photo, including iPhone ProRAW, in **Basic → Profile**. Adjust Strength, Push and Film Grain, save the film in a preset or apply a matching preset on top. With Auto Sync, V hides or restores each photo’s own film and switches the rest between Monochrome and Colour. Clicking a different tile gives every selected photo the same starting settings. A Monochrome preset without a film of its own keeps a hidden film ready for V to bring back.
-- Import, edit and export Panasonic RW2 photos with V4, 14-bit V6 or V8 compression.
-- Import, edit and export Olympus and OM System ORF photos, including high resolution shots.
-- Import, edit and export uncompressed 12-bit and compressed 14-bit Pentax PEF photos.
-- **Profile** warns about damaged rows in RW2, ORF and PEF photos that still open.
 - On a Mac that is new to flowstate, the first window shows a sample photo and asks for an appearance. Click **Dark**, **Islands**, **Shell** or **Glow** and the window changes at once. Dark is already chosen, so Return still starts a new project.
 - Open RAW files over 100 megapixels when memory allows. Import explains when a photo is too large to edit on this Mac.
+- More Panasonic RW2, Olympus and OM System ORF, and Pentax PEF photos can open experimentally. The supported list covers eight cameras. In a test of 25 previously unseen photos per format, 24 RW2, 21 ORF and 8 PEF opened. Colour is estimated and can differ from the camera JPEG. Some Olympus skies come out violet. **Profile** warns when a file opens with damaged rows.
 
 ### Changed
 
