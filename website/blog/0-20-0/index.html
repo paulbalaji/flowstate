@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="More Panasonic, Olympus and Pentax RAWs open. Violet Olympus skies look blue. A slowdown from 0.18.0 is mostly fixed.">
+  <meta name="description" content="More Panasonic, Olympus and Pentax RAWs open. Violet Olympus skies look blue. The film tiles use less processor time.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2027-01-02T09:05:00Z">
   <meta property="og:url" content="https://flowstate.rocks/blog/0-20-0/">
   <meta property="og:title" content="0.20.0 Release Notes · flowstate">
-  <meta property="og:description" content="More Panasonic, Olympus and Pentax RAWs open. Violet Olympus skies look blue. A slowdown from 0.18.0 is mostly fixed.">
+  <meta property="og:description" content="More Panasonic, Olympus and Pentax RAWs open. Violet Olympus skies look blue. The film tiles use less processor time.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/0-20-0/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -16,7 +16,7 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="flowstate 0.20.0. More Panasonic, Olympus and Pentax RAWs open. Violet Olympus skies look blue. Part of a picture: The same river and trees under a blue sky in 0.20.0">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="More Panasonic, Olympus and Pentax RAWs open. Violet Olympus skies look blue. A slowdown from 0.18.0 is mostly fixed.">
+  <meta name="twitter:description" content="More Panasonic, Olympus and Pentax RAWs open. Violet Olympus skies look blue. The film tiles use less processor time.">
   <meta name="theme-color" content="#0e0e0e">
   <title>0.20.0 Release Notes · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/0-20-0/">
@@ -45,7 +45,7 @@
         <p class="line">More Panasonic, Olympus and Pentax RAWs open. Violet Olympus skies look blue.</p>
       </div>
       <div>
-        <p>A slowdown from 0.18.0 is mostly fixed. Some RAWs that were refused as damaged now open.</p>
+        <p>The film tiles use less processor time.</p>
         <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.20.0/flowstate-0.20.0.zip">Download 0.20.0</a> <span>Free and open source. <a href="#update">Should you update?</a> See <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.20.0">every change in 0.20.0</a></span></p>
       </div>
     </section>
@@ -83,41 +83,60 @@
     </section>
 
     <section class="prose" id="develop" aria-labelledby="develop-title">
-      <h2 id="develop-title">A slowdown we caused, mostly fixed</h2>
+      <h2 id="develop-title">The film tiles cost far less</h2>
       <div>
-        <p>When we added film tiles in 0.18.0, opening Develop and moving to another photo took more processor work. We missed that slowdown and left it out of the 0.18.0 and 0.19.0 notes. The tiles now share a smaller copy of the photo, and the colour table they used to calculate on the first visit comes with the app. <a href="/blog/five-seconds-of-work-nobody-waited-for/">How we found the extra work</a>.</p>
+        <p>0.18.0 added fourteen film previews beside the photo in Develop. We left the processor cost of those previews out of the 0.18.0 and 0.19.0 notes. Folding the Profile panel stops drawing them.</p>
         <!-- times: processor -->
         <figure class="times bars">
-          <div role="img" aria-label="First JPEG in Develop, 0.36 s in 0.17.0, 5.16 s in 0.19.0, 0.87 s in 0.20.0.">
-            <p>First JPEG in Develop</p>
-            <div><span>0.17.0</span><svg class="old" width="5.933%"><rect width="100%" height="100%"/></svg><span>0.36 s</span></div>
-            <div><span>0.19.0</span><svg class="old" width="86.033%"><rect width="100%" height="100%"/></svg><span>5.16 s</span></div>
-            <div><span>0.20.0</span><svg class="new" width="14.467%"><rect width="100%" height="100%"/></svg><span>0.87 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="16.667%" x2="16.667%" y2="100%"/><text class="between" x="16.667%" y="100%" dy="1.4em">1</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">2</text><line x1="50.000%" x2="50.000%" y2="100%"/><text class="between" x="50.000%" y="100%" dy="1.4em">3</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">4</text><line x1="83.333%" x2="83.333%" y2="100%"/><text class="between" x="83.333%" y="100%" dy="1.4em">5</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">6 s</text></svg>
+          <div role="img" aria-label="First JPEG without film tiles, 353 ms in 0.17.0, 360 ms in 0.19.0, 355 ms in 0.20.0.">
+            <p>First JPEG without film tiles</p>
+            <div><span>0.17.0</span><svg class="old" width="88.250%"><rect width="100%" height="100%"/></svg><span>353 ms</span></div>
+            <div><span>0.19.0</span><svg class="old" width="90.000%"><rect width="100%" height="100%"/></svg><span>360 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="88.750%"><rect width="100%" height="100%"/></svg><span>355 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text class="between" x="25.000%" y="100%" dy="1.4em">100</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">200</text><line x1="75.000%" x2="75.000%" y2="100%"/><text class="between" x="75.000%" y="100%" dy="1.4em">300</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">400 ms</text></svg>
           </div>
-          <figcaption>Shorter is better. Processor time on an Apple M5 Pro with macOS 27.3.1. Median of three fresh runs in each version. From the Develop key until the workspace was idle.</figcaption>
+          <figcaption>Shorter is better. Processor time from pressing D until the workspace was idle. Median of three runs per version without film tiles.</figcaption>
         </figure>
         <!-- /times -->
         <!-- times: steps -->
         <figure class="times bars">
-          <div role="img" aria-label="Three JPEG steps, 893 ms in 0.17.0, 1,879 ms in 0.19.0, 894 ms in 0.20.0. Three RAW steps, 2,925 ms in 0.17.0, 5,190 ms in 0.19.0, 3,539 ms in 0.20.0.">
+          <div role="img" aria-label="Three JPEG steps, 897 ms in 0.17.0, 634 ms in 0.19.0, 631 ms in 0.20.0. Three RAW steps, 2,970 ms in 0.17.0, 3,312 ms in 0.19.0, 3,325 ms in 0.20.0.">
             <p>Three JPEG steps</p>
-            <div><span>0.17.0</span><svg class="old" width="14.883%"><rect width="100%" height="100%"/></svg><span>893 ms</span></div>
-            <div><span>0.19.0</span><svg class="old" width="31.317%"><rect width="100%" height="100%"/></svg><span>1,879 ms</span></div>
-            <div><span>0.20.0</span><svg class="new" width="14.900%"><rect width="100%" height="100%"/></svg><span>894 ms</span></div>
+            <div><span>0.17.0</span><svg class="old" width="22.425%"><rect width="100%" height="100%"/></svg><span>897 ms</span></div>
+            <div><span>0.19.0</span><svg class="old" width="15.850%"><rect width="100%" height="100%"/></svg><span>634 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="15.775%"><rect width="100%" height="100%"/></svg><span>631 ms</span></div>
             <p>Three RAW steps</p>
-            <div><span>0.17.0</span><svg class="old" width="48.750%"><rect width="100%" height="100%"/></svg><span>2,925 ms</span></div>
-            <div><span>0.19.0</span><svg class="old" width="86.500%"><rect width="100%" height="100%"/></svg><span>5,190 ms</span></div>
-            <div><span>0.20.0</span><svg class="new" width="58.983%"><rect width="100%" height="100%"/></svg><span>3,539 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="16.667%" x2="16.667%" y2="100%"/><text class="between" x="16.667%" y="100%" dy="1.4em">1,000</text><line x1="33.333%" x2="33.333%" y2="100%"/><text class="between" x="33.333%" y="100%" dy="1.4em">2,000</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">3,000</text><line x1="66.667%" x2="66.667%" y2="100%"/><text class="between" x="66.667%" y="100%" dy="1.4em">4,000</text><line x1="83.333%" x2="83.333%" y2="100%"/><text class="between" x="83.333%" y="100%" dy="1.4em">5,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">6,000 ms</text></svg>
+            <div><span>0.17.0</span><svg class="old" width="74.250%"><rect width="100%" height="100%"/></svg><span>2,970 ms</span></div>
+            <div><span>0.19.0</span><svg class="old" width="82.800%"><rect width="100%" height="100%"/></svg><span>3,312 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="83.125%"><rect width="100%" height="100%"/></svg><span>3,325 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text class="between" x="25.000%" y="100%" dy="1.4em">1,000</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">2,000</text><line x1="75.000%" x2="75.000%" y2="100%"/><text class="between" x="75.000%" y="100%" dy="1.4em">3,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">4,000 ms</text></svg>
           </div>
-          <figcaption>Shorter is better. Processor time for three Right Arrow steps in Develop. Each bar adds the median for each photo over three runs per version. Film tiles were open where available.</figcaption>
+          <figcaption>Shorter is better. Processor time for three Right Arrow steps without film tiles. Each bar adds the median for each photo over three runs per version.</figcaption>
         </figure>
         <!-- /times -->
-        <p>Across three JPEGs, the processor work is level with 0.17.0. The three RAWs still use about a fifth more processor time, and the first JPEG still uses more than twice as much. On the clock, the three RAWs were ready in about 0.70&nbsp;s in all three versions.</p>
+        <p>With the Profile panel folded, the first JPEG uses about the same processor time as in 0.17.0. Three JPEG steps use 30% less processor time and three RAW steps use 12% more processor time. On the clock, the three RAWs were ready after 0.75&nbsp;s in 0.17.0 and 0.68&nbsp;s in 0.20.0.</p>
+        <!-- times: tiles -->
+        <figure class="times bars">
+          <div role="img" aria-label="First JPEG, 4,857 ms before and 529 ms now. Three JPEG steps, 1,132 ms before and 229 ms now. Three RAW steps, 1,867 ms before and 173 ms now.">
+            <p>First JPEG</p>
+            <div><span>0.19.0</span><svg class="old" width="97.140%"><rect width="100%" height="100%"/></svg><span>4,857 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="10.580%"><rect width="100%" height="100%"/></svg><span>529 ms</span></div>
+            <p>Three JPEG steps</p>
+            <div><span>0.19.0</span><svg class="old" width="22.640%"><rect width="100%" height="100%"/></svg><span>1,132 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="4.580%"><rect width="100%" height="100%"/></svg><span>229 ms</span></div>
+            <p>Three RAW steps</p>
+            <div><span>0.19.0</span><svg class="old" width="37.340%"><rect width="100%" height="100%"/></svg><span>1,867 ms</span></div>
+            <div><span>0.20.0</span><svg class="new" width="3.460%"><rect width="100%" height="100%"/></svg><span>173 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="20.000%" x2="20.000%" y2="100%"/><text class="between" x="20.000%" y="100%" dy="1.4em">1,000</text><line x1="40.000%" x2="40.000%" y2="100%"/><text class="between" x="40.000%" y="100%" dy="1.4em">2,000</text><line x1="60.000%" x2="60.000%" y2="100%"/><text class="between" x="60.000%" y="100%" dy="1.4em">3,000</text><line x1="80.000%" x2="80.000%" y2="100%"/><text class="between" x="80.000%" y="100%" dy="1.4em">4,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">5,000 ms</text></svg>
+          </div>
+          <figcaption>Shorter is better. Additional processor time with the film tiles open. For each photo, we subtracted the median with the panel folded from the median with it open. Each ran three times.</figcaption>
+        </figure>
+        <!-- /times -->
+        <p>The previews added 529&nbsp;ms of processor work to the first JPEG in 0.20.0, down from 4,857&nbsp;ms in 0.19.0. The colour table now comes with the app, and the tiles share a smaller copy of the photo.</p>
+        <p>In <a href="/blog/five-seconds-of-work-nobody-waited-for/">our earlier open-panel test</a>, the first JPEG with its previews used 0.87&nbsp;s of processor time, down from 5.16&nbsp;s.</p>
         <p>In a recording through 20 mixed photos, all fourteen tiles now appear together, a median 0.54&nbsp;s after a step (0.64&nbsp;s in 0.19.0, seven steps) and 0.43&nbsp;s after we let go of the arrow key (0.97&nbsp;s).</p>
         <p>Across 150 Develop sliders, redraw times at Fit were level with 0.19.0 on the two cameras we measured.</p>
-        <p>We’re looking for the remaining slowdown and want Develop to use less processor time than it did in 0.17.0.</p>
+        <p>We’re looking for the extra work on RAW steps with the panel folded, with 0.17.0 as the time to beat.</p>
       </div>
     </section>
 

@@ -37,90 +37,105 @@
       "3a24a0f4abed5671f447718b1d409de4a50b602e",
       "caf0d2e36e6c7f674520e150e5299bce1e3290b0"
     ],
-    "firstJpegVisibleClockMs": [
-      124,
-      120,
-      135
-    ],
-    "photoStepDrawnClockMs": {
-      "JPEG": [
-        1326,
-        652,
-        633
-      ],
-      "RAW": [
-        706,
-        700,
-        701
-      ]
-    },
     "photoStepDehazeMethod": "Earlier 0.19.0 and tile-change build, median of 9 and 18 steps with Dehaze at 50. This separate comparison used the 512 px tile source.",
     "sliders": "150 controls at Fit on a Leica Q3 and a Canon R6 Mark III. The initial Aqua result at the 8 GB limit cleared in 36 additional alternating rounds. The final slider report found no change against 0.19.0.",
     "exports": "Three alternating quiet pairs per workload on the same Apple M5 Pro. The first film export renders a 6,953 \u00d7 4,635 public JPEG with Soft in a fresh process. The batch exports the same 20 mixed RAWs to JPEG after Return in the workspace. Peak physical footprint is the process lifetime peak.",
-    "photoStepClockMethod": "Sum of the per-photo medians to the ready surface, across the three photo steps in each version. Those clocks exclude deferred film tiles."
+    "photoStepClockMethod": "Sum of the per-photo medians to the ready surface, across the three photo steps in each version. Those clocks exclude deferred film tiles.",
+    "profilePanelComparison": "Five arms on the same Apple M5 Pro with macOS 27.3.1, using the same four JPEGs and four RAWs. The 0.17.0 build had no film tiles. Each other release ran with Profiles open and folded. The five arms took turns in three rotating rounds per format."
   },
   "settings": [
     "0.54 s",
     "0.64 s",
     "0.43 s",
     "0.97 s",
-    "0.70 s",
-    "37% less"
+    "37% less",
+    "0.87 s",
+    "5.16 s",
+    "529 ms",
+    "4,857 ms",
+    "0.75 s",
+    "0.68 s",
+    "30% less",
+    "12%"
   ],
   "table": [],
   "charts": {},
   "work": {
     "rows": [
       {
-        "name": "First JPEG in Develop",
+        "name": "First JPEG without film tiles",
         "processor": [
-          356,
-          5162,
-          868
+          353,
+          360,
+          355
         ],
-        "includes": "From the Develop key until the workspace was idle."
+        "includes": ""
       },
       {
         "name": "Three JPEG steps",
-        "includes": "",
         "stepMedians": [
           [
-            303,
-            167,
-            423
+            306,
+            151,
+            440
           ],
           [
-            633,
-            616,
-            630
+            223,
+            183,
+            228
           ],
           [
-            303,
-            257,
-            334
+            207,
+            180,
+            244
           ]
-        ]
+        ],
+        "includes": ""
       },
       {
         "name": "Three RAW steps",
-        "includes": "",
         "stepMedians": [
           [
-            1074,
-            697,
-            1154
+            1094,
+            723,
+            1153
           ],
           [
-            1709,
-            1657,
-            1824
+            1219,
+            928,
+            1165
           ],
           [
-            1276,
-            1076,
-            1187
+            1158,
+            987,
+            1180
           ]
-        ]
+        ],
+        "includes": ""
+      },
+      {
+        "name": "First JPEG",
+        "tiles": [
+          4857,
+          529
+        ],
+        "includes": ""
+      },
+      {
+        "name": "Three JPEG steps",
+        "tiles": [
+          1132,
+          229
+        ],
+        "includes": ""
+      },
+      {
+        "name": "Three RAW steps",
+        "tiles": [
+          1867,
+          173
+        ],
+        "includes": ""
       },
       {
         "name": "First JPEG export with a film",
@@ -148,14 +163,14 @@
       }
     ],
     "processor": {
-      "unit": "s",
-      "step": 1000,
-      "how": "Processor time on an Apple M5 Pro with macOS 27.3.1. Median of three fresh runs in each version."
+      "unit": "ms",
+      "step": 100,
+      "how": "Processor time from pressing D until the workspace was idle. Median of three runs per version without film tiles."
     },
     "steps": {
       "unit": "ms",
       "step": 1000,
-      "how": "Processor time for three Right Arrow steps in Develop. Each bar adds the median for each photo over three runs per version. Film tiles were open where available."
+      "how": "Processor time for three Right Arrow steps without film tiles. Each bar adds the median for each photo over three runs per version."
     },
     "exports": {
       "versions": [
@@ -175,6 +190,16 @@
       "unit": "MB",
       "step": 500,
       "how": "Peak physical memory of each process. Medians from the same export runs."
+    },
+    "tiles": {
+      "versions": [
+        "0.19.0",
+        "0.20.0"
+      ],
+      "unit": "ms",
+      "step": 1000,
+      "showChange": false,
+      "how": "Additional processor time with the film tiles open. For each photo, we subtracted the median with the panel folded from the median with it open. Each ran three times."
     }
   },
   "exportMeasurements": {
@@ -296,6 +321,200 @@
   "signedBundleBytes": [
     33376745,
     37129870,
-    37864415
-  ]
+    37864191
+  ],
+  "openPanelComparison": {
+    "versions": [
+      "0.17.0",
+      "0.19.0",
+      "0.20.0"
+    ],
+    "firstJpegCpuMs": [
+      356,
+      5162,
+      868
+    ],
+    "firstJpegReadyMs": [
+      124,
+      120,
+      135
+    ],
+    "jpegStepCpuMediansMs": [
+      [
+        303,
+        167,
+        423
+      ],
+      [
+        633,
+        616,
+        630
+      ],
+      [
+        303,
+        257,
+        334
+      ]
+    ],
+    "rawStepCpuMediansMs": [
+      [
+        1074,
+        697,
+        1154
+      ],
+      [
+        1709,
+        1657,
+        1824
+      ],
+      [
+        1276,
+        1076,
+        1187
+      ]
+    ],
+    "threeStepReadyMs": {
+      "JPEG": [
+        1326,
+        652,
+        633
+      ],
+      "RAW": [
+        706,
+        700,
+        701
+      ]
+    }
+  },
+  "profilePanelComparison": {
+    "arms": [
+      "0.17.0",
+      "0.19.0 folded",
+      "0.19.0 open",
+      "0.20.0 folded",
+      "0.20.0 open"
+    ],
+    "firstJpegCpuMs": [
+      353,
+      360,
+      5217,
+      355,
+      884
+    ],
+    "firstJpegReadyMs": [
+      120,
+      128,
+      136,
+      124,
+      136
+    ],
+    "jpegStepCpuMediansMs": [
+      [
+        306,
+        151,
+        440
+      ],
+      [
+        223,
+        183,
+        228
+      ],
+      [
+        619,
+        524,
+        623
+      ],
+      [
+        207,
+        180,
+        244
+      ],
+      [
+        283,
+        270,
+        307
+      ]
+    ],
+    "jpegStepReadyMediansMs": [
+      [
+        437,
+        152,
+        723
+      ],
+      [
+        198,
+        164,
+        268
+      ],
+      [
+        193,
+        152,
+        259
+      ],
+      [
+        188,
+        164,
+        280
+      ],
+      [
+        190,
+        162,
+        288
+      ]
+    ],
+    "rawStepCpuMediansMs": [
+      [
+        1094,
+        723,
+        1153
+      ],
+      [
+        1219,
+        928,
+        1165
+      ],
+      [
+        1700,
+        1697,
+        1782
+      ],
+      [
+        1158,
+        987,
+        1180
+      ],
+      [
+        1249,
+        1083,
+        1166
+      ]
+    ],
+    "rawStepReadyMediansMs": [
+      [
+        331,
+        187,
+        230
+      ],
+      [
+        310,
+        162,
+        212
+      ],
+      [
+        296,
+        174,
+        213
+      ],
+      [
+        291,
+        176,
+        216
+      ],
+      [
+        310,
+        178,
+        194
+      ]
+    ]
+  }
 }
