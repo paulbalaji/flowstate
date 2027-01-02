@@ -234,6 +234,8 @@ private let longerChecks = [
         print("PASS Colour Mixer and B&W Mix targets, profile changes and resets")
         try checkFilmTiles(root)
         print("PASS Film tiles, Strength reset, V, Undo and folding")
+        try checkTilesAtRest(root)
+        print("PASS Film tiles keep their pictures and wait while somebody works")
         try checkProfiles(root)
         print("PASS Profiles through V, Copy, Paste, Sync, Undo and Redo")
         try checkAutoTarget(root)
@@ -5982,6 +5984,112 @@ func checkMixedDeliveries(_ root: URL) throws {
     try waitFor("The film tiles did not reopen") { stage.spoken.frame("Soft").width > 0 }
     try stage.click("Colour")
     try waitFor("Colour did not remove the film") { lib.active?.edits.profile == .colour }
+}
+
+// Fourteen pictures are more work than the photo itself. They wait for it and for whoever is editing.
+@MainActor private func checkTilesAtRest(_ root: URL) throws {
+    let folder = root.appending(path: "Tiles at rest")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let project = try Project.fixture(at: folder.appending(path: "Project"))
+    // Two colours in turn, so that a tile of the photo before gives itself away.
+    try project.save((0..<12).map { i in
+        let file = folder.appending(path: "Tile-\(i).jpg")
+        let jpeg = try plainPicture(600, 400, colour: i % 2 == 0 ? .orange : .cyan)
+        try jpeg.write(to: file)
+        return try workspacePhoto(file, bytes: jpeg, width: 600, height: 400)
+    })
+    let stage = try Stage(Library(project: project)), lib = stage.lib, host = stage.spoken.host
+    defer { stage.close() }
+    let undo = UndoManager()
+    lib.undo = undo
+    let names = Profile.allCases.map(\.title)
+    let well = try Drawing(Color.well.frame(width: 2, height: 2)).pixels[0...2].map(Int.init)
+    /// Red, green and blue in the middle of each tile, nil while it is empty.
+    func tiles() throws -> [[Int]?] {
+        try names.map { name in
+            let place = host.convert(stage.window.convertFromScreen(stage.spoken.frame(name)), from: nil)
+            guard !place.isEmpty else { throw Failure("No tile for \(name)") }
+            let box = CGRect(x: place.midX, y: host.isFlipped ? place.minY + 15 : place.maxY - 17, width: 2, height: 2)
+            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: box) else { throw Failure("No tile pixels") }
+            host.cacheDisplay(in: box, to: bitmap)
+            guard let image = bitmap.cgImage else { throw Failure("No tile picture") }
+            let colour = try Drawing(image).pixels[0...2].map(Int.init)
+            return zip(colour, well).allSatisfy { abs($0 - $1) < 6 } ? nil : colour
+        }
+    }
+    func wait(_ seconds: Double, _ each: () throws -> Void = {}) throws {
+        let end = Date.now + seconds
+        while Date.now < end { try nextTurn("The workspace stopped"); try each(); RunLoop.main.run(until: .now + 0.005) }
+    }
+    // A window closed by an earlier check can still be drawing its own.
+    var asked = 0
+    FilmPanel.asking = { if $0.url.lastPathComponent.hasPrefix("Tile-") { asked += 1 } }
+    defer { FilmPanel.asking = nil }
+    func settled(_ what: String) throws {
+        try waitFor("\(what): \(asked) tile pictures asked for, \(try? tiles().filter { $0 == nil }.count) empty") {
+            try asked >= names.count && tiles().allSatisfy { $0 != nil }
+        }
+        try wait(0.6)
+        guard asked == names.count else { throw Failure("\(what): \(asked) tile pictures asked for, not \(names.count)") }
+    }
+    var wrong = [String](), empty = 0
+    try stage.key(2, "d")
+    try waitFor("No film tiles") { stage.spoken.frame("Soft").width > 0 }
+    try settled("Opening Develop")
+
+    // An edit, and at once a drag on the same slider.
+    asked = 0
+    let before = try tiles()
+    let box = stage.window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+    let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+    func look() throws { empty = try max(empty, tiles().filter { $0 == nil }.count) }
+    try stage.window.click(CGPoint(x: from.x - 24, y: from.y))
+    try waitFor("Exposure did not move") { lib.active?.edits.exposure != 0 }
+    try look()
+    try stage.window.send(.leftMouseDown, at: CGPoint(x: from.x - 24, y: from.y))
+    for step in 0..<30 {
+        try stage.window.send(.leftMouseDragged, at: CGPoint(x: from.x - 24 - CGFloat(step % 15), y: from.y))
+        try wait(0.03, look)
+    }
+    if asked != 0 { wrong.append("\(asked) tile pictures asked for while Exposure is held") }
+    asked = 0
+    try stage.window.send(.leftMouseUp, at: CGPoint(x: from.x - 30, y: from.y))
+    let end = Date.now + 20
+    while Date.now < end, try asked < names.count || tiles()[0] == before[0] { try nextTurn("No tiles"); try look() }
+    if empty > 0 { wrong.append("\(empty) tiles empty after an edit") }
+    guard try tiles() != before else { throw Failure("The tiles do not follow an edit") }
+    try wait(0.6)
+
+    // Nothing that leaves the fourteen pictures as they are.
+    asked = 0
+    try stage.click("Soft")
+    try waitFor("Soft was not chosen") { lib.active?.edits.profile == .film(Film(.n1)) }
+    var film = Film(.n1)
+    film.strength = 40
+    lib.change { $0.edits.profile = .film(film) }
+    try wait(0.6)
+    if asked != 0 { wrong.append("\(asked) tile pictures asked for after a film and its Strength") }
+    asked = 0
+    lib.change { $0.flag = .pick }
+    try wait(0.6)
+    if asked != 0 { wrong.append("\(asked) tile pictures asked for after a flag") }
+
+    // An arrow key held through ten photos.
+    asked = 0
+    let first = try tiles()[0]
+    for step in 1...10 {
+        try stage.key(124, "\u{f703}", [.numericPad, .function])
+        try waitFor("No step to photo \(step + 1)") { lib.current == lib.photos[step].id }
+        if step == 1 {
+            try nextTurn("No new photo")
+            if let now = try tiles()[0], now == first { wrong.append("the next photo starts with the tiles of the one before") }
+        }
+        try wait(0.05)
+    }
+    if asked != 0 { wrong.append("\(asked) tile pictures asked for during ten photo steps") }
+    asked = 0
+    if wrong.isEmpty { try settled("The photo after ten steps") }
+    guard wrong.isEmpty else { throw Failure(wrong.joined(separator: ", ")) }
 }
 
 @MainActor private func checkProfiles(_ root: URL) throws {

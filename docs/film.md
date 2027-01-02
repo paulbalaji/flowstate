@@ -26,6 +26,10 @@ On a sensor mosaic, Noise cleans the camera samples before the film sees them. A
 
 Film Grain scales the stock’s own texture. It and the Grain panel use independent patterns, measured on the same ungrained pixel. Add the changes before compressing the tails. Both follow the final crop, including on transparent pictures and offline previews. A brush can still redraw a small region because the film textures do not soften neighbouring pixels.
 
+## Tiles
+
+The fourteen tiles draw from the picture Develop already has in memory, reduced to 512 pixels before the film and without Film Grain. At full Fit size one round took 6 seconds of processor time, and far more with a brush. Tiles wait until the photo is drawn and nobody has edited it for 400 ms. Until then each keeps its picture, except on another photo.
+
 ## Finished pictures
 
 JPEG, HEIC and TIFF have already been rendered. Their tables use evenly spaced ProPhoto codes. Each point goes back through the same inverse of Colour used for double exposures before it reaches the negative. The first finished photo samples this inverse at the 49³ table points and releases the 129³ working grid. Later tables share those samples. Preview and export read the same four corners per pixel. Along the zero-green edge, the table extends the blue of Display P3 to avoid interpolating against an impossible bright blue in the shadows. Clipped highlights cannot recover light the file never recorded.

@@ -59,7 +59,7 @@ extension Photo {
     }
 
     package func needsRawPreview(edge: Int) -> Bool {
-        isRaw && (edge == 2048 || edge == 512)
+        isRaw && (edge == 2048 || edge == 512 || edge == 256)
     }
 }
 
@@ -1674,7 +1674,9 @@ package actor Imaging {
             let edits = photo.edits
             // A brush is rasterised on the original, including its guide.
             // Reduce after applying edits, never paint on a JPEG proxy.
-            if let record = edits.masks, record.needsPlane, !geometryOnly {
+            // Only the film tiles ask for 256. At their size the picture in memory
+            // is enough, and fourteen of them would develop the original each time.
+            if let record = edits.masks, record.needsPlane, !geometryOnly, edge != 256 {
                 if photo.isRaw, edge == 2048, brushDrag == photo.digest, record.needsOriginal {
                     return try await brushPreview(photo, record: record, painted: painted)
                 }
@@ -1704,7 +1706,7 @@ package actor Imaging {
                     outdated = true
                 }
                 if photo.needsRawPreview(edge: edge), let frame = prepared ?? engine.frame(photo) {
-                    return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
+                    return try develop(edge == 256 ? frame.reduced(edge: 512) : frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
                 }
                 if photo.needsRawPreview(edge: edge) { cacheable = false }
                 // As in the grid, an earlier picture only stands in while the original is away.
@@ -1739,8 +1741,10 @@ package actor Imaging {
                 let frame = try EngineFrame(data).preview(photo.edits, .init(data: data, imaging: self))
                 return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
             }
-            if edge == 2048 || edge == 512 || (edge == 640 && photo.mayHaveAlpha && edits != Edits()) {
-                if let picture = try await picturePreview(photo) {
+            if edge == 2048 || edge == 512 || edge == 256 || (edge == 640 && photo.mayHaveAlpha && edits != Edits()) {
+                if var picture = try await picturePreview(photo) {
+                    // Reduce first. A crop still leaves enough for a tile.
+                    if edge == 256 { picture = try reducedPicture(picture, edge: 512) }
                     let frame = try develop(picture, edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height),
                                             geometryOnly: geometryOnly)
                     return try photo.mayHaveAlpha ? Self.onWhite(frame) : frame
