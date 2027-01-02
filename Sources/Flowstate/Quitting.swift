@@ -44,7 +44,7 @@ struct UnfinishedWork {
         return alert.runModal() == .alertSecondButtonReturn
     }
     var end: @MainActor (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
-    /// A drive that no longer responds must not hold up Shut Down.
+    /// Count only awake time while waiting for a drive that no longer responds.
     var limit = Duration.seconds(10)
     private var pending: UUID?
 
@@ -93,7 +93,7 @@ struct UnfinishedWork {
         // Whoever is writing a file finishes or removes it before the job ends.
         job.cancel()
         Task { await job.value; finish(request) }
-        Task { try? await Task.sleep(for: limit); finish(request) }
+        Task { try? await Task.sleep(for: limit, clock: .suspending); finish(request) }
         return .terminateLater
     }
 
@@ -118,7 +118,7 @@ struct UnfinishedWork {
             end(quit)
         }
         Task { try? await saves.drain(); reply(true) }
-        Task { try? await Task.sleep(for: limit); reply(false) }
+        Task { try? await Task.sleep(for: limit, clock: .suspending); reply(false) }
         return .terminateLater
     }
 

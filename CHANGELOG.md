@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Export keeps same-named RAW and JPEG files separate when either file has no camera or capture time.
+- System sleep no longer counts towards Quit’s wait for unfinished work and unsaved edits.
 
 ## [0.18.0] - 2027-01-02
 
